@@ -109,7 +109,8 @@ export async function handleQuizGeneration(isRemedial = false, skipStart = false
         clearSubState('#edit');
         resetStartViewUI();
 
-        if (typeof puter !== 'undefined' && window.puter?.auth?.isSignedIn() && navigator.onLine) {
+        const { isAppOnline } = await import('../networkStatus.js');
+        if (typeof puter !== 'undefined' && window.puter?.auth?.isSignedIn() && isAppOnline()) {
             const { syncHistoryWithCloud } = await import('../helpers.js');
             syncHistoryWithCloud(false).catch(e => console.warn('Edit sync error:', e));
         }
@@ -294,12 +295,28 @@ export async function startNodalAiGeneration(config, fileName) {
         return;
     }
 
-    // Offline Guard: Live AI generation requires an active internet connection
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    // Offline & AI Availability Guards
+    const { isAppOnline, checkServerReachability, checkApiReachability } = await import('../networkStatus.js');
+    if (!isAppOnline() || !(await checkServerReachability({ force: true, silent: true }))) {
         const { customConfirm } = await import('../helpers.js');
         const userChosePrompt = await customConfirm(
-            'You are currently offline. Nodal AI requires an active internet connection to contact Google Gemini.\n\nWould you like to view and copy the tailored system prompt to use when back online?',
+            'You are currently offline.\n\nWould you like to view and copy the tailored system prompt to use with another AI?',
             'Internet Connection Required',
+            'Copy Prompt to Other AI',
+            'Stay Here',
+            false
+        );
+        if (userChosePrompt) {
+            cancelNodalAiGenerationAndCopyPrompt(config, fileName, true);
+        }
+        return;
+    }
+
+    if (!(await checkApiReachability())) {
+        const { customConfirm } = await import('../helpers.js');
+        const userChosePrompt = await customConfirm(
+            'Nodal AI Quiz Generation is currently unavailable. The rest of the website remains online.\n\nWould you like to view and copy the tailored system prompt to use with another AI?',
+            'Quiz Generation AI Unavailable',
             'Copy Prompt to Other AI',
             'Stay Here',
             false
@@ -609,6 +626,12 @@ ${state.fileContent || ''}`;
         }
 
         console.error('Nodal AI Generation Error:', error);
+
+        if (error instanceof TypeError || /failed to fetch|networkerror|network request failed|timed out/i.test(error?.message || '')) {
+            import('../networkStatus.js').then(({ reportNetworkFailure }) => {
+                reportNetworkFailure('api', 'generation_failed');
+            }).catch(() => {});
+        }
 
         const isDeprecation = error.isDeprecated || 
             /deprecated|no longer available|shut down|retired|models\/.*is not found/i.test(error.message || '');

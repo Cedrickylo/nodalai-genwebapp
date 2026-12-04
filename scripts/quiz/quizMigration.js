@@ -12,6 +12,7 @@ import {
     customConfirm
 } from '../helpers.js';
 import { getExportableOfflineDownloads } from './quizOffline.js';
+import { isAppOnline } from '../networkStatus.js';
 
 // ==================================================================
 // CRYPTOGRAPHIC SPECIFICATIONS FOR .NODAL PROPRIETARY BACKUP FORMAT
@@ -721,8 +722,8 @@ export async function executeImport() {
         // Redraw lists
         refreshHistory();
 
-        // Background cloud sync if online
-        if (navigator.onLine && typeof puter !== 'undefined' && puter.auth?.isSignedIn?.()) {
+        // Background cloud sync if online & reachable
+        if (isAppOnline() && typeof puter !== 'undefined' && puter.auth?.isSignedIn?.()) {
             syncHistoryWithCloud(false).catch(() => {});
         }
 
@@ -1046,7 +1047,7 @@ function setNetlifyCountdownUIActive(isActive) {
 async function executeSilentNetlifyProfileWipe() {
     try {
         // Delete Puter Cloud Files & KV if signed in
-        if (typeof puter !== 'undefined' && window.puter && puter.auth?.isSignedIn() && navigator.onLine) {
+        if (typeof puter !== 'undefined' && window.puter && puter.auth?.isSignedIn() && isAppOnline()) {
             try {
                 if (puter.fs && typeof puter.fs.readdir === 'function') {
                     const items = await puter.fs.readdir('./').catch(() => []);

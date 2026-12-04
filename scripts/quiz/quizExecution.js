@@ -471,6 +471,7 @@ export function startQuizTimer(startTime) {
     updateTimerDisplay();
     if (state.quizTimerInterval) clearInterval(state.quizTimerInterval);
     state.quizTimerInterval = setInterval(() => {
+        if (state.isTutorialActive) return;
         state.timeRemaining--;
         updateTimerDisplay();
         if (state.timeRemaining <= 0) {
@@ -539,6 +540,7 @@ export function startQuestionTimer(startTime) {
     
     if (state.questionTimerInterval) clearInterval(state.questionTimerInterval);
     state.questionTimerInterval = setInterval(() => {
+        if (state.isTutorialActive) return;
         state.currentQuestionTimeRemaining--;
         const secs = state.currentQuestionTimeRemaining;
         if (timerDisplayEl) {

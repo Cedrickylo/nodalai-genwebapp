@@ -9,6 +9,8 @@ export function isUsingPuterAI() {
     return false;
 }
 
+import { reportNetworkFailure } from './networkStatus.js';
+
 /**
  * Sends prompt exclusively to the Vercel serverless function (/api/generate-quiz)
  * The GEMINI_API_KEY is securely held on the Vercel server and never exposed to the client.
@@ -32,7 +34,15 @@ export async function requestQuizFromVercel(systemPrompt, userPrompt = '', signa
         fetchOptions.signal = signal;
     }
 
-    const response = await fetch(endpoint, fetchOptions);
+    let response;
+    try {
+        response = await fetch(endpoint, fetchOptions);
+    } catch (fetchErr) {
+        if (fetchErr?.name !== 'AbortError') {
+            reportNetworkFailure('api', 'fetch_error');
+        }
+        throw fetchErr;
+    }
 
     if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));

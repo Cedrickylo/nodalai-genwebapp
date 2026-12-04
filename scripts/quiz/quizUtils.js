@@ -14,7 +14,8 @@ import {
     handleCustomTypeChange,
     validateAllInputs,
     clearSubState,
-    updateResumeButtonVisibility
+    updateResumeButtonVisibility,
+    resetFileNameDisplay
 } from '../helpers.js';
 
 const {
@@ -121,7 +122,7 @@ export function resetApp(clearProg = true) {
     if (fileUploadInput) fileUploadInput.value = '';
     if (addMoreFilesInput) addMoreFilesInput.value = '';
     if (importQuizInput) importQuizInput.value = '';
-    if (fileNameDisplay) fileNameDisplay.textContent = 'Select Documents';
+    resetFileNameDisplay();
     
     if (statusMessage) {
         statusMessage.textContent = '';

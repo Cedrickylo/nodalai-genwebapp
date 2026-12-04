@@ -1,5 +1,5 @@
-// Incremented to v61 to deliver syntax fix, valid CSP host sources, and api.puter.com WebSocket support
-const CACHE_NAME = 'nodal-ai-cache-v61';
+// Incremented to v64 so quiz generation AI unavailability does not trigger Offline Mode
+const CACHE_NAME = 'nodal-ai-cache-v64';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode
@@ -13,6 +13,8 @@ const LOCAL_ASSETS_TO_CACHE = [
     '/scripts/main.js',
     '/scripts/helpers.js',
     '/scripts/state.js',
+    '/scripts/networkStatus.js',
+    '/scripts/tutorial.js',
     '/scripts/aiService.js',
     '/scripts/quiz.js',
     '/scripts/quiz/quizCrypto.js',

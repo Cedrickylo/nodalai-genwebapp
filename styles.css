@@ -1591,3 +1591,136 @@ a.sr-only:focus {
     animation: complianceSlideUp 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+/* ==================================================================
+   ACCOUNT ADVANCED OPTIONS DISCLOSURE (ACCORDION GUIDE)
+   Native <details>/<summary> with rotating chevron & smooth sizing
+   ================================================================== */
+.advanced-options-summary {
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    cursor: pointer;
+}
+
+.advanced-options-summary::-webkit-details-marker {
+    display: none;
+}
+
+.advanced-options-summary::before {
+    content: "";
+    inline-size: 1em;
+    block-size: 1em;
+    flex-shrink: 0;
+    background-color: currentColor;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") no-repeat center / contain;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") no-repeat center / contain;
+    rotate: -90deg;
+}
+
+details.advanced-options-disclosure[open] > .advanced-options-summary::before {
+    rotate: 0deg;
+}
+
+details.advanced-options-disclosure::details-content {
+    interpolate-size: allow-keywords;
+    overflow: clip;
+    contain: layout;
+}
+
+details.advanced-options-disclosure:not([open])::details-content {
+    block-size: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    html:not(.reduce-motion) .advanced-options-summary::before {
+        transition: rotate 0.2s ease;
+    }
+
+    html:not(.reduce-motion) details.advanced-options-disclosure::details-content {
+        transition: block-size, content-visibility, display;
+        transition-duration: 0.28s;
+        transition-timing-function: ease-in-out;
+        transition-behavior: allow-discrete;
+    }
+}
+
+/* ==================================================================
+   FIRST-TIME TUTORIAL DIALOG & PERSISTENT APP TOUR POPOVER
+   ================================================================== */
+dialog.tutorial-prompt-dialog:modal {
+    overscroll-behavior: contain;
+}
+
+dialog.tutorial-prompt-dialog::backdrop {
+    background: rgba(3, 7, 18, 0.75);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    overflow: hidden;
+    overscroll-behavior: contain;
+}
+
+@supports not selector(:popover-open) {
+    #tutorial-tour-popover[popover]:not(.\:popover-open) {
+        display: none;
+    }
+}
+
+#tutorial-tour-popover[popover]:is(:popover-open, .\:popover-open) {
+    display: flex;
+    position: fixed;
+    z-index: 9500;
+    box-sizing: border-box;
+    max-height: calc(100dvh - 24px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+}
+
+.tutorial-spotlight-ring {
+    position: fixed;
+    border-radius: 14px;
+    border: 2px solid rgba(96, 165, 250, 0.95);
+    box-shadow: 0 0 0 9999px rgba(3, 7, 18, 0.68), 0 0 24px rgba(59, 130, 246, 0.45);
+    transition: top 0.22s cubic-bezier(0.16, 1, 0.3, 1), left 0.22s cubic-bezier(0.16, 1, 0.3, 1), width 0.22s cubic-bezier(0.16, 1, 0.3, 1), height 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+    pointer-events: none;
+}
+
+.tutorial-active-target {
+    position: relative;
+    z-index: 295;
+}
+
+@media (min-width: 768px) {
+    #tutorial-tour-popover[popover]:is(:popover-open, .\:popover-open) {
+        width: min(24rem, calc(100vw - 32px));
+        margin: 0;
+    }
+
+    @supports (position-area: block-end) {
+        .tutorial-active-target {
+            anchor-name: --tutorial-active-target;
+        }
+
+        #tutorial-tour-popover[popover].tutorial-use-anchor:is(:popover-open, .\:popover-open) {
+            position-anchor: --tutorial-active-target;
+            inset: auto;
+            margin: 12px;
+            position-area: block-end center;
+            position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+        }
+    }
+}
+
+@media (max-width: 767px) {
+    #tutorial-tour-popover[popover]:is(:popover-open, .\:popover-open) {
+        left: 12px;
+        right: 12px;
+        width: auto;
+        max-width: none;
+        margin: 0;
+    }
+}
+
+

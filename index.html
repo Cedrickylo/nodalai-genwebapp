@@ -357,13 +357,13 @@
                 <input type="text" name="website_url_hp" id="website_url_hp" class="hidden" tabindex="-1" autocomplete="off" aria-hidden="true">
 
                 <div id="file-actions" class="flex items-center gap-2 mb-6 w-full min-w-0">
-                    <label for="file-upload-input" id="primary-cta-btn" class="flex-1 min-w-0 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold py-3.5 px-5 rounded-xl transition-all text-center cursor-pointer truncate shadow-lg shadow-blue-900/30 flex items-center justify-center gap-2 transform hover:scale-[1.01] focus-within:ring-2 focus-within:ring-blue-400 focus-within:ring-offset-2 focus-within:ring-offset-gray-800" role="button" tabindex="0" aria-label="Select Documents to Generate Quiz">
+                    <label for="file-upload-input" id="primary-cta-btn" class="flex-1 min-w-0 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold py-3.5 px-3.5 sm:px-5 text-sm sm:text-base rounded-xl transition-all text-center cursor-pointer truncate shadow-lg shadow-blue-900/30 flex items-center justify-center gap-2 transform hover:scale-[1.01] focus-within:ring-2 focus-within:ring-blue-400 focus-within:ring-offset-2 focus-within:ring-offset-gray-800" role="button" tabindex="0" aria-label="Select Documents to Generate Quiz">
                         <svg class="w-5 h-5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                             <polyline points="17 8 12 3 7 8"></polyline>
                             <line x1="12" y1="3" x2="12" y2="15"></line>
                         </svg>
-                        <span id="file-name" class="truncate">Select Documents to Generate Quiz</span>
+                        <span id="file-name" class="truncate"><span class="sm:hidden">Select Documents</span><span class="hidden sm:inline">Select Documents to Generate Quiz</span></span>
                     </label>
                     <button id="open-import-choice-btn" type="button" class="w-12 h-12 flex items-center justify-center bg-teal-600 hover:bg-teal-700 text-white rounded-xl transition cursor-pointer flex-shrink-0 shadow-md focus:outline-none focus:ring-2 focus:ring-teal-400 focus:ring-offset-2 focus:ring-offset-gray-800" title="Import Quiz" aria-label="Import Quiz from File or Text">
                         <svg class="w-5 h-5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1936,34 +1936,18 @@
             </div>
         </div>
 
-        <div class="lg:col-span-2 w-full pt-2 space-y-2.5">
-            <!-- Accessibility / Reduce Motion Toggle -->
-            <div class="bg-gray-900/50 p-4 rounded-xl border border-gray-700 shadow-inner flex items-center justify-between">
-                <div class="space-y-0.5 pr-3">
-                    <label for="reduce-motion-toggle" class="text-sm font-semibold text-white flex items-center gap-2 cursor-pointer">
-                        <svg class="w-4 h-4 text-blue-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
-                        <span>Reduce Motion</span>
-                    </label>
-                    <p class="text-xs text-gray-400">Disable transitions and animations across the entire website for better performance.</p>
-                </div>
-                <input type="checkbox" id="reduce-motion-toggle" class="h-5 w-5 rounded bg-gray-800 border-gray-600 text-blue-600 focus:ring-blue-500 cursor-pointer flex-shrink-0">
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                <button id="open-migration-btn" class="w-full bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 hover:text-white border border-blue-500/40 font-semibold py-3 px-4 rounded-xl transition-all flex items-center justify-center gap-2 text-sm shadow-sm cursor-pointer">
-                    <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="9"/><polyline points="17 14 12 9 7 14"/></svg>
-                    <span>Migrate Data (Import / Export)</span>
-                </button>
-                <button id="logout-btn" class="w-full bg-red-600/10 hover:bg-red-600/30 text-red-400 hover:text-white border border-red-500/20 hover:border-transparent font-bold py-3 px-4 rounded-xl transition-all flex items-center justify-center gap-2 text-sm cursor-pointer">
-                    <svg class="w-4 h-4 flex-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
-                        <polyline points="16 17 21 12 16 7"></polyline>
-                        <line x1="21" y1="12" x2="9" y2="12"></line>
-                    </svg>
-                    <span>Sign Out</span>
-                </button>
-            </div>
+        <div class="lg:col-span-2 w-full pt-2 space-y-3">
+            <!-- Primary Sign Out Action -->
+            <button id="logout-btn" class="w-full bg-red-600/10 hover:bg-red-600/30 text-red-400 hover:text-white border border-red-500/20 hover:border-transparent font-bold py-3 px-4 rounded-xl transition-all flex items-center justify-center gap-2 text-sm cursor-pointer">
+                <svg class="w-4 h-4 flex-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+                    <polyline points="16 17 21 12 16 7"></polyline>
+                    <line x1="21" y1="12" x2="9" y2="12"></line>
+                </svg>
+                <span>Sign Out</span>
+            </button>
 
-            <!-- Age Verification & Compliance Consent Panel -->
+            <!-- Age Verification & Compliance Consent Panel (Hidden automatically once saved) -->
             <div id="age-consent-panel" class="bg-gray-900/50 p-4 rounded-xl border border-gray-700 shadow-inner space-y-3">
                 <div class="flex items-center justify-between">
                     <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider flex items-center gap-1.5">
@@ -2012,34 +1996,65 @@
                 <button id="save-age-consent-btn" type="button" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-semibold py-2 px-4 rounded-lg text-xs transition shadow-sm">Save Consent Information</button>
             </div>
 
-            <!-- Danger Zone for Account Deletion & Right to Erasure -->
-            <div class="bg-red-950/20 border border-red-900/30 rounded-xl p-3.5 sm:p-4 space-y-3 mt-2">
-                <div class="flex flex-col sm:flex-row items-center justify-between gap-3">
-                    <div class="text-left w-full sm:w-auto">
-                        <p class="text-xs font-semibold text-red-300">Data Deletion Request (GDPR / CCPA)</p>
-                        <p class="text-[11px] text-gray-400">Formal right to erasure with tracking receipt.</p>
+            <!-- Collapsible Advanced Options Menu -->
+            <details id="account-advanced-options" class="advanced-options-disclosure bg-gray-900/40 border border-gray-700/70 rounded-xl overflow-hidden">
+                <summary class="advanced-options-summary px-4 py-3.5 text-sm font-semibold text-gray-200 hover:bg-gray-800/60 transition-colors select-none">
+                    <span>Advanced Options</span>
+                </summary>
+                <div class="advanced-options-body p-4 pt-3 space-y-3 border-t border-gray-700/60">
+                    <!-- Accessibility / Reduce Motion Toggle -->
+                    <div class="bg-gray-900/50 p-4 rounded-xl border border-gray-700 shadow-inner flex items-center justify-between">
+                        <div class="space-y-0.5 pr-3">
+                            <label for="reduce-motion-toggle" class="text-sm font-semibold text-white flex items-center gap-2 cursor-pointer">
+                                <svg class="w-4 h-4 text-blue-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+                                <span>Reduce Motion</span>
+                            </label>
+                            <p class="text-xs text-gray-400">Disable transitions and animations across the entire website for better performance.</p>
+                        </div>
+                        <input type="checkbox" id="reduce-motion-toggle" class="h-5 w-5 rounded bg-gray-800 border-gray-600 text-blue-600 focus:ring-blue-500 cursor-pointer flex-shrink-0">
                     </div>
-                    <button id="data-deletion-request-btn" type="button" class="w-full sm:w-auto shrink-0 bg-gray-800 hover:bg-gray-700 text-gray-200 border border-gray-600 font-semibold py-2 px-3.5 rounded-xl transition-all flex items-center justify-center gap-1.5 text-xs cursor-pointer">
-                        <svg class="w-3.5 h-3.5 text-red-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="9" y1="15" x2="15" y2="15"></line></svg>
-                        <span>Request Erasure</span>
-                    </button>
-                </div>
-                <div class="border-t border-red-900/30 pt-3 flex flex-col sm:flex-row items-center justify-between gap-3">
-                    <div class="text-left w-full sm:w-auto">
-                        <p class="text-xs font-semibold text-red-300">Permanent Wipe</p>
-                        <p class="text-[11px] text-gray-400">Permanently erase profile, local cache &amp; cloud records.</p>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <button id="open-migration-btn" class="w-full bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 hover:text-white border border-blue-500/40 font-semibold py-3 px-4 rounded-xl transition-all flex items-center justify-center gap-2 text-sm shadow-sm cursor-pointer">
+                            <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="9"/><polyline points="17 14 12 9 7 14"/></svg>
+                            <span>Migrate Data (Import / Export)</span>
+                        </button>
+                        <button id="replay-tutorial-btn" type="button" class="w-full bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 hover:text-white border border-indigo-500/40 font-semibold py-3 px-4 rounded-xl transition-all flex items-center justify-center gap-2 text-sm shadow-sm cursor-pointer">
+                            <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
+                            <span>Replay Interactive Tutorial</span>
+                        </button>
                     </div>
-                    <button id="delete-profile-btn" class="w-full sm:w-auto shrink-0 bg-red-950/60 hover:bg-red-900/80 text-red-300 hover:text-white border border-red-800/50 hover:border-red-600 font-bold py-2.5 px-4 rounded-xl transition-all flex items-center justify-center gap-2 text-xs cursor-pointer" title="Permanently delete your profile and all associated data">
-                        <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <polyline points="3 6 5 6 21 6"></polyline>
-                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-                            <line x1="10" y1="11" x2="10" y2="17"></line>
-                            <line x1="14" y1="11" x2="14" y2="17"></line>
-                        </svg>
-                        <span>Delete Nodal Profile</span>
-                    </button>
+
+                    <!-- Danger Zone for Account Deletion & Right to Erasure -->
+                    <div class="bg-red-950/20 border border-red-900/30 rounded-xl p-3.5 sm:p-4 space-y-3">
+                        <div class="flex flex-col sm:flex-row items-center justify-between gap-3">
+                            <div class="text-left w-full sm:w-auto">
+                                <p class="text-xs font-semibold text-red-300">Data Deletion Request (GDPR / CCPA)</p>
+                                <p class="text-[11px] text-gray-400">Formal right to erasure with tracking receipt.</p>
+                            </div>
+                            <button id="data-deletion-request-btn" type="button" class="w-full sm:w-auto shrink-0 bg-gray-800 hover:bg-gray-700 text-gray-200 border border-gray-600 font-semibold py-2 px-3.5 rounded-xl transition-all flex items-center justify-center gap-1.5 text-xs cursor-pointer">
+                                <svg class="w-3.5 h-3.5 text-red-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="9" y1="15" x2="15" y2="15"></line></svg>
+                                <span>Request Erasure</span>
+                            </button>
+                        </div>
+                        <div class="border-t border-red-900/30 pt-3 flex flex-col sm:flex-row items-center justify-between gap-3">
+                            <div class="text-left w-full sm:w-auto">
+                                <p class="text-xs font-semibold text-red-300">Permanent Wipe</p>
+                                <p class="text-[11px] text-gray-400">Permanently erase profile, local cache &amp; cloud records.</p>
+                            </div>
+                            <button id="delete-profile-btn" class="w-full sm:w-auto shrink-0 bg-red-950/60 hover:bg-red-900/80 text-red-300 hover:text-white border border-red-800/50 hover:border-red-600 font-bold py-2.5 px-4 rounded-xl transition-all flex items-center justify-center gap-2 text-xs cursor-pointer" title="Permanently delete your profile and all associated data">
+                                <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <polyline points="3 6 5 6 21 6"></polyline>
+                                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                                    <line x1="10" y1="11" x2="10" y2="17"></line>
+                                    <line x1="14" y1="11" x2="14" y2="17"></line>
+                                </svg>
+                                <span>Delete Nodal Profile</span>
+                            </button>
+                        </div>
+                    </div>
                 </div>
-            </div>
+            </details>
         </div>
     </div>
 
@@ -2049,38 +2064,49 @@
             <h4 class="text-lg font-bold text-white">Login Required</h4>
             <p class="text-sm text-gray-400">Sign in to view your account details, sync history across devices, and manage your generation limits.</p>
         </div>
-        <div class="space-y-3">
-            <button id="account-login-btn" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-6 rounded-xl transition shadow-lg">Log In / Sign Up</button>
-            <!-- Accessibility / Reduce Motion Toggle -->
-            <div class="bg-gray-900/50 p-4 rounded-xl border border-gray-700 shadow-inner flex items-center justify-between text-left">
-                <div class="space-y-0.5 pr-3">
-                    <label for="reduce-motion-toggle-logged-out" class="text-sm font-semibold text-white flex items-center gap-2 cursor-pointer">
-                        <svg class="w-4 h-4 text-blue-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
-                        <span>Reduce Motion</span>
-                    </label>
-                    <p class="text-xs text-gray-400">Disable transitions and animations across the entire website for better performance.</p>
+        <div class="space-y-3 text-left">
+            <button id="account-login-btn" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-6 rounded-xl transition shadow-lg text-center cursor-pointer">Log In / Sign Up</button>
+            <details id="account-advanced-options-logged-out" class="advanced-options-disclosure bg-gray-900/40 border border-gray-700/70 rounded-xl overflow-hidden">
+                <summary class="advanced-options-summary px-4 py-3.5 text-sm font-semibold text-gray-200 hover:bg-gray-800/60 transition-colors select-none">
+                    <span>Advanced Options</span>
+                </summary>
+                <div class="advanced-options-body p-4 pt-3 space-y-3 border-t border-gray-700/60">
+                    <!-- Accessibility / Reduce Motion Toggle -->
+                    <div class="bg-gray-900/50 p-4 rounded-xl border border-gray-700 shadow-inner flex items-center justify-between text-left">
+                        <div class="space-y-0.5 pr-3">
+                            <label for="reduce-motion-toggle-logged-out" class="text-sm font-semibold text-white flex items-center gap-2 cursor-pointer">
+                                <svg class="w-4 h-4 text-blue-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+                                <span>Reduce Motion</span>
+                            </label>
+                            <p class="text-xs text-gray-400">Disable transitions and animations across the entire website for better performance.</p>
+                        </div>
+                        <input type="checkbox" id="reduce-motion-toggle-logged-out" class="h-5 w-5 rounded bg-gray-800 border-gray-600 text-blue-600 focus:ring-blue-500 cursor-pointer flex-shrink-0">
+                    </div>
+                    <button id="open-migration-logged-out-btn" class="w-full bg-gray-700/60 hover:bg-gray-700 text-gray-200 border border-gray-600/60 font-semibold py-3 px-4 rounded-xl transition-all flex items-center justify-center gap-2 text-sm cursor-pointer">
+                        <svg class="w-4 h-4 text-blue-400 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                        <span>Migrate Data (Import / Export)</span>
+                    </button>
+                    <button id="replay-tutorial-logged-out-btn" type="button" class="w-full bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 hover:text-white border border-indigo-500/40 font-semibold py-3 px-4 rounded-xl transition-all flex items-center justify-center gap-2 text-sm cursor-pointer">
+                        <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
+                        <span>Replay Interactive Tutorial</span>
+                    </button>
+                    <div class="pt-1 space-y-2">
+                        <button id="data-deletion-request-logged-out-btn" class="w-full bg-gray-800/80 hover:bg-gray-800 text-gray-300 border border-gray-700 font-semibold py-2.5 px-4 rounded-xl transition-all flex items-center justify-center gap-2 text-xs cursor-pointer">
+                            <svg class="w-3.5 h-3.5 text-red-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="9" y1="15" x2="15" y2="15"></line></svg>
+                            <span>Request Data Deletion (GDPR / CCPA)</span>
+                        </button>
+                        <button id="delete-profile-logged-out-btn" class="w-full bg-red-950/30 hover:bg-red-900/50 text-red-400 hover:text-red-300 border border-red-900/40 hover:border-red-700/60 font-semibold py-2.5 px-4 rounded-xl transition-all flex items-center justify-center gap-2 text-xs cursor-pointer" title="Permanently delete all local data, quizzes, and preferences on this device">
+                            <svg class="w-4 h-4 flex-shrink-0 text-red-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <polyline points="3 6 5 6 21 6"></polyline>
+                                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                                <line x1="10" y1="11" x2="10" y2="17"></line>
+                                <line x1="14" y1="11" x2="14" y2="17"></line>
+                            </svg>
+                            <span>Delete Nodal Profile (Clear Local Data)</span>
+                        </button>
+                    </div>
                 </div>
-                <input type="checkbox" id="reduce-motion-toggle-logged-out" class="h-5 w-5 rounded bg-gray-800 border-gray-600 text-blue-600 focus:ring-blue-500 cursor-pointer flex-shrink-0">
-            </div>
-            <button id="open-migration-logged-out-btn" class="w-full bg-gray-700/60 hover:bg-gray-700 text-gray-200 border border-gray-600/60 font-semibold py-3 px-4 rounded-xl transition-all flex items-center justify-center gap-2 text-sm cursor-pointer">
-                <svg class="w-4 h-4 text-blue-400 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                <span>Migrate Data (Import / Export)</span>
-            </button>
-            <div class="pt-2 space-y-2">
-                <button id="data-deletion-request-logged-out-btn" class="w-full bg-gray-800/80 hover:bg-gray-800 text-gray-300 border border-gray-700 font-semibold py-2.5 px-4 rounded-xl transition-all flex items-center justify-center gap-2 text-xs cursor-pointer">
-                    <svg class="w-3.5 h-3.5 text-red-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="9" y1="15" x2="15" y2="15"></line></svg>
-                    <span>Request Data Deletion (GDPR / CCPA)</span>
-                </button>
-                <button id="delete-profile-logged-out-btn" class="w-full bg-red-950/30 hover:bg-red-900/50 text-red-400 hover:text-red-300 border border-red-900/40 hover:border-red-700/60 font-semibold py-2.5 px-4 rounded-xl transition-all flex items-center justify-center gap-2 text-xs cursor-pointer" title="Permanently delete all local data, quizzes, and preferences on this device">
-                    <svg class="w-4 h-4 flex-shrink-0 text-red-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <polyline points="3 6 5 6 21 6"></polyline>
-                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-                        <line x1="10" y1="11" x2="10" y2="17"></line>
-                        <line x1="14" y1="11" x2="14" y2="17"></line>
-                    </svg>
-                    <span>Delete Nodal Profile (Clear Local Data)</span>
-                </button>
-            </div>
+            </details>
         </div>
     </div>
 </div>
@@ -3127,27 +3153,79 @@
         </div>
     </div>
 
-    <!-- Startup Welcome Modal Overlay (Cleaned up duplicates) -->
-    <div id="welcome-modal-overlay" class="hidden fixed inset-0 z-[300] flex items-center justify-center bg-black/70 backdrop-blur-md p-4">
-        <div class="bg-gray-800 w-full max-w-lg rounded-2xl shadow-2xl border border-gray-700 overflow-hidden p-8 text-center space-y-6">
+    <!-- First-Time Use Tutorial Prompt Dialog (Native Modal Dialog) -->
+    <dialog id="tutorial-prompt-dialog" class="tutorial-prompt-dialog bg-gray-800/95 text-white w-[calc(100%-2rem)] max-w-md rounded-2xl shadow-2xl border border-gray-700 p-0 overflow-hidden m-auto" aria-labelledby="tutorial-prompt-title" closedby="closerequest">
+        <div class="p-6 sm:p-7 text-center space-y-5">
             <div class="flex justify-center">
-                <div class="p-4 bg-blue-500/20 rounded-full text-blue-400">
-                    <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"></path></svg>
+                <div class="p-3.5 bg-blue-500/20 border border-blue-500/30 rounded-2xl text-blue-400 shadow-lg shadow-blue-950/30">
+                    <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"></path></svg>
                 </div>
             </div>
-            <h2 class="text-3xl font-bold text-blue-400">Welcome to Nodal AI!</h2>
-            <p class="text-gray-300 text-sm leading-relaxed">
-                Transform your study materials into interactive quizzes instantly. Upload documents, customize your experience, and sync your progress to the cloud.
-            </p>
-            <div class="flex items-center justify-center gap-3 pt-2">
-                <input type="checkbox" id="welcome-dont-show-again" class="h-5 w-5 rounded bg-gray-700 border-gray-600 text-blue-500 focus:ring-blue-600 cursor-pointer">
-                <label for="welcome-dont-show-again" class="text-sm text-gray-400 cursor-pointer user-select-none">Don't show this again</label>
+            <div class="space-y-2">
+                <h1 id="tutorial-prompt-title" class="text-2xl font-bold text-blue-400 tracking-tight">Welcome to Nodal AI!</h1>
+                <p id="tutorial-prompt-desc" class="text-gray-300 text-sm leading-relaxed">
+                    Would you like a quick interactive walkthrough of this page? Each section has its own guided tour the first time you visit it.
+                </p>
             </div>
-            <button id="welcome-close-btn" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 rounded-xl transition shadow-lg transform hover:scale-[1.01]">
-                Get Started
+            <label class="flex items-center justify-center gap-2.5 pt-1 cursor-pointer select-none">
+                <input type="checkbox" id="tutorial-prompt-dont-show" class="h-4 w-4 rounded bg-gray-700 border-gray-600 text-blue-500 focus:ring-blue-600 cursor-pointer">
+                <span class="text-xs sm:text-sm text-gray-400">Don't show tutorial again</span>
+            </label>
+            <form method="dialog" class="flex flex-col sm:flex-row gap-2.5 pt-1">
+                <button type="submit" value="skip" id="tutorial-prompt-skip-btn" class="w-full sm:w-1/2 bg-gray-700 hover:bg-gray-600 text-gray-200 font-semibold py-3 px-4 rounded-xl transition cursor-pointer text-sm">
+                    Skip for Now
+                </button>
+                <button type="submit" value="start" id="tutorial-prompt-start-btn" autofocus class="w-full sm:w-1/2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold py-3 px-4 rounded-xl transition shadow-lg cursor-pointer text-sm">
+                    Start Tutorial
+                </button>
+            </form>
+        </div>
+    </dialog>
+
+    <!-- Spotlight Backdrop Highlight Layer for Active Tutorial Target -->
+    <div id="tutorial-spotlight-layer" class="hidden fixed inset-0 z-[290] pointer-events-none" aria-hidden="true">
+        <div id="tutorial-spotlight-ring" class="tutorial-spotlight-ring"></div>
+    </div>
+
+    <!-- Interactive Page-by-Page Tour Step Popover (Persistent Manual Popover) -->
+    <dialog id="tutorial-tour-popover" popover="manual" role="dialog" aria-labelledby="tutorial-step-title" class="tutorial-tour-popover bg-gray-800/95 text-white border border-blue-500/40 rounded-2xl shadow-2xl p-4 sm:p-5 flex-col gap-3">
+        <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+                <span id="tutorial-page-badge" class="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30 truncate">Home Tour</span>
+                <span id="tutorial-step-counter" class="text-xs font-mono text-gray-400 whitespace-nowrap">Step 1 of 1</span>
+            </div>
+            <button type="button" id="tutorial-close-x-btn" class="p-1.5 text-gray-400 hover:text-white rounded-lg hover:bg-gray-700/60 transition-colors cursor-pointer flex-shrink-0" aria-label="Close tutorial">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
             </button>
         </div>
-    </div>
+
+        <div class="space-y-1.5">
+            <h2 id="tutorial-step-title" class="text-base sm:text-lg font-bold text-white leading-snug">Step Title</h2>
+            <p id="tutorial-step-body" class="text-xs sm:text-sm text-gray-300 leading-relaxed">Step description.</p>
+        </div>
+
+        <div id="tutorial-progress-dots" class="flex items-center gap-1.5 pt-0.5" aria-hidden="true"></div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-700/70">
+            <div class="flex items-center gap-2">
+                <button type="button" id="tutorial-never-show-btn" class="text-xs text-gray-400 hover:text-gray-200 underline transition-colors cursor-pointer py-1 px-1">
+                    Don't show again
+                </button>
+                <span class="text-gray-600" aria-hidden="true">&bull;</span>
+                <button type="button" id="tutorial-skip-btn" class="text-xs text-gray-300 hover:text-white font-medium transition-colors cursor-pointer py-1 px-1">
+                    Skip
+                </button>
+            </div>
+            <div class="flex items-center gap-2 ml-auto">
+                <button type="button" id="tutorial-prev-btn" class="px-3 py-2 bg-gray-700 hover:bg-gray-600 disabled:opacity-40 disabled:cursor-not-allowed text-gray-200 font-semibold rounded-xl text-xs sm:text-sm transition cursor-pointer">
+                    Back
+                </button>
+                <button type="button" id="tutorial-next-btn" class="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-xl text-xs sm:text-sm transition shadow-md cursor-pointer">
+                    Next
+                </button>
+            </div>
+        </div>
+    </dialog>
 
     <!-- History Actions Submenu Modal (Bottom Sheet on Mobile, Centered Popup Modal on Desktop) -->
     <div id="history-actions-modal" class="hidden fixed inset-0 z-[110] flex flex-col justify-end md:justify-center md:items-center p-0 md:p-4 transition-all duration-200">

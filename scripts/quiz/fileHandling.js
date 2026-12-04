@@ -21,8 +21,10 @@ import {
     updateResumeButtonVisibility,
     handleCustomTypeChange,
     closePasteJsonModal,
-    closeImportChoiceModal
+    closeImportChoiceModal,
+    resetFileNameDisplay
 } from '../helpers.js';
+import { isAppOnline, withTimeout, reportNetworkFailure } from '../networkStatus.js';
 
 export const ALLOWED_DOCUMENT_EXTENSIONS = new Set([
     'pdf', 'docx', 'doc', 'pptx', 'ppt', 'txt', 'md', 'rtf', 'odt', 'csv', 'html'
@@ -513,7 +515,7 @@ export function resetAppFiles() {
     state.currentFiles = [];
     if (fileUploadInput) fileUploadInput.value = '';
     if (addMoreFilesInputLocal) addMoreFilesInputLocal.value = '';
-    if (fileNameDisplay) fileNameDisplay.textContent = 'Select Documents';
+    resetFileNameDisplay();
     if (statusMessage) {
         statusMessage.textContent = '';
         statusMessage.className = 'text-center text-gray-400 mt-4 text-sm h-5';
@@ -674,7 +676,7 @@ export async function handleQuizImport(event) {
                 allTakes[state.currentQuizKey] = merged;
                 setEncryptedStorageItem(takesDbKey, allTakes);
             }
-            if (typeof puter !== 'undefined' && window.puter && puter.auth && puter.auth.isSignedIn() && navigator.onLine) {
+            if (typeof puter !== 'undefined' && window.puter && puter.auth && puter.auth.isSignedIn() && isAppOnline()) {
                 try {
                     await syncHistoryWithCloud(false);
                 } catch (syncErr) {
@@ -860,7 +862,7 @@ export async function importQuizFromText(rawText) {
             setEncryptedStorageItem(takesDbKey, allTakes);
         }
 
-        if (typeof puter !== 'undefined' && window.puter && puter.auth && puter.auth.isSignedIn() && navigator.onLine) {
+        if (typeof puter !== 'undefined' && window.puter && puter.auth && puter.auth.isSignedIn() && isAppOnline()) {
             try {
                 await syncHistoryWithCloud(false);
             } catch (syncErr) {
@@ -963,7 +965,7 @@ export async function loadSharedQuiz(publicUrl) {
         // 1. Early local check: Check if user already has this exact quiz saved in history
         const earlyExact = findExactQuizForSharedLink(shareId, publicUrl);
 
-        if (!navigator.onLine) {
+        if (!isAppOnline()) {
             if (earlyExact) {
                 // Offline, but the user has already saved this quiz in their account!
                 state.pendingSharedQuiz = {
@@ -979,7 +981,7 @@ export async function loadSharedQuiz(publicUrl) {
                 openSharedQuizModal();
                 return;
             } else {
-                showToast('You are offline. Cannot load new shared quizzes.', 4000, 'warning');
+                showToast('You are offline or unable to reach servers. Cannot load new shared quizzes.', 4000, 'warning');
                 return;
             }
         }
@@ -989,10 +991,13 @@ export async function loadSharedQuiz(publicUrl) {
         // 2. Fetch the data from the Puter public URL
         let data = null;
         try {
-            const response = await fetch(publicUrl);
+            const response = await withTimeout(fetch(publicUrl), 6000, 'puter');
             if (!response.ok) throw new Error("Link is invalid or has been removed.");
             data = await response.json();
         } catch (fetchErr) {
+            if (fetchErr?.isTimeout || fetchErr instanceof TypeError) {
+                reportNetworkFailure('puter', 'shared_quiz_fetch_failed');
+            }
             hideLoadingOverlay();
             await customAlert('The link you opened is either incorrect or expired.', 'Link Expired or Invalid', 'OK');
             return;
@@ -1028,7 +1033,7 @@ export async function loadSharedQuiz(publicUrl) {
                     console.warn('[Share] Failed to update local storage on expired link:', storageErr);
                 }
                 refreshHistory();
-                if (typeof puter !== 'undefined' && window.puter?.auth?.isSignedIn() && navigator.onLine) {
+                if (typeof puter !== 'undefined' && window.puter?.auth?.isSignedIn() && isAppOnline()) {
                     syncHistoryWithCloud().catch(() => {});
                 }
             }

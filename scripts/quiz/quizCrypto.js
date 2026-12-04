@@ -5,6 +5,8 @@
  * and automated database migration with visual progress reporting.
  */
 
+import { isAppOnline } from '../networkStatus.js';
+
 // ==================================================================
 // CONSTANTS & KEYS
 // ==================================================================
@@ -432,7 +434,7 @@ export function purgeLegacyLocalStorageKeys() {
  * @returns {Promise<{deletedFiles: number, deletedKeys: number}>}
  */
 export async function cleanupLingeringLegacyCloudFiles() {
-    if (typeof puter === 'undefined' || !window.puter || !puter.auth?.isSignedIn() || !navigator.onLine) {
+    if (typeof puter === 'undefined' || !window.puter || !puter.auth?.isSignedIn() || !isAppOnline()) {
         return { deletedFiles: 0, deletedKeys: 0 };
     }
 
@@ -522,7 +524,7 @@ export async function cleanupLingeringLegacyCloudFiles() {
  * @returns {Promise<boolean>}
  */
 export async function migrateCloudDataToEncrypted() {
-    if (typeof puter === 'undefined' || !window.puter || !puter.auth?.isSignedIn() || !navigator.onLine) {
+    if (typeof puter === 'undefined' || !window.puter || !puter.auth?.isSignedIn() || !isAppOnline()) {
         return false;
     }
 
@@ -610,13 +612,13 @@ export async function migrateCloudDataToEncrypted() {
 export async function executeDatabaseMigration() {
     // Fast path: if no unencrypted data exists, exit immediately without showing anything!
     const needsLocalMigration = hasLegacyUnencryptedData();
-    const needsCloudCheck = (typeof puter !== 'undefined' && window.puter && puter.auth?.isSignedIn() && navigator.onLine && localStorage.getItem('nodal_cloud_encrypted_v1') !== 'true');
+    const needsCloudCheck = (typeof puter !== 'undefined' && window.puter && puter.auth?.isSignedIn() && isAppOnline() && localStorage.getItem('nodal_cloud_encrypted_v1') !== 'true');
 
     if (!needsLocalMigration && !needsCloudCheck) {
         // Even if active data is already encrypted, clean up any lingering legacy local storage keys
         // and trigger a non-blocking background sweep of cloud files so no disk space is wasted
         purgeLegacyLocalStorageKeys();
-        if (typeof puter !== 'undefined' && window.puter && puter.auth?.isSignedIn() && navigator.onLine) {
+        if (typeof puter !== 'undefined' && window.puter && puter.auth?.isSignedIn() && isAppOnline()) {
             cleanupLingeringLegacyCloudFiles().catch(err => {
                 console.warn('[Storage Cleanup] Background cloud sweep warning:', err);
             });

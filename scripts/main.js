@@ -1,9 +1,10 @@
-import { initializeAudio, initializeAppState, attachAuthHandlers, updateAuthUI, prepareSavedProgress, initWelcomeModal, initRouter, isCustomizingQuizGeneration, initComplianceAndGovernance } from './helpers.js';
+import { initializeAudio, initializeAppState, attachAuthHandlers, updateAuthUI, prepareSavedProgress, initWelcomeModal, initRouter, isCustomizingQuizGeneration, initComplianceAndGovernance, refreshHistory, populateAccountData, getActiveViewId } from './helpers.js';
 import { attachQuizEventListeners, loadSharedQuiz } from './quiz.js';
 import { showToast, syncHistoryWithCloud, validateAllInputs, setSyncing, cleanupExpiredSharedQuizzes } from './helpers.js';
 import { initNetlifyMigrationBannerAndNotice } from './quiz/quizMigration.js';
 import { executeDatabaseMigration } from './quiz/quizCrypto.js';
 import { elements, state } from './state.js';
+import { initNetworkMonitor, onConnectivityChange, isAppOnline, reportNetworkFailure } from './networkStatus.js';
 
 // ==================================================================
 // GLOBAL UNHANDLED REJECTION SAFETY NET
@@ -16,7 +17,10 @@ window.addEventListener('unhandledrejection', (event) => {
         String(event.reason).includes('puter') || 
         String(event.reason.message || '').includes('puter')
     );
-    if (isPuterRelated || !navigator.onLine) {
+    if (isPuterRelated) {
+        reportNetworkFailure('puter', 'unhandled_rejection');
+    }
+    if (isPuterRelated || !isAppOnline()) {
         console.warn('Globally intercepted and suppressed offline cloud promise rejection:', event.reason);
         event.preventDefault(); // Silences the red error crash trigger
     }
@@ -117,6 +121,37 @@ async function initApp() {
         } catch (migErr) {
             console.warn('[Startup] Database migration error handled gracefully:', migErr);
         }
+
+        // Register connectivity listener before starting monitor
+        onConnectivityChange(async ({ online, browserOnline, silent }) => {
+            if (online) {
+                if (!silent) {
+                    showToast('Connection to servers restored! Reconnecting...', 3000, 'success');
+                }
+                syncHistoryWithCloud(false).catch(() => {});
+                validateAllInputs();
+                refreshHistory();
+            } else {
+                if (!silent) {
+                    const msg = browserOnline
+                        ? 'Cannot reach Nodal AI servers. Switched to Offline Mode.'
+                        : 'Connection lost. Running in Offline Mode (Quiz Generation disabled).';
+                    showToast(msg, 4500, 'warning');
+                }
+                setSyncing('offline');
+                validateAllInputs();
+                refreshHistory();
+            }
+
+            const currentView = getActiveViewId();
+            if (currentView === 'history-fullscreen') {
+                const { showAllHistoryFullScreen } = await import('./quiz/quizHistory.js');
+                showAllHistoryFullScreen(false);
+            } else if (currentView === 'account' || (elements.accountModalOverlay && !elements.accountModalOverlay.classList.contains('hidden'))) {
+                populateAccountData().catch(() => {});
+            }
+        });
+        initNetworkMonitor();
 
         initializeAppState();
         attachAuthHandlers();
@@ -294,21 +329,6 @@ async function initApp() {
         }
 
         // ==================================================================
-        // NEW: LISTEN FOR CONNECTIVITY SHIFTS TO RE-DOCK NETWORK UTILITIES
-        // ==================================================================
-        window.addEventListener('online', () => {
-            showToast('You are back online! Reconnecting to Puter cloud...', 3000, 'success');
-            syncHistoryWithCloud(true);
-            validateAllInputs();
-        });
-
-        window.addEventListener('offline', () => {
-            showToast('Connection lost. Running in Offline Mode (Quiz Generation disabled).', 4000, 'warning');
-            setSyncing('offline');
-            validateAllInputs();
-        });
-
-        // ==================================================================
         // MULTI-DEVICE AUTO-SYNC ON TAB VISIBILITY & WINDOW FOCUS
         // Automatically fetches quizzes and test scores updated on another
         // device as soon as the user returns to or focuses this window.
@@ -317,7 +337,7 @@ async function initApp() {
         const AUTO_SYNC_COOLDOWN_MS = 30000; // 30-second cooldown prevents spamming Puter
 
         const triggerAutoBackgroundSync = () => {
-            if (typeof puter === 'undefined' || !window.puter?.auth?.isSignedIn() || !navigator.onLine) {
+            if (typeof puter === 'undefined' || !window.puter?.auth?.isSignedIn() || !isAppOnline()) {
                 return;
             }
             // Do not disrupt active quiz taking, customization, or AI generation

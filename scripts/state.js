@@ -270,10 +270,11 @@ export const elements = {
     accountLoggedInContent: document.getElementById('account-logged-in-content'),
     accountLoggedOutContent: document.getElementById('account-logged-out-content'),
     accountLoginBtn: document.getElementById('account-login-btn'),
-    // FIXED: Changed 'welcomemodal' to match camelCase 'welcomeModal' in helpers.js
-    welcomemodal: document.getElementById('welcome-modal-overlay'),    
-    welcomeCloseBtn: document.getElementById('welcome-close-btn'),    
-    welcomeCheckbox: document.getElementById('welcome-dont-show-again'),
+    // --- TUTORIAL ELEMENTS ---
+    tutorialPromptDialog: document.getElementById('tutorial-prompt-dialog'),
+    tutorialTourPopover: document.getElementById('tutorial-tour-popover'),
+    tutorialSpotlightLayer: document.getElementById('tutorial-spotlight-layer'),
+    tutorialSpotlightRing: document.getElementById('tutorial-spotlight-ring'),
     // --- ADVANCED FEATURE CONTROLS ---
     timerModeSelect: document.getElementById('timer-mode-select'),
     questionTimeInput: document.getElementById('question-time-input'),
@@ -508,5 +509,14 @@ export const state = {
     aiGenerationEstimatedSec: 0,
     preModalScrollY: null,
     isQuizCompleted: false,
-    preQuizHash: '#home'
+    preQuizHash: '#home',
+    // --- TUTORIAL & NETWORK REACHABILITY STATE ---
+    isTutorialActive: false,
+    isServerReachable: typeof navigator !== 'undefined' ? navigator.onLine : true,
+    networkStatus: {
+        apiReachable: typeof navigator !== 'undefined' ? navigator.onLine : true,
+        puterReachable: typeof navigator !== 'undefined' ? navigator.onLine : true,
+        lastCheckedAt: 0,
+        reason: ''
+    }
 };

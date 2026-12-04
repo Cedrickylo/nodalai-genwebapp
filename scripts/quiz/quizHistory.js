@@ -32,6 +32,7 @@ import {
     isQuizSyncedToCloud
 } from '../helpers.js';
 import { isQuizAvailableOffline, isPuterSignedIn, getOfflineDownloads } from './quizOffline.js';
+import { isAppOnline, withTimeout, reportNetworkFailure } from '../networkStatus.js';
 
 const {
     historyList
@@ -54,8 +55,8 @@ export function exportQuizFromHistory(data, key) {
 }
 
 export async function generateShareableLink(quizKey) {
-    if (!navigator.onLine) {
-        showToast('Cannot generate a new share link while offline. Please connect to the internet.', 4000, 'warning');
+    if (!isAppOnline()) {
+        showToast('Cannot generate a new share link while offline or when servers are unreachable.', 4000, 'warning');
         return;
     }
     const quiz = state.quizHistory[quizKey];
@@ -84,10 +85,10 @@ export async function generateShareableLink(quizKey) {
         };
         
         // Save to Puter filesystem
-        await puter.fs.write(shareId, JSON.stringify(sharePayload));
+        await withTimeout(puter.fs.write(shareId, JSON.stringify(sharePayload)), 6000, 'puter');
         
         // Generate public access URL
-        const publicUrl = await puter.fs.getReadURL(shareId);
+        const publicUrl = await withTimeout(puter.fs.getReadURL(shareId), 5000, 'puter');
         const fullShareUrl = `${window.location.origin}${window.location.pathname}?share=${encodeURIComponent(publicUrl)}`;
         
         // Attempt link shortening with graceful fallback
@@ -177,9 +178,9 @@ export async function handleHistoryClick(e) {
     const quizData = state.quizHistory[key];
     if (!quizData) return;
 
-    // Guard: For cloud-synced accounts, block history operations for non-downloaded quizzes while offline
+    // Guard: For cloud-synced accounts, block history operations for non-downloaded quizzes while offline / unreachable
     const { isQuizAvailableOffline, isPuterSignedIn } = await import('./quizOffline.js');
-    if (!navigator.onLine && isPuterSignedIn() && !isQuizAvailableOffline(key).available) {
+    if (!isAppOnline() && isPuterSignedIn() && !isQuizAvailableOffline(key).available) {
         showToast('This quiz is not available offline. Please connect to the internet or download it for offline use.', 4000, 'error');
         return;
     }
@@ -323,11 +324,17 @@ export function showAllHistoryFullScreen(pushHash = true) {
     }
 
     const signedIn = isPuterSignedIn();
+    const online = isAppOnline();
     const cachedDownloads = signedIn ? getOfflineDownloads() : null;
 
     sorted.forEach(([key, data]) => {
+        const isAvailableOffline = signedIn && isQuizAvailableOffline(key, cachedDownloads).available;
+        const isLockedOffline = !online && signedIn && !isAvailableOffline;
+
         const item = document.createElement('div');
-        item.className = 'p-2 sm:p-3 bg-gray-700/50 rounded-lg flex justify-between items-center gap-2';
+        item.className = isLockedOffline
+            ? 'p-2 sm:p-3 bg-gray-800/50 border border-gray-700/70 rounded-lg flex justify-between items-center gap-2 opacity-75'
+            : 'p-2 sm:p-3 bg-gray-700/50 rounded-lg flex justify-between items-center gap-2';
         
         // Add this fallback to prevent crashes from older quizzes
         const config = data.config || {};
@@ -339,10 +346,14 @@ export function showAllHistoryFullScreen(pushHash = true) {
             </span>
         ` : '';
 
-        const isAvailableOffline = signedIn && isQuizAvailableOffline(key, cachedDownloads).available;
         const downloadIconHTML = isAvailableOffline ? `
             <span class="text-cyan-400 bg-cyan-500/10 p-1 rounded inline-flex items-center flex-shrink-0" title="Available offline (Downloaded)">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+            </span>
+        ` : '';
+        const offlineLockedBadgeHTML = isLockedOffline ? `
+            <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-gray-800 text-gray-300 border border-gray-600/70 inline-flex items-center gap-1 flex-shrink-0 whitespace-nowrap" title="Not downloaded for offline use">
+                Unavailable Offline
             </span>
         ` : '';
 
@@ -365,9 +376,12 @@ export function showAllHistoryFullScreen(pushHash = true) {
                 </p>
                 ${notSyncedIconHTML}
                 ${downloadIconHTML}
+                ${offlineLockedBadgeHTML}
                 ${shareIconHTML}
             </div>
         `;
+
+        const lockedBtnCls = isLockedOffline ? 'opacity-55 cursor-not-allowed' : '';
 
         item.innerHTML = `
             <div class="flex-grow min-w-0 mr-4 overflow-hidden">
@@ -380,21 +394,21 @@ export function showAllHistoryFullScreen(pushHash = true) {
             </div>
             <!-- Mobile 2-button layout: 3-dot Options (Submenu) and Load -->
             <div class="flex md:hidden flex-shrink-0 gap-1.5 items-center">
-                <button class="h-7 w-7 bg-gray-700/90 hover:bg-gray-700 text-gray-200 rounded-lg inline-flex items-center justify-center border border-gray-600/60 transition-colors" data-key="${key}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
+                <button class="h-7 w-7 bg-gray-700/90 hover:bg-gray-700 text-gray-200 rounded-lg inline-flex items-center justify-center border border-gray-600/60 transition-colors ${lockedBtnCls}" data-key="${key}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
                         <circle cx="12" cy="5" r="2"/>
                         <circle cx="12" cy="12" r="2"/>
                         <circle cx="12" cy="19" r="2"/>
                     </svg>
                 </button>
-                <button class="h-7 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-2.5 rounded-lg inline-flex items-center justify-center gap-1 transition-colors border border-blue-500/50" data-key="${key}" data-action="load" title="Load Quiz">
+                <button class="h-7 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-2.5 rounded-lg inline-flex items-center justify-center gap-1 transition-colors border border-blue-500/50 ${lockedBtnCls}" data-key="${key}" data-action="load" title="${isLockedOffline ? 'Unavailable offline (Not downloaded)' : 'Load Quiz'}">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
                     <span>Load</span>
                 </button>
             </div>
             <!-- Desktop buttons: Option, Edit, Load -->
             <div class="hidden md:flex flex-shrink-0 gap-1 sm:gap-2"> 
-                <button class="bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs font-bold py-1 px-2.5 sm:px-3 rounded inline-flex items-center justify-center gap-1.5 border border-gray-600/60 transition-colors cursor-pointer" data-key="${key}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
+                <button class="bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs font-bold py-1 px-2.5 sm:px-3 rounded inline-flex items-center justify-center gap-1.5 border border-gray-600/60 transition-colors cursor-pointer ${lockedBtnCls}" data-key="${key}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
                         <circle cx="12" cy="5" r="2"/>
                         <circle cx="12" cy="12" r="2"/>
@@ -402,11 +416,11 @@ export function showAllHistoryFullScreen(pushHash = true) {
                     </svg>
                     <span>Option</span>
                 </button>
-                <button class="bg-yellow-600 hover:bg-yellow-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer" data-key="${key}" data-action="customize" title="Edit">
+                <button class="bg-yellow-600 hover:bg-yellow-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer ${lockedBtnCls}" data-key="${key}" data-action="customize" title="Edit">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19.5 3 21l1.5-4L16.5 3.5z"/></svg>
                     <span>Edit</span>
                 </button>
-                <button class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer" data-key="${key}" data-action="load" title="Load">
+                <button class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer ${lockedBtnCls}" data-key="${key}" data-action="load" title="${isLockedOffline ? 'Unavailable offline (Not downloaded)' : 'Load'}">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
                     <span>Load</span>
                 </button>

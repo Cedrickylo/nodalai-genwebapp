@@ -13,6 +13,15 @@ import {
 import { isQuizAvailableOffline, isPuterSignedIn, getOfflineDownloads } from './quiz/quizOffline.js';
 import { attachBottomSheetGestures } from './bottomSheet.js';
 import { initializeAudio as initNativeAudio } from './quizAudio.js';
+import { isAppOnline, withTimeout, reportNetworkFailure } from './networkStatus.js';
+import { onViewChanged, initTutorialSystem } from './tutorial.js';
+
+export function resetFileNameDisplay() {
+    const fileNameEl = document.getElementById('file-name');
+    if (fileNameEl) {
+        fileNameEl.innerHTML = '<span class="sm:hidden">Select Documents</span><span class="hidden sm:inline">Select Documents to Generate Quiz</span>';
+    }
+}
 
 const {
     views,
@@ -396,7 +405,7 @@ export async function handleLogout() {
         if (elements.accountModalOverlay) elements.accountModalOverlay.classList.add('hidden');
         
         // Ensure local quizzes are safely saved to Puter cloud before signing out
-        if (typeof puter !== 'undefined' && window.puter && puter.auth && puter.auth.isSignedIn() && navigator.onLine) {
+        if (typeof puter !== 'undefined' && window.puter && puter.auth && puter.auth.isSignedIn() && isAppOnline()) {
             try {
                 await syncHistoryWithCloud(false);
             } catch (syncErr) {
@@ -470,7 +479,7 @@ export async function handleDeleteProfile() {
 
     try {
         // 3. Puter Cloud Cleanup (Filesystem and Key-Value records)
-        if (typeof puter !== 'undefined' && window.puter && puter.auth?.isSignedIn() && navigator.onLine) {
+        if (typeof puter !== 'undefined' && window.puter && puter.auth?.isSignedIn() && isAppOnline()) {
             // Delete all app files in Puter FS
             try {
                 if (puter.fs && typeof puter.fs.readdir === 'function') {
@@ -625,14 +634,14 @@ export async function clearHistory() {
 }
 
 export function setSyncing(status) {
-    // Determine if user is physically offline vs. unauthenticated
-    const isOffline = !navigator.onLine;
+    // Determine if user is physically offline / servers unreachable vs. unauthenticated
+    const isOffline = !isAppOnline();
     const isLoggedOut = !window.puter || !puter.auth || !puter.auth.isSignedIn();
     const isUnsynced = isOffline || isLoggedOut;
     const finalStatus = isUnsynced ? 'offline' : status;
 
     const offlineText = isOffline ? 'Offline' : (isLoggedOut ? 'Logged out' : "Can't sync");
-    const offlineTitle = isOffline ? 'Offline - Unable to sync' : (isLoggedOut ? 'Logged out - Sign in to sync' : 'Sync unavailable');
+    const offlineTitle = isOffline ? 'Offline - Unable to reach servers' : (isLoggedOut ? 'Logged out - Sign in to sync' : 'Sync unavailable');
 
     // 1. Target Global Sync Buttons (Using Class to hit Home, History, and Statistics views)
     const globalSyncBtns = document.querySelectorAll('.global-sync-btn');
@@ -746,10 +755,10 @@ export async function syncHistoryWithCloud(manual = false) {
         return;
     }
 
-    // Block cloud access immediately if offline
-    if (!navigator.onLine) {
+    // Block cloud access immediately if offline or servers unreachable
+    if (!isAppOnline()) {
         setSyncing('offline');
-        if (manual) showToast('Cannot sync history while offline.', 4000, 'warning');
+        if (manual) showToast('Cannot sync history while offline or when servers are unreachable.', 4000, 'warning');
         return;
     }
     
@@ -783,7 +792,7 @@ export async function syncHistoryWithCloud(manual = false) {
 
         // 2. Read from Puter KV
         try {
-            const cloudRaw = await puter.kv.get(CLOUD_SYNC_KEY);
+            const cloudRaw = await withTimeout(puter.kv.get(CLOUD_SYNC_KEY), 4500, 'puter');
             if (cloudRaw) {
                 let isPointer = false;
                 if (typeof cloudRaw === 'string' && cloudRaw.includes('_isFsPointer')) {
@@ -812,7 +821,7 @@ export async function syncHistoryWithCloud(manual = false) {
         // 3. Read from Puter FS primary & backup files
         if (puter.fs && typeof puter.fs.read === 'function') {
             try {
-                const fsItemPrimary = await puter.fs.read(PUTER_FS_SYNC_FILE);
+                const fsItemPrimary = await withTimeout(puter.fs.read(PUTER_FS_SYNC_FILE), 4500, 'puter');
                 const parsedPrimary = await parsePuterFSFile(fsItemPrimary);
                 if (parsedPrimary && parsedPrimary.items) {
                     for (const [k, v] of Object.entries(parsedPrimary.items)) {
@@ -832,7 +841,7 @@ export async function syncHistoryWithCloud(manual = false) {
             }
 
             try {
-                const fsItemBackup = await puter.fs.read(PUTER_FS_BACKUP_FILE);
+                const fsItemBackup = await withTimeout(puter.fs.read(PUTER_FS_BACKUP_FILE), 4500, 'puter');
                 const parsedBackup = await parsePuterFSFile(fsItemBackup);
                 if (parsedBackup && parsedBackup.items) {
                     for (const [k, v] of Object.entries(parsedBackup.items)) {
@@ -1021,8 +1030,9 @@ export async function syncHistoryWithCloud(manual = false) {
 
     } catch (e) {
         console.error('Core Cloud Sync Stack Breakdown:', e);
+        reportNetworkFailure('puter', 'sync_failed');
         setSyncing('offline');
-        showToast('Sync failed. Please check your network connection.', 4000, 'error');
+        showToast('Sync failed. Servers unreachable — switched to Offline Mode.', 4000, 'warning');
         refreshHistory();
     }
 }
@@ -1135,14 +1145,14 @@ export async function loadGenerationCooldownState() {
         return log;
     }
 
-    // CRITICAL FIX: Fall back immediately to local logs if offline to avoid network rejections
-    if (!navigator.onLine) {
+    // CRITICAL FIX: Fall back immediately to local logs if offline / unreachable to avoid network rejections
+    if (!isAppOnline()) {
         state.generationLog = log;
         return log;
     }
 
     try {
-        const cloudRaw = await puter.kv.get(GENERATION_LOG_CLOUD_KEY);
+        const cloudRaw = await withTimeout(puter.kv.get(GENERATION_LOG_CLOUD_KEY), 4000, 'puter');
         const cloudData = cloudRaw
             ? (typeof cloudRaw === 'string' ? JSON.parse(cloudRaw) : cloudRaw)
             : { timestamps: [], updatedAt: 0 };
@@ -1178,12 +1188,12 @@ export async function calculatePuterStorageUsage() {
     let totalBytes = 0;
     let fileCount = 0;
 
-    if (typeof puter === 'undefined' || !window.puter?.auth?.isSignedIn() || !navigator.onLine) {
+    if (typeof puter === 'undefined' || !window.puter?.auth?.isSignedIn() || !isAppOnline()) {
         return {
             totalBytes: 0,
             formatted: '0 KB',
             fileCount: 0,
-            isOffline: !navigator.onLine
+            isOffline: !isAppOnline()
         };
     }
 
@@ -1459,10 +1469,10 @@ export async function updateAuthUI() {
         if (signedIn) {
             let customName = null;
             
-            // CRITICAL FIX: Only query the cloud KV store if the browser is online
-            if (navigator.onLine) {
+            // CRITICAL FIX: Only query the cloud KV store if online & servers reachable
+            if (isAppOnline()) {
                 try {
-                    customName = await puter.kv.get('custom_display_name');
+                    customName = await withTimeout(puter.kv.get('custom_display_name'), 4000, 'puter');
                 } catch (kvError) {
                     console.warn("Failed to fetch custom name from cloud while online:", kvError);
                 }
@@ -1474,8 +1484,8 @@ export async function updateAuthUI() {
                 elements.authBtn.classList.add('bg-green-600');
             }
             
-            // CRITICAL FIX: Only trigger background sync tracks if actively online
-            if (navigator.onLine) {
+            // CRITICAL FIX: Only trigger background sync tracks if actively online & reachable
+            if (isAppOnline()) {
                 try {
                     await syncHistoryWithCloud();
                 } catch (err) {
@@ -1590,10 +1600,10 @@ export async function populateAccountData() {
         let email = 'Unavailable';
         let user = null;
 
-        // CRITICAL FIX: Only poll profile parameters from cloud if online
-        if (navigator.onLine) {
+        // CRITICAL FIX: Only poll profile parameters from cloud if online & reachable
+        if (isAppOnline()) {
             try {
-                user = await puter.auth.getUser();
+                user = await withTimeout(puter.auth.getUser(), 4000, 'puter');
                 username = user.username || 'Unknown';
                 uuid = user.uuid || user.id || user.accountId || 'Unknown';
             } catch (uErr) {
@@ -1612,7 +1622,7 @@ export async function populateAccountData() {
 
         const emailEl = document.getElementById('modal-email');
         if (emailEl) {
-            if (navigator.onLine && user) {
+            if (isAppOnline() && user) {
                 const resolvedEmail = await resolvePuterUserEmail(user);
                 if (resolvedEmail) {
                     emailEl.textContent = resolvedEmail;
@@ -1643,10 +1653,10 @@ export async function populateAccountData() {
         let creditLabel = 'Balance unavailable';
         let progressWidth = 0;
 
-        // CRITICAL FIX: Only poll monthly usages if online
-        if (navigator.onLine) {
+        // CRITICAL FIX: Only poll monthly usages if online & reachable
+        if (isAppOnline()) {
             try {
-                const usage = await puter.auth.getMonthlyUsage();
+                const usage = await withTimeout(puter.auth.getMonthlyUsage(), 4000, 'puter');
                 const remaining = usage?.allowanceInfo?.remaining;
                 const allowance = usage?.allowanceInfo?.monthUsageAllowance;
                 if (typeof remaining === 'number') {
@@ -1670,7 +1680,7 @@ export async function populateAccountData() {
 
         const showCredits = isUsingPuterAI();
         if (document.getElementById('modal-credit-panel')) {
-            document.getElementById('modal-credit-panel').classList.toggle('hidden', !showCredits || !navigator.onLine);
+            document.getElementById('modal-credit-panel').classList.toggle('hidden', !showCredits || !isAppOnline());
         }
         if (document.getElementById('modal-storage-panel')) {
             document.getElementById('modal-storage-panel').classList.remove('hidden');
@@ -1678,7 +1688,7 @@ export async function populateAccountData() {
 
         const storageLabel = document.getElementById('modal-storage-label');
         const storageDetail = document.getElementById('modal-storage-detail');
-        if (storageLabel && !navigator.onLine) {
+        if (storageLabel && !isAppOnline()) {
             storageLabel.textContent = 'Offline';
             storageLabel.className = 'text-sm font-bold text-gray-400';
             if (storageDetail) storageDetail.textContent = 'Connect to the internet to view cloud storage.';
@@ -1701,9 +1711,9 @@ export async function populateAccountData() {
         }
 
         let customName = '';
-        if (navigator.onLine) {
+        if (isAppOnline()) {
             try {
-                customName = await puter.kv.get('custom_display_name');
+                customName = await withTimeout(puter.kv.get('custom_display_name'), 4000, 'puter');
                 if (customName) localStorage.setItem('nodal_cached_username', customName);
             } catch (kvErr) {
                 console.warn("Failed to fetch display name:", kvErr);
@@ -1713,7 +1723,22 @@ export async function populateAccountData() {
             customName = localStorage.getItem('nodal_cached_username') || '';
         }
         if (document.getElementById('display-name-input')) document.getElementById('display-name-input').value = customName || '';
-        if (elements.authBtnText) elements.authBtnText.textContent = customName || (navigator.onLine ? 'Account' : 'Account (Offline)');
+        if (elements.authBtnText) elements.authBtnText.textContent = customName || (isAppOnline() ? 'Account' : 'Account (Offline)');
+
+        // Sync saved age/guardian consent state so panel hides automatically if already verified
+        try {
+            let consentRecord = null;
+            const localRaw = localStorage.getItem('nodal_age_consent_v1');
+            if (localRaw) consentRecord = JSON.parse(localRaw);
+            if (!consentRecord && isAppOnline() && puter.kv) {
+                const cloudConsentRaw = await withTimeout(puter.kv.get('nodal_age_consent_v1'), 3500, 'puter').catch(() => null);
+                if (cloudConsentRaw) {
+                    consentRecord = typeof cloudConsentRaw === 'string' ? JSON.parse(cloudConsentRaw) : cloudConsentRaw;
+                    if (consentRecord) localStorage.setItem('nodal_age_consent_v1', JSON.stringify(consentRecord));
+                }
+            }
+            syncAgeConsentPanelVisibility(consentRecord);
+        } catch (e) {}
 
         await refreshCooldownPanel();
     } catch (globalPanelErr) {
@@ -2295,14 +2320,17 @@ export function getActiveViewId() {
 
 export function isCustomizingQuizGeneration() {
     if (getActiveViewId() !== 'start') return false;
-    const customizeSection = elements.customizeSection || document.getElementById('customize-section');
-    const customizeContent = elements.customizeContent || document.getElementById('customize-content');
-    const isSectionVisible = (customizeSection && !customizeSection.classList.contains('hidden')) ||
-                             (customizeContent && !customizeContent.classList.contains('hidden'));
     const hasFiles = (state.currentFiles && state.currentFiles.length > 0) ||
                      (typeof state.fileContent === 'string' && state.fileContent.trim().length > 0);
     const isSubState = state.activeSubState === '#customize' || state.activeSubState === '#edit';
     const isHist = !!state.isCustomizingHistory || !!state.customizingQuizData;
+    if (state.isTutorialCustomizePreview && !hasFiles && !isSubState && !isHist) {
+        return false;
+    }
+    const customizeSection = elements.customizeSection || document.getElementById('customize-section');
+    const customizeContent = elements.customizeContent || document.getElementById('customize-content');
+    const isSectionVisible = (customizeSection && !customizeSection.classList.contains('hidden')) ||
+                             (customizeContent && !customizeContent.classList.contains('hidden'));
     return isSectionVisible || hasFiles || isSubState || isHist;
 }
 
@@ -2385,6 +2413,8 @@ export function showView(id, pushHash = true) {
             window.history.pushState({ view: id }, '', targetHash);
         }
     }
+
+    onViewChanged(id);
 }
 
 let isPopStateHandling = false;
@@ -3324,7 +3354,8 @@ if (typeof window !== 'undefined') {
 }
 
 export function refreshHistory() {
-    const isCustomizing = state.isCustomizingHistory || (state.currentFiles && state.currentFiles.length > 0) || !document.getElementById('customize-content')?.classList.contains('hidden');
+    const isRealCustomizeOpen = !state.isTutorialCustomizePreview && !document.getElementById('customize-content')?.classList.contains('hidden');
+    const isCustomizing = state.isCustomizingHistory || (state.currentFiles && state.currentFiles.length > 0) || isRealCustomizeOpen;
     if (isCustomizing) {
         setHistoryVisibility(false);
     } else {
@@ -3388,6 +3419,7 @@ export function refreshHistory() {
     }
 
     const signedIn = isPuterSignedIn();
+    const online = isAppOnline();
     const cachedDownloads = signedIn ? getOfflineDownloads() : null;
 
     // Helper function to generate uniform inner HTML for both list items
@@ -3402,9 +3434,15 @@ export function refreshHistory() {
         ` : '';
 
         const isAvailableOffline = signedIn && isQuizAvailableOffline(key, cachedDownloads).available;
+        const isLockedOffline = !online && signedIn && !isAvailableOffline;
         const downloadIconHTML = isAvailableOffline ? `
             <span class="text-cyan-400 bg-cyan-500/10 p-1 rounded inline-flex items-center flex-shrink-0" title="Available offline (Downloaded)">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+            </span>
+        ` : '';
+        const offlineLockedBadgeHTML = isLockedOffline ? `
+            <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-gray-800 text-gray-300 border border-gray-600/70 inline-flex items-center gap-1 flex-shrink-0 whitespace-nowrap" title="Not downloaded for offline use">
+                Unavailable Offline
             </span>
         ` : '';
 
@@ -3420,6 +3458,8 @@ export function refreshHistory() {
             </span>
         ` : '';
 
+        const lockedBtnCls = isLockedOffline ? 'opacity-55 cursor-not-allowed' : '';
+
         return `
             <div class="flex-grow min-w-0 mr-4 overflow-hidden">
                 <div class="flex items-center gap-2 min-w-0 mb-1 w-full">
@@ -3428,6 +3468,7 @@ export function refreshHistory() {
                     </p>
                     ${notSyncedIconHTML}
                     ${downloadIconHTML}
+                    ${offlineLockedBadgeHTML}
                     ${shareIconHTML}
                 </div>
                 <div class="quiz-metadata-scroll-wrapper relative overflow-hidden text-xs text-gray-400">
@@ -3438,21 +3479,21 @@ export function refreshHistory() {
             </div>
             <!-- Mobile 2-button layout: 3-dot Options (Submenu) and Load -->
             <div class="flex md:hidden flex-shrink-0 gap-1.5 items-center">
-                <button class="h-7 w-7 bg-gray-700/90 hover:bg-gray-700 text-gray-200 rounded-lg inline-flex items-center justify-center border border-gray-600/60 transition-colors" data-key="${key}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
+                <button class="h-7 w-7 bg-gray-700/90 hover:bg-gray-700 text-gray-200 rounded-lg inline-flex items-center justify-center border border-gray-600/60 transition-colors ${lockedBtnCls}" data-key="${key}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
                         <circle cx="12" cy="5" r="2"/>
                         <circle cx="12" cy="12" r="2"/>
                         <circle cx="12" cy="19" r="2"/>
                     </svg>
                 </button>
-                <button class="h-7 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-2.5 rounded-lg inline-flex items-center justify-center gap-1 transition-colors border border-blue-500/50" data-key="${key}" data-action="load" title="Load Quiz">
+                <button class="h-7 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-2.5 rounded-lg inline-flex items-center justify-center gap-1 transition-colors border border-blue-500/50 ${lockedBtnCls}" data-key="${key}" data-action="load" title="${isLockedOffline ? 'Unavailable offline (Not downloaded)' : 'Load Quiz'}">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
                     <span>Load</span>
                 </button>
             </div>
             <!-- Desktop buttons: Option, Edit, Load -->
             <div class="hidden md:flex flex-shrink-0 gap-1 sm:gap-2"> 
-                <button class="bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs font-bold py-1 px-2.5 sm:px-3 rounded inline-flex items-center justify-center gap-1.5 border border-gray-600/60 transition-colors cursor-pointer" data-key="${key}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
+                <button class="bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs font-bold py-1 px-2.5 sm:px-3 rounded inline-flex items-center justify-center gap-1.5 border border-gray-600/60 transition-colors cursor-pointer ${lockedBtnCls}" data-key="${key}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
                         <circle cx="12" cy="5" r="2"/>
                         <circle cx="12" cy="12" r="2"/>
@@ -3460,11 +3501,11 @@ export function refreshHistory() {
                     </svg>
                     <span>Option</span>
                 </button>
-                <button class="bg-yellow-600 hover:bg-yellow-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer" data-key="${key}" data-action="customize" title="Edit">
+                <button class="bg-yellow-600 hover:bg-yellow-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer ${lockedBtnCls}" data-key="${key}" data-action="customize" title="Edit">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19.5 3 21l1.5-4L16.5 3.5z"/></svg>
                     <span>Edit</span>
                 </button>
-                <button class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer" data-key="${key}" data-action="load" title="Load">
+                <button class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer ${lockedBtnCls}" data-key="${key}" data-action="load" title="${isLockedOffline ? 'Unavailable offline (Not downloaded)' : 'Load'}">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
                     <span>Load</span>
                 </button>
@@ -3475,8 +3516,12 @@ export function refreshHistory() {
     // 3. RENDER COMPACT LIST (Homepage - desktop Delete button hidden)
     if (elements.historyList) {
         compactDisplayItems.forEach(([key, data]) => {
+            const isAvailableOffline = signedIn && isQuizAvailableOffline(key, cachedDownloads).available;
+            const isLockedOffline = !online && signedIn && !isAvailableOffline;
             const item = document.createElement('div');
-            item.className = 'p-2 sm:p-3 bg-gray-700/50 rounded-lg flex justify-between items-center gap-2';
+            item.className = isLockedOffline
+                ? 'p-2 sm:p-3 bg-gray-800/50 border border-gray-700/70 rounded-lg flex justify-between items-center gap-2 opacity-75'
+                : 'p-2 sm:p-3 bg-gray-700/50 rounded-lg flex justify-between items-center gap-2';
             item.innerHTML = generateQuizItemHTML(key, data, false);
             elements.historyList.appendChild(item);
         });
@@ -3486,8 +3531,12 @@ export function refreshHistory() {
     // 4. RENDER FULL SCREEN LIST (If container exists in DOM layout - desktop Delete button visible)
     if (fullContainer) {
         sorted.forEach(([key, data]) => {
+            const isAvailableOffline = signedIn && isQuizAvailableOffline(key, cachedDownloads).available;
+            const isLockedOffline = !online && signedIn && !isAvailableOffline;
             const item = document.createElement('div');
-            item.className = 'p-2 sm:p-3 bg-gray-700/50 rounded-lg flex justify-between items-center gap-2';
+            item.className = isLockedOffline
+                ? 'p-2 sm:p-3 bg-gray-800/50 border border-gray-700/70 rounded-lg flex justify-between items-center gap-2 opacity-75'
+                : 'p-2 sm:p-3 bg-gray-700/50 rounded-lg flex justify-between items-center gap-2';
             item.innerHTML = generateQuizItemHTML(key, data, true);
             fullContainer.appendChild(item);
         });
@@ -4444,7 +4493,7 @@ export async function loginToPuter() {
 
 export async function cleanupExpiredSharedQuizzes() {
     // Proactively clean up any lingering legacy cloud files or duplicates in the background
-    if (typeof puter !== 'undefined' && window.puter?.auth?.isSignedIn() && navigator.onLine) {
+    if (typeof puter !== 'undefined' && window.puter?.auth?.isSignedIn() && isAppOnline()) {
         cleanupLingeringLegacyCloudFiles().catch(() => {});
     }
 
@@ -4462,7 +4511,7 @@ export async function cleanupExpiredSharedQuizzes() {
             quiz.share = { isShared: false };
             quiz.timestamp = now;
 
-            if (shareIdToDelete && typeof puter !== 'undefined' && window.puter?.fs && puter.auth?.isSignedIn() && navigator.onLine) {
+            if (shareIdToDelete && typeof puter !== 'undefined' && window.puter?.fs && puter.auth?.isSignedIn() && isAppOnline()) {
                 deletePromises.push(
                     puter.fs.delete(shareIdToDelete).catch((delErr) => {
                         console.warn(`[Cleanup] Failed to delete expired share file ${shareIdToDelete}:`, delErr);
@@ -4485,7 +4534,7 @@ export async function cleanupExpiredSharedQuizzes() {
         if (deletePromises.length > 0) {
             Promise.all(deletePromises).catch(() => {});
         }
-        if (typeof puter !== 'undefined' && window.puter?.auth?.isSignedIn() && navigator.onLine) {
+        if (typeof puter !== 'undefined' && window.puter?.auth?.isSignedIn() && isAppOnline()) {
             syncHistoryWithCloud().catch(() => {});
         }
     }
@@ -4957,28 +5006,10 @@ export function exportQuizAsJSON(quizKey) {
 }
 
 // ==========================================
-// STARTUP WELCOME MODAL CONTROLLER
+// STARTUP WELCOME / FIRST-TIME TUTORIAL CONTROLLER
 // ==========================================
 export function initWelcomeModal() {
-    const isDismissed = localStorage.getItem(constants.WELCOME_DISMISSED_KEY);
-    
-    // Safety check: if user already dismissed it permanently, do nothing
-    if (isDismissed === 'true') return;
-
-    const { welcomeModal, welcomeCloseBtn, welcomeCheckbox } = elements;
-
-    if (welcomeModal && welcomeCloseBtn) {
-        // Render modal overlay panel layout active
-        welcomeModal.classList.remove('hidden');
-
-        welcomeCloseBtn.onclick = () => {
-            // If the "don't show again" checkbox is ticked, save preference permanently
-            if (welcomeCheckbox && welcomeCheckbox.checked) {
-                localStorage.setItem(constants.WELCOME_DISMISSED_KEY, 'true');
-            }
-            closeModalWithAnimation(welcomeModal);
-        };
-    }
+    initTutorialSystem();
 }
 
 // ==========================================
@@ -4988,7 +5019,7 @@ export async function openHistoryActionsModal(quizKey, pushHash = true) {
     if (!elements.historyActionsModal) return;
 
     const { isQuizAvailableOffline, isPuterSignedIn, updateHistorySubmenuOfflineButton } = await import('./quiz/quizOffline.js');
-    if (!navigator.onLine && isPuterSignedIn() && !isQuizAvailableOffline(quizKey).available) {
+    if (!isAppOnline() && isPuterSignedIn() && !isQuizAvailableOffline(quizKey).available) {
         showToast('This quiz is not available offline. Please connect to the internet or download it for offline use.', 4000, 'error');
         return;
     }
@@ -5335,6 +5366,20 @@ if (typeof window !== 'undefined' && window.matchMedia) {
 // ==================================================================
 // COMPLIANCE, COOKIES, AGE CONSENT & PRIVACY GOVERNANCE CONTROLLER
 // ==================================================================
+export function hasValidAgeConsent(record) {
+    if (!record || !record.bracket) return false;
+    if (record.bracket === 'adult') return true;
+    if (record.bracket === 'minor') return Boolean(record.minorConsent);
+    if (record.bracket === 'under13') return Boolean(record.parentConsent);
+    return false;
+}
+
+export function syncAgeConsentPanelVisibility(record) {
+    const panel = document.getElementById('age-consent-panel');
+    if (!panel) return;
+    panel.classList.toggle('hidden', hasValidAgeConsent(record));
+}
+
 export function initComplianceAndGovernance() {
     // 1. Cookie Consent Banner & Preferences
     const cookieBanner = document.getElementById('cookie-consent-banner');
@@ -5506,6 +5551,7 @@ export function initComplianceAndGovernance() {
     const AGE_CONSENT_KEY = 'nodal_age_consent_v1';
 
     const updateAgeConsentUI = (record) => {
+        syncAgeConsentPanelVisibility(record);
         if (!ageConsentBadge) return;
         if (!record || !record.bracket) {
             ageConsentBadge.textContent = 'Status: Unverified';
@@ -5539,6 +5585,8 @@ export function initComplianceAndGovernance() {
         if (parentConsentCheckbox && existingAgeConsent.parentConsent) parentConsentCheckbox.checked = true;
         if (minorConsentCheckbox && existingAgeConsent.minorConsent) minorConsentCheckbox.checked = true;
         updateAgeConsentUI(existingAgeConsent);
+    } else {
+        syncAgeConsentPanelVisibility(null);
     }
 
     if (ageBracketSelect) {

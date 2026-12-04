@@ -5,6 +5,7 @@
 
 import { elements, state, constants } from './state.js';
 import { setEncryptedStorageItem } from './quiz/quizCrypto.js';
+import { isAppOnline } from './networkStatus.js';
 import { 
     showToast,
     showView,
@@ -518,8 +519,8 @@ export function attachQuizEventListeners() {
             return;
         }
 
-        if (!navigator.onLine) {
-            showToast('Cannot generate a new share link while offline. Please connect to the internet.', 4000, 'warning');
+        if (!isAppOnline()) {
+            showToast('Cannot generate a new share link while offline or when servers are unreachable.', 4000, 'warning');
             return;
         }
 
