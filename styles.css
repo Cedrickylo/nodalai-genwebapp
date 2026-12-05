@@ -1508,27 +1508,11 @@ html.reduce-motion #mobile-bottom-nav button:active {
     transform: none !important;
 }
 
-/* Reduce Motion Whole-Header Cross-Fade: disables per-frame layout resizing and fades the entire sticky header cleanly */
-html.reduce-motion .page-sticky-header {
-    transition: opacity 0.14s ease !important;
-    will-change: opacity;
-}
-
-html.reduce-motion .page-sticky-header.header-crossfade-out {
-    opacity: 0 !important;
-}
-
-html.reduce-motion .page-sticky-header .sticky-title-stack,
-html.reduce-motion .page-sticky-header .sticky-title-expanded,
-html.reduce-motion .page-sticky-header .sticky-title-compact,
-html.reduce-motion .page-sticky-header button[id*="back-btn"],
-html.reduce-motion .page-sticky-header button[id*="back-btn"] span,
-html.reduce-motion .page-sticky-header .global-sync-btn,
-html.reduce-motion .page-sticky-header .global-sync-btn .sync-text-label,
-html.reduce-motion .page-sticky-header .global-sync-btn .sync-text-offline,
-html.reduce-motion .page-sticky-header #downloads-storage-badge,
-html.reduce-motion .page-sticky-header #whats-new-badge {
+/* Reduce Motion Sticky Header: disables all smooth size/layout transitions so the header switches instantly between expanded and compact states without ever hiding */
+html.reduce-motion .page-sticky-header,
+html.reduce-motion .page-sticky-header * {
     transition: none !important;
+    will-change: auto;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1541,26 +1525,10 @@ html.reduce-motion .page-sticky-header #whats-new-badge {
         scroll-behavior: auto !important;
     }
 
-    .page-sticky-header {
-        transition: opacity 0.14s ease !important;
-        will-change: opacity;
-    }
-
-    .page-sticky-header.header-crossfade-out {
-        opacity: 0 !important;
-    }
-
-    .page-sticky-header .sticky-title-stack,
-    .page-sticky-header .sticky-title-expanded,
-    .page-sticky-header .sticky-title-compact,
-    .page-sticky-header button[id*="back-btn"],
-    .page-sticky-header button[id*="back-btn"] span,
-    .page-sticky-header .global-sync-btn,
-    .page-sticky-header .global-sync-btn .sync-text-label,
-    .page-sticky-header .global-sync-btn .sync-text-offline,
-    .page-sticky-header #downloads-storage-badge,
-    .page-sticky-header #whats-new-badge {
+    .page-sticky-header,
+    .page-sticky-header * {
         transition: none !important;
+        will-change: auto;
     }
 }
 

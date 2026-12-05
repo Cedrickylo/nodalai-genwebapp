@@ -2256,20 +2256,17 @@ export function setupScrollReactiveHeader(viewId) {
         return scrollTop > 5 && (scrollTop + clientHeight >= scrollHeight - 20);
     };
 
-    header.classList.remove('header-crossfade-out');
-
     // Set initial state based on current scroll position
     if (isAtTop()) {
         header.classList.remove('is-stuck');
     }
 
     let targetStuck = header.classList.contains('is-stuck');
-    let crossfadeTimer = null;
     let remeasureTimer = null;
 
     const setStuck = (stuck) => {
         const nextStuck = Boolean(stuck);
-        if (nextStuck === targetStuck && !crossfadeTimer) return;
+        if (nextStuck === targetStuck) return;
         targetStuck = nextStuck;
 
         if (remeasureTimer) {
@@ -2277,33 +2274,13 @@ export function setupScrollReactiveHeader(viewId) {
             remeasureTimer = null;
         }
 
+        header.classList.toggle('is-stuck', nextStuck);
+
         if (isReduceMotionActive()) {
-            if (crossfadeTimer) {
-                clearTimeout(crossfadeTimer);
-                crossfadeTimer = null;
-            }
-            header.classList.add('header-crossfade-out');
-            crossfadeTimer = setTimeout(() => {
-                header.classList.toggle('is-stuck', targetStuck);
-                measureStickyTitleStack(header);
-                requestAnimationFrame(() => {
-                    header.classList.remove('header-crossfade-out');
-                });
-                crossfadeTimer = null;
-            }, 140);
+            measureStickyTitleStack(header);
             return;
         }
 
-        if (crossfadeTimer) {
-            clearTimeout(crossfadeTimer);
-            crossfadeTimer = null;
-        }
-        if (remeasureTimer) {
-            clearTimeout(remeasureTimer);
-            remeasureTimer = null;
-        }
-        header.classList.remove('header-crossfade-out');
-        header.classList.toggle('is-stuck', nextStuck);
         requestAnimationFrame(() => measureStickyTitleStack(header));
         remeasureTimer = setTimeout(() => {
             measureStickyTitleStack(header);
@@ -2355,15 +2332,10 @@ export function setupScrollReactiveHeader(viewId) {
         window.removeEventListener('scroll', onScroll);
         window.removeEventListener('resize', onResize);
         if (rafId) cancelAnimationFrame(rafId);
-        if (crossfadeTimer) {
-            clearTimeout(crossfadeTimer);
-            crossfadeTimer = null;
-        }
         if (remeasureTimer) {
             clearTimeout(remeasureTimer);
             remeasureTimer = null;
         }
-        header.classList.remove('header-crossfade-out');
     };
 
     scrollReactiveHeaderObservers.set(viewId, cleanup);
