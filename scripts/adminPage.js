@@ -15,6 +15,7 @@ let loadedLogs = [];
 let busyUserUids = new Set();
 let busyRoomCodes = new Set();
 let livePollInterval = null;
+let activeLiveFilter = 'all'; // 'all' | 'running' | 'finished'
 let toastTimer = null;
 
 function escapeHtml(str) {
@@ -453,13 +454,24 @@ function renderLiveSessionsList() {
     const listEl = document.getElementById('admin-live-list');
     const emptyEl = document.getElementById('admin-live-empty');
     const badgeEl = document.getElementById('admin-live-count-badge');
-    const activeCount = loadedLiveSessions.filter((s) => s.status !== 'finished').length;
-    if (badgeEl) badgeEl.textContent = String(activeCount);
+    if (badgeEl) badgeEl.textContent = String(loadedLiveSessions.length);
     if (!listEl) return;
 
-    if (!loadedLiveSessions.length) {
+    const filteredSessions = loadedLiveSessions.filter((room) => {
+        const isFin = room.status === 'finished';
+        if (activeLiveFilter === 'running') return !isFin;
+        if (activeLiveFilter === 'finished') return isFin;
+        return true;
+    });
+
+    if (!filteredSessions.length) {
         listEl.innerHTML = '';
-        if (emptyEl) emptyEl.classList.remove('hidden');
+        if (emptyEl) {
+            emptyEl.textContent = activeLiveFilter === 'running'
+                ? 'No running live quiz sessions right now.'
+                : (activeLiveFilter === 'finished' ? 'No finished live quiz sessions yet.' : 'No live quiz sessions recorded yet.');
+            emptyEl.classList.remove('hidden');
+        }
         return;
     }
 
@@ -474,7 +486,7 @@ function renderLiveSessionsList() {
         finished: 'bg-gray-700/70 text-gray-300 border-gray-600/60'
     };
 
-    listEl.innerHTML = loadedLiveSessions.map((room) => {
+    listEl.innerHTML = filteredSessions.map((room) => {
         const codeSafe = escapeHtml(room.roomCode);
         const titleSafe = escapeHtml(room.quizTitle || 'Untitled Live Quiz');
         const hostSafe = escapeHtml(room.hostName || room.hostUid || 'Host');
@@ -488,6 +500,7 @@ function renderLiveSessionsList() {
             room.pacingMode === 'self_paced' ? 'Self-Paced' : 'Wait-All',
             room.questionOrderMode === 'per_player' ? 'Per-Player Random' : null,
             room.hostParticipating ? 'Host Playing' : null,
+            room.archivedOnly ? 'Archived Report' : null,
             room.paused ? (room.pausedBy === 'admin' ? 'Paused by Admin' : 'Paused by Host') : null
         ].filter(Boolean);
 
@@ -503,7 +516,7 @@ function renderLiveSessionsList() {
                             ${p.isHost ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/25 text-purple-200 border border-purple-500/40 shrink-0">Host</span>' : ''}
                             <span class="font-mono text-purple-300 shrink-0">${Number(p.score) || 0} pts</span>
                         </div>
-                        ${p.isHost ? '' : `<button type="button" ${isBusy ? 'disabled' : ''} class="admin-kick-player-btn px-2 py-0.5 rounded bg-red-500/15 hover:bg-red-500/30 text-red-300 border border-red-500/30 text-[11px] font-semibold cursor-pointer shrink-0" data-room="${codeSafe}" data-player-uid="${pUid}" data-player-name="${pName}">Kick</button>`}
+                        ${(p.isHost || isFinished) ? '' : `<button type="button" ${isBusy ? 'disabled' : ''} class="admin-kick-player-btn px-2 py-0.5 rounded bg-red-500/15 hover:bg-red-500/30 text-red-300 border border-red-500/30 text-[11px] font-semibold cursor-pointer shrink-0" data-room="${codeSafe}" data-player-uid="${pUid}" data-player-name="${pName}">Kick</button>`}
                     </div>
                 `;
             }).join('')
@@ -528,6 +541,7 @@ function renderLiveSessionsList() {
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">${playersHtml}</div>
 
+                ${(!isFinished || !room.archivedOnly) ? `
                 <div class="flex flex-wrap gap-2 pt-2 border-t border-gray-700/50">
                     ${!isFinished ? `
                         <button type="button" ${isBusy ? 'disabled' : ''} class="admin-live-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-purple-600/25 hover:bg-purple-600/40 text-purple-200 border border-purple-500/40 transition cursor-pointer" data-action="advance_phase" data-room="${codeSafe}">Advance Phase</button>
@@ -536,8 +550,9 @@ function renderLiveSessionsList() {
                         <button type="button" ${isBusy ? 'disabled' : ''} class="admin-live-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600/20 hover:bg-blue-600/35 text-blue-200 border border-blue-500/40 transition cursor-pointer" data-action="broadcast_notice" data-room="${codeSafe}">Send Notice</button>
                         <button type="button" ${isBusy ? 'disabled' : ''} class="admin-live-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-600/20 hover:bg-red-600/35 text-red-200 border border-red-500/40 transition cursor-pointer" data-action="end_session" data-room="${codeSafe}">End Session</button>
                     ` : ''}
-                    <button type="button" ${isBusy ? 'disabled' : ''} class="admin-live-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600/20 hover:bg-rose-600/35 text-rose-200 border border-rose-500/40 transition cursor-pointer ml-auto" data-action="delete_room" data-room="${codeSafe}">Delete Room</button>
+                    ${!room.archivedOnly ? `<button type="button" ${isBusy ? 'disabled' : ''} class="admin-live-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600/20 hover:bg-rose-600/35 text-rose-200 border border-rose-500/40 transition cursor-pointer ml-auto" data-action="delete_room" data-room="${codeSafe}">Delete Room</button>` : ''}
                 </div>
+                ` : ''}
             </div>
         `;
     }).join('');
@@ -789,6 +804,19 @@ async function bootstrapAdminPage() {
     if (tabUsers) tabUsers.onclick = () => setAdminTab('users');
     if (tabLive) tabLive.onclick = () => setAdminTab('live');
     if (tabAudit) tabAudit.onclick = () => setAdminTab('audit');
+
+    document.querySelectorAll('.admin-live-filter-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            activeLiveFilter = btn.dataset.liveFilter || 'all';
+            document.querySelectorAll('.admin-live-filter-btn').forEach((b) => {
+                const active = (b.dataset.liveFilter || 'all') === activeLiveFilter;
+                b.classList.toggle('bg-purple-600', active);
+                b.classList.toggle('text-white', active);
+                b.classList.toggle('text-gray-300', !active);
+            });
+            renderLiveSessionsList();
+        });
+    });
 
     if (liveRefreshBtn) {
         liveRefreshBtn.onclick = () => {

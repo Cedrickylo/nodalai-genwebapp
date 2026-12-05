@@ -16,6 +16,7 @@ export const constants = {
     OFFLINE_DOWNLOADS_DB_KEY: 'nodal_offline_downloads_v1',
     LIVE_HOSTED_HISTORY_KEY: 'nodal_live_hosted_history_v1',
     LIVE_JOINED_HISTORY_KEY: 'nodal_live_joined_history_v1',
+    LIVE_ACTIVE_ROOMS_KEY: 'nodal_live_active_rooms_v1',
     OFFLINE_EXPIRATION_MS: 7 * 24 * 60 * 60 * 1000,
     STORAGE_ENCRYPTION_KEY: 'NodalAI_Secure_Quiz_Storage_2026_@cedrickylo',
     STORAGE_ENC_PREFIX: 'NODAL_ENC_v1:'

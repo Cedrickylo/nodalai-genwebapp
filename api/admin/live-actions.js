@@ -129,6 +129,14 @@ export async function handleAdminLiveActions(req, res, deps = {}) {
                 return;
             }
             const room = await getRtdbJsonFn(`liveSessions/${roomCode}`).catch(() => null);
+            if (!room || typeof room !== 'object') {
+                res.status(404).json({ error: `Room ${roomCode} not found.` });
+                return;
+            }
+            if (String(room.status || '') === 'finished') {
+                res.status(400).json({ error: 'Cannot kick players after a live quiz has finished.' });
+                return;
+            }
             if (room?.hostUid && targetPlayerUid === room.hostUid) {
                 res.status(400).json({ error: 'Cannot kick the room host; use End Session or Delete Room instead.' });
                 return;

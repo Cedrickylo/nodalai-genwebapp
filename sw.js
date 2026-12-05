@@ -1,5 +1,5 @@
-// Incremented to v93 for hiding/locking room code field when joining via live link
-const CACHE_NAME = 'nodal-ai-cache-v93';
+// Incremented to v95: Network-First (with 2s fast offline fallback) for local JS/CSS so ES module imports never mismatch cached versions
+const CACHE_NAME = 'nodal-ai-cache-v95';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode
@@ -218,7 +218,32 @@ async function handleLocalRequest(request, event) {
         });
     }
 
-    // 2. Static sub-resources (JS, CSS, images, icons): Cache-First / Stale-While-Revalidate
+    // 2. Application scripts & styles: Network-First with fast 2000ms timeout -> Cache fallback
+    // Prevents ES module named-export SyntaxErrors caused by mixed cached/fresh JS files
+    const reqUrl = new URL(request.url);
+    if (reqUrl.pathname.startsWith('/scripts/') || reqUrl.pathname === '/styles.css') {
+        try {
+            const networkResponse = await fetchWithTimeout(new Request(request.url, { cache: 'no-cache' }), 2000);
+            if (networkResponse && networkResponse.status === 200) {
+                const responseToCache = networkResponse.clone();
+                const cache = await caches.open(CACHE_NAME);
+                cache.put(request, responseToCache).catch(() => {});
+                return networkResponse;
+            }
+        } catch (netErr) {
+            // Offline or slow network: fall back to cached copy
+        }
+        const cachedCode = await caches.match(request);
+        if (cachedCode) {
+            return cachedCode;
+        }
+        return new Response('Offline resource unavailable.', {
+            status: 503,
+            statusText: 'Service Unavailable'
+        });
+    }
+
+    // 3. Other static sub-resources (images, icons, manifest): Cache-First / Stale-While-Revalidate
     const cachedResponse = await caches.match(request);
     if (cachedResponse) {
         if (event && event.waitUntil) {

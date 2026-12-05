@@ -67,9 +67,12 @@ let isIntentionalSelfClose = false;
 let handledAdminEndForRoom = null;
 let lastPreVerifiedRoom = null;
 let lockedJoinRoomCode = null;
+let allowIntentionalReload = false;
+let handledDeepLinkJoin = false;
 let localSelfPacedSelections = {};
 let cachedHubJoinedRecords = [];
 let cachedHubHostedRecords = [];
+const ACTIVE_LIVE_SESSION_STORAGE_KEY = 'nodal_active_live_session_v1';
 
 async function rtdbMod() {
     if (!cachedRtdbModule) {
@@ -569,20 +572,31 @@ export function evaluateLiveRoomAvailability(room, uid = null, roomCode = '') {
             message: `Room ${cleanCode || ''} doesn't exist or has already been closed by the host.`.trim()
         };
     }
-    if (room.locked) {
-        return {
-            ok: false,
-            reason: 'locked',
-            title: 'Room Locked',
-            message: 'This live room is currently locked by the host.'
-        };
-    }
     if (room.status === 'finished') {
         return {
             ok: false,
             reason: 'finished',
             title: 'Live Quiz Ended',
             message: 'This live quiz session has already finished.'
+        };
+    }
+    const existingPlayers = room.players && typeof room.players === 'object' ? room.players : {};
+    const maxCap = Number(room.maxPlayers) || 50;
+    if (uid && room.hostUid && room.hostUid === uid) {
+        return {
+            ok: true,
+            isHostReconnect: true,
+            room,
+            playerCount: Object.keys(existingPlayers).length,
+            maxPlayers: maxCap
+        };
+    }
+    if (room.locked) {
+        return {
+            ok: false,
+            reason: 'locked',
+            title: 'Room Locked',
+            message: 'This live room is currently locked by the host.'
         };
     }
     if (room.status !== 'lobby' && room.allowLateJoin === false) {
@@ -601,8 +615,6 @@ export function evaluateLiveRoomAvailability(room, uid = null, roomCode = '') {
             message: 'You cannot rejoin this live quiz room.'
         };
     }
-    const existingPlayers = room.players && typeof room.players === 'object' ? room.players : {};
-    const maxCap = Number(room.maxPlayers) || 50;
     if ((!uid || !existingPlayers[uid]) && Object.keys(existingPlayers).length >= maxCap) {
         return {
             ok: false,
@@ -613,6 +625,7 @@ export function evaluateLiveRoomAvailability(room, uid = null, roomCode = '') {
     }
     return {
         ok: true,
+        isHostReconnect: false,
         room,
         playerCount: Object.keys(existingPlayers).length,
         maxPlayers: maxCap
@@ -790,7 +803,7 @@ function applyQuizConfigDefaultsToSetupModal(quiz) {
     if (participateEl) participateEl.checked = false;
     if (nickWrap) nickWrap.classList.add('hidden');
     if (nickInput) {
-        const userName = state.currentUser?.displayName || state.currentUser?.username || 'Host';
+        const userName = state.currentUser?.displayName || state.currentUser?.username || (state.currentUser?.email ? state.currentUser.email.split('@')[0] : 'Host');
         nickInput.value = String(userName).slice(0, 28);
     }
 
@@ -874,6 +887,9 @@ function applyRoomSettingsToSetupModal(room) {
 function syncLiveSetupModalDependencies() {
     const participateEl = document.getElementById('live-host-participate-toggle');
     const nickWrap = document.getElementById('live-host-nickname-wrap');
+    const nickInput = document.getElementById('live-host-nickname-input');
+    const accountNoteEl = document.getElementById('live-host-account-name-note');
+    const accountNameEl = document.getElementById('live-host-account-name');
     const pacingEl = document.getElementById('live-host-pacing-select');
     const timerModeEl = document.getElementById('live-host-timer-mode-select');
     const durationWrap = document.getElementById('live-host-duration-wrap');
@@ -884,8 +900,27 @@ function syncLiveSetupModalDependencies() {
     const maxChancesWrap = document.getElementById('live-host-max-chances-wrap');
     const allowChangeEl = document.getElementById('live-host-allow-change-toggle');
 
-    if (nickWrap && participateEl) {
-        nickWrap.classList.toggle('hidden', !participateEl.checked);
+    const isSignedInHost = Boolean(state.currentUser?.uid && getActiveAuthProvider() === 'firebase');
+    const hostDisplay = String(
+        state.currentUser?.displayName
+        || state.currentUser?.username
+        || (state.currentUser?.email ? state.currentUser.email.split('@')[0] : '')
+        || 'Host'
+    ).trim().slice(0, 28);
+
+    if (participateEl) {
+        const showParticipate = participateEl.checked;
+        if (isSignedInHost) {
+            if (nickInput && hostDisplay) nickInput.value = hostDisplay;
+            if (nickWrap) nickWrap.classList.add('hidden');
+            if (accountNoteEl && accountNameEl) {
+                accountNameEl.textContent = hostDisplay;
+                accountNoteEl.classList.toggle('hidden', !showParticipate);
+            }
+        } else {
+            if (accountNoteEl) accountNoteEl.classList.add('hidden');
+            if (nickWrap) nickWrap.classList.toggle('hidden', !showParticipate);
+        }
     }
 
     const pacing = pacingEl?.value || 'wait_all';
@@ -987,6 +1022,302 @@ export async function openHostLiveSetup(quizKey) {
     }
 }
 
+async function resolveSignedInLiveIdentity() {
+    try {
+        await loadFirebaseConfig();
+        if (isFirebaseConfigured()) {
+            const authUser = await firebaseAdapter.waitForAuthReady().catch(() => null);
+            if (authUser && !authUser.isAnonymous) {
+                const profile = await getCurrentUser().catch(() => state.currentUser);
+                const displayName = String(
+                    profile?.displayName
+                    || profile?.username
+                    || authUser.displayName
+                    || (authUser.email ? authUser.email.split('@')[0] : '')
+                    || 'Player'
+                ).trim().slice(0, 28) || 'Player';
+                return {
+                    isSignedIn: true,
+                    uid: authUser.uid,
+                    displayName
+                };
+            }
+        }
+    } catch {}
+
+    if (state.currentUser?.uid && getActiveAuthProvider() === 'firebase') {
+        const displayName = String(
+            state.currentUser.displayName
+            || state.currentUser.username
+            || (state.currentUser.email ? state.currentUser.email.split('@')[0] : '')
+            || 'Player'
+        ).trim().slice(0, 28) || 'Player';
+        return {
+            isSignedIn: true,
+            uid: state.currentUser.uid,
+            displayName
+        };
+    }
+
+    return { isSignedIn: false, uid: null, displayName: '' };
+}
+
+function loadActiveRoomsTrackerMap() {
+    try {
+        const map = getEncryptedStorageItem(constants.LIVE_ACTIVE_ROOMS_KEY, {});
+        return (map && typeof map === 'object' && !Array.isArray(map)) ? map : {};
+    } catch {
+        return {};
+    }
+}
+
+function trackActiveLiveRoom(roomCode, entry) {
+    if (!roomCode) return;
+    const code = String(roomCode).trim().toUpperCase();
+    const map = loadActiveRoomsTrackerMap();
+    map[code] = {
+        ...(map[code] || {}),
+        ...entry,
+        roomCode: code,
+        updatedAt: Date.now()
+    };
+    setEncryptedStorageItem(constants.LIVE_ACTIVE_ROOMS_KEY, map);
+    if (getActiveAuthProvider() === 'firebase' && state.currentUser?.uid && isAppOnline()) {
+        firebaseAdapter.saveActiveLiveRooms(state.currentUser.uid, map).catch(() => {});
+    }
+}
+
+function untrackActiveLiveRoom(roomCode) {
+    if (!roomCode) return;
+    const code = String(roomCode).trim().toUpperCase();
+    const map = loadActiveRoomsTrackerMap();
+    if (code in map) {
+        delete map[code];
+        setEncryptedStorageItem(constants.LIVE_ACTIVE_ROOMS_KEY, map);
+        if (getActiveAuthProvider() === 'firebase' && state.currentUser?.uid && isAppOnline()) {
+            firebaseAdapter.saveActiveLiveRooms(state.currentUser.uid, map).catch(() => {});
+        }
+    }
+}
+
+function persistActiveLiveSessionSnapshot({ roomCode, mode, uid, nickname = '', sourceQuizKey = null } = {}) {
+    if (!roomCode || !mode) return;
+    try {
+        sessionStorage.setItem(ACTIVE_LIVE_SESSION_STORAGE_KEY, JSON.stringify({
+            roomCode: String(roomCode).toUpperCase(),
+            mode,
+            uid: uid || null,
+            nickname: String(nickname || ''),
+            sourceQuizKey: sourceQuizKey || null,
+            updatedAt: Date.now()
+        }));
+    } catch {}
+}
+
+function clearActiveLiveSessionSnapshot() {
+    try {
+        sessionStorage.removeItem(ACTIVE_LIVE_SESSION_STORAGE_KEY);
+    } catch {}
+}
+
+async function reconnectAsHost(roomCode, preloadedRoom = null, uidOverride = null, sourceQuizKey = null) {
+    showLoadingOverlay('Reopening Live Host Room...', `Connecting to room ${roomCode}...`);
+    try {
+        await loadFirebaseConfig();
+        const identity = await resolveSignedInLiveIdentity();
+        const uid = uidOverride || identity.uid || state.currentUser?.uid || null;
+        if (!uid) {
+            throw new Error('Sign in with your Nodal Account to resume hosting this room.');
+        }
+
+        const [db, { ref, get }] = await Promise.all([getFirebaseRealtimeDb(), rtdbMod()]);
+        let room = preloadedRoom;
+        if (!room) {
+            const snap = await get(ref(db, `liveSessions/${roomCode}`));
+            room = snap.exists() ? snap.val() : null;
+        }
+        if (!room || room.status === 'finished') {
+            untrackActiveLiveRoom(roomCode);
+            clearActiveLiveSessionSnapshot();
+            throw new Error('This live quiz session has already ended.');
+        }
+        if (room.hostUid !== uid) {
+            throw new Error('Only the host account can reopen host controls for this room.');
+        }
+
+        if (sourceQuizKey) {
+            lastHostedQuizKey = sourceQuizKey;
+        }
+        await subscribeToRoom(roomCode, 'host', uid);
+        const keySnap = await get(ref(db, `liveSessionKeys/${roomCode}/answers`)).catch(() => null);
+        if (keySnap?.exists()) {
+            hostPrivateKeyMap = keySnap.val();
+        }
+        trackActiveLiveRoom(roomCode, {
+            role: 'host',
+            quizTitle: room.quizTitle || 'Live Quiz',
+            status: room.status || 'lobby',
+            sourceQuizKey: lastHostedQuizKey || null
+        });
+        showView('live');
+        showToast(`Reconnected as Host to Room ${roomCode}!`, 2500, 'success');
+        return true;
+    } finally {
+        hideLoadingOverlay();
+    }
+}
+
+async function executeJoinRoomAsPlayer(roomCode, nickname, uidOverride = null, preloadedRoom = null) {
+    showLoadingOverlay('Joining Live Room...', `Connecting to room ${roomCode}...`);
+    try {
+        await loadFirebaseConfig();
+        if (!isFirebaseConfigured()) {
+            throw new Error('Live Multiplayer requires a configured cloud project.');
+        }
+
+        let uid = uidOverride || null;
+        if (!uid) {
+            const identity = await resolveSignedInLiveIdentity();
+            if (identity.isSignedIn && identity.uid) {
+                uid = identity.uid;
+            } else {
+                const anonUser = await firebaseAdapter.signInAnonymouslyForGuest();
+                uid = anonUser?.uid || null;
+            }
+        }
+        if (!uid) throw new Error('Could not initialize participant session.');
+
+        const [db, { ref, get, update }] = await Promise.all([getFirebaseRealtimeDb(), rtdbMod()]);
+        let room = preloadedRoom;
+        if (!room) {
+            const snap = await get(ref(db, `liveSessions/${roomCode}`));
+            room = snap.exists() ? snap.val() : null;
+        }
+        const availability = evaluateLiveRoomAvailability(room, uid, roomCode);
+        if (!availability.ok) {
+            const availErr = new Error(availability.message || 'This live room is unavailable.');
+            availErr.alertTitle = availability.title || 'Room Unavailable';
+            throw availErr;
+        }
+        if (availability.isHostReconnect) {
+            hideLoadingOverlay();
+            await reconnectAsHost(roomCode, availability.room, uid);
+            return true;
+        }
+
+        room = availability.room;
+        const existingPlayers = room?.players && typeof room.players === 'object' ? room.players : {};
+        const existingP = existingPlayers[uid] || {};
+        const cleanNick = String(nickname || existingP.nickname || 'Player').trim().slice(0, 28) || 'Player';
+        const totalQ = Number(room?.totalQuestions) || (Array.isArray(room?.questionsPublic) ? room.questionsPublic.length : 0);
+        const questionOrder = Array.isArray(existingP.questionOrder)
+            ? existingP.questionOrder
+            : (room?.questionOrderMode === 'per_player'
+                ? generatePlayerQuestionOrder(totalQ, 'per_player')
+                : null);
+
+        await update(ref(db, `liveSessions/${roomCode}/players/${uid}`), {
+            nickname: cleanNick,
+            score: Number(existingP.score) || 0,
+            streak: Number(existingP.streak) || 0,
+            bestStreak: Number(existingP.bestStreak) || 0,
+            correctCount: Number(existingP.correctCount) || 0,
+            answeredCount: Number(existingP.answeredCount) || 0,
+            currentStep: Number(existingP.currentStep) || 0,
+            isHost: Boolean(existingP.isHost),
+            connected: true,
+            joinedAt: Number(existingP.joinedAt) || Date.now(),
+            ...(questionOrder ? { questionOrder } : {})
+        });
+
+        trackActiveLiveRoom(roomCode, {
+            role: 'player',
+            quizTitle: room.quizTitle || 'Live Quiz',
+            status: room.status || 'lobby',
+            nickname: cleanNick
+        });
+
+        lockedJoinRoomCode = null;
+        const joinModal = document.getElementById('live-join-modal');
+        if (joinModal && !joinModal.classList.contains('hidden')) {
+            closeModalWithAnimation(joinModal);
+        }
+        await subscribeToRoom(roomCode, 'player', uid);
+        showView('live');
+        showToast(`Joined Room ${roomCode}!`, 2500, 'success');
+        return true;
+    } finally {
+        hideLoadingOverlay();
+    }
+}
+
+export async function attemptAutoReconnectLiveSession() {
+    if (activeRoomCode || handledDeepLinkJoin) return false;
+    let saved = null;
+    try {
+        const raw = sessionStorage.getItem(ACTIVE_LIVE_SESSION_STORAGE_KEY);
+        if (raw) saved = JSON.parse(raw);
+    } catch {
+        saved = null;
+    }
+    if (!saved || !saved.roomCode || !saved.mode) return false;
+    if (Date.now() - (Number(saved.updatedAt) || 0) > 12 * 60 * 60 * 1000) {
+        clearActiveLiveSessionSnapshot();
+        return false;
+    }
+    if (!isAppOnline()) return false;
+
+    try {
+        await loadFirebaseConfig();
+        if (!isFirebaseConfigured()) return false;
+        const identity = await resolveSignedInLiveIdentity();
+        let uid = identity.uid || null;
+        if (!uid) {
+            const anon = await firebaseAdapter.signInAnonymouslyForGuest().catch(() => null);
+            uid = anon?.uid || saved.uid || null;
+        }
+        if (!uid) return false;
+
+        const [db, { ref, get }] = await Promise.all([getFirebaseRealtimeDb(), rtdbMod()]);
+        const snap = await get(ref(db, `liveSessions/${saved.roomCode}`));
+        if (!snap.exists()) {
+            clearActiveLiveSessionSnapshot();
+            untrackActiveLiveRoom(saved.roomCode);
+            await customAlert('The live quiz room you were in has already ended.', 'Live Room Ended', 'OK');
+            return false;
+        }
+
+        const room = snap.val();
+        if (room?.status === 'finished') {
+            clearActiveLiveSessionSnapshot();
+            untrackActiveLiveRoom(saved.roomCode);
+            await customAlert('The live quiz room you were in has already finished.', 'Live Quiz Ended', 'OK');
+            return false;
+        }
+
+        if (saved.mode === 'host' && room.hostUid === uid) {
+            await reconnectAsHost(saved.roomCode, room, uid, saved.sourceQuizKey || null);
+            return true;
+        }
+
+        if (room.kicked?.[uid]) {
+            clearActiveLiveSessionSnapshot();
+            untrackActiveLiveRoom(saved.roomCode);
+            await customAlert('You were removed from this live session.', 'Removed from Room', 'OK');
+            return false;
+        }
+
+        const nick = identity.isSignedIn
+            ? identity.displayName
+            : (saved.nickname || room.players?.[uid]?.nickname || 'Player');
+        await executeJoinRoomAsPlayer(saved.roomCode, nick, uid, room);
+        return true;
+    } catch (err) {
+        console.warn('[LiveMultiplayer] Auto-reconnect skipped:', err?.message || err);
+        return false;
+    }
+}
+
 export async function checkLiveRoomAvailability(rawCode) {
     const code = String(rawCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
     if (!code || code.length < 4) {
@@ -1006,7 +1337,7 @@ export async function checkLiveRoomAvailability(rawCode) {
 
     const gate = checkFeatureAccess('live_multiplayer_join');
     if (!gate.allowed) {
-        await handleGateFailure(gate, () => openJoinLiveModal(code, { validateRoomFirst: true }));
+        await handleGateFailure(gate, () => openJoinLiveModal(code, { validateRoomFirst: true, lockRoomCode: true }));
         return { ok: false, handled: true };
     }
 
@@ -1021,8 +1352,9 @@ export async function checkLiveRoomAvailability(rawCode) {
             };
         }
 
-        let uid = state.currentUser?.uid || null;
-        if (!uid || getActiveAuthProvider() === 'guest') {
+        const identity = await resolveSignedInLiveIdentity();
+        let uid = identity.uid;
+        if (!uid) {
             const anonUser = await firebaseAdapter.signInAnonymouslyForGuest();
             uid = anonUser?.uid || null;
         }
@@ -1042,6 +1374,8 @@ export async function checkLiveRoomAvailability(rawCode) {
         }
         return {
             ok: true,
+            isHostReconnect: Boolean(evalResult.isHostReconnect),
+            identity,
             code,
             uid,
             room: evalResult.room,
@@ -1071,6 +1405,9 @@ export async function openJoinLiveModal(prefillCode = '', { validateRoomFirst = 
     }
 
     const cleanPrefill = String(prefillCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
+    if (lockRoomCode && cleanPrefill) {
+        handledDeepLinkJoin = true;
+    }
     lastPreVerifiedRoom = null;
     lockedJoinRoomCode = null;
 
@@ -1078,7 +1415,11 @@ export async function openJoinLiveModal(prefillCode = '', { validateRoomFirst = 
     const verifiedTitle = document.getElementById('live-join-verified-title');
     const verifiedMeta = document.getElementById('live-join-verified-meta');
     const codeWrap = document.getElementById('live-join-code-wrap');
+    const nickWrap = document.getElementById('live-join-nickname-wrap');
+    const accountBadge = document.getElementById('live-join-account-badge');
+    const accountNameEl = document.getElementById('live-join-account-name');
 
+    let identity = null;
     if (validateRoomFirst && cleanPrefill) {
         const check = await checkLiveRoomAvailability(cleanPrefill);
         if (!check.ok) {
@@ -1087,6 +1428,24 @@ export async function openJoinLiveModal(prefillCode = '', { validateRoomFirst = 
             }
             return;
         }
+        identity = check.identity || (await resolveSignedInLiveIdentity());
+        if (check.isHostReconnect) {
+            try {
+                await reconnectAsHost(check.code, check.room, check.uid);
+            } catch (err) {
+                await customAlert(escapeHtml(err?.message || 'Unable to reopen host room.'), 'Host Reconnect Error', 'OK');
+            }
+            return;
+        }
+        if (identity?.isSignedIn) {
+            try {
+                await executeJoinRoomAsPlayer(check.code, identity.displayName, check.uid, check.room);
+            } catch (err) {
+                await customAlert(escapeHtml(err?.message || 'Unable to join room.'), err?.alertTitle || 'Join Failed', 'OK');
+            }
+            return;
+        }
+
         lastPreVerifiedRoom = { code: check.code, uid: check.uid, room: check.room };
         if (verifiedBanner && verifiedTitle && verifiedMeta) {
             verifiedTitle.textContent = check.room?.quizTitle || 'Live Quiz Room';
@@ -1096,6 +1455,10 @@ export async function openJoinLiveModal(prefillCode = '', { validateRoomFirst = 
         }
     } else if (verifiedBanner) {
         verifiedBanner.classList.add('hidden');
+    }
+
+    if (!identity) {
+        identity = await resolveSignedInLiveIdentity();
     }
 
     const modal = document.getElementById('live-join-modal');
@@ -1114,20 +1477,25 @@ export async function openJoinLiveModal(prefillCode = '', { validateRoomFirst = 
         codeInput.value = cleanPrefill;
         codeInput.readOnly = shouldHideCodeInput;
     }
-    if (nickInput) {
-        const user = await getCurrentUser().catch(() => state.currentUser);
-        if (user?.displayName) {
-            nickInput.value = user.displayName;
-        } else if (!nickInput.value) {
-            nickInput.value = '';
+
+    if (identity?.isSignedIn) {
+        if (nickWrap) nickWrap.classList.add('hidden');
+        if (accountBadge && accountNameEl) {
+            accountNameEl.textContent = identity.displayName;
+            accountBadge.classList.remove('hidden');
         }
+        if (nickInput) nickInput.value = identity.displayName;
+    } else {
+        if (nickWrap) nickWrap.classList.remove('hidden');
+        if (accountBadge) accountBadge.classList.add('hidden');
+        if (nickInput && !nickInput.value) nickInput.value = '';
     }
 
     if (modal) {
         openModalWithAnimation(modal);
         setTimeout(() => {
             if (!shouldHideCodeInput && codeInput && !codeInput.value) codeInput.focus();
-            else nickInput?.focus();
+            else if (!identity?.isSignedIn) nickInput?.focus();
         }, 60);
     }
 }
@@ -1139,7 +1507,7 @@ function clearAutoAdvanceTimer() {
     }
 }
 
-export async function cleanupActiveLiveSession({ cancelHostRoom = false } = {}) {
+export async function cleanupActiveLiveSession({ cancelHostRoom = false, deleteRoomNode = false, clearReconnectSnapshot = true } = {}) {
     clearAutoAdvanceTimer();
     if (timerInterval) {
         clearInterval(timerInterval);
@@ -1157,6 +1525,10 @@ export async function cleanupActiveLiveSession({ cancelHostRoom = false } = {}) 
     const prevCode = activeRoomCode;
     const prevMode = activeMode;
     const prevUid = activeUid;
+
+    if (clearReconnectSnapshot) {
+        clearActiveLiveSessionSnapshot();
+    }
 
     activeRoomCode = null;
     activeMode = null;
@@ -1198,7 +1570,10 @@ export async function cleanupActiveLiveSession({ cancelHostRoom = false } = {}) 
             const [db, { ref, update, remove }] = await Promise.all([getFirebaseRealtimeDb(), rtdbMod()]);
             if (cancelHostRoom && prevMode === 'host') {
                 await remove(ref(db, `liveSessionKeys/${prevCode}`)).catch(() => {});
-                await remove(ref(db, `liveSessions/${prevCode}`)).catch(() => {});
+                if (deleteRoomNode) {
+                    await remove(ref(db, `liveSessions/${prevCode}`)).catch(() => {});
+                }
+                untrackActiveLiveRoom(prevCode);
             } else if (prevMode === 'player' && prevUid) {
                 await update(ref(db, `liveSessions/${prevCode}/players/${prevUid}`), {
                     connected: false
@@ -2781,8 +3156,10 @@ async function subscribeToRoom(roomCode, mode, uid) {
     roomUnsubscribe = onValue(sessionRef, async (snapshot) => {
         if (!snapshot.exists()) {
             const wasActive = Boolean(activeRoomCode);
+            const prevSnapshotCode = activeRoomCode;
             const wasSelfClose = isIntentionalSelfClose;
             isIntentionalSelfClose = false;
+            if (prevSnapshotCode) untrackActiveLiveRoom(prevSnapshotCode);
             await cleanupActiveLiveSession({ cancelHostRoom: false });
             if (wasActive && !wasSelfClose) {
                 showView('live-hub');
@@ -2793,10 +3170,24 @@ async function subscribeToRoom(roomCode, mode, uid) {
 
         const room = snapshot.val();
         if (mode === 'player' && activeUid && room?.kicked?.[activeUid]) {
+            untrackActiveLiveRoom(roomCode);
             await cleanupActiveLiveSession({ cancelHostRoom: false });
             await customAlert('You were removed from this live session.', 'Removed from Room', 'OK');
             showView('live-hub');
             return;
+        }
+
+        const myNickname = room?.players?.[uid]?.nickname || room?.hostName || '';
+        persistActiveLiveSessionSnapshot({
+            roomCode,
+            mode,
+            uid,
+            nickname: myNickname,
+            sourceQuizKey: mode === 'host' ? (lastHostedQuizKey || null) : null
+        });
+        if (room?.status === 'finished') {
+            untrackActiveLiveRoom(roomCode);
+            clearActiveLiveSessionSnapshot();
         }
 
         const prevStatus = latestRoomData?.status;
@@ -2953,6 +3344,13 @@ async function startOrRematchSessionWithQuiz(quiz, options) {
     const [db, { ref, set }] = await Promise.all([getFirebaseRealtimeDb(), rtdbMod()]);
     await set(ref(db, `liveSessions/${roomCode}`), publicSession);
     await set(ref(db, `liveSessionKeys/${roomCode}`), privateKeyPayload);
+
+    trackActiveLiveRoom(roomCode, {
+        role: 'host',
+        quizTitle: publicSession.quizTitle || 'Live Quiz',
+        status: 'lobby',
+        sourceQuizKey: lastHostedQuizKey || null
+    });
 
     await subscribeToRoom(roomCode, 'host', user.uid);
     showView('live');
@@ -3216,6 +3614,9 @@ export function openLiveStatsModal(kind, record) {
 }
 
 export async function renderLiveHubView({ forceCloudRefresh = false } = {}) {
+    const activeSectionEl = document.getElementById('live-hub-active-section');
+    const activeBadgeEl = document.getElementById('live-hub-active-badge');
+    const activeListEl = document.getElementById('live-hub-active-list');
     const joinedListEl = document.getElementById('live-hub-joined-list');
     const joinedEmptyEl = document.getElementById('live-hub-joined-empty');
     const joinedBadgeEl = document.getElementById('live-hub-joined-badge');
@@ -3225,6 +3626,7 @@ export async function renderLiveHubView({ forceCloudRefresh = false } = {}) {
 
     const localJoined = loadLocalLiveHistoryRecords(constants.LIVE_JOINED_HISTORY_KEY);
     const localHosted = loadLocalLiveHistoryRecords(constants.LIVE_HOSTED_HISTORY_KEY);
+    let activeTrackerMap = loadActiveRoomsTrackerMap();
 
     let cloudJoined = [];
     let cloudHosted = [];
@@ -3232,18 +3634,117 @@ export async function renderLiveHubView({ forceCloudRefresh = false } = {}) {
     if (uid && getActiveAuthProvider() === 'firebase' && isAppOnline()) {
         try {
             await loadFirebaseConfig();
-            const [jDocs, hDocs] = await Promise.all([
+            const [jDocs, hDocs, cloudActiveMap] = await Promise.all([
                 firebaseAdapter.loadJoinedLiveRecords(uid, 40).catch(() => []),
-                firebaseAdapter.loadLiveReports(uid, 40).catch(() => [])
+                firebaseAdapter.loadLiveReports(uid, 40).catch(() => []),
+                firebaseAdapter.loadActiveLiveRooms(uid).catch(() => ({}))
             ]);
             cloudJoined = jDocs;
             cloudHosted = hDocs;
+            if (cloudActiveMap && typeof cloudActiveMap === 'object') {
+                activeTrackerMap = { ...cloudActiveMap, ...activeTrackerMap };
+            }
             if (forceCloudRefresh) {
                 cloudJoined.forEach((rec) => saveLocalLiveHistoryRecord(constants.LIVE_JOINED_HISTORY_KEY, rec));
                 cloudHosted.forEach((rec) => saveLocalLiveHistoryRecord(constants.LIVE_HOSTED_HISTORY_KEY, rec));
             }
         } catch (err) {
             console.warn('[LiveHub] Cloud history sync warning:', err);
+        }
+    }
+
+    // Verify tracked running rooms against RTDB and prune ended/deleted rooms
+    if (activeSectionEl && activeListEl) {
+        const trackedEntries = Object.values(activeTrackerMap || {}).filter((e) => e && e.roomCode);
+        const liveRunningCards = [];
+        if (trackedEntries.length > 0 && isAppOnline()) {
+            try {
+                await loadFirebaseConfig();
+                if (isFirebaseConfigured()) {
+                    const identity = await resolveSignedInLiveIdentity();
+                    let checkUid = identity.uid || state.currentUser?.uid || null;
+                    if (!checkUid) {
+                        const anon = await firebaseAdapter.signInAnonymouslyForGuest().catch(() => null);
+                        checkUid = anon?.uid || null;
+                    }
+                    if (checkUid) {
+                        const [db, { ref, get }] = await Promise.all([getFirebaseRealtimeDb(), rtdbMod()]);
+                        let prunedAny = false;
+                        await Promise.all(trackedEntries.map(async (entry) => {
+                            const code = String(entry.roomCode).toUpperCase();
+                            try {
+                                const snap = await get(ref(db, `liveSessions/${code}`));
+                                if (!snap.exists()) {
+                                    delete activeTrackerMap[code];
+                                    prunedAny = true;
+                                    return;
+                                }
+                                const room = snap.val();
+                                if (!room || room.status === 'finished' || room.kicked?.[checkUid]) {
+                                    delete activeTrackerMap[code];
+                                    prunedAny = true;
+                                    return;
+                                }
+                                const isHostOwner = Boolean(checkUid && room.hostUid === checkUid);
+                                const pCount = room.players && typeof room.players === 'object' ? Object.keys(room.players).length : 0;
+                                liveRunningCards.push({
+                                    roomCode: code,
+                                    quizTitle: room.quizTitle || entry.quizTitle || 'Live Quiz',
+                                    status: String(room.status || 'lobby'),
+                                    isHost: isHostOwner,
+                                    playerCount: pCount,
+                                    maxPlayers: Number(room.maxPlayers) || 50,
+                                    sourceQuizKey: entry.sourceQuizKey || null,
+                                    updatedAt: Number(entry.updatedAt) || Number(room.createdAt) || Date.now()
+                                });
+                            } catch {}
+                        }));
+                        if (prunedAny) {
+                            setEncryptedStorageItem(constants.LIVE_ACTIVE_ROOMS_KEY, activeTrackerMap);
+                            if (getActiveAuthProvider() === 'firebase' && state.currentUser?.uid) {
+                                firebaseAdapter.saveActiveLiveRooms(state.currentUser.uid, activeTrackerMap).catch(() => {});
+                            }
+                        }
+                    }
+                }
+            } catch {}
+        }
+
+        if (liveRunningCards.length === 0) {
+            activeSectionEl.classList.add('hidden');
+            activeListEl.innerHTML = '';
+        } else {
+            liveRunningCards.sort((a, b) => b.updatedAt - a.updatedAt);
+            activeSectionEl.classList.remove('hidden');
+            if (activeBadgeEl) {
+                activeBadgeEl.textContent = `${liveRunningCards.length} running`;
+            }
+            activeListEl.innerHTML = liveRunningCards.map((item) => {
+                const statusLabel = item.status === 'lobby'
+                    ? 'Lobby Open'
+                    : (item.status === 'question' || item.status === 'active' ? 'In Progress' : item.status);
+                const roleBadge = item.isHost
+                    ? '<span class="text-xs font-bold px-2 py-0.5 rounded bg-purple-500/25 text-purple-200 border border-purple-500/40">Hosting</span>'
+                    : '<span class="text-xs font-bold px-2 py-0.5 rounded bg-blue-500/20 text-blue-200 border border-blue-500/35">Joined</span>';
+                const btnLabel = item.isHost ? 'Resume Hosting' : 'Rejoin Room';
+                const btnCls = item.isHost
+                    ? 'bg-purple-600 hover:bg-purple-500 text-white'
+                    : 'bg-emerald-600 hover:bg-emerald-500 text-white';
+                return `
+                    <div class="bg-emerald-950/25 border border-emerald-500/40 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div class="min-w-0 space-y-1">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="text-xs font-mono font-bold px-2 py-0.5 rounded bg-purple-500/20 text-purple-200 border border-purple-500/35">${escapeHtml(item.roomCode)}</span>
+                                ${roleBadge}
+                                <span class="text-xs font-semibold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-200 border border-emerald-500/35 uppercase">${escapeHtml(statusLabel)}</span>
+                            </div>
+                            <h4 class="text-sm sm:text-base font-bold text-white truncate">${escapeHtml(item.quizTitle)}</h4>
+                            <p class="text-xs text-gray-300">${item.playerCount}/${item.maxPlayers} participant${item.playerCount === 1 ? '' : 's'} connected</p>
+                        </div>
+                        <button type="button" class="live-hub-resume-room-btn px-4 py-2 rounded-xl ${btnCls} text-xs font-bold transition shadow-sm shrink-0 cursor-pointer" data-room-code="${escapeHtml(item.roomCode)}" data-role="${item.isHost ? 'host' : 'player'}" data-source-key="${escapeHtml(item.sourceQuizKey || '')}">${btnLabel}</button>
+                    </div>
+                `;
+            }).join('');
         }
     }
 
@@ -3385,8 +3886,56 @@ export function initLiveMultiplayer() {
     const liveHubJoinForm = document.getElementById('live-hub-join-form');
     const liveHubJoinCodeInput = document.getElementById('live-hub-join-code-input');
     const liveHubRefreshBtn = document.getElementById('live-hub-refresh-btn');
+    const liveHubActiveList = document.getElementById('live-hub-active-list');
     const liveHubJoinedList = document.getElementById('live-hub-joined-list');
     const liveHubHostedList = document.getElementById('live-hub-hosted-list');
+
+    if (liveHubActiveList) {
+        liveHubActiveList.onclick = async (e) => {
+            const btn = e.target.closest('.live-hub-resume-room-btn');
+            if (!btn) return;
+            const code = btn.dataset.roomCode;
+            const role = btn.dataset.role;
+            const srcKey = btn.dataset.sourceKey || null;
+            if (!code) return;
+            if (role === 'host') {
+                try {
+                    await reconnectAsHost(code, null, null, srcKey);
+                } catch (err) {
+                    await customAlert(escapeHtml(err?.message || 'Unable to resume live host session.'), 'Room Unavailable', 'OK');
+                    renderLiveHubView().catch(() => {});
+                }
+            } else {
+                await openJoinLiveModal(code, { validateRoomFirst: true, lockRoomCode: true });
+            }
+        };
+    }
+
+    // Warn before accidental browser refresh while inside an active Live Quiz session
+    window.addEventListener('beforeunload', (e) => {
+        if (activeRoomCode && latestRoomData?.status !== 'finished' && !allowIntentionalReload) {
+            e.preventDefault();
+            e.returnValue = '';
+        }
+    });
+    window.addEventListener('keydown', async (e) => {
+        const isRefreshShortcut = e.key === 'F5' || ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === 'r');
+        if (!isRefreshShortcut) return;
+        const liveViewActive = document.getElementById('live-view')?.classList.contains('active');
+        if (!liveViewActive || !activeRoomCode || latestRoomData?.status === 'finished') return;
+        e.preventDefault();
+        const confirmed = await customConfirm(
+            'You are currently inside an active Live Quiz. Refreshing will reload the page and automatically reconnect you to this same lobby/session if it has not ended.',
+            'Refresh Live Quiz?',
+            'Refresh & Reconnect',
+            'Stay',
+            false
+        );
+        if (confirmed) {
+            allowIntentionalReload = true;
+            window.location.reload();
+        }
+    });
 
     const hostPickerModal = document.getElementById('live-host-picker-modal');
     const closeHostPickerBtn = document.getElementById('close-live-host-picker-btn');
@@ -3712,16 +4261,10 @@ export function initLiveMultiplayer() {
             const codeInput = document.getElementById('live-join-code-input');
             const nickInput = document.getElementById('live-join-nickname-input');
             const roomCode = lockedJoinRoomCode || String(codeInput?.value || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-            const nickname = String(nickInput?.value || '').trim().slice(0, 28);
 
             if (!roomCode || roomCode.length < 4) {
                 await customAlert('Please enter a valid Room Code.', 'Invalid Room Code', 'OK');
                 codeInput?.focus();
-                return;
-            }
-            if (!nickname) {
-                await customAlert('Please enter a nickname to join.', 'Nickname Required', 'OK');
-                nickInput?.focus();
                 return;
             }
             if (!isAppOnline()) {
@@ -3732,66 +4275,25 @@ export function initLiveMultiplayer() {
             const gate = checkFeatureAccess('live_multiplayer_join');
             if (!gate.allowed) {
                 closeModalWithAnimation(joinModal);
-                await handleGateFailure(gate, () => openJoinLiveModal(roomCode));
+                await handleGateFailure(gate, () => openJoinLiveModal(roomCode, { validateRoomFirst: Boolean(lockedJoinRoomCode), lockRoomCode: Boolean(lockedJoinRoomCode) }));
                 return;
             }
 
-            showLoadingOverlay('Joining Live Room...', `Connecting to room ${roomCode}...`);
+            const identity = await resolveSignedInLiveIdentity();
+            const nickname = identity.isSignedIn
+                ? identity.displayName
+                : String(nickInput?.value || '').trim().slice(0, 28);
+
+            if (!nickname) {
+                await customAlert('Please enter a nickname to join.', 'Nickname Required', 'OK');
+                nickInput?.focus();
+                return;
+            }
+
             try {
-                await loadFirebaseConfig();
-                if (!isFirebaseConfigured()) {
-                    throw new Error('Live Multiplayer requires a configured cloud project.');
-                }
-
-                let uid = state.currentUser?.uid || null;
-                if (!uid || getActiveAuthProvider() === 'guest') {
-                    const anonUser = await firebaseAdapter.signInAnonymouslyForGuest();
-                    uid = anonUser?.uid || null;
-                }
-                if (!uid) throw new Error('Could not initialize guest participant session.');
-
-                const [db, { ref, get, update }] = await Promise.all([getFirebaseRealtimeDb(), rtdbMod()]);
-                const snap = await get(ref(db, `liveSessions/${roomCode}`));
-                const availability = evaluateLiveRoomAvailability(snap.exists() ? snap.val() : null, uid, roomCode);
-                if (!availability.ok) {
-                    const availErr = new Error(availability.message || 'This live room is unavailable.');
-                    availErr.alertTitle = availability.title || 'Room Unavailable';
-                    throw availErr;
-                }
-                const room = availability.room;
-                const existingPlayers = room?.players && typeof room.players === 'object' ? room.players : {};
-
-                const existingP = existingPlayers[uid] || {};
-                const totalQ = Number(room?.totalQuestions) || (Array.isArray(room?.questionsPublic) ? room.questionsPublic.length : 0);
-                const questionOrder = Array.isArray(existingP.questionOrder)
-                    ? existingP.questionOrder
-                    : (room?.questionOrderMode === 'per_player'
-                        ? generatePlayerQuestionOrder(totalQ, 'per_player')
-                        : null);
-
-                await update(ref(db, `liveSessions/${roomCode}/players/${uid}`), {
-                    nickname,
-                    score: Number(existingP.score) || 0,
-                    streak: Number(existingP.streak) || 0,
-                    bestStreak: Number(existingP.bestStreak) || 0,
-                    correctCount: Number(existingP.correctCount) || 0,
-                    answeredCount: Number(existingP.answeredCount) || 0,
-                    currentStep: Number(existingP.currentStep) || 0,
-                    isHost: Boolean(existingP.isHost),
-                    connected: true,
-                    joinedAt: Number(existingP.joinedAt) || Date.now(),
-                    ...(questionOrder ? { questionOrder } : {})
-                });
-
-                lockedJoinRoomCode = null;
-                closeModalWithAnimation(joinModal);
-                await subscribeToRoom(roomCode, 'player', uid);
-                showView('live');
-                showToast(`Joined Room ${roomCode}!`, 2500, 'success');
+                await executeJoinRoomAsPlayer(roomCode, nickname, identity.uid || null);
             } catch (err) {
                 await customAlert(escapeHtml(err?.message || 'Unable to join room.'), err?.alertTitle || 'Join Failed', 'OK');
-            } finally {
-                hideLoadingOverlay();
             }
         };
     }
@@ -3808,7 +4310,7 @@ export function initLiveMultiplayer() {
                 );
                 if (!confirmClose) return;
                 isIntentionalSelfClose = true;
-                await cleanupActiveLiveSession({ cancelHostRoom: true });
+                await cleanupActiveLiveSession({ cancelHostRoom: true, deleteRoomNode: true });
                 isIntentionalSelfClose = false;
             } else {
                 await cleanupActiveLiveSession({ cancelHostRoom: false });
@@ -4122,7 +4624,7 @@ export function initLiveMultiplayer() {
             }
             showLoadingOverlay('Starting Fresh Lobby...', 'Creating a new room with the same quiz...');
             try {
-                await cleanupActiveLiveSession({ cancelHostRoom: true });
+                await cleanupActiveLiveSession({ cancelHostRoom: true, deleteRoomNode: latestRoomData?.status !== 'finished' });
                 const newCode = await startOrRematchSessionWithQuiz(quiz, lastHostedOptions || {});
                 showToast(`New Live Room ${newCode} created!`, 3000, 'success');
             } catch (err) {
@@ -4136,7 +4638,7 @@ export function initLiveMultiplayer() {
     if (hostEndDoneBtn) {
         hostEndDoneBtn.onclick = async () => {
             isIntentionalSelfClose = true;
-            await cleanupActiveLiveSession({ cancelHostRoom: true });
+            await cleanupActiveLiveSession({ cancelHostRoom: true, deleteRoomNode: false });
             isIntentionalSelfClose = false;
             showView('live-hub');
         };

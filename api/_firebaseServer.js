@@ -450,6 +450,43 @@ export async function listFirestoreCollection(colPath, { pageSize = 50, pageToke
     };
 }
 
+export async function listFirestoreCollectionGroup(collectionId, limit = 100, env = null) {
+    const [base, token] = await Promise.all([firestoreBaseUrl(env), getServiceAccountAccessToken(env)]);
+    const res = await fetch(`${base}:runQuery`, {
+        method: 'POST',
+        headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+            structuredQuery: {
+                from: [{ collectionId: String(collectionId || ''), allDescendants: true }],
+                limit: Math.max(1, Math.min(300, Number(limit) || 100))
+            }
+        })
+    });
+    if (!res.ok) {
+        const text = await res.text().catch(() => '');
+        throw new Error(`Firestore runQuery ${collectionId} failed (${res.status}): ${text}`);
+    }
+    const rows = await res.json().catch(() => []);
+    if (!Array.isArray(rows)) return [];
+    const docs = [];
+    for (const row of rows) {
+        if (!row?.document) continue;
+        const unwrapped = unwrapFirestoreDoc(row.document);
+        if (unwrapped) {
+            const pathParts = String(row.document.name || '').split('/');
+            const usersIdx = pathParts.indexOf('users');
+            if (usersIdx >= 0 && pathParts[usersIdx + 1]) {
+                unwrapped._parentUid = pathParts[usersIdx + 1];
+            }
+            docs.push(unwrapped);
+        }
+    }
+    return docs;
+}
+
 export async function createFirestoreDoc(colPath, dataObj, docId = null, env = null) {
     const [base, token] = await Promise.all([firestoreBaseUrl(env), getServiceAccountAccessToken(env)]);
     const fields = {};

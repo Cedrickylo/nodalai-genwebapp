@@ -1,8 +1,8 @@
 // api/admin/live-sessions.js
-// GET /api/admin/live-sessions — Lists active and recent live multiplayer rooms for Admin Control.
+// GET /api/admin/live-sessions — Lists ALL live multiplayer rooms (running + finished + archived) for Admin Control.
 
 import { guardAdminRequest } from './_adminGuard.js';
-import { getRtdbJson as defaultGetRtdbJson } from '../_firebaseServer.js';
+import * as firebaseServer from '../_firebaseServer.js';
 
 export function normalizeLiveSessionsMap(rawMap = {}) {
     if (!rawMap || typeof rawMap !== 'object') return [];
@@ -50,9 +50,11 @@ export function normalizeLiveSessionsMap(rawMap = {}) {
             questionDurationSec: Number(room.questionDurationSec) || 20,
             quizTotalTimeSec: Number(room.quizTotalTimeSec) || 600,
             createdAt: Number(room.createdAt) || 0,
+            endedAt: Number(room.endedAt) || 0,
             questionStartedAt: Number(room.questionStartedAt) || 0,
             adminNotice: room.adminNotice || null,
             endedByAdmin: Boolean(room.endedByAdmin),
+            archivedOnly: false,
             playerCount: players.length,
             connectedCount,
             players
@@ -60,6 +62,94 @@ export function normalizeLiveSessionsMap(rawMap = {}) {
     }
 
     return sessions.sort((a, b) => (b.createdAt - a.createdAt));
+}
+
+export function normalizeArchivedLiveReport(report = {}) {
+    if (!report || typeof report !== 'object') return null;
+    const roomCode = String(report.roomCode || '').trim().toUpperCase();
+    if (!roomCode) return null;
+    const lb = Array.isArray(report.topLeaderboard) ? report.topLeaderboard : [];
+    const players = lb.map((p, idx) => ({
+        uid: String(p?.uid || `${roomCode}_p${idx}`),
+        nickname: String(p?.nickname || 'Player'),
+        score: Number(p?.score) || 0,
+        streak: Number(p?.streak) || 0,
+        bestStreak: Number(p?.bestStreak) || Number(p?.streak) || 0,
+        correctCount: Number(p?.correctCount) || 0,
+        answeredCount: Number(p?.answeredCount) || 0,
+        currentStep: Number(report.totalQuestions) || 0,
+        finishedAt: Number(report.endedAt) || 0,
+        isHost: Boolean(p?.isHost),
+        connected: false,
+        joinedAt: Number(p?.joinedAt) || 0
+    }));
+
+    return {
+        roomCode,
+        sessionId: String(report.sessionId || `${roomCode}_${report.createdAt || report.endedAt || 0}`),
+        quizTitle: String(report.quizTitle || 'Untitled Live Quiz'),
+        hostUid: report._parentUid || null,
+        hostName: String(report.hostName || 'Host'),
+        hostParticipating: players.some((p) => p.isHost),
+        pacingMode: 'wait_all',
+        timerMode: 'question',
+        questionOrderMode: 'original',
+        scoringMode: 'speed_streak',
+        summaryOnly: false,
+        status: 'finished',
+        locked: false,
+        paused: false,
+        pausedBy: null,
+        currentQuestionIndex: Math.max(0, (Number(report.totalQuestions) || 1) - 1),
+        totalQuestions: Number(report.totalQuestions) || 0,
+        questionDurationSec: 20,
+        quizTotalTimeSec: 600,
+        createdAt: Number(report.createdAt) || Number(report.endedAt) || 0,
+        endedAt: Number(report.endedAt) || 0,
+        questionStartedAt: 0,
+        adminNotice: null,
+        endedByAdmin: false,
+        archivedOnly: true,
+        playerCount: Number(report.playerCount) || players.length,
+        connectedCount: 0,
+        players
+    };
+}
+
+export function mergeAdminLiveSessions(rtdbSessions = [], archivedReports = []) {
+    const seenKeys = new Set();
+    const merged = [];
+
+    for (const room of rtdbSessions) {
+        if (!room) continue;
+        const key = `${room.roomCode}_${room.createdAt || 0}`;
+        seenKeys.add(key);
+        seenKeys.add(`${room.roomCode}`);
+        merged.push(room);
+    }
+
+    for (const raw of archivedReports) {
+        const norm = normalizeArchivedLiveReport(raw);
+        if (!norm) continue;
+        const exactKey = `${norm.roomCode}_${norm.createdAt || 0}`;
+        // Deduplicate if RTDB still holds that exact room instance
+        const matchesRtdb = merged.some(
+            (r) => r.roomCode === norm.roomCode && (
+                (r.createdAt && norm.createdAt && Math.abs(r.createdAt - norm.createdAt) < 10000) ||
+                r.status !== 'finished'
+            )
+        );
+        if (matchesRtdb || seenKeys.has(exactKey)) continue;
+        seenKeys.add(exactKey);
+        merged.push(norm);
+    }
+
+    return merged.sort((a, b) => {
+        const aFinished = a.status === 'finished' ? 1 : 0;
+        const bFinished = b.status === 'finished' ? 1 : 0;
+        if (aFinished !== bFinished) return aFinished - bFinished;
+        return (Number(b.createdAt || b.endedAt) || 0) - (Number(a.createdAt || a.endedAt) || 0);
+    });
 }
 
 export async function handleAdminLiveSessions(req, res, deps = {}) {
@@ -73,17 +163,28 @@ export async function handleAdminLiveSessions(req, res, deps = {}) {
     });
     if (!guard.ok) return;
 
-    const getRtdbJsonFn = deps.getRtdbJson || defaultGetRtdbJson;
+    const getRtdbJsonFn = deps.getRtdbJson || firebaseServer.getRtdbJson;
+    const listGroupFn = deps.listFirestoreCollectionGroup
+        || (typeof firebaseServer.listFirestoreCollectionGroup === 'function'
+            ? firebaseServer.listFirestoreCollectionGroup
+            : async () => []);
 
     try {
-        const rawMap = await getRtdbJsonFn('liveSessions');
-        const sessions = normalizeLiveSessionsMap(rawMap || {});
+        const [rawMap, archivedDocs] = await Promise.all([
+            getRtdbJsonFn('liveSessions'),
+            listGroupFn('liveReports', 150).catch(() => [])
+        ]);
+        const rtdbSessions = normalizeLiveSessionsMap(rawMap || {});
+        const sessions = mergeAdminLiveSessions(rtdbSessions, archivedDocs || []);
         const totalActiveRooms = sessions.filter((s) => s.status !== 'finished').length;
-        const totalPlayers = sessions.reduce((acc, s) => acc + s.playerCount, 0);
+        const totalFinishedRooms = sessions.filter((s) => s.status === 'finished').length;
+        const totalPlayers = sessions.reduce((acc, s) => acc + (s.status !== 'finished' ? s.playerCount : 0), 0);
 
         res.status(200).json({
             sessions,
             totalActiveRooms,
+            totalFinishedRooms,
+            totalSessions: sessions.length,
             totalPlayers
         });
     } catch (err) {

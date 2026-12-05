@@ -887,6 +887,18 @@
                         </div>
                     </div>
 
+                    <!-- Running / In-Progress Live Quizzes -->
+                    <section id="live-hub-active-section" class="hidden space-y-3">
+                        <div class="flex items-center justify-between gap-2">
+                            <h3 class="text-base sm:text-lg font-bold text-emerald-300 flex items-center gap-2">
+                                <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" aria-hidden="true"></span>
+                                <span>Running Live Quizzes</span>
+                            </h3>
+                            <span id="live-hub-active-badge" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/35">0 active</span>
+                        </div>
+                        <div id="live-hub-active-list" class="grid grid-cols-1 gap-3"></div>
+                    </section>
+
                     <!-- Recently Taken Live Quizzes (Joined) -->
                     <section id="live-hub-joined-section" class="space-y-3">
                         <div class="flex items-center justify-between gap-2">
@@ -2260,6 +2272,7 @@
                         <label for="live-host-nickname-input" class="block text-[11px] font-semibold text-gray-400">Your In-Game Nickname</label>
                         <input id="live-host-nickname-input" type="text" maxlength="28" placeholder="Host name" class="w-full bg-gray-800 border border-gray-600/80 focus:border-purple-500 rounded-lg px-3 py-1.5 text-xs sm:text-sm text-white outline-none">
                     </div>
+                    <p id="live-host-account-name-note" class="hidden pl-6 text-xs text-blue-300">Playing with your account name: <strong id="live-host-account-name" class="text-white"></strong></p>
                 </div>
 
                 <!-- Pacing & Timer -->
@@ -2405,7 +2418,10 @@
                     <label for="live-join-code-input" class="block text-xs font-semibold text-gray-300">Room Code</label>
                     <input id="live-join-code-input" type="text" maxlength="10" autocomplete="off" placeholder="e.g. 7K9P2M" class="w-full bg-gray-900/80 border border-gray-600/80 focus:border-purple-500 rounded-xl px-3.5 py-2.5 text-sm font-mono uppercase tracking-widest text-white placeholder-gray-500 outline-none">
                 </div>
-                <div class="space-y-1">
+                <div id="live-join-account-badge" class="hidden rounded-xl border border-blue-500/35 bg-blue-950/35 px-3 py-2 text-xs text-blue-200">
+                    Joining with your Nodal Account as <strong id="live-join-account-name" class="text-white"></strong>
+                </div>
+                <div id="live-join-nickname-wrap" class="space-y-1">
                     <label for="live-join-nickname-input" class="block text-xs font-semibold text-gray-300">Your Nickname</label>
                     <input id="live-join-nickname-input" type="text" maxlength="28" autocomplete="off" placeholder="Enter your name" class="w-full bg-gray-900/80 border border-gray-600/80 focus:border-purple-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500 outline-none">
                 </div>

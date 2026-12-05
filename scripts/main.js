@@ -3,7 +3,7 @@ import { attachQuizEventListeners, loadSharedQuiz } from './quiz.js';
 import { showToast, syncHistoryWithCloud, validateAllInputs, setSyncing, cleanupExpiredSharedQuizzes } from './helpers.js';
 import { initNetlifyMigrationBannerAndNotice } from './quiz/quizMigration.js';
 import { initPuterToFirebaseWizard } from './puterToFirebaseWizard.js';
-import { initLiveMultiplayer } from './liveMultiplayer.js';
+import * as liveMultiplayerModule from './liveMultiplayer.js';
 import { executeDatabaseMigration } from './quiz/quizCrypto.js';
 import { elements, state } from './state.js';
 import { loadFirebaseConfig, isFirebaseConfigured } from './firebaseConfig.js';
@@ -233,7 +233,8 @@ async function initApp() {
         await initRouter();
         initNetlifyMigrationBannerAndNotice();
         initPuterToFirebaseWizard();
-        initLiveMultiplayer();
+        liveMultiplayerModule.initLiveMultiplayer?.();
+        await liveMultiplayerModule.attemptAutoReconnectLiveSession?.().catch(() => false);
         if (blockedFreshPuterOnBoot) {
             showToast('Legacy Puter sign-in is only for previous Nodal AI users. Please use a Nodal Account instead.', 5000, 'warning');
         }

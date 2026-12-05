@@ -324,9 +324,22 @@ export const firebaseAdapter = {
             : null;
     },
 
+    async waitForAuthReady() {
+        if (!isFirebaseConfigured()) return null;
+        const auth = await getFirebaseAuth();
+        if (typeof auth.authStateReady === 'function') {
+            await auth.authStateReady();
+        }
+        currentFirebaseUser = auth.currentUser;
+        return currentFirebaseUser;
+    },
+
     async getCurrentUser(forceRefresh = false) {
         if (!isFirebaseConfigured()) return null;
         const auth = await getFirebaseAuth();
+        if (!auth.currentUser && typeof auth.authStateReady === 'function') {
+            await auth.authStateReady();
+        }
         currentFirebaseUser = auth.currentUser;
         if (!currentFirebaseUser) {
             cachedProfile = { username: null, displayName: null };
@@ -1236,5 +1249,29 @@ export const firebaseAdapter = {
                 .sort((a, b) => (Number(b.endedAt) || 0) - (Number(a.endedAt) || 0))
                 .slice(0, limitCount);
         }
+    },
+
+    async saveActiveLiveRooms(uid, roomsMap = {}) {
+        if (!uid) return;
+        const [db, { doc, setDoc, serverTimestamp }] = await Promise.all([
+            getFirebaseFirestore(),
+            fsMod()
+        ]);
+        await setDoc(doc(db, 'users', uid, 'meta', 'liveActiveRooms'), {
+            rooms: sanitizeForFirestore(roomsMap || {}),
+            updatedAt: serverTimestamp()
+        });
+    },
+
+    async loadActiveLiveRooms(uid) {
+        if (!uid) return {};
+        const [db, { doc, getDoc }] = await Promise.all([
+            getFirebaseFirestore(),
+            fsMod()
+        ]);
+        const snap = await getDoc(doc(db, 'users', uid, 'meta', 'liveActiveRooms'));
+        if (!snap.exists()) return {};
+        const data = snap.data() || {};
+        return (data.rooms && typeof data.rooms === 'object') ? data.rooms : {};
     }
 };
