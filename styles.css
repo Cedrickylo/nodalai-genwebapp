@@ -369,12 +369,14 @@
             display: block;
             width: var(--title-w-expanded, auto);
             max-width: 100%;
+            min-height: 1.5rem;
             height: var(--title-h-expanded, 1.8rem);
             transition: height 0.3s ease-in-out, width 0.3s ease-in-out;
         }
 
         .page-sticky-header.is-stuck .sticky-title-stack {
             width: var(--title-w-compact, auto);
+            min-height: 1.25rem;
             height: var(--title-h-compact, 1.45rem);
         }
 
@@ -393,12 +395,9 @@
             word-break: break-word;
             overflow-wrap: anywhere;
             white-space: normal;
-            backface-visibility: hidden;
-            -webkit-backface-visibility: hidden;
             -webkit-font-smoothing: antialiased;
             -moz-osx-font-smoothing: grayscale;
             text-rendering: optimizeLegibility;
-            will-change: opacity;
         }
 
         .page-sticky-header .sticky-title-expanded {
@@ -406,7 +405,7 @@
             line-height: 1.2 !important;
             opacity: 1;
             pointer-events: auto;
-            transition: opacity 0.16s ease-in 0.12s;
+            transition: opacity 0.2s ease;
         }
 
         .page-sticky-header .sticky-title-compact {
@@ -414,7 +413,7 @@
             line-height: 1.25 !important;
             opacity: 0;
             pointer-events: none;
-            transition: opacity 0.14s ease-out 0s;
+            transition: opacity 0.2s ease;
         }
 
         /* Back Button Resizing & Text Slide Animation */
@@ -477,17 +476,17 @@
             gap: 0.45rem !important;
         }
 
-        /* Two-endpoint fade-out -> fade-in: endpoints stay permanently positioned without layout reflow */
+        /* Smooth cross-fade with zero blind delay gap so a title is always legible */
         .page-sticky-header.is-stuck .sticky-title-expanded {
             opacity: 0;
             pointer-events: none;
-            transition: opacity 0.14s ease-out 0s;
+            transition: opacity 0.2s ease;
         }
 
         .page-sticky-header.is-stuck .sticky-title-compact {
             opacity: 1;
             pointer-events: auto;
-            transition: opacity 0.16s ease-in 0.12s;
+            transition: opacity 0.2s ease;
         }
 
         /* ==================================================================

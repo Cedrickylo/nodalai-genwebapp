@@ -1,5 +1,5 @@
-// Incremented to v74 for provider-isolated reachability probes and clean Firestore permission error handling
-const CACHE_NAME = 'nodal-ai-cache-v74';
+// Incremented to v81 for UI branding cleanup (Nodal Account) and non-clipping migration banner dismiss button
+const CACHE_NAME = 'nodal-ai-cache-v81';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode
@@ -17,6 +17,7 @@ const LOCAL_ASSETS_TO_CACHE = [
     '/scripts/adapters/puterAdapter.js',
     '/scripts/adapters/firebaseAdapter.js',
     '/scripts/authProvider.js',
+    '/scripts/puterToFirebaseWizard.js',
     '/scripts/cloudStorage.js',
     '/scripts/networkStatus.js',
     '/scripts/tutorial.js',

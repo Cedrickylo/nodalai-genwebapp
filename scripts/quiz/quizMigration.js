@@ -1197,3 +1197,77 @@ export async function forceDeleteNetlifyProfileNow() {
     if (netlifyCountdownTimerInterval) clearInterval(netlifyCountdownTimerInterval);
     await handleDeleteProfile();
 }
+
+/**
+ * Generates and downloads an encrypted `.nodal` safety backup without switching modals.
+ * Used by Step 1 of the Stage 2 Puter -> Firebase Migration Wizard.
+ * @param {object|null} snapshotOverride
+ * @returns {Promise<{ fileName: string, quizCount: number, takeCount: number }>}
+ */
+export async function downloadNodalSafetyBackup(snapshotOverride = null) {
+    if (typeof CryptoJS === 'undefined' || !CryptoJS.AES) {
+        throw new Error('Encryption engine (CryptoJS) is not available.');
+    }
+
+    const quizzes = snapshotOverride?.quizzes
+        || (state.quizHistory && Object.keys(state.quizHistory).length > 0
+            ? state.quizHistory
+            : getEncryptedStorageItem(constants.DB_NAME, {}))
+        || {};
+
+    const takes = snapshotOverride?.takes || getQuizTakes() || {};
+    let offlineDownloads = {};
+    try {
+        offlineDownloads = snapshotOverride?.offlineDownloads || getExportableOfflineDownloads() || {};
+    } catch {
+        offlineDownloads = {};
+    }
+
+    const preferences = snapshotOverride?.preferences || {
+        customDisplayName: snapshotOverride?.displayName || localStorage.getItem('nodal_cached_username') || '',
+        deletedKeys: JSON.stringify(snapshotOverride?.deletedKeys || JSON.parse(localStorage.getItem('nodal_deleted_quiz_keys') || '{}')),
+        reduceMotion: localStorage.getItem('nodal_reduce_motion') === 'true'
+    };
+
+    const exportPayload = {
+        format: 'nodal-migration-v1',
+        exportedAt: Date.now(),
+        sourceDomain: window.location.hostname || 'nodal-ai',
+        clientTime: new Date().toISOString(),
+        quizzes,
+        takes,
+        offlineDownloads,
+        preferences
+    };
+
+    const ciphertext = CryptoJS.AES.encrypt(JSON.stringify(exportPayload), NODAL_AES_KEY).toString();
+    const finalEnvelope = {
+        magic: NODAL_MAGIC_HEADER,
+        version: 1,
+        exportedAt: Date.now(),
+        domain: window.location.hostname || 'nodal-ai',
+        payload: ciphertext
+    };
+
+    const d = new Date();
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    const fileName = `nodal-backup-${yyyy}-${mm}-${dd}${NODAL_FILE_EXTENSION}`;
+
+    const blob = new Blob([JSON.stringify(finalEnvelope, null, 2)], {
+        type: 'application/octet-stream'
+    });
+    const url = URL.createObjectURL(blob);
+    const downloadAnchor = document.createElement('a');
+    downloadAnchor.href = url;
+    downloadAnchor.download = fileName;
+    document.body.appendChild(downloadAnchor);
+    downloadAnchor.click();
+    document.body.removeChild(downloadAnchor);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+    const quizCount = Object.keys(quizzes).length;
+    const takeCount = Object.values(takes).reduce((sum, arr) => sum + (Array.isArray(arr) ? arr.length : 0), 0);
+    return { fileName, quizCount, takeCount };
+}

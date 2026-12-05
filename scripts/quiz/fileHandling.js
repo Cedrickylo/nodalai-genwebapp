@@ -25,6 +25,8 @@ import {
     resetFileNameDisplay
 } from '../helpers.js';
 import { isAppOnline, withTimeout, reportNetworkFailure } from '../networkStatus.js';
+import { getActiveAuthProvider, isAnyCloudAccountSignedIn } from '../authProvider.js';
+import { firebaseAdapter } from '../adapters/firebaseAdapter.js';
 
 export const ALLOWED_DOCUMENT_EXTENSIONS = new Set([
     'pdf', 'docx', 'doc', 'pptx', 'ppt', 'txt', 'md', 'rtf', 'odt', 'csv', 'html'
@@ -943,7 +945,7 @@ export async function resumeQuiz(savedData) {
     }
 }
 
-export async function loadSharedQuiz(publicUrl) {
+export async function loadSharedQuiz(shareRef, forcedSource = 'auto') {
     const { isNetlifyDeployment, showNetlifyFeatureDisabledModal } = await import('./quizMigration.js');
     if (isNetlifyDeployment()) {
         showNetlifyFeatureDisabledModal('sharing');
@@ -951,19 +953,25 @@ export async function loadSharedQuiz(publicUrl) {
     }
 
     try {
-        const { 
-            findExactQuizForSharedLink, 
-            findExistingQuizForSharedLink, 
-            extractShareId, 
-            openSharedQuizModal, 
-            customAlert, 
-            refreshHistory, 
-            syncHistoryWithCloud 
+        const {
+            findExactQuizForSharedLink,
+            extractShareId,
+            openSharedQuizModal,
+            customAlert,
+            refreshHistory,
+            syncHistoryWithCloud
         } = await import('../helpers.js');
-        const shareId = extractShareId(publicUrl);
+
+        const trimmedRef = typeof shareRef === 'string' ? shareRef.trim() : '';
+        const isUrl = /^https?:\/\//i.test(trimmedRef);
+        const source = forcedSource !== 'auto' ? forcedSource : (isUrl ? 'puter' : 'firebase');
+        const shareId = source === 'firebase' ? trimmedRef : extractShareId(trimmedRef);
+        const normalizedRefUrl = source === 'firebase'
+            ? `${window.location.origin}${window.location.pathname}?s=${encodeURIComponent(shareId)}`
+            : trimmedRef;
 
         // 1. Early local check: Check if user already has this exact quiz saved in history
-        const earlyExact = findExactQuizForSharedLink(shareId, publicUrl);
+        const earlyExact = findExactQuizForSharedLink(shareId, normalizedRefUrl);
 
         if (!isAppOnline()) {
             if (earlyExact) {
@@ -973,7 +981,7 @@ export async function loadSharedQuiz(publicUrl) {
                     config: earlyExact.quiz.config,
                     fileName: earlyExact.quiz.fileName || 'Shared Quiz',
                     shareId: shareId,
-                    shareUrl: publicUrl,
+                    shareUrl: normalizedRefUrl,
                     existingKey: earlyExact.key,
                     existingQuiz: earlyExact.quiz,
                     isAlreadySaved: true
@@ -987,42 +995,56 @@ export async function loadSharedQuiz(publicUrl) {
         }
 
         showLoadingOverlay('Opening Shared Quiz...', 'Retrieving quiz data from cloud...');
-        
-        // 2. Fetch the data from the Puter public URL
+
+        // 2. Cross-compatible fetch from Firebase Firestore or Puter public URL
         let data = null;
         try {
-            const response = await withTimeout(fetch(publicUrl), 6000, 'puter');
-            if (!response.ok) throw new Error("Link is invalid or has been removed.");
-            data = await response.json();
+            if (source === 'firebase') {
+                data = await withTimeout(firebaseAdapter.getSharedQuiz(shareId), 6000, 'firebase');
+                if (!data) throw new Error('Link is invalid or has been removed.');
+            } else {
+                const response = await withTimeout(fetch(trimmedRef), 6000, 'puter');
+                if (!response.ok) throw new Error('Link is invalid or has been removed.');
+                data = await response.json();
+            }
         } catch (fetchErr) {
             if (fetchErr?.isTimeout || fetchErr instanceof TypeError) {
-                reportNetworkFailure('puter', 'shared_quiz_fetch_failed');
+                if (source === 'firebase') {
+                    reportNetworkFailure('firebase', 'shared_quiz_fetch_failed');
+                } else if (getActiveAuthProvider() === 'puter') {
+                    reportNetworkFailure('puter', 'shared_quiz_fetch_failed');
+                }
             }
             hideLoadingOverlay();
             await customAlert('The link you opened is either incorrect or expired.', 'Link Expired or Invalid', 'OK');
             return;
         }
-        
+
         // 3. Expiration Validation Logic & Decommissioning
         if (data.expiryTimestamp && Date.now() > data.expiryTimestamp) {
             const effectiveShareId = data.shareId || shareId;
-            const targetFile = effectiveShareId || publicUrl.split('/').pop().split('?')[0];
 
-            // Decommission remote file from Puter cloud filesystem
-            if (targetFile && typeof puter !== 'undefined' && window.puter?.fs) {
-                try {
-                    if (typeof puter.fs.delete === 'function') {
-                        await puter.fs.delete(targetFile).catch(() => {});
-                    } else if (typeof puter.fs.unlink === 'function') {
-                        await puter.fs.unlink(targetFile).catch(() => {});
+            if (source === 'firebase') {
+                if (getActiveAuthProvider() === 'firebase' && state.currentUser?.uid && data.ownerUid === state.currentUser.uid) {
+                    await firebaseAdapter.deleteSharedQuiz(effectiveShareId).catch(() => {});
+                }
+            } else if (getActiveAuthProvider() === 'puter') {
+                const targetFile = effectiveShareId || trimmedRef.split('/').pop().split('?')[0];
+                if (targetFile && typeof puter !== 'undefined' && window.puter?.fs && window.puter?.auth?.isSignedIn?.()) {
+                    try {
+                        if (typeof puter.fs.delete === 'function') {
+                            await puter.fs.delete(targetFile).catch(() => {});
+                        } else if (typeof puter.fs.unlink === 'function') {
+                            await puter.fs.unlink(targetFile).catch(() => {});
+                        }
+                    } catch (fsErr) {
+                        console.warn('[Share] Decommission remote file failed:', fsErr);
                     }
-                } catch (fsErr) {
-                    console.warn('[Share] Decommission remote file failed:', fsErr);
                 }
             }
 
             // Decommission locally if present in current user's history
-            const localMatch = earlyExact || findExactQuizForSharedLink(effectiveShareId, publicUrl);
+            const localMatch = earlyExact || findExactQuizForSharedLink(effectiveShareId, normalizedRefUrl);
             if (localMatch && localMatch.quiz && localMatch.quiz.share?.isShared) {
                 localMatch.quiz.share = { isShared: false };
                 localMatch.quiz.timestamp = Date.now();
@@ -1033,7 +1055,7 @@ export async function loadSharedQuiz(publicUrl) {
                     console.warn('[Share] Failed to update local storage on expired link:', storageErr);
                 }
                 refreshHistory();
-                if (typeof puter !== 'undefined' && window.puter?.auth?.isSignedIn() && isAppOnline()) {
+                if (isAnyCloudAccountSignedIn() && isAppOnline()) {
                     syncHistoryWithCloud().catch(() => {});
                 }
             }
@@ -1048,11 +1070,11 @@ export async function loadSharedQuiz(publicUrl) {
             await customAlert('The link you opened is either incorrect or expired.', 'Link Expired or Invalid', 'OK');
             return;
         }
-        
+
         const effectiveShareId = data.shareId || shareId;
 
         // 4. Check if this shared quiz is already saved in the user's account (strict exact match)
-        const exactMatch = earlyExact || findExactQuizForSharedLink(effectiveShareId, publicUrl);
+        const exactMatch = earlyExact || findExactQuizForSharedLink(effectiveShareId, normalizedRefUrl);
 
         // 5. Stage the shared quiz for user action modal selection
         state.pendingSharedQuiz = {
@@ -1060,7 +1082,7 @@ export async function loadSharedQuiz(publicUrl) {
             config: data.c,
             fileName: data.n || 'Shared Quiz',
             shareId: effectiveShareId,
-            shareUrl: publicUrl,
+            shareUrl: normalizedRefUrl,
             existingKey: exactMatch ? exactMatch.key : null,
             existingQuiz: exactMatch ? exactMatch.quiz : null,
             isAlreadySaved: !!exactMatch
@@ -1070,7 +1092,7 @@ export async function loadSharedQuiz(publicUrl) {
 
         // 6. Open the shared quiz 3-option choice modal
         openSharedQuizModal();
-        
+
     } catch (e) {
         console.error('Shared Link Error:', e);
         hideLoadingOverlay();

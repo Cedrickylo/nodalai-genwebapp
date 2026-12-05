@@ -719,6 +719,20 @@
                         <p class="text-sm text-gray-400 text-center mb-0">All generated quizzes across time.</p>
                     </div> -->
 
+                    <!-- Stage 2 Legacy Puter Transition Banner (History View) -->
+                    <div id="puter-migration-banner-history" class="hidden relative mb-4 rounded-2xl border p-3.5 pr-10 sm:p-4 sm:pr-12 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <button id="dismiss-puter-banner-history-btn" type="button" class="absolute top-3 right-3 text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-700/60 transition cursor-pointer" title="Dismiss banner" aria-label="Dismiss transition banner">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                        </button>
+                        <div class="space-y-0.5 text-left min-w-0">
+                            <p id="puter-banner-history-title" class="text-xs sm:text-sm font-bold text-amber-200">Upgrade to a Nodal Account</p>
+                            <p id="puter-banner-history-msg" class="text-xs text-gray-300 leading-relaxed">Switch from your legacy Puter account in one click to keep all quizzes &amp; retake history synced.</p>
+                        </div>
+                        <div class="w-full sm:w-auto shrink-0">
+                            <button id="open-puter-firebase-wizard-history-btn" type="button" class="w-full sm:w-auto bg-blue-600 hover:bg-blue-500 text-white font-semibold px-3.5 py-2 rounded-xl text-xs transition text-center whitespace-nowrap cursor-pointer">Migrate to Nodal Account</button>
+                        </div>
+                    </div>
+
                     <div id="history-full-list" class="space-y-3 mt-4 pr-1 sm:pr-2"></div>
                 </div>
             </div>
@@ -1937,15 +1951,35 @@
     </div>
     
     <div id="account-logged-in-content" class="p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-2 gap-5 sm:gap-6 items-start overflow-y-auto flex-1">
-        
+        <!-- Stage 2 Legacy Puter Transition Banner (Account View) -->
+        <div id="puter-migration-banner-account" class="hidden relative lg:col-span-2 rounded-2xl border p-4 pr-10 sm:pr-12 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <button id="dismiss-puter-banner-account-btn" type="button" class="absolute top-3 right-3 text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-700/60 transition cursor-pointer" title="Dismiss banner" aria-label="Dismiss transition banner">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+            </button>
+            <div class="space-y-0.5 text-left min-w-0">
+                <p id="puter-banner-account-title" class="text-xs sm:text-sm font-bold text-amber-200">Upgrade to a Nodal Account</p>
+                <p id="puter-banner-account-msg" class="text-xs text-gray-300 leading-relaxed">Switch from your legacy Puter account in one click to keep all quizzes &amp; retake history synced.</p>
+            </div>
+            <div class="w-full sm:w-auto shrink-0">
+                <button id="open-puter-firebase-wizard-account-btn" type="button" class="w-full sm:w-auto bg-blue-600 hover:bg-blue-500 text-white font-semibold px-3.5 py-2 rounded-xl text-xs transition text-center whitespace-nowrap cursor-pointer">Migrate to Nodal Account</button>
+            </div>
+        </div>
+
         <div class="space-y-5 w-full">
             <div class="flex items-center justify-between gap-2">
                 <span id="modal-provider-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-500/20 text-blue-300 border border-blue-500/30">Nodal Account</span>
             </div>
             <div class="space-y-1">
-                <label id="modal-username-label" class="text-xs font-semibold text-gray-500 uppercase tracking-wider">Display Name</label>
+                <label id="modal-username-label" class="text-xs font-semibold text-gray-500 uppercase tracking-wider">Username</label>
                 <div class="flex items-center gap-2">
-                    <p id="modal-username" class="text-lg font-medium text-white truncate">---</p>
+                    <p id="modal-username" class="flex-1 min-w-0 text-lg font-medium text-white truncate">---</p>
+                    <button id="firebase-edit-username-btn" type="button" class="hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold p-2 sm:px-3 sm:py-1.5 rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer inline-flex items-center justify-center gap-1.5" aria-label="Change Username" title="Change Username">
+                        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
+                            <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+                        </svg>
+                        <span class="hidden sm:inline">Change Username</span>
+                    </button>
                     <a id="puter-edit-username-link" href="https://puter.com/#account" target="_blank" rel="noopener noreferrer" class="hidden p-1.5 text-gray-400 hover:text-white hover:bg-gray-700/60 rounded-lg transition-colors inline-flex items-center justify-center cursor-pointer" title="Edit Puter username on Puter.com">
                         <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
@@ -1958,17 +1992,35 @@
                 <label class="text-xs font-semibold text-gray-500 uppercase tracking-wider">Account ID</label>
                 <p id="modal-account-id" class="text-sm text-gray-300 truncate font-mono bg-gray-900/20 p-2 rounded border border-gray-700/30">---</p>
             </div>
-            <div class="space-y-1">
+            <div class="space-y-1.5">
                 <label class="text-xs font-semibold text-gray-500 uppercase tracking-wider">Email / Session</label>
-                <p id="modal-email" class="text-sm text-gray-300 truncate font-mono bg-gray-900/20 p-2 rounded border border-gray-700/30">---</p>
+                <div class="flex items-center gap-2">
+                    <p id="modal-email" class="flex-1 min-w-0 text-sm text-gray-300 truncate font-mono bg-gray-900/20 p-2 rounded border border-gray-700/30">---</p>
+                    <button id="change-email-btn" type="button" class="hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold p-2 sm:px-3 sm:py-2 rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer inline-flex items-center justify-center gap-1.5" aria-label="Change Email" title="Change Email">
+                        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path>
+                            <polyline points="22,6 12,13 2,6"></polyline>
+                        </svg>
+                        <span class="hidden sm:inline">Change Email</span>
+                    </button>
+                    <span id="firebase-google-email-note" class="hidden shrink-0 text-[11px] font-medium text-gray-400 bg-gray-800/80 border border-gray-700 px-2.5 py-1.5 rounded-lg whitespace-nowrap">Managed by Google</span>
+                </div>
+                <div id="firebase-unverified-banner" class="hidden bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 space-y-2 text-xs mt-1.5">
+                    <p class="text-amber-300 leading-relaxed">Email not verified yet. Click the verification link sent to your inbox to protect your account.</p>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button id="account-resend-verify-btn" type="button" class="w-full min-w-0 bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40 font-semibold px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs tabular-nums whitespace-nowrap truncate transition cursor-pointer flex items-center justify-center">Resend Link</button>
+                        <button id="account-refresh-verify-btn" type="button" class="w-full min-w-0 bg-gray-800 hover:bg-gray-700 text-gray-200 border border-gray-600 font-semibold px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs whitespace-nowrap truncate transition cursor-pointer flex items-center justify-center">Refresh Status</button>
+                    </div>
+                </div>
             </div>
-            <div class="space-y-3 bg-gray-900/30 p-4 rounded-xl border border-gray-700/50 mt-2">
+            <div class="space-y-2.5 bg-gray-900/30 p-4 rounded-xl border border-gray-700/50 mt-2">
                 <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Custom Display Name</label>
                 
                 <div class="flex flex-col sm:flex-row gap-2">
                     <input type="text" id="display-name-input" class="w-full bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-white outline-none focus:border-blue-500 text-sm transition" placeholder="Enter preferred name">
                     <button id="save-display-name-btn" class="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded-lg font-bold text-sm transition-colors text-center whitespace-nowrap">Save</button>
                 </div>
+                <p id="display-name-hint" class="text-[11px] text-gray-400 leading-relaxed">Shown to other users. Display names do not need to be unique.</p>
             </div>
         </div>
         
@@ -2002,6 +2054,15 @@
         </div>
 
         <div class="lg:col-span-2 w-full pt-2 space-y-3">
+            <!-- Permanent Stage 2 Upgrade CTA for Legacy Puter Users -->
+            <button id="puter-upgrade-account-btn" type="button" class="hidden w-full bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 hover:text-white border border-amber-500/35 font-bold py-3 px-4 rounded-xl transition-all flex items-center justify-center gap-2 text-sm cursor-pointer">
+                <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M5 12h14"></path>
+                    <path d="M12 5l7 7-7 7"></path>
+                </svg>
+                <span>Migrate Legacy Puter Account to Nodal Account</span>
+            </button>
+
             <!-- Primary Sign Out Action -->
             <button id="logout-btn" class="w-full bg-red-600/10 hover:bg-red-600/30 text-red-400 hover:text-white border border-red-500/20 hover:border-transparent font-bold py-3 px-4 rounded-xl transition-all flex items-center justify-center gap-2 text-sm cursor-pointer">
                 <svg class="w-4 h-4 flex-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -2135,50 +2196,111 @@
         <div class="space-y-4 text-left">
             <!-- Primary Auth Card: Firebase Nodal Account -->
             <div class="bg-gray-900/60 border border-gray-700/80 rounded-2xl p-4 sm:p-5 space-y-4 shadow-lg">
-                <div class="grid grid-cols-2 gap-1 bg-gray-800/80 p-1 rounded-xl border border-gray-700/60" role="tablist">
-                    <button id="firebase-tab-signin" type="button" role="tab" aria-selected="true" class="py-2 px-3 rounded-lg text-xs sm:text-sm font-bold text-white bg-blue-600 transition cursor-pointer">Sign In</button>
-                    <button id="firebase-tab-signup" type="button" role="tab" aria-selected="false" class="py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold text-gray-300 hover:text-white transition cursor-pointer">Create Account</button>
-                </div>
-
-                <form id="firebase-auth-form" class="space-y-3" novalidate>
-                    <div id="firebase-display-name-group" class="hidden space-y-1">
-                        <label for="firebase-display-name-input" class="block text-xs font-semibold text-gray-300">Display Name (Optional)</label>
-                        <input id="firebase-display-name-input" type="text" autocomplete="name" maxlength="60" placeholder="e.g. Alex" class="w-full bg-gray-800 border border-gray-600/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+                <div id="firebase-auth-card-body" class="space-y-4">
+                    <div class="grid grid-cols-2 gap-1 bg-gray-800/80 p-1 rounded-xl border border-gray-700/60" role="tablist">
+                        <button id="firebase-tab-signin" type="button" role="tab" aria-selected="true" class="py-2 px-3 rounded-lg text-xs sm:text-sm font-bold text-white bg-blue-600 transition cursor-pointer">Sign In</button>
+                        <button id="firebase-tab-signup" type="button" role="tab" aria-selected="false" class="py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold text-gray-300 hover:text-white transition cursor-pointer">Create Account</button>
                     </div>
 
-                    <div class="space-y-1">
-                        <label for="firebase-email-input" class="block text-xs font-semibold text-gray-300">Email</label>
-                        <input id="firebase-email-input" type="email" autocomplete="email" required placeholder="you@example.com" class="w-full bg-gray-800 border border-gray-600/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
-                    </div>
-
-                    <div class="space-y-1">
-                        <div class="flex items-center justify-between gap-2">
-                            <label for="firebase-password-input" class="block text-xs font-semibold text-gray-300">Password</label>
-                            <button id="firebase-forgot-password-btn" type="button" class="text-xs font-medium text-blue-400 hover:text-blue-300 hover:underline bg-transparent border-0 p-0 cursor-pointer">Forgot Password?</button>
+                    <form id="firebase-auth-form" class="space-y-3" novalidate>
+                        <div id="firebase-username-group" class="hidden space-y-1">
+                            <label for="firebase-username-input" class="block text-xs font-semibold text-gray-300">Username <span class="text-gray-400 font-normal">(Unique)</span></label>
+                            <input id="firebase-username-input" type="text" autocomplete="username" maxlength="24" placeholder="e.g. alex_99 (optional — auto-generated if blank)" class="w-full bg-gray-800 border border-gray-600/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+                            <p class="text-[11px] text-gray-400">3–24 letters, numbers, or underscores. Must be unique.</p>
                         </div>
-                        <input id="firebase-password-input" type="password" autocomplete="current-password" minlength="6" required placeholder="Minimum 6 characters" class="w-full bg-gray-800 border border-gray-600/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+
+                        <div id="firebase-display-name-group" class="hidden space-y-1">
+                            <label for="firebase-display-name-input" class="block text-xs font-semibold text-gray-300">Display Name (Optional)</label>
+                            <input id="firebase-display-name-input" type="text" autocomplete="name" maxlength="60" placeholder="e.g. Alex" class="w-full bg-gray-800 border border-gray-600/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+                        </div>
+
+                        <div class="space-y-1">
+                            <label for="firebase-email-input" class="block text-xs font-semibold text-gray-300">Email</label>
+                            <input id="firebase-email-input" type="email" autocomplete="email" required placeholder="you@example.com" class="w-full bg-gray-800 border border-gray-600/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+                        </div>
+
+                        <div class="space-y-1">
+                            <div class="flex items-center justify-between gap-2">
+                                <label for="firebase-password-input" class="block text-xs font-semibold text-gray-300">Password</label>
+                                <button id="firebase-forgot-password-btn" type="button" class="text-xs font-medium text-blue-400 hover:text-blue-300 hover:underline bg-transparent border-0 p-0 cursor-pointer">Forgot Password?</button>
+                            </div>
+                            <div class="relative">
+                                <input id="firebase-password-input" type="password" autocomplete="current-password" minlength="6" required placeholder="Minimum 6 characters" class="w-full bg-gray-800 border border-gray-600/80 focus:border-blue-500 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+                                <button type="button" data-password-target="firebase-password-input" aria-label="Show password" aria-pressed="false" class="password-toggle-btn absolute inset-y-0 right-0 px-3 flex items-center justify-center text-gray-400 hover:text-white transition cursor-pointer bg-transparent border-0">
+                                    <svg class="icon-eye-open w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                                        <circle cx="12" cy="12" r="3"></circle>
+                                    </svg>
+                                    <svg class="icon-eye-off hidden w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path>
+                                        <line x1="1" y1="1" x2="23" y2="23"></line>
+                                    </svg>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div id="firebase-confirm-password-group" class="hidden space-y-1">
+                            <label for="firebase-confirm-password-input" class="block text-xs font-semibold text-gray-300">Confirm Password</label>
+                            <div class="relative">
+                                <input id="firebase-confirm-password-input" type="password" autocomplete="new-password" minlength="6" placeholder="Re-enter your password" class="w-full bg-gray-800 border border-gray-600/80 focus:border-blue-500 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+                                <button type="button" data-password-target="firebase-confirm-password-input" aria-label="Show password" aria-pressed="false" class="password-toggle-btn absolute inset-y-0 right-0 px-3 flex items-center justify-center text-gray-400 hover:text-white transition cursor-pointer bg-transparent border-0">
+                                    <svg class="icon-eye-open w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                                        <circle cx="12" cy="12" r="3"></circle>
+                                    </svg>
+                                    <svg class="icon-eye-off hidden w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path>
+                                        <line x1="1" y1="1" x2="23" y2="23"></line>
+                                    </svg>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div id="firebase-auth-feedback" class="hidden text-xs rounded-xl px-3 py-2.5 border leading-relaxed" role="alert"></div>
+
+                        <button id="firebase-auth-submit-btn" type="submit" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl transition shadow-md text-sm cursor-pointer flex items-center justify-center gap-2">Sign In</button>
+                    </form>
+
+                    <div class="relative flex items-center py-0.5">
+                        <div class="flex-grow border-t border-gray-700/70"></div>
+                        <span class="flex-shrink mx-3 text-[11px] font-semibold uppercase tracking-wider text-gray-500">or</span>
+                        <div class="flex-grow border-t border-gray-700/70"></div>
                     </div>
 
-                    <div id="firebase-auth-feedback" class="hidden text-xs rounded-xl px-3 py-2.5 border leading-relaxed" role="alert"></div>
-
-                    <button id="firebase-auth-submit-btn" type="submit" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl transition shadow-md text-sm cursor-pointer">Sign In</button>
-                </form>
-
-                <div class="relative flex items-center py-0.5">
-                    <div class="flex-grow border-t border-gray-700/70"></div>
-                    <span class="flex-shrink mx-3 text-[11px] font-semibold uppercase tracking-wider text-gray-500">or</span>
-                    <div class="flex-grow border-t border-gray-700/70"></div>
+                    <button id="firebase-google-btn" type="button" class="w-full bg-gray-800 hover:bg-gray-700/90 text-white border border-gray-600/80 font-semibold py-2.5 px-4 rounded-xl transition flex items-center justify-center gap-2.5 text-sm cursor-pointer">
+                        <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                            <path fill="#EA4335" d="M12 5c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 1.19 14.97 0 12 0 7.31 0 3.26 2.69 1.29 6.61l3.66 2.84C5.81 6.86 8.65 5 12 5z"/>
+                            <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58l3.7 2.87c2.16-1.99 3.72-4.92 3.72-8.69z"/>
+                            <path fill="#FBBC05" d="M4.95 14.55c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09L1.29 7.53C.47 9.17 0 11.03 0 12s.47 2.83 1.29 4.47l3.66-2.92z"/>
+                            <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.7-2.87c-1.08.72-2.45 1.16-4.23 1.16-3.35 0-6.19-2.26-7.05-5.3L1.29 16.92C3.26 21.31 7.31 24 12 24z"/>
+                        </svg>
+                        <span>Continue with Google</span>
+                    </button>
                 </div>
 
-                <button id="firebase-google-btn" type="button" class="w-full bg-gray-800 hover:bg-gray-700/90 text-white border border-gray-600/80 font-semibold py-2.5 px-4 rounded-xl transition flex items-center justify-center gap-2.5 text-sm cursor-pointer">
-                    <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                        <path fill="#EA4335" d="M12 5c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 1.19 14.97 0 12 0 7.31 0 3.26 2.69 1.29 6.61l3.66 2.84C5.81 6.86 8.65 5 12 5z"/>
-                        <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58l3.7 2.87c2.16-1.99 3.72-4.92 3.72-8.69z"/>
-                        <path fill="#FBBC05" d="M4.95 14.55c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09L1.29 7.53C.47 9.17 0 11.03 0 12s.47 2.83 1.29 4.47l3.66-2.92z"/>
-                        <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.7-2.87c-1.08.72-2.45 1.16-4.23 1.16-3.35 0-6.19-2.26-7.05-5.3L1.29 16.92C3.26 21.31 7.31 24 12 24z"/>
-                    </svg>
-                    <span>Continue with Google</span>
-                </button>
+                <!-- Post-Signup Email Verification Panel -->
+                <div id="firebase-verify-email-section" class="hidden space-y-4 text-center py-2">
+                    <div class="mx-auto w-12 h-12 rounded-2xl bg-blue-500/15 border border-blue-500/30 flex items-center justify-center text-blue-400">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"></path>
+                        </svg>
+                    </div>
+                    <div class="space-y-1">
+                        <h5 class="text-base font-bold text-white">Verify Your Email</h5>
+                        <p class="text-xs text-gray-300 leading-relaxed">
+                            We sent a verification link to <strong id="firebase-verify-email-target" class="text-blue-300 break-all">---</strong>.
+                            Open your inbox (and spam folder) and click the link to confirm your email.
+                        </p>
+                    </div>
+
+                    <div id="firebase-verify-feedback" class="hidden text-xs rounded-xl px-3 py-2.5 border leading-relaxed text-left" role="alert"></div>
+
+                    <div class="space-y-2.5 pt-1">
+                        <button id="firebase-verify-check-btn" type="button" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl transition shadow-md text-sm cursor-pointer flex items-center justify-center gap-2">I've Verified — Continue</button>
+                        <button id="firebase-verify-resend-btn" type="button" class="w-full bg-gray-800 hover:bg-gray-700 text-gray-200 border border-gray-600/80 font-semibold py-2.5 px-4 rounded-xl transition text-xs sm:text-sm cursor-pointer flex items-center justify-center gap-2">Resend Verification Link</button>
+                        <button id="firebase-verify-wrong-email-btn" type="button" class="w-full text-xs text-amber-300 hover:text-amber-200 hover:underline py-1.5 bg-transparent border-0 cursor-pointer">Wrong email? Delete &amp; start over</button>
+                    </div>
+                </div>
             </div>
 
             <!-- Secondary Transitional Option: Legacy Puter Account -->
@@ -2235,6 +2357,291 @@
     </div>
 </div>
 
+</div>
+
+<!-- 2-Step Change Email Modal (Firebase Email/Password Users) -->
+<div id="change-email-modal" class="hidden fixed inset-0 z-[210] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
+    <div class="bg-gray-800 w-full max-w-md rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[90vh]">
+        <div class="p-4 sm:p-5 border-b border-gray-700 flex items-center justify-between gap-3">
+            <h3 class="text-base sm:text-lg font-bold text-white">Change Email</h3>
+            <button id="close-change-email-modal-btn" type="button" class="text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-700/60 transition cursor-pointer" aria-label="Close Change Email modal">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+            </button>
+        </div>
+
+        <div class="p-4 sm:p-5 space-y-4 overflow-y-auto">
+            <!-- 2-Step Progress Indicator -->
+            <div class="grid grid-cols-2 gap-2 text-xs font-semibold">
+                <div id="change-email-step1-badge" class="px-3 py-2 rounded-xl border bg-blue-600/20 border-blue-500/40 text-blue-300 text-center">1. Verify Password</div>
+                <div id="change-email-step2-badge" class="px-3 py-2 rounded-xl border bg-gray-900/50 border-gray-700 text-gray-400 text-center">2. New Email</div>
+            </div>
+
+            <div id="change-email-feedback" class="hidden text-xs rounded-xl px-3 py-2.5 border leading-relaxed" role="alert"></div>
+
+            <!-- Step 1: Confirm Identity with Current Password -->
+            <div id="change-email-step1" class="space-y-4">
+                <div class="space-y-1">
+                    <span class="block text-xs font-semibold text-gray-400 uppercase tracking-wider">Current Email</span>
+                    <p id="change-email-current-display" class="text-sm text-gray-200 font-mono bg-gray-900/50 px-3 py-2 rounded-xl border border-gray-700 truncate">---</p>
+                </div>
+                <form id="change-email-step1-form" class="space-y-3" novalidate>
+                    <div class="space-y-1">
+                        <label for="change-email-current-password" class="block text-xs font-semibold text-gray-300">Current Password</label>
+                        <div class="relative">
+                            <input id="change-email-current-password" type="password" autocomplete="current-password" required placeholder="Enter your current password" class="w-full bg-gray-900/70 border border-gray-600/80 focus:border-blue-500 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+                            <button type="button" data-password-target="change-email-current-password" aria-label="Show password" aria-pressed="false" class="password-toggle-btn absolute inset-y-0 right-0 px-3 flex items-center justify-center text-gray-400 hover:text-white transition cursor-pointer bg-transparent border-0">
+                                <svg class="icon-eye-open w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                                    <circle cx="12" cy="12" r="3"></circle>
+                                </svg>
+                                <svg class="icon-eye-off hidden w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path>
+                                    <line x1="1" y1="1" x2="23" y2="23"></line>
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+                    <p class="text-[11px] text-gray-400 leading-relaxed">For your security, verify your current password to unlock entering a new email address.</p>
+                    <button id="change-email-verify-pwd-btn" type="submit" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl transition shadow-md text-sm cursor-pointer flex items-center justify-center gap-2">Verify Password</button>
+                </form>
+            </div>
+
+            <!-- Step 2: Enter New Email -->
+            <div id="change-email-step2" class="hidden space-y-4">
+                <form id="change-email-step2-form" class="space-y-3" novalidate>
+                    <div class="space-y-1">
+                        <label for="change-email-new-input" class="block text-xs font-semibold text-gray-300">New Email Address</label>
+                        <input id="change-email-new-input" type="email" autocomplete="email" required placeholder="new-email@example.com" class="w-full bg-gray-900/70 border border-gray-600/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+                    </div>
+                    <p class="text-[11px] text-gray-400 leading-relaxed">We will send a clickable verification link to your new email. Your email updates once you click that link.</p>
+                    <button id="change-email-send-link-btn" type="submit" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl transition shadow-md text-sm cursor-pointer flex items-center justify-center gap-2">Send Verification Link</button>
+                </form>
+            </div>
+
+            <!-- Sent Confirmation State -->
+            <div id="change-email-sent-state" class="hidden space-y-4 text-center py-1">
+                <div class="mx-auto w-11 h-11 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"></path>
+                    </svg>
+                </div>
+                <p class="text-xs sm:text-sm text-gray-200 leading-relaxed">
+                    Verification link sent to <strong id="change-email-pending-target" class="text-blue-300 break-all">---</strong>.
+                    Click the link in your new inbox to complete the change. A security notice was also sent to your current email.
+                </p>
+                <div class="space-y-2 pt-1">
+                    <button id="change-email-check-status-btn" type="button" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl transition shadow-md text-sm cursor-pointer flex items-center justify-center gap-2">I've Clicked the Link — Refresh</button>
+                    <button id="change-email-done-btn" type="button" class="w-full bg-gray-700/70 hover:bg-gray-700 text-gray-200 font-semibold py-2 px-4 rounded-xl transition text-xs sm:text-sm cursor-pointer">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Change Username Modal (Firebase Accounts) -->
+<div id="change-username-modal" class="hidden fixed inset-0 z-[210] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
+    <div class="bg-gray-800 w-full max-w-md rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[90vh]">
+        <div class="p-4 sm:p-5 border-b border-gray-700 flex items-center justify-between gap-3">
+            <h3 class="text-base sm:text-lg font-bold text-white">Change Username</h3>
+            <button id="close-change-username-modal-btn" type="button" class="text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-700/60 transition cursor-pointer" aria-label="Close Change Username modal">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+            </button>
+        </div>
+
+        <div class="p-4 sm:p-5 space-y-4 overflow-y-auto">
+            <div class="space-y-1">
+                <span class="block text-xs font-semibold text-gray-400 uppercase tracking-wider">Current Username</span>
+                <p id="change-username-current-display" class="text-sm text-gray-200 font-mono bg-gray-900/50 px-3 py-2 rounded-xl border border-gray-700 truncate">---</p>
+            </div>
+
+            <form id="change-username-form" class="space-y-3" novalidate>
+                <div class="space-y-1">
+                    <label for="change-username-input" class="block text-xs font-semibold text-gray-300">New Username</label>
+                    <input id="change-username-input" type="text" autocomplete="username" maxlength="24" required placeholder="e.g. alex_99" class="w-full bg-gray-900/70 border border-gray-600/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+                    <div class="flex items-center justify-between gap-2 pt-0.5">
+                        <p class="text-[11px] text-gray-400">3–24 letters, numbers, or underscores.</p>
+                        <span id="change-username-availability-hint" class="text-[11px] font-semibold"></span>
+                    </div>
+                </div>
+
+                <div id="change-username-feedback" class="hidden text-xs rounded-xl px-3 py-2.5 border leading-relaxed" role="alert"></div>
+
+                <button id="change-username-submit-btn" type="submit" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl transition shadow-md text-sm cursor-pointer flex items-center justify-center gap-2">Save Username</button>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Stage 2: One-Click Legacy Puter -> Firebase Migration Wizard Modal -->
+<div id="puter-firebase-wizard-modal" class="hidden fixed inset-0 z-[220] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+    <div class="bg-gray-800 w-full max-w-lg rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[92vh]">
+        <div class="p-4 sm:p-5 border-b border-gray-700 flex items-center justify-between gap-3 shrink-0">
+            <div class="min-w-0">
+                <h3 class="text-base sm:text-lg font-bold text-white truncate">Migrate to Nodal Account</h3>
+                <p id="p2f-modal-subtitle" class="text-xs text-gray-400 mt-0.5 truncate">Step 1 of 5 • Download an optional encrypted backup</p>
+            </div>
+            <button id="close-p2f-wizard-btn" type="button" class="text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-700/60 transition cursor-pointer shrink-0" aria-label="Close Migration Wizard">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+            </button>
+        </div>
+
+        <!-- 5-Step Progress Pills -->
+        <div class="px-4 sm:px-5 pt-3 grid grid-cols-5 gap-1.5 shrink-0" aria-hidden="true">
+            <div id="p2f-pill-1" class="h-1.5 rounded-full bg-blue-500 transition-all"></div>
+            <div id="p2f-pill-2" class="h-1.5 rounded-full bg-gray-700 transition-all"></div>
+            <div id="p2f-pill-3" class="h-1.5 rounded-full bg-gray-700 transition-all"></div>
+            <div id="p2f-pill-4" class="h-1.5 rounded-full bg-gray-700 transition-all"></div>
+            <div id="p2f-pill-5" class="h-1.5 rounded-full bg-gray-700 transition-all"></div>
+        </div>
+
+        <div class="p-4 sm:p-5 overflow-y-auto flex-1 space-y-4">
+            <!-- Step 1: Safety Backup -->
+            <div id="p2f-step-1" class="space-y-4">
+                <div class="bg-blue-500/10 border border-blue-500/30 rounded-xl p-3.5 space-y-1.5">
+                    <p class="text-xs sm:text-sm font-semibold text-blue-300">Zero Data Loss Transfer</p>
+                    <p class="text-xs text-gray-300 leading-relaxed">We will copy your Puter quizzes, retake statistics, display name, cooldown history, and compliance consent directly into your new Nodal Account.</p>
+                    <p id="p2f-step1-counts" class="text-[11px] font-mono text-blue-200 pt-1">Checking loaded data...</p>
+                </div>
+
+                <div class="bg-gray-900/50 border border-gray-700 rounded-xl p-4 space-y-3">
+                    <div class="space-y-1">
+                        <p class="text-xs sm:text-sm font-bold text-white">Safety Backup (Recommended)</p>
+                        <p class="text-xs text-gray-400 leading-relaxed">Save an encrypted <code class="text-blue-300">.nodal</code> recovery file on your device before starting.</p>
+                    </div>
+                    <button id="p2f-download-backup-btn" type="button" class="w-full bg-gray-700 hover:bg-gray-600 text-white font-semibold py-2.5 px-4 rounded-xl transition text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer">
+                        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                        <span>Download .nodal Encrypted Backup</span>
+                    </button>
+                    <p id="p2f-backup-status" class="hidden text-xs text-emerald-300 font-medium"></p>
+                </div>
+
+                <button id="p2f-start-snapshot-btn" type="button" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl transition shadow-md text-sm cursor-pointer">Continue &amp; Extract Snapshot</button>
+            </div>
+
+            <!-- Step 2: Extracted Snapshot Summary -->
+            <div id="p2f-step-2" class="hidden space-y-4">
+                <div class="bg-gray-900/60 border border-gray-700 rounded-xl p-4 space-y-3">
+                    <p class="text-xs sm:text-sm font-bold text-white">Extracted Puter Snapshot Ready</p>
+                    <div class="grid grid-cols-2 gap-2.5 text-center">
+                        <div class="bg-gray-800/80 border border-gray-700/70 rounded-xl p-3">
+                            <p id="p2f-summary-quizzes" class="text-xl font-bold text-blue-400">0</p>
+                            <p class="text-[11px] text-gray-400 mt-0.5">Quizzes</p>
+                        </div>
+                        <div class="bg-gray-800/80 border border-gray-700/70 rounded-xl p-3">
+                            <p id="p2f-summary-takes" class="text-xl font-bold text-emerald-400">0</p>
+                            <p class="text-[11px] text-gray-400 mt-0.5">Quiz Attempts</p>
+                        </div>
+                    </div>
+                    <div class="text-xs text-gray-300 space-y-1 pt-1">
+                        <p>Display Name: <strong id="p2f-summary-displayname" class="text-white">---</strong></p>
+                        <p id="p2f-summary-extras" class="text-[11px] text-gray-400">All preferences included</p>
+                    </div>
+                </div>
+
+                <div class="flex flex-col sm:flex-row gap-2.5">
+                    <button id="p2f-back-to-step1-btn" type="button" class="sm:w-1/3 bg-gray-700 hover:bg-gray-600 text-gray-200 font-semibold py-2.5 px-4 rounded-xl transition text-xs sm:text-sm cursor-pointer">Back</button>
+                    <button id="p2f-to-auth-btn" type="button" class="sm:w-2/3 bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl transition shadow-md text-sm cursor-pointer">Continue to Nodal Sign-In</button>
+                </div>
+            </div>
+
+            <!-- Step 3: Authenticate Target Nodal Account -->
+            <div id="p2f-step-3" class="hidden space-y-3.5">
+                <p class="text-xs text-gray-300 leading-relaxed">Sign in to an existing Nodal Account or create a new one. Your extracted snapshot stays safely in memory.</p>
+
+                <div class="grid grid-cols-2 gap-1 bg-gray-900/70 p-1 rounded-xl border border-gray-700/60" role="tablist">
+                    <button id="p2f-tab-signup" type="button" role="tab" aria-selected="true" class="py-2 px-3 rounded-lg text-xs sm:text-sm font-bold text-white bg-blue-600 transition cursor-pointer">Create Account</button>
+                    <button id="p2f-tab-signin" type="button" role="tab" aria-selected="false" class="py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold text-gray-300 hover:text-white transition cursor-pointer">Sign In</button>
+                </div>
+
+                <form id="p2f-auth-form" class="space-y-3" novalidate>
+                    <div id="p2f-username-group" class="space-y-1">
+                        <label for="p2f-username-input" class="block text-xs font-semibold text-gray-300">Username <span class="text-gray-400 font-normal">(Unique, Optional)</span></label>
+                        <input id="p2f-username-input" type="text" autocomplete="username" maxlength="24" placeholder="e.g. alex_99 (auto-generated if blank)" class="w-full bg-gray-900/70 border border-gray-600/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+                    </div>
+
+                    <div id="p2f-display-name-group" class="space-y-1">
+                        <label for="p2f-display-name-input" class="block text-xs font-semibold text-gray-300">Display Name (Optional)</label>
+                        <input id="p2f-display-name-input" type="text" autocomplete="name" maxlength="60" placeholder="e.g. Alex" class="w-full bg-gray-900/70 border border-gray-600/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+                    </div>
+
+                    <div class="space-y-1">
+                        <label for="p2f-email-input" class="block text-xs font-semibold text-gray-300">Email</label>
+                        <input id="p2f-email-input" type="email" autocomplete="email" required placeholder="you@example.com" class="w-full bg-gray-900/70 border border-gray-600/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+                    </div>
+
+                    <div class="space-y-1">
+                        <label for="p2f-password-input" class="block text-xs font-semibold text-gray-300">Password</label>
+                        <div class="relative">
+                            <input id="p2f-password-input" type="password" autocomplete="new-password" minlength="6" required placeholder="Minimum 6 characters" class="w-full bg-gray-900/70 border border-gray-600/80 focus:border-blue-500 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+                            <button type="button" data-password-target="p2f-password-input" aria-label="Show password" aria-pressed="false" class="password-toggle-btn absolute inset-y-0 right-0 px-3 flex items-center justify-center text-gray-400 hover:text-white transition cursor-pointer bg-transparent border-0">
+                                <svg class="icon-eye-open w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                                <svg class="icon-eye-off hidden w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="p2f-confirm-password-group" class="space-y-1">
+                        <label for="p2f-confirm-password-input" class="block text-xs font-semibold text-gray-300">Confirm Password</label>
+                        <div class="relative">
+                            <input id="p2f-confirm-password-input" type="password" autocomplete="new-password" minlength="6" placeholder="Re-enter your password" class="w-full bg-gray-900/70 border border-gray-600/80 focus:border-blue-500 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+                            <button type="button" data-password-target="p2f-confirm-password-input" aria-label="Show password" aria-pressed="false" class="password-toggle-btn absolute inset-y-0 right-0 px-3 flex items-center justify-center text-gray-400 hover:text-white transition cursor-pointer bg-transparent border-0">
+                                <svg class="icon-eye-open w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                                <svg class="icon-eye-off hidden w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>
+                            </button>
+                        </div>
+                    </div>
+
+                    <button id="p2f-auth-submit-btn" type="submit" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl transition shadow-md text-sm cursor-pointer">Create Account &amp; Migrate</button>
+                </form>
+
+                <div class="relative flex items-center py-0.5">
+                    <div class="flex-grow border-t border-gray-700/70"></div>
+                    <span class="flex-shrink mx-3 text-[11px] font-semibold uppercase tracking-wider text-gray-500">or</span>
+                    <div class="flex-grow border-t border-gray-700/70"></div>
+                </div>
+
+                <button id="p2f-google-btn" type="button" class="w-full bg-gray-900/70 hover:bg-gray-700/80 text-white border border-gray-600/80 font-semibold py-2.5 px-4 rounded-xl transition flex items-center justify-center gap-2.5 text-sm cursor-pointer">
+                    <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                        <path fill="#EA4335" d="M12 5c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 1.19 14.97 0 12 0 7.31 0 3.26 2.69 1.29 6.61l3.66 2.84C5.81 6.86 8.65 5 12 5z"/>
+                        <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58l3.7 2.87c2.16-1.99 3.72-4.92 3.72-8.69z"/>
+                        <path fill="#FBBC05" d="M4.95 14.55c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09L1.29 7.53C.47 9.17 0 11.03 0 12s.47 2.83 1.29 4.47l3.66-2.92z"/>
+                        <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.7-2.87c-1.08.72-2.45 1.16-4.23 1.16-3.35 0-6.19-2.26-7.05-5.3L1.29 16.92C3.26 21.31 7.31 24 12 24z"/>
+                    </svg>
+                    <span>Continue with Google &amp; Migrate</span>
+                </button>
+            </div>
+
+            <!-- Step 4: Upload & Verification Progress -->
+            <div id="p2f-step-4" class="hidden space-y-4 py-2">
+                <div class="space-y-2">
+                    <div class="flex items-center justify-between text-xs font-semibold">
+                        <span class="text-blue-300">Migrating to Nodal Cloud</span>
+                        <span id="p2f-progress-percent" class="text-white font-mono">0%</span>
+                    </div>
+                    <div class="w-full bg-gray-700 h-2.5 rounded-full overflow-hidden">
+                        <div id="p2f-progress-bar" class="bg-blue-500 h-full transition-all duration-300" style="width: 0%"></div>
+                    </div>
+                    <p id="p2f-progress-status" class="text-xs text-gray-300 leading-relaxed pt-1">Preparing upload...</p>
+                </div>
+                <button id="p2f-retry-upload-btn" type="button" class="hidden w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl transition text-sm cursor-pointer">Retry Upload</button>
+            </div>
+
+            <!-- Step 5: Clean Cutover Summary -->
+            <div id="p2f-step-5" class="hidden space-y-4 text-center py-2">
+                <div class="mx-auto w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
+                </div>
+                <div class="space-y-1.5">
+                    <h4 class="text-base sm:text-lg font-bold text-white">You're All Set!</h4>
+                    <p id="p2f-done-summary" class="text-xs sm:text-sm text-gray-300 leading-relaxed">Migrated cleanly into your Nodal Account.</p>
+                </div>
+                <div id="p2f-done-verify-note" class="hidden bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 text-xs text-amber-200 leading-relaxed text-left">
+                    We sent a verification link to your new email inbox. You can verify anytime from the Account screen.
+                </div>
+                <button id="p2f-done-btn" type="button" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 px-4 rounded-xl transition shadow-md text-sm cursor-pointer">Done</button>
+            </div>
+        </div>
+    </div>
 </div>
 
 <div id="share-modal" class="hidden fixed inset-0 z-[200] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">

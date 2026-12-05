@@ -87,7 +87,7 @@ export function checkFeatureAccess(featureKey) {
                 reason: 'migration_required',
                 feature: featureKey,
                 title: `Upgrade Your Account for ${label}`,
-                message: `${label} runs on Nodal AI's new Firebase platform. Legacy Puter accounts cannot access this feature directly—migrate your quizzes and stats in one click with zero data loss.`,
+                message: `${label} runs on the Nodal Account platform. Legacy Puter accounts cannot access this feature directly—migrate your quizzes and stats in one click with zero data loss.`,
                 primaryAction: 'open_migration_wizard'
             };
         }
@@ -96,7 +96,7 @@ export function checkFeatureAccess(featureKey) {
             reason: 'auth_required',
             feature: featureKey,
             title: 'Sign In Required',
-            message: 'Sign in with a Nodal (Firebase) account to use this feature.',
+            message: 'Sign in with a Nodal Account to use this feature.',
             primaryAction: 'open_firebase_signin'
         };
     }
@@ -110,8 +110,8 @@ export function checkFeatureAccess(featureKey) {
                 allowed: false,
                 reason: 'migration_required',
                 feature: featureKey,
-                title: 'Transition Account Required for Live Multiplayer',
-                message: 'Live Multiplayer is powered by our new Firebase backend. Transition your legacy Puter account to Firebase to join live sessions under your profile.',
+                title: 'Nodal Account Required for Live Multiplayer',
+                message: 'Live Multiplayer is powered by the Nodal Account platform. Transition your legacy Puter account to join live sessions under your profile.',
                 primaryAction: 'open_migration_wizard'
             };
         }
@@ -120,4 +120,42 @@ export function checkFeatureAccess(featureKey) {
     }
 
     return { allowed: true, reason: 'ok' };
+}
+
+/**
+ * Returns transition banner copy & severity based on TRANSITION_CONFIG.
+ * Used by Stage 2 banners in Account and Fullscreen History views.
+ */
+export function getTransitionBannerInfo(config = TRANSITION_CONFIG) {
+    const mode = config?.mode || 'dual';
+    const deprecationDate = config?.deprecationDate || '2027-03-01';
+    const showBanner = Boolean(config?.allowLegacyPuterLogin && mode !== 'deprecated') || mode === 'warning' || mode === 'deprecated';
+
+    if (mode === 'deprecated') {
+        return {
+            showBanner,
+            tone: 'red',
+            deprecationDate,
+            title: 'Legacy Puter Support Ended',
+            message: `Legacy Puter sessions are retired (cutoff: ${deprecationDate}). Migrate your quizzes and attempts to a Nodal Account now so nothing is lost.`
+        };
+    }
+
+    if (mode === 'warning') {
+        return {
+            showBanner,
+            tone: 'amber',
+            deprecationDate,
+            title: `Legacy Puter Retirement: ${deprecationDate}`,
+            message: `Puter accounts will be deprecated on ${deprecationDate}. Migrate your quizzes, scores, and stats to a Nodal Account in one click.`
+        };
+    }
+
+    return {
+        showBanner,
+        tone: 'amber',
+        deprecationDate,
+        title: 'Upgrade to a Nodal Account',
+        message: 'Switch from your legacy Puter account in one click to keep all quizzes & retake history synced and unlock new platform features.'
+    };
 }

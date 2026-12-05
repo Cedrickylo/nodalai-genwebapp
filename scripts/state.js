@@ -520,6 +520,8 @@ export const state = {
     // --- TUTORIAL, AUTH PROVIDER & NETWORK REACHABILITY STATE ---
     authProvider: 'guest', // 'firebase' | 'puter' | 'guest'
     currentUser: null,
+    pendingEmailVerification: null,
+    isPuterMigrationInProgress: false,
     isTutorialActive: false,
     isServerReachable: typeof navigator !== 'undefined' ? navigator.onLine : true,
     networkStatus: {

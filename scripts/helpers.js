@@ -6,7 +6,7 @@ import {
     isAnyCloudAccountSignedIn,
     signOutActiveProvider
 } from './authProvider.js';
-import { firebaseAdapter, formatFirebaseAuthError } from './adapters/firebaseAdapter.js';
+import { firebaseAdapter, formatFirebaseAuthError, validateUsername, normalizeUsername } from './adapters/firebaseAdapter.js';
 import { isFirebaseConfigured, loadFirebaseConfig } from './firebaseConfig.js';
 import {
     encryptQuizData,
@@ -23,6 +23,113 @@ import { attachBottomSheetGestures } from './bottomSheet.js';
 import { initializeAudio as initNativeAudio } from './quizAudio.js';
 import { isAppOnline, withTimeout, reportNetworkFailure, checkServerReachability } from './networkStatus.js';
 import { onViewChanged, initTutorialSystem } from './tutorial.js';
+
+let isAuthActionInFlight = false;
+const buttonCooldownTimers = new WeakMap();
+
+function setButtonLoading(btn, isLoading, loadingText = 'Processing...') {
+    if (!btn) return;
+    if (isLoading) {
+        if (!btn.dataset.originalHtml) {
+            btn.dataset.originalHtml = btn.innerHTML;
+        }
+        btn.disabled = true;
+        btn.classList.add('opacity-70', 'pointer-events-none');
+        btn.innerHTML = `
+            <svg class="w-4 h-4 animate-spin flex-shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
+                <path class="opacity-90" fill="currentColor" d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z"></path>
+            </svg>
+            <span>${loadingText}</span>
+        `;
+    } else {
+        if (btn.dataset.originalHtml) {
+            btn.innerHTML = btn.dataset.originalHtml;
+            delete btn.dataset.originalHtml;
+        }
+        btn.disabled = false;
+        btn.classList.remove('opacity-70', 'pointer-events-none');
+    }
+}
+
+function setAllAuthActionButtonsDisabled(disabled) {
+    const ids = [
+        'firebase-auth-submit-btn',
+        'firebase-google-btn',
+        'firebase-forgot-password-btn',
+        'account-login-btn',
+        'logout-btn',
+        'firebase-verify-check-btn',
+        'firebase-verify-wrong-email-btn',
+        'account-resend-verify-btn',
+        'account-refresh-verify-btn',
+        'change-email-btn',
+        'change-email-verify-pwd-btn',
+        'change-email-send-link-btn',
+        'change-email-check-status-btn',
+        'firebase-edit-username-btn',
+        'change-username-submit-btn'
+    ];
+    for (const id of ids) {
+        const el = document.getElementById(id);
+        if (!el) continue;
+        if (disabled) {
+            el.disabled = true;
+            el.classList.add('opacity-70', 'pointer-events-none');
+        } else {
+            if (!el.dataset.cooldownActive) {
+                el.disabled = false;
+                el.classList.remove('opacity-70', 'pointer-events-none');
+            }
+        }
+    }
+}
+
+function startCooldownButton(btn, seconds = 60, defaultLabel = 'Resend Verification Link', countdownPrefix = null) {
+    if (!btn) return;
+    const prev = buttonCooldownTimers.get(btn);
+    if (prev) {
+        clearInterval(prev);
+        buttonCooldownTimers.delete(btn);
+    }
+    const prefix = countdownPrefix || defaultLabel;
+    let remaining = Math.max(1, Number(seconds) || 60);
+    btn.dataset.cooldownActive = '1';
+    btn.disabled = true;
+    btn.classList.add('opacity-60', 'cursor-not-allowed');
+    btn.textContent = `${prefix} (${remaining}s)`;
+
+    const timer = setInterval(() => {
+        remaining -= 1;
+        if (remaining <= 0 || !document.body.contains(btn)) {
+            clearInterval(timer);
+            buttonCooldownTimers.delete(btn);
+            delete btn.dataset.cooldownActive;
+            btn.disabled = isAuthActionInFlight;
+            btn.classList.remove('opacity-60', 'cursor-not-allowed');
+            btn.textContent = defaultLabel;
+            return;
+        }
+        btn.textContent = `${prefix} (${remaining}s)`;
+    }, 1000);
+    buttonCooldownTimers.set(btn, timer);
+}
+
+function setPanelFeedback(el, msg, type = 'error') {
+    if (!el) return;
+    if (!msg) {
+        el.classList.add('hidden');
+        el.textContent = '';
+        return;
+    }
+    el.className = type === 'success'
+        ? 'text-xs rounded-xl px-3 py-2.5 border leading-relaxed bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+        : type === 'info'
+            ? 'text-xs rounded-xl px-3 py-2.5 border leading-relaxed bg-blue-500/10 border-blue-500/30 text-blue-300'
+            : 'text-xs rounded-xl px-3 py-2.5 border leading-relaxed bg-red-500/10 border-red-500/30 text-red-300';
+    el.textContent = msg;
+    el.classList.remove('hidden');
+}
 
 export function resetFileNameDisplay() {
     const fileNameEl = document.getElementById('file-name');
@@ -408,10 +515,17 @@ export function handleDifficultyChange() {
 }
 
 export async function handleLogout() {
+    if (isAuthActionInFlight) return;
     const isConfirmed = await customConfirm('Are you sure you want to log out?', 'Sign Out', 'Sign Out', 'Cancel', true);
-    if (isConfirmed) {
-        if (elements.accountModalOverlay) elements.accountModalOverlay.classList.add('hidden');
+    if (!isConfirmed) return;
 
+    isAuthActionInFlight = true;
+    setAllAuthActionButtonsDisabled(true);
+    if (logoutBtn) setButtonLoading(logoutBtn, true, 'Signing Out...');
+    if (elements.accountModalOverlay) elements.accountModalOverlay.classList.add('hidden');
+    showLoadingOverlay('Signing Out...', 'Saving your latest progress and signing out.');
+
+    try {
         if (isAnyCloudAccountSignedIn() && isAppOnline()) {
             try {
                 await syncHistoryWithCloud(false);
@@ -436,13 +550,23 @@ export async function handleLogout() {
         state.deletedQuizKeys = {};
         state.authProvider = 'guest';
         state.currentUser = null;
+        state.pendingEmailVerification = null;
 
         refreshHistory();
         clearInProgressQuiz();
         showView('start');
 
         await updateAuthUI();
+        await populateAccountData().catch(() => {});
         showToast('Logged out successfully');
+    } catch (err) {
+        console.error('Error during sign out:', err);
+        showToast('Sign out encountered an issue. Please try again.', 3500, 'warning');
+    } finally {
+        hideLoadingOverlay();
+        if (logoutBtn) setButtonLoading(logoutBtn, false);
+        isAuthActionInFlight = false;
+        setAllAuthActionButtonsDisabled(false);
     }
 }
 
@@ -1097,7 +1221,8 @@ export async function syncHistoryWithCloud(manual = false) {
             setSyncing('offline');
             if (manual || !window.__nodalFirestoreRulesWarned) {
                 window.__nodalFirestoreRulesWarned = true;
-                showToast('Cloud sync blocked by Firestore security rules. Publish firestore.rules in Firebase Console.', 5500, 'warning');
+                console.warn('Cloud sync blocked by Firestore security rules. Publish firestore.rules in Firebase Console.');
+                showToast('Cloud sync permission blocked. Please try again later.', 5000, 'warning');
             }
             refreshHistory();
             return;
@@ -1165,11 +1290,19 @@ export async function deleteQuizPermanently(key) {
     state.deletedQuizKeys[key] = Date.now();
     localStorage.setItem('nodal_deleted_quiz_keys', JSON.stringify(state.deletedQuizKeys));
 
-    if (quiz && quiz.share && quiz.share.shareId && getActiveAuthProvider() === 'puter' && window.puter && window.puter.fs && typeof puter.fs.delete === 'function') {
-        try {
-            await puter.fs.delete(quiz.share.shareId);
-        } catch (e) {
-            console.warn('Failed to delete shared file during permanent quiz deletion:', e);
+    if (quiz && quiz.share && quiz.share.shareId) {
+        if (quiz.share.provider === 'firebase' || (getActiveAuthProvider() === 'firebase' && !String(quiz.share.shareId).endsWith('.json'))) {
+            try {
+                await firebaseAdapter.deleteSharedQuiz(quiz.share.shareId);
+            } catch (e) {
+                console.warn('Failed to delete Firestore shared quiz during permanent deletion:', e);
+            }
+        } else if (getActiveAuthProvider() === 'puter' && window.puter && window.puter.fs && typeof puter.fs.delete === 'function') {
+            try {
+                await puter.fs.delete(quiz.share.shareId);
+            } catch (e) {
+                console.warn('Failed to delete shared file during permanent quiz deletion:', e);
+            }
         }
     }
 
@@ -1556,7 +1689,7 @@ export async function updateAuthUI() {
         const { provider, user } = await syncActiveProviderState();
 
         if (provider === 'firebase') {
-            const label = user?.displayName || localStorage.getItem('nodal_cached_username') || 'Account';
+            const label = user?.displayName || localStorage.getItem('nodal_cached_username') || user?.username || 'Account';
             if (elements.authBtnText) elements.authBtnText.textContent = label;
             if (elements.authBtn) {
                 elements.authBtn.classList.remove('bg-blue-600');
@@ -1630,6 +1763,9 @@ export async function updateAuthUI() {
             renderDownloadsView(false);
         }
     } catch (e) {}
+    try {
+        window.dispatchEvent(new CustomEvent('nodal:auth-changed'));
+    } catch {}
 }
 
 export async function openAccountAsModal(pushHash = true) {
@@ -1678,13 +1814,21 @@ export async function populateAccountData() {
     const loggedInContent = document.getElementById('account-logged-in-content');
     const loggedOutContent = document.getElementById('account-logged-out-content');
     const legacySection = document.getElementById('legacy-puter-login-section');
+    const authCardBody = document.getElementById('firebase-auth-card-body');
+    const verifyEmailSection = document.getElementById('firebase-verify-email-section');
+    const verifyEmailTarget = document.getElementById('firebase-verify-email-target');
+    const changeEmailBtn = document.getElementById('change-email-btn');
+    const googleEmailNote = document.getElementById('firebase-google-email-note');
+    const unverifiedBanner = document.getElementById('firebase-unverified-banner');
     const providerBadge = document.getElementById('modal-provider-badge');
     const usernameLabel = document.getElementById('modal-username-label');
+    const firebaseEditUsernameBtn = document.getElementById('firebase-edit-username-btn');
     const puterEditLink = document.getElementById('puter-edit-username-link');
     const storageTitle = document.getElementById('modal-storage-title');
 
     if (legacySection) {
-        const showLegacy = TRANSITION_CONFIG.mode !== 'deprecated' && TRANSITION_CONFIG.allowLegacyPuterLogin;
+        const isSignUpTabActive = document.getElementById('firebase-tab-signup')?.getAttribute('aria-selected') === 'true';
+        const showLegacy = !isSignUpTabActive && TRANSITION_CONFIG.mode !== 'deprecated' && TRANSITION_CONFIG.allowLegacyPuterLogin;
         legacySection.classList.toggle('hidden', !showLegacy);
     }
 
@@ -1697,38 +1841,77 @@ export async function populateAccountData() {
     const accountCard = document.getElementById('account-card') || (typeof elements !== 'undefined' ? elements.accountCard : null);
     const { provider, user: activeUser } = await syncActiveProviderState();
 
-    if (provider === 'guest') {
+    // Post-signup verification step keeps user inside compact verification panel until verified or reset
+    if (provider === 'firebase' && state.pendingEmailVerification && !activeUser?.emailVerified) {
         if (loggedInContent) loggedInContent.classList.add('hidden');
         if (loggedOutContent) loggedOutContent.classList.remove('hidden');
+        if (authCardBody) authCardBody.classList.add('hidden');
+        if (verifyEmailSection) verifyEmailSection.classList.remove('hidden');
+        if (legacySection) legacySection.classList.add('hidden');
+        if (verifyEmailTarget) {
+            verifyEmailTarget.textContent = activeUser?.email || state.pendingEmailVerification.email || '---';
+        }
         if (accountCard) {
             accountCard.classList.remove('account-card-wide');
             accountCard.classList.add('account-card-compact');
         }
+        try { window.dispatchEvent(new CustomEvent('nodal:auth-changed')); } catch {}
+        return;
+    }
+
+    if (provider === 'guest') {
+        state.pendingEmailVerification = null;
+        if (loggedInContent) loggedInContent.classList.add('hidden');
+        if (loggedOutContent) loggedOutContent.classList.remove('hidden');
+        if (authCardBody) authCardBody.classList.remove('hidden');
+        if (verifyEmailSection) verifyEmailSection.classList.add('hidden');
+        if (changeEmailBtn) changeEmailBtn.classList.add('hidden');
+        if (firebaseEditUsernameBtn) firebaseEditUsernameBtn.classList.add('hidden');
+        if (googleEmailNote) googleEmailNote.classList.add('hidden');
+        if (unverifiedBanner) unverifiedBanner.classList.add('hidden');
+        if (accountCard) {
+            accountCard.classList.remove('account-card-wide');
+            accountCard.classList.add('account-card-compact');
+        }
+        try { window.dispatchEvent(new CustomEvent('nodal:auth-changed')); } catch {}
         return;
     }
 
     if (loggedInContent) loggedInContent.classList.remove('hidden');
     if (loggedOutContent) loggedOutContent.classList.add('hidden');
+    if (authCardBody) authCardBody.classList.remove('hidden');
+    if (verifyEmailSection) verifyEmailSection.classList.add('hidden');
     if (accountCard) {
         accountCard.classList.remove('account-card-compact');
         accountCard.classList.add('account-card-wide');
     }
 
     if (provider === 'firebase') {
+        if (activeUser?.emailVerified) {
+            state.pendingEmailVerification = null;
+        }
+        const hasPassword = Boolean(activeUser?.hasPasswordProvider);
+        if (changeEmailBtn) changeEmailBtn.classList.toggle('hidden', !hasPassword);
+        if (googleEmailNote) googleEmailNote.classList.toggle('hidden', hasPassword);
+        if (unverifiedBanner) {
+            unverifiedBanner.classList.toggle('hidden', Boolean(activeUser?.emailVerified) || !hasPassword);
+        }
         try {
             if (providerBadge) {
                 providerBadge.textContent = 'Nodal Account';
                 providerBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-500/20 text-blue-300 border border-blue-500/30';
             }
-            if (usernameLabel) usernameLabel.textContent = 'Display Name';
+            if (usernameLabel) usernameLabel.textContent = 'Username';
+            if (firebaseEditUsernameBtn) firebaseEditUsernameBtn.classList.remove('hidden');
             if (puterEditLink) puterEditLink.classList.add('hidden');
             if (storageTitle) storageTitle.textContent = 'Cloud Storage';
 
             const displayName = activeUser?.displayName || localStorage.getItem('nodal_cached_username') || 'Nodal User';
+            const usernameDisplay = activeUser?.username ? `@${activeUser.username}` : 'Not set';
             const uid = activeUser?.uid || 'Unavailable';
             const email = activeUser?.email || 'Unavailable';
 
-            if (elements.modalUsername) elements.modalUsername.textContent = displayName;
+            if (elements.modalUsername) elements.modalUsername.textContent = usernameDisplay;
             if (document.getElementById('modal-account-id')) document.getElementById('modal-account-id').textContent = uid;
             const emailEl = document.getElementById('modal-email');
             if (emailEl) {
@@ -1736,7 +1919,7 @@ export async function populateAccountData() {
                 emailEl.onclick = null;
             }
             if (document.getElementById('display-name-input')) document.getElementById('display-name-input').value = displayName;
-            if (elements.authBtnText) elements.authBtnText.textContent = displayName || (isAppOnline() ? 'Account' : 'Account (Offline)');
+            if (elements.authBtnText) elements.authBtnText.textContent = displayName || activeUser?.username || (isAppOnline() ? 'Account' : 'Account (Offline)');
 
             if (document.getElementById('modal-credit-panel')) {
                 document.getElementById('modal-credit-panel').classList.add('hidden');
@@ -1757,7 +1940,7 @@ export async function populateAccountData() {
                     storageLabel.textContent = `${info.formatted} Used`;
                     storageLabel.className = 'text-sm font-bold text-blue-400';
                     if (storageDetail) {
-                        storageDetail.textContent = `Cloud Firestore • ${info.fileCount} synced quiz${info.fileCount === 1 ? '' : 'zes'}`;
+                        storageDetail.textContent = `Nodal Cloud • ${info.fileCount} synced quiz${info.fileCount === 1 ? '' : 'zes'}`;
                     }
                 }
             }
@@ -1780,10 +1963,15 @@ export async function populateAccountData() {
         } catch (fbPanelErr) {
             console.error('Error populating Firebase account panel:', fbPanelErr);
         }
+        try { window.dispatchEvent(new CustomEvent('nodal:auth-changed')); } catch {}
         return;
     }
 
     // Legacy Puter Account UI population
+    if (changeEmailBtn) changeEmailBtn.classList.add('hidden');
+    if (firebaseEditUsernameBtn) firebaseEditUsernameBtn.classList.add('hidden');
+    if (googleEmailNote) googleEmailNote.classList.add('hidden');
+    if (unverifiedBanner) unverifiedBanner.classList.add('hidden');
     if (providerBadge) {
         providerBadge.textContent = 'Legacy Puter Account';
         providerBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30';
@@ -1939,6 +2127,7 @@ export async function populateAccountData() {
     } catch (globalPanelErr) {
         console.error("Error populating layout panel values:", globalPanelErr);
     }
+    try { window.dispatchEvent(new CustomEvent('nodal:auth-changed')); } catch {}
 }
 
 export async function saveDisplayName() {
@@ -1951,7 +2140,6 @@ export async function saveDisplayName() {
             const updated = await firebaseAdapter.updateDisplayName(newName);
             localStorage.setItem('nodal_cached_username', newName);
             if (updated) state.currentUser = updated;
-            if (elements.modalUsername) elements.modalUsername.textContent = newName;
             setSyncing('synced');
             showToast(`Display name updated to: ${newName}`, 2500, 'success');
             await updateAuthUI();
@@ -2262,7 +2450,11 @@ export function showLoadingOverlay(title = 'Please wait...', message = 'Processi
         }
     }
     if (overlay) {
-        overlay.classList.remove('hidden');
+        if (overlay._closeTimer) {
+            clearTimeout(overlay._closeTimer);
+            overlay._closeTimer = null;
+        }
+        overlay.classList.remove('modal-closing', 'hidden');
     }
 }
 
@@ -2389,13 +2581,13 @@ function measureStickyTitleStack(header, options = {}) {
 
     const expRect = expandedEl.getBoundingClientRect();
     const compRect = compactEl.getBoundingClientRect();
-    if (expRect.height > 0 && expRect.width > 0) {
+    if (expRect.height >= 12 && expRect.width >= 12) {
         if (!isMobile || !isStuck || !stack.style.getPropertyValue('--title-h-expanded')) {
             stack.style.setProperty('--title-h-expanded', `${Math.ceil(expRect.height)}px`);
             stack.style.setProperty('--title-w-expanded', `${Math.ceil(expRect.width)}px`);
         }
     }
-    if (compRect.height > 0 && compRect.width > 0) {
+    if (compRect.height >= 12 && compRect.width >= 12) {
         if (!isMobile || isStuck || !stack.style.getPropertyValue('--title-h-compact')) {
             stack.style.setProperty('--title-h-compact', `${Math.ceil(compRect.height)}px`);
             stack.style.setProperty('--title-w-compact', `${Math.ceil(compRect.width)}px`);
@@ -2431,6 +2623,7 @@ function ensureStickyTitleCrossfade(header) {
 
     measureStickyTitleStack(header);
     requestAnimationFrame(() => measureStickyTitleStack(header));
+    setTimeout(() => measureStickyTitleStack(header), 80);
 
     if (!header._titleObserver) {
         const titleObserver = new MutationObserver(() => {
@@ -2516,16 +2709,12 @@ export function setupScrollReactiveHeader(viewId) {
     }
 
     const getScrollTop = () => window.scrollY || document.documentElement.scrollTop || 0;
-    const isAtTop = () => getScrollTop() <= 5;
-    const isNearEnd = () => {
-        const scrollTop = getScrollTop();
-        const scrollHeight = document.documentElement.scrollHeight || document.body.scrollHeight || 0;
-        const clientHeight = window.innerHeight || document.documentElement.clientHeight || 0;
-        return scrollTop > 5 && (scrollTop + clientHeight >= scrollHeight - 20);
-    };
+    const STICK_ENTER_Y = 28;
+    const STICK_EXIT_Y = 4;
+    const MIN_OVERFLOW_TO_STICK = 48;
 
-    // Set initial state based on current scroll position
-    if (isAtTop()) {
+    // Set initial state cleanly based on current scroll position
+    if (getScrollTop() <= STICK_EXIT_Y) {
         header.classList.remove('is-stuck');
     }
 
@@ -2559,39 +2748,36 @@ export function setupScrollReactiveHeader(viewId) {
         }, 320);
     };
 
-    // Hysteresis Observer:
-    // When sentinel exits view, or near end of page, stick header.
-    // When sentinel intersects, ONLY unstick if user is truly at the top (scrollTop <= 5).
-    // If the intersection is an artifact of header shrinking or lack of scroll space,
-    // PRIORITIZE THE SMALL HEADER to eliminate resize flickering loops.
-    const observer = new IntersectionObserver(([entry]) => {
-        if (!entry.isIntersecting || isNearEnd()) {
+    // Single deterministic hysteresis check prevents layout-shrink oscillation and opposing state flips
+    const evaluateStuckState = () => {
+        const scrollTop = getScrollTop();
+        const scrollHeight = document.documentElement.scrollHeight || document.body.scrollHeight || 0;
+        const clientHeight = window.innerHeight || document.documentElement.clientHeight || 0;
+        const maxScroll = Math.max(0, scrollHeight - clientHeight);
+
+        if (scrollTop <= STICK_EXIT_Y || maxScroll < MIN_OVERFLOW_TO_STICK) {
+            setStuck(false);
+        } else if (scrollTop >= STICK_ENTER_Y) {
             setStuck(true);
-        } else {
-            if (isAtTop()) {
-                setStuck(false);
-            } else {
-                setStuck(true);
-            }
         }
+    };
+
+    const observer = new IntersectionObserver(() => {
+        evaluateStuckState();
     }, { threshold: 0 });
 
     observer.observe(sentinel);
 
-    // Passive scroll listener to enforce state stability on fast flick or bounce scrolls
+    // Passive scroll listener drives the exact same deterministic evaluator
     let rafId = null;
     const onScroll = () => {
         if (rafId) return;
         rafId = requestAnimationFrame(() => {
             rafId = null;
-            const scrollTop = getScrollTop();
-            if (scrollTop <= 5) {
-                setStuck(false);
-            } else if (scrollTop > 15 || isNearEnd()) {
-                setStuck(true);
-            }
+            evaluateStuckState();
         });
     };
+    requestAnimationFrame(() => evaluateStuckState());
 
     const onResize = () => {
         header.style.removeProperty('--header-side-expanded');
@@ -4934,27 +5120,55 @@ export function initializeAudio() {
 }
 
 export async function loginToPuter() {
+    if (isAuthActionInFlight) return false;
     if (typeof puter === 'undefined' || !window.puter || !puter.auth) {
         showToast('Authentication unavailable offline.', 4000, 'warning');
         return false;
     }
 
+    isAuthActionInFlight = true;
+    setAllAuthActionButtonsDisabled(true);
+    const legacyBtn = document.getElementById('account-login-btn');
+    if (legacyBtn) setButtonLoading(legacyBtn, true, 'Signing In...');
+
+    let signedIn = false;
     try {
         showLoadingOverlay(
             'Puter Authentication',
             'Logging in to Puter...<br><span class="text-xs text-gray-400">Please complete the sign-in prompt in the Puter window</span>'
         );
-        await puter.auth.signIn();
-    } catch (e) {
-        console.warn('Puter sign in cancelled or failed:', e);
+        try {
+            await puter.auth.signIn();
+        } catch (e) {
+            console.warn('Puter sign in cancelled or failed:', e);
+        }
+
+        signedIn = Boolean(puter.auth.isSignedIn());
+        if (signedIn) {
+            // Popup closed and user is signed in — transition seamlessly into data-loading screen
+            showLoadingOverlay(
+                'Signing In...',
+                'Loading your Puter account and syncing your quizzes.'
+            );
+            state.pendingEmailVerification = null;
+            await syncActiveProviderState();
+            await checkServerReachability({ force: true, silent: true }).catch(() => {});
+            await updateAuthUI();
+            await syncHistoryWithCloud(false).catch(() => {});
+            await populateAccountData();
+        }
     } finally {
         hideLoadingOverlay();
+        if (legacyBtn) setButtonLoading(legacyBtn, false);
+        isAuthActionInFlight = false;
+        setAllAuthActionButtonsDisabled(false);
     }
 
-    if (puter.auth.isSignedIn()) {
-        await updateAuthUI();
-        syncHistoryWithCloud();
+    if (signedIn) {
         showToast('Signed in to Puter successfully!', 3000, 'success');
+        if (elements.accountCard?.parentElement?.id === 'account-modal-overlay') {
+            closeAccountHandler();
+        }
         return true;
     } else {
         await customAlert(
@@ -4991,6 +5205,12 @@ export async function cleanupExpiredSharedQuizzes() {
                 deletePromises.push(
                     puter.fs.delete(shareIdToDelete).catch((delErr) => {
                         console.warn(`[Cleanup] Failed to delete expired share file ${shareIdToDelete}:`, delErr);
+                    })
+                );
+            } else if (getActiveAuthProvider() === 'firebase' && quiz.share?.provider === 'firebase' && shareIdToDelete && isAppOnline()) {
+                deletePromises.push(
+                    firebaseAdapter.deleteSharedQuiz(shareIdToDelete).catch((delErr) => {
+                        console.warn(`[Cleanup] Failed to delete expired Firestore share ${shareIdToDelete}:`, delErr);
                     })
                 );
             }
@@ -5065,34 +5285,105 @@ export function attachAuthHandlers() {
         closeAccountBtn.onclick = closeAccountHandler;
     }
 
-    // 5. Firebase Primary Sign In / Create Account / Google / Password Reset
+    // 5. Firebase Primary Sign In / Create Account / Google / Password Reset / Email Verification
     const tabSignIn = document.getElementById('firebase-tab-signin');
     const tabSignUp = document.getElementById('firebase-tab-signup');
+    const usernameGroup = document.getElementById('firebase-username-group');
+    const usernameRegInput = document.getElementById('firebase-username-input');
     const displayNameGroup = document.getElementById('firebase-display-name-group');
     const displayNameRegInput = document.getElementById('firebase-display-name-input');
     const emailInput = document.getElementById('firebase-email-input');
     const passwordInput = document.getElementById('firebase-password-input');
+    const confirmPasswordGroup = document.getElementById('firebase-confirm-password-group');
+    const confirmPasswordInput = document.getElementById('firebase-confirm-password-input');
     const forgotBtn = document.getElementById('firebase-forgot-password-btn');
     const submitBtn = document.getElementById('firebase-auth-submit-btn');
     const googleBtn = document.getElementById('firebase-google-btn');
     const feedbackEl = document.getElementById('firebase-auth-feedback');
     const authForm = document.getElementById('firebase-auth-form');
 
+    // Post-signup Email Verification controls
+    const verifyCheckBtn = document.getElementById('firebase-verify-check-btn');
+    const verifyResendBtn = document.getElementById('firebase-verify-resend-btn');
+    const verifyWrongEmailBtn = document.getElementById('firebase-verify-wrong-email-btn');
+    const verifyFeedbackEl = document.getElementById('firebase-verify-feedback');
+
+    // Logged-in unverified banner controls
+    const accountResendVerifyBtn = document.getElementById('account-resend-verify-btn');
+    const accountRefreshVerifyBtn = document.getElementById('account-refresh-verify-btn');
+
     let authMode = 'signin';
 
-    const showAuthFeedback = (msg, type = 'error') => {
-        if (!feedbackEl) return;
-        if (!msg) {
-            feedbackEl.classList.add('hidden');
-            feedbackEl.textContent = '';
-            return;
-        }
-        feedbackEl.className = type === 'success'
-            ? 'text-xs rounded-xl px-3 py-2.5 border leading-relaxed bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-            : 'text-xs rounded-xl px-3 py-2.5 border leading-relaxed bg-red-500/10 border-red-500/30 text-red-300';
-        feedbackEl.textContent = msg;
-        feedbackEl.classList.remove('hidden');
+    const escapeAlertHtml = (str) => String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+
+    const hideAllInlineFeedback = () => {
+        [
+            feedbackEl,
+            verifyFeedbackEl,
+            document.getElementById('change-email-feedback'),
+            document.getElementById('change-username-feedback')
+        ].forEach((el) => {
+            if (el) {
+                el.classList.add('hidden');
+                el.textContent = '';
+            }
+        });
     };
+
+    const showAuthPopup = (msg, type = 'error', titleOverride = null) => {
+        hideAllInlineFeedback();
+        if (!msg) return Promise.resolve();
+        hideLoadingOverlay();
+        const title = titleOverride || (type === 'success' ? 'Success' : type === 'info' ? 'Notice' : 'Authentication Notice');
+        return customAlert(escapeAlertHtml(msg), title, 'OK');
+    };
+
+    const showAuthFeedback = (msg, type = 'error', titleOverride = null) => {
+        if (!msg) {
+            setPanelFeedback(feedbackEl, '');
+            return Promise.resolve();
+        }
+        return showAuthPopup(msg, type, titleOverride);
+    };
+
+    const showVerifyFeedback = (msg, type = 'error', titleOverride = 'Email Verification') => {
+        if (!msg) {
+            setPanelFeedback(verifyFeedbackEl, '');
+            return Promise.resolve();
+        }
+        return showAuthPopup(msg, type, titleOverride);
+    };
+
+    const resetPasswordToggle = (inputId) => {
+        const inputEl = document.getElementById(inputId);
+        if (inputEl) inputEl.type = 'password';
+        const toggleBtn = document.querySelector(`.password-toggle-btn[data-password-target="${inputId}"]`);
+        if (toggleBtn) {
+            toggleBtn.setAttribute('aria-pressed', 'false');
+            toggleBtn.setAttribute('aria-label', 'Show password');
+            toggleBtn.querySelector('.icon-eye-open')?.classList.remove('hidden');
+            toggleBtn.querySelector('.icon-eye-off')?.classList.add('hidden');
+        }
+    };
+
+    document.querySelectorAll('.password-toggle-btn').forEach((btn) => {
+        btn.onclick = () => {
+            const targetId = btn.dataset.passwordTarget;
+            const inputEl = targetId ? document.getElementById(targetId) : null;
+            if (!inputEl) return;
+            const willShow = inputEl.type === 'password';
+            inputEl.type = willShow ? 'text' : 'password';
+            btn.setAttribute('aria-pressed', String(willShow));
+            btn.setAttribute('aria-label', willShow ? 'Hide password' : 'Show password');
+            btn.querySelector('.icon-eye-open')?.classList.toggle('hidden', willShow);
+            btn.querySelector('.icon-eye-off')?.classList.toggle('hidden', !willShow);
+        };
+    });
 
     const setAuthMode = (mode) => {
         authMode = mode === 'signup' ? 'signup' : 'signin';
@@ -5109,19 +5400,39 @@ export function attachAuthHandlers() {
                 : 'py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold text-gray-300 hover:text-white transition cursor-pointer';
             tabSignUp.setAttribute('aria-selected', String(isSignUp));
         }
+        if (usernameGroup) usernameGroup.classList.toggle('hidden', !isSignUp);
+        if (usernameRegInput) usernameRegInput.value = '';
         if (displayNameGroup) displayNameGroup.classList.toggle('hidden', !isSignUp);
+        if (displayNameRegInput) displayNameRegInput.value = '';
+        if (emailInput) emailInput.value = '';
+        if (passwordInput) passwordInput.value = '';
+        if (confirmPasswordGroup) confirmPasswordGroup.classList.toggle('hidden', !isSignUp);
+        if (confirmPasswordInput) confirmPasswordInput.value = '';
         if (forgotBtn) forgotBtn.classList.toggle('hidden', isSignUp);
-        if (submitBtn) submitBtn.textContent = isSignUp ? 'Create Account' : 'Sign In';
+        const legacySection = document.getElementById('legacy-puter-login-section');
+        if (legacySection) {
+            const showLegacy = !isSignUp && TRANSITION_CONFIG.mode !== 'deprecated' && TRANSITION_CONFIG.allowLegacyPuterLogin;
+            legacySection.classList.toggle('hidden', !showLegacy);
+        }
+        if (submitBtn) {
+            delete submitBtn.dataset.originalHtml;
+            submitBtn.textContent = isSignUp ? 'Create Account' : 'Sign In';
+        }
         if (passwordInput) passwordInput.setAttribute('autocomplete', isSignUp ? 'new-password' : 'current-password');
+        resetPasswordToggle('firebase-password-input');
+        resetPasswordToggle('firebase-confirm-password-input');
         showAuthFeedback('');
     };
 
     const completeFirebaseAuthFlow = async (message) => {
+        state.pendingEmailVerification = null;
         await syncActiveProviderState();
         await checkServerReachability({ force: true, silent: true }).catch(() => {});
         await updateAuthUI();
+        await syncHistoryWithCloud(false).catch(() => {});
         await populateAccountData();
         showAuthFeedback('');
+        showVerifyFeedback('');
         showToast(message, 3000, 'success');
         if (elements.accountCard?.parentElement?.id === 'account-modal-overlay') {
             closeAccountHandler();
@@ -5140,81 +5451,749 @@ export function attachAuthHandlers() {
         }
     };
 
-    if (tabSignIn) tabSignIn.onclick = () => setAuthMode('signin');
-    if (tabSignUp) tabSignUp.onclick = () => setAuthMode('signup');
+    if (tabSignIn) tabSignIn.onclick = () => { if (!isAuthActionInFlight) setAuthMode('signin'); };
+    if (tabSignUp) tabSignUp.onclick = () => { if (!isAuthActionInFlight) setAuthMode('signup'); };
 
     if (authForm) {
         authForm.onsubmit = async (e) => {
             e.preventDefault();
+            if (isAuthActionInFlight) return;
             showAuthFeedback('');
             const email = (emailInput?.value || '').trim();
             const password = passwordInput?.value || '';
+            const confirmPassword = confirmPasswordInput?.value || '';
+            const rawUsername = (usernameRegInput?.value || '').trim();
             const displayName = (displayNameRegInput?.value || '').trim();
 
+            let normalizedUsername = '';
+            if (authMode === 'signup' && rawUsername) {
+                const check = validateUsername(rawUsername);
+                if (!check.valid) {
+                    await showAuthFeedback(check.error, 'error', 'Invalid Username');
+                    usernameRegInput?.focus();
+                    return;
+                }
+                normalizedUsername = check.normalized;
+            }
+
             if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-                showAuthFeedback('Please enter a valid email address.');
+                await showAuthFeedback('Please enter a valid email address.', 'error', 'Invalid Email');
+                emailInput?.focus();
                 return;
             }
             if (password.length < 6) {
-                showAuthFeedback('Password must be at least 6 characters long.');
+                await showAuthFeedback('Password must be at least 6 characters long.', 'error', 'Invalid Password');
+                passwordInput?.focus();
+                return;
+            }
+            if (authMode === 'signup' && password !== confirmPassword) {
+                await showAuthFeedback('Passwords do not match. Please re-enter your password.', 'error', 'Password Mismatch');
+                confirmPasswordInput?.focus();
                 return;
             }
 
-            if (submitBtn) submitBtn.disabled = true;
+            const isSignUp = authMode === 'signup';
+            isAuthActionInFlight = true;
+            setAllAuthActionButtonsDisabled(true);
+            if (submitBtn) setButtonLoading(submitBtn, true, isSignUp ? 'Creating Account...' : 'Signing In...');
+
+            if (isSignUp) {
+                // Set pendingEmailVerification BEFORE calling signUpWithEmail to prevent onAuthStateChange race
+                state.pendingEmailVerification = { email, createdAt: Date.now() };
+                showLoadingOverlay('Creating Account...', 'Setting up your account and sending your verification email.');
+            } else {
+                state.pendingEmailVerification = null;
+                showLoadingOverlay('Signing In...', 'Verifying your credentials and loading your account.');
+            }
+
+            let pendingPopup = null;
             try {
                 await prepareSingleActiveFirebaseSession();
-                if (authMode === 'signup') {
-                    await firebaseAdapter.signUpWithEmail(email, password, displayName);
-                    await completeFirebaseAuthFlow('Account created and signed in!');
+                if (isSignUp) {
+                    if (normalizedUsername) {
+                        const avail = await firebaseAdapter.isUsernameAvailable(normalizedUsername);
+                        if (!avail.available) {
+                            throw Object.assign(new Error(avail.error || 'That username is already taken.'), {
+                                code: 'username/already-taken'
+                            });
+                        }
+                    }
+                    await firebaseAdapter.signUpWithEmail(email, password, displayName, normalizedUsername);
+                    if (usernameRegInput) usernameRegInput.value = '';
+                    if (passwordInput) passwordInput.value = '';
+                    if (confirmPasswordInput) confirmPasswordInput.value = '';
+                    resetPasswordToggle('firebase-password-input');
+                    resetPasswordToggle('firebase-confirm-password-input');
+                    showVerifyFeedback('');
+                    startCooldownButton(verifyResendBtn, 60, 'Resend Verification Link');
+                    await populateAccountData();
+                    showToast('Verification link sent! Check your inbox.', 3500, 'success');
                 } else {
                     await firebaseAdapter.signInWithEmail(email, password);
+                    if (passwordInput) passwordInput.value = '';
+                    resetPasswordToggle('firebase-password-input');
                     await completeFirebaseAuthFlow('Signed in successfully!');
                 }
-                if (passwordInput) passwordInput.value = '';
             } catch (err) {
-                showAuthFeedback(formatFirebaseAuthError(err), 'error');
+                if (isSignUp) {
+                    state.pendingEmailVerification = null;
+                }
+                pendingPopup = {
+                    msg: formatFirebaseAuthError(err),
+                    type: 'error',
+                    title: isSignUp ? 'Create Account Failed' : 'Sign In Failed'
+                };
             } finally {
-                if (submitBtn) submitBtn.disabled = false;
+                hideLoadingOverlay();
+                if (submitBtn) setButtonLoading(submitBtn, false);
+                isAuthActionInFlight = false;
+                setAllAuthActionButtonsDisabled(false);
+            }
+            if (pendingPopup) {
+                await showAuthFeedback(pendingPopup.msg, pendingPopup.type, pendingPopup.title);
             }
         };
     }
 
     if (googleBtn) {
         googleBtn.onclick = async () => {
+            if (isAuthActionInFlight) return;
             showAuthFeedback('');
-            googleBtn.disabled = true;
+            state.pendingEmailVerification = null;
+            isAuthActionInFlight = true;
+            setAllAuthActionButtonsDisabled(true);
+            setButtonLoading(googleBtn, true, 'Connecting Google...');
+            let pendingPopup = null;
             try {
                 await prepareSingleActiveFirebaseSession();
                 await firebaseAdapter.signInWithGoogle();
+                showLoadingOverlay('Signing In...', 'Connecting your Google account and loading your data.');
                 await completeFirebaseAuthFlow('Signed in with Google!');
             } catch (err) {
-                showAuthFeedback(formatFirebaseAuthError(err), 'error');
+                pendingPopup = {
+                    msg: formatFirebaseAuthError(err),
+                    type: 'error',
+                    title: 'Google Sign In'
+                };
             } finally {
-                googleBtn.disabled = false;
+                hideLoadingOverlay();
+                setButtonLoading(googleBtn, false);
+                isAuthActionInFlight = false;
+                setAllAuthActionButtonsDisabled(false);
+            }
+            if (pendingPopup) {
+                await showAuthFeedback(pendingPopup.msg, pendingPopup.type, pendingPopup.title);
             }
         };
     }
 
     if (forgotBtn) {
         forgotBtn.onclick = async () => {
+            if (isAuthActionInFlight) return;
             showAuthFeedback('');
             const email = (emailInput?.value || '').trim();
             if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-                showAuthFeedback('Enter your email address above first, then click Forgot Password.');
+                await showAuthFeedback('Enter your email address above first, then click Forgot Password.', 'error', 'Password Reset');
+                emailInput?.focus();
                 return;
             }
+            isAuthActionInFlight = true;
+            setAllAuthActionButtonsDisabled(true);
             forgotBtn.disabled = true;
+            let pendingPopup = null;
             try {
                 await loadFirebaseConfig();
                 if (!isFirebaseConfigured()) {
                     throw Object.assign(new Error(), { code: 'firebase/not-configured' });
                 }
                 await firebaseAdapter.sendPasswordReset(email);
-                showAuthFeedback(`Password reset email sent to ${email}. Check your inbox.`, 'success');
+                pendingPopup = {
+                    msg: `Password reset email sent to ${email}. Check your inbox.`,
+                    type: 'success',
+                    title: 'Password Reset Sent'
+                };
             } catch (err) {
-                showAuthFeedback(formatFirebaseAuthError(err), 'error');
+                pendingPopup = {
+                    msg: formatFirebaseAuthError(err),
+                    type: 'error',
+                    title: 'Password Reset Failed'
+                };
             } finally {
                 forgotBtn.disabled = false;
+                isAuthActionInFlight = false;
+                setAllAuthActionButtonsDisabled(false);
+            }
+            if (pendingPopup) {
+                await showAuthFeedback(pendingPopup.msg, pendingPopup.type, pendingPopup.title);
+            }
+        };
+    }
+
+    if (verifyCheckBtn) {
+        verifyCheckBtn.onclick = async () => {
+            if (isAuthActionInFlight) return;
+            showVerifyFeedback('');
+            isAuthActionInFlight = true;
+            setAllAuthActionButtonsDisabled(true);
+            setButtonLoading(verifyCheckBtn, true, 'Checking Status...');
+            let pendingPopup = null;
+            try {
+                const reloadedUser = await firebaseAdapter.reloadCurrentUser();
+                if (reloadedUser?.emailVerified) {
+                    showLoadingOverlay('Signing In...', 'Email verified! Loading your Nodal AI account...');
+                    if (reloadedUser.raw) {
+                        await firebaseAdapter.ensureUserProfileDoc(reloadedUser.raw).catch(() => {});
+                    }
+                    await completeFirebaseAuthFlow('Email verified! Welcome to Nodal AI.');
+                } else {
+                    pendingPopup = {
+                        msg: 'Not verified yet. Please click the verification link sent to your inbox (and check Spam), then try again.',
+                        type: 'info',
+                        title: 'Verification Pending'
+                    };
+                }
+            } catch (err) {
+                pendingPopup = {
+                    msg: formatFirebaseAuthError(err),
+                    type: 'error',
+                    title: 'Verification Check Failed'
+                };
+            } finally {
+                hideLoadingOverlay();
+                setButtonLoading(verifyCheckBtn, false);
+                isAuthActionInFlight = false;
+                setAllAuthActionButtonsDisabled(false);
+            }
+            if (pendingPopup) {
+                await showVerifyFeedback(pendingPopup.msg, pendingPopup.type, pendingPopup.title);
+            }
+        };
+    }
+
+    if (verifyResendBtn) {
+        verifyResendBtn.onclick = async () => {
+            if (isAuthActionInFlight || verifyResendBtn.dataset.cooldownActive) return;
+            showVerifyFeedback('');
+            isAuthActionInFlight = true;
+            setAllAuthActionButtonsDisabled(true);
+            let pendingPopup = null;
+            try {
+                await firebaseAdapter.sendVerificationEmail();
+                startCooldownButton(verifyResendBtn, 60, 'Resend Verification Link');
+                pendingPopup = {
+                    msg: 'Verification link resent! Please check your inbox and spam folder.',
+                    type: 'success',
+                    title: 'Verification Email Sent'
+                };
+            } catch (err) {
+                pendingPopup = {
+                    msg: formatFirebaseAuthError(err),
+                    type: 'error',
+                    title: 'Resend Failed'
+                };
+            } finally {
+                isAuthActionInFlight = false;
+                setAllAuthActionButtonsDisabled(false);
+            }
+            if (pendingPopup) {
+                await showVerifyFeedback(pendingPopup.msg, pendingPopup.type, pendingPopup.title);
+            }
+        };
+    }
+
+    if (verifyWrongEmailBtn) {
+        verifyWrongEmailBtn.onclick = async () => {
+            if (isAuthActionInFlight) return;
+            const prevEmail = state.pendingEmailVerification?.email || firebaseAdapter.getCurrentUserSync()?.email || '';
+            isAuthActionInFlight = true;
+            setAllAuthActionButtonsDisabled(true);
+            showLoadingOverlay('Resetting Signup...', 'Removing unverified account so you can fix your email.');
+            let pendingPopup = null;
+            let focusEmailAfter = false;
+            try {
+                await firebaseAdapter.deleteUnverifiedCurrentUser();
+                state.pendingEmailVerification = null;
+                await syncActiveProviderState();
+                await updateAuthUI();
+                await populateAccountData();
+                setAuthMode('signup');
+                if (emailInput && prevEmail) emailInput.value = prevEmail;
+                pendingPopup = {
+                    msg: 'You can now correct your email address and create your account again.',
+                    type: 'info',
+                    title: 'Signup Reset'
+                };
+                focusEmailAfter = true;
+            } catch (err) {
+                if (err?.code === 'auth/requires-recent-login') {
+                    // Fallback: sign out if user waited too long before deleting
+                    await firebaseAdapter.signOut().catch(() => {});
+                    state.pendingEmailVerification = null;
+                    await syncActiveProviderState();
+                    await populateAccountData();
+                    setAuthMode('signup');
+                    if (emailInput && prevEmail) emailInput.value = prevEmail;
+                } else {
+                    pendingPopup = {
+                        msg: formatFirebaseAuthError(err),
+                        type: 'error',
+                        title: 'Reset Failed'
+                    };
+                }
+            } finally {
+                hideLoadingOverlay();
+                isAuthActionInFlight = false;
+                setAllAuthActionButtonsDisabled(false);
+            }
+            if (pendingPopup) {
+                await showAuthFeedback(pendingPopup.msg, pendingPopup.type, pendingPopup.title);
+                if (focusEmailAfter) emailInput?.focus();
+            }
+        };
+    }
+
+    if (accountResendVerifyBtn) {
+        accountResendVerifyBtn.onclick = async () => {
+            if (isAuthActionInFlight || accountResendVerifyBtn.dataset.cooldownActive) return;
+            isAuthActionInFlight = true;
+            setAllAuthActionButtonsDisabled(true);
+            try {
+                await firebaseAdapter.sendVerificationEmail();
+                startCooldownButton(accountResendVerifyBtn, 60, 'Resend Link', 'Resend');
+                showToast('Verification link sent! Check your inbox.', 3500, 'success');
+            } catch (err) {
+                showToast(formatFirebaseAuthError(err), 3500, 'warning');
+            } finally {
+                isAuthActionInFlight = false;
+                setAllAuthActionButtonsDisabled(false);
+            }
+        };
+    }
+
+    if (accountRefreshVerifyBtn) {
+        accountRefreshVerifyBtn.onclick = async () => {
+            if (isAuthActionInFlight) return;
+            isAuthActionInFlight = true;
+            setAllAuthActionButtonsDisabled(true);
+            setButtonLoading(accountRefreshVerifyBtn, true, 'Checking...');
+            try {
+                const reloaded = await firebaseAdapter.reloadCurrentUser();
+                if (reloaded?.raw) {
+                    await firebaseAdapter.ensureUserProfileDoc(reloaded.raw).catch(() => {});
+                }
+                await populateAccountData();
+                if (reloaded?.emailVerified) {
+                    showToast('Email verified!', 3000, 'success');
+                } else {
+                    showToast('Email still unverified. Click the link in your inbox first.', 3500, 'info');
+                }
+            } catch (err) {
+                showToast(formatFirebaseAuthError(err), 3500, 'warning');
+            } finally {
+                setButtonLoading(accountRefreshVerifyBtn, false);
+                isAuthActionInFlight = false;
+                setAllAuthActionButtonsDisabled(false);
+            }
+        };
+    }
+
+    // 5b. 2-Step Change Email Modal (Firebase Email/Password Users Only)
+    const changeEmailBtn = document.getElementById('change-email-btn');
+    const changeEmailModal = document.getElementById('change-email-modal');
+    const closeChangeEmailBtn = document.getElementById('close-change-email-modal-btn');
+    const changeEmailDoneBtn = document.getElementById('change-email-done-btn');
+    const changeEmailStep1Badge = document.getElementById('change-email-step1-badge');
+    const changeEmailStep2Badge = document.getElementById('change-email-step2-badge');
+    const changeEmailFeedback = document.getElementById('change-email-feedback');
+    const changeEmailStep1 = document.getElementById('change-email-step1');
+    const changeEmailStep2 = document.getElementById('change-email-step2');
+    const changeEmailSentState = document.getElementById('change-email-sent-state');
+    const changeEmailCurrentDisplay = document.getElementById('change-email-current-display');
+    const changeEmailStep1Form = document.getElementById('change-email-step1-form');
+    const changeEmailCurrentPwdInput = document.getElementById('change-email-current-password');
+    const changeEmailVerifyPwdBtn = document.getElementById('change-email-verify-pwd-btn');
+    const changeEmailStep2Form = document.getElementById('change-email-step2-form');
+    const changeEmailNewInput = document.getElementById('change-email-new-input');
+    const changeEmailSendLinkBtn = document.getElementById('change-email-send-link-btn');
+    const changeEmailPendingTarget = document.getElementById('change-email-pending-target');
+    const changeEmailCheckStatusBtn = document.getElementById('change-email-check-status-btn');
+
+    let pendingChangeEmailTarget = '';
+
+    const setChangeEmailFeedback = (msg, type = 'error', titleOverride = 'Change Email') => {
+        if (!msg) {
+            setPanelFeedback(changeEmailFeedback, '');
+            return Promise.resolve();
+        }
+        return showAuthPopup(msg, type, titleOverride);
+    };
+
+    const setChangeEmailStep = (step) => {
+        if (changeEmailStep1) changeEmailStep1.classList.toggle('hidden', step !== 1);
+        if (changeEmailStep2) changeEmailStep2.classList.toggle('hidden', step !== 2);
+        if (changeEmailSentState) changeEmailSentState.classList.toggle('hidden', step !== 3);
+
+        if (changeEmailStep1Badge && changeEmailStep2Badge) {
+            if (step === 1) {
+                changeEmailStep1Badge.className = 'px-3 py-2 rounded-xl border bg-blue-600/20 border-blue-500/40 text-blue-300 text-center';
+                changeEmailStep2Badge.className = 'px-3 py-2 rounded-xl border bg-gray-900/50 border-gray-700 text-gray-400 text-center';
+            } else if (step === 2) {
+                changeEmailStep1Badge.className = 'px-3 py-2 rounded-xl border bg-emerald-500/15 border-emerald-500/35 text-emerald-300 text-center';
+                changeEmailStep2Badge.className = 'px-3 py-2 rounded-xl border bg-blue-600/20 border-blue-500/40 text-blue-300 text-center';
+            } else {
+                changeEmailStep1Badge.className = 'px-3 py-2 rounded-xl border bg-emerald-500/15 border-emerald-500/35 text-emerald-300 text-center';
+                changeEmailStep2Badge.className = 'px-3 py-2 rounded-xl border bg-emerald-500/15 border-emerald-500/35 text-emerald-300 text-center';
+            }
+        }
+    };
+
+    const openChangeEmailModal = () => {
+        if (isAuthActionInFlight || !changeEmailModal) return;
+        const user = firebaseAdapter.getCurrentUserSync();
+        if (!user || !user.hasPasswordProvider) return;
+        pendingChangeEmailTarget = '';
+        if (changeEmailCurrentDisplay) changeEmailCurrentDisplay.textContent = user.email || '---';
+        if (changeEmailCurrentPwdInput) changeEmailCurrentPwdInput.value = '';
+        if (changeEmailNewInput) changeEmailNewInput.value = '';
+        resetPasswordToggle('change-email-current-password');
+        setChangeEmailFeedback('');
+        setChangeEmailStep(1);
+        if (changeEmailModal._closeTimer) {
+            clearTimeout(changeEmailModal._closeTimer);
+            changeEmailModal._closeTimer = null;
+        }
+        changeEmailModal.classList.remove('modal-closing', 'hidden');
+        setTimeout(() => changeEmailCurrentPwdInput?.focus(), 60);
+    };
+
+    const closeChangeEmailModal = () => {
+        if (isAuthActionInFlight || !changeEmailModal) return;
+        closeModalWithAnimation(changeEmailModal, () => {
+            if (changeEmailCurrentPwdInput) changeEmailCurrentPwdInput.value = '';
+            if (changeEmailNewInput) changeEmailNewInput.value = '';
+            resetPasswordToggle('change-email-current-password');
+            pendingChangeEmailTarget = '';
+            setChangeEmailFeedback('');
+            setChangeEmailStep(1);
+        });
+    };
+
+    if (changeEmailBtn) changeEmailBtn.onclick = openChangeEmailModal;
+    if (closeChangeEmailBtn) closeChangeEmailBtn.onclick = closeChangeEmailModal;
+    if (changeEmailDoneBtn) changeEmailDoneBtn.onclick = closeChangeEmailModal;
+    if (changeEmailModal) {
+        changeEmailModal.onclick = (e) => {
+            if (e.target === changeEmailModal) closeChangeEmailModal();
+        };
+    }
+
+    if (changeEmailStep1Form) {
+        changeEmailStep1Form.onsubmit = async (e) => {
+            e.preventDefault();
+            if (isAuthActionInFlight) return;
+            setChangeEmailFeedback('');
+            const pwd = changeEmailCurrentPwdInput?.value || '';
+            if (!pwd) {
+                await setChangeEmailFeedback('Please enter your current password.', 'error', 'Password Required');
+                changeEmailCurrentPwdInput?.focus();
+                return;
+            }
+            isAuthActionInFlight = true;
+            setAllAuthActionButtonsDisabled(true);
+            setButtonLoading(changeEmailVerifyPwdBtn, true, 'Verifying...');
+            let pendingPopup = null;
+            let focusNewEmail = false;
+            try {
+                await firebaseAdapter.reauthenticateWithPassword(pwd);
+                if (changeEmailCurrentPwdInput) changeEmailCurrentPwdInput.value = '';
+                resetPasswordToggle('change-email-current-password');
+                setChangeEmailStep(2);
+                pendingPopup = {
+                    msg: 'Password verified! Enter your new email address next.',
+                    type: 'success',
+                    title: 'Password Verified'
+                };
+                focusNewEmail = true;
+            } catch (err) {
+                pendingPopup = {
+                    msg: formatFirebaseAuthError(err),
+                    type: 'error',
+                    title: 'Verification Failed'
+                };
+            } finally {
+                setButtonLoading(changeEmailVerifyPwdBtn, false);
+                isAuthActionInFlight = false;
+                setAllAuthActionButtonsDisabled(false);
+            }
+            if (pendingPopup) {
+                await setChangeEmailFeedback(pendingPopup.msg, pendingPopup.type, pendingPopup.title);
+                if (focusNewEmail) changeEmailNewInput?.focus();
+            }
+        };
+    }
+
+    if (changeEmailStep2Form) {
+        changeEmailStep2Form.onsubmit = async (e) => {
+            e.preventDefault();
+            if (isAuthActionInFlight) return;
+            setChangeEmailFeedback('');
+            const currentEmail = (firebaseAdapter.getCurrentUserSync()?.email || '').trim().toLowerCase();
+            const newEmail = (changeEmailNewInput?.value || '').trim();
+            if (!newEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)) {
+                await setChangeEmailFeedback('Please enter a valid new email address.', 'error', 'Invalid Email');
+                changeEmailNewInput?.focus();
+                return;
+            }
+            if (currentEmail && newEmail.toLowerCase() === currentEmail) {
+                await setChangeEmailFeedback('New email address must be different from your current email.', 'error', 'Invalid Email');
+                changeEmailNewInput?.focus();
+                return;
+            }
+
+            isAuthActionInFlight = true;
+            setAllAuthActionButtonsDisabled(true);
+            setButtonLoading(changeEmailSendLinkBtn, true, 'Sending Link...');
+            let pendingPopup = null;
+            try {
+                await firebaseAdapter.requestEmailChange(newEmail);
+                pendingChangeEmailTarget = newEmail;
+                if (changeEmailPendingTarget) changeEmailPendingTarget.textContent = newEmail;
+                setChangeEmailFeedback('');
+                setChangeEmailStep(3);
+            } catch (err) {
+                if (err?.code === 'auth/requires-recent-login') {
+                    setChangeEmailStep(1);
+                }
+                pendingPopup = {
+                    msg: formatFirebaseAuthError(err),
+                    type: 'error',
+                    title: 'Change Email Failed'
+                };
+            } finally {
+                setButtonLoading(changeEmailSendLinkBtn, false);
+                isAuthActionInFlight = false;
+                setAllAuthActionButtonsDisabled(false);
+            }
+            if (pendingPopup) {
+                await setChangeEmailFeedback(pendingPopup.msg, pendingPopup.type, pendingPopup.title);
+            }
+        };
+    }
+
+    if (changeEmailCheckStatusBtn) {
+        changeEmailCheckStatusBtn.onclick = async () => {
+            if (isAuthActionInFlight) return;
+            setChangeEmailFeedback('');
+            isAuthActionInFlight = true;
+            setAllAuthActionButtonsDisabled(true);
+            setButtonLoading(changeEmailCheckStatusBtn, true, 'Checking...');
+            let pendingPopup = null;
+            try {
+                const reloaded = await firebaseAdapter.reloadCurrentUser();
+                const updatedEmail = reloaded?.email || '';
+                if (pendingChangeEmailTarget && updatedEmail.toLowerCase() === pendingChangeEmailTarget.toLowerCase()) {
+                    if (reloaded?.raw) {
+                        await firebaseAdapter.ensureUserProfileDoc(reloaded.raw).catch(() => {});
+                    }
+                    await syncActiveProviderState();
+                    await updateAuthUI();
+                    await populateAccountData();
+                    isAuthActionInFlight = false;
+                    closeChangeEmailModal();
+                    showToast(`Email updated to ${updatedEmail}!`, 3500, 'success');
+                } else {
+                    pendingPopup = {
+                        msg: 'Not updated yet — please click the verification link in your new email inbox first.',
+                        type: 'info',
+                        title: 'Change Email Pending'
+                    };
+                }
+            } catch (err) {
+                if (err?.code === 'auth/user-token-expired' || err?.code === 'auth/invalid-user-token') {
+                    // Expected Firebase behavior once verifyBeforeUpdateEmail link completes: old token is revoked
+                    const nextEmail = pendingChangeEmailTarget;
+                    await signOutActiveProvider().catch(() => {});
+                    await syncActiveProviderState();
+                    await updateAuthUI();
+                    await populateAccountData();
+                    isAuthActionInFlight = false;
+                    closeChangeEmailModal();
+                    setAuthMode('signin');
+                    if (emailInput && nextEmail) emailInput.value = nextEmail;
+                    pendingPopup = {
+                        msg: 'Email updated! Please sign in with your new email address.',
+                        type: 'success',
+                        title: 'Email Updated'
+                    };
+                    showToast('Email updated! Please sign in with your new email.', 4000, 'success');
+                } else {
+                    pendingPopup = {
+                        msg: formatFirebaseAuthError(err),
+                        type: 'error',
+                        title: 'Change Email Failed'
+                    };
+                }
+            } finally {
+                setButtonLoading(changeEmailCheckStatusBtn, false);
+                isAuthActionInFlight = false;
+                setAllAuthActionButtonsDisabled(false);
+            }
+            if (pendingPopup) {
+                await showAuthPopup(pendingPopup.msg, pendingPopup.type, pendingPopup.title);
+            }
+        };
+    }
+
+    // 5c. Change Username Modal (Firebase Unique Usernames)
+    const editUsernameBtn = document.getElementById('firebase-edit-username-btn');
+    const changeUsernameModal = document.getElementById('change-username-modal');
+    const closeChangeUsernameBtn = document.getElementById('close-change-username-modal-btn');
+    const changeUsernameCurrentDisplay = document.getElementById('change-username-current-display');
+    const changeUsernameForm = document.getElementById('change-username-form');
+    const changeUsernameInput = document.getElementById('change-username-input');
+    const changeUsernameHint = document.getElementById('change-username-availability-hint');
+    const changeUsernameFeedback = document.getElementById('change-username-feedback');
+    const changeUsernameSubmitBtn = document.getElementById('change-username-submit-btn');
+
+    let usernameCheckTimer = null;
+
+    const setChangeUsernameFeedback = (msg, type = 'error', titleOverride = 'Change Username') => {
+        if (!msg) {
+            setPanelFeedback(changeUsernameFeedback, '');
+            return Promise.resolve();
+        }
+        return showAuthPopup(msg, type, titleOverride);
+    };
+
+    const setUsernameAvailabilityHint = (text, tone = 'muted') => {
+        if (!changeUsernameHint) return;
+        changeUsernameHint.textContent = text;
+        changeUsernameHint.className = tone === 'success'
+            ? 'text-[11px] font-semibold text-emerald-400'
+            : tone === 'error'
+                ? 'text-[11px] font-semibold text-red-400'
+                : 'text-[11px] font-semibold text-gray-400';
+    };
+
+    const openChangeUsernameModal = () => {
+        if (isAuthActionInFlight || !changeUsernameModal) return;
+        const user = firebaseAdapter.getCurrentUserSync();
+        if (!user) return;
+        if (changeUsernameCurrentDisplay) {
+            changeUsernameCurrentDisplay.textContent = user.username ? `@${user.username}` : 'Not set';
+        }
+        if (changeUsernameInput) changeUsernameInput.value = user.username || '';
+        setChangeUsernameFeedback('');
+        setUsernameAvailabilityHint('');
+        if (changeUsernameModal._closeTimer) {
+            clearTimeout(changeUsernameModal._closeTimer);
+            changeUsernameModal._closeTimer = null;
+        }
+        changeUsernameModal.classList.remove('modal-closing', 'hidden');
+        setTimeout(() => changeUsernameInput?.focus(), 60);
+    };
+
+    const closeChangeUsernameModal = () => {
+        if (isAuthActionInFlight || !changeUsernameModal) return;
+        if (usernameCheckTimer) {
+            clearTimeout(usernameCheckTimer);
+            usernameCheckTimer = null;
+        }
+        closeModalWithAnimation(changeUsernameModal, () => {
+            if (changeUsernameInput) changeUsernameInput.value = '';
+            setChangeUsernameFeedback('');
+            setUsernameAvailabilityHint('');
+        });
+    };
+
+    if (editUsernameBtn) editUsernameBtn.onclick = openChangeUsernameModal;
+    if (closeChangeUsernameBtn) closeChangeUsernameBtn.onclick = closeChangeUsernameModal;
+    if (changeUsernameModal) {
+        changeUsernameModal.onclick = (e) => {
+            if (e.target === changeUsernameModal) closeChangeUsernameModal();
+        };
+    }
+
+    if (changeUsernameInput) {
+        changeUsernameInput.oninput = () => {
+            if (usernameCheckTimer) clearTimeout(usernameCheckTimer);
+            setChangeUsernameFeedback('');
+            const raw = changeUsernameInput.value;
+            if (!raw.trim()) {
+                setUsernameAvailabilityHint('');
+                return;
+            }
+            const check = validateUsername(raw);
+            if (!check.valid) {
+                setUsernameAvailabilityHint('Invalid format', 'error');
+                return;
+            }
+            const currentNorm = normalizeUsername(firebaseAdapter.getCurrentUserSync()?.username || '');
+            if (currentNorm && check.normalized === currentNorm) {
+                setUsernameAvailabilityHint('Current username', 'muted');
+                return;
+            }
+            setUsernameAvailabilityHint('Checking...', 'muted');
+            usernameCheckTimer = setTimeout(async () => {
+                try {
+                    const res = await firebaseAdapter.isUsernameAvailable(check.normalized);
+                    if (normalizeUsername(changeUsernameInput.value) !== check.normalized) return;
+                    if (res.available) {
+                        setUsernameAvailabilityHint('Available', 'success');
+                    } else {
+                        setUsernameAvailabilityHint(res.error ? 'Unavailable' : 'Already taken', 'error');
+                    }
+                } catch {
+                    setUsernameAvailabilityHint('');
+                }
+            }, 350);
+        };
+    }
+
+    if (changeUsernameForm) {
+        changeUsernameForm.onsubmit = async (e) => {
+            e.preventDefault();
+            if (isAuthActionInFlight) return;
+            setChangeUsernameFeedback('');
+            const check = validateUsername(changeUsernameInput?.value || '');
+            if (!check.valid) {
+                await setChangeUsernameFeedback(check.error, 'error', 'Invalid Username');
+                changeUsernameInput?.focus();
+                return;
+            }
+            const currentNorm = normalizeUsername(firebaseAdapter.getCurrentUserSync()?.username || '');
+            if (currentNorm && check.normalized === currentNorm) {
+                await setChangeUsernameFeedback('Enter a different username to update.', 'error', 'Change Username');
+                changeUsernameInput?.focus();
+                return;
+            }
+
+            isAuthActionInFlight = true;
+            setAllAuthActionButtonsDisabled(true);
+            setButtonLoading(changeUsernameSubmitBtn, true, 'Saving...');
+            let pendingPopup = null;
+            try {
+                const updated = await firebaseAdapter.changeUsername(check.normalized);
+                if (updated) state.currentUser = updated;
+                await syncActiveProviderState();
+                await updateAuthUI();
+                await populateAccountData();
+                isAuthActionInFlight = false;
+                closeChangeUsernameModal();
+                showToast(`Username updated to @${check.normalized}!`, 3000, 'success');
+            } catch (err) {
+                pendingPopup = {
+                    msg: formatFirebaseAuthError(err),
+                    type: 'error',
+                    title: 'Change Username Failed'
+                };
+            } finally {
+                setButtonLoading(changeUsernameSubmitBtn, false);
+                isAuthActionInFlight = false;
+                setAllAuthActionButtonsDisabled(false);
+            }
+            if (pendingPopup) {
+                await setChangeUsernameFeedback(pendingPopup.msg, pendingPopup.type, pendingPopup.title);
             }
         };
     }
@@ -5223,14 +6202,11 @@ export function attachAuthHandlers() {
     const accountLoginBtn = document.getElementById('account-login-btn');
     if (accountLoginBtn) {
         accountLoginBtn.onclick = async () => {
+            if (isAuthActionInFlight) return;
             if (firebaseAdapter.isSignedIn()) {
                 await firebaseAdapter.signOut().catch(() => {});
             }
-            const success = await loginToPuter();
-            if (success) {
-                await syncActiveProviderState();
-                await populateAccountData();
-            }
+            await loginToPuter();
         };
     }
 
@@ -5413,13 +6389,25 @@ export function saveInProgressQuiz(data) {
 
 export function updateShareLinkDisplay(quiz, forceFormat = null) {
     if (!quiz || !quiz.share) return;
-    
+
     const shortUrl = quiz.share.shortUrl;
     const fullUrl = quiz.share.fullShareUrl || quiz.share.shareUrl;
+    const isFirebaseShare = quiz.share.provider === 'firebase' || (!shortUrl && typeof fullUrl === 'string' && fullUrl.includes('?s='));
     const input = elements.shareLinkInput || document.getElementById('share-link-input');
     const badge = elements.shareLinkTypeBadge || document.getElementById('share-link-type-badge');
     const textEl = elements.shareLinkTypeText || document.getElementById('share-link-type-text');
     const toggleBtn = elements.toggleShareLinkFormatBtn || document.getElementById('toggle-share-link-format-btn');
+
+    if (isFirebaseShare) {
+        if (input) input.value = fullUrl || 'Link unavailable. Please generate again.';
+        if (badge) {
+            badge.className = 'text-[11px] text-emerald-400 flex items-center gap-1 font-medium';
+            badge.classList.remove('hidden');
+        }
+        if (textEl) textEl.textContent = 'Nodal Share Link';
+        if (toggleBtn) toggleBtn.classList.add('hidden');
+        return;
+    }
 
     // Determine target format
     let showShort = true;
@@ -5719,14 +6707,23 @@ export function areQuizQuestionsMatching(questionsA, questionsB) {
 
 export function extractShareId(url) {
     if (!url || typeof url !== 'string') return '';
+    const trimmed = url.trim();
+    if (/^[a-zA-Z0-9_-]{6,32}$/.test(trimmed)) {
+        return trimmed;
+    }
     try {
-        let targetUrl = url;
+        let targetUrl = trimmed;
         const origin = (typeof window !== 'undefined' && window.location?.origin) ? window.location.origin : 'http://localhost';
-        const u = new URL(url, origin);
+        const u = new URL(trimmed, origin);
+        if (u.searchParams.has('s')) {
+            return (u.searchParams.get('s') || '').trim();
+        }
         if (u.searchParams.has('share')) {
             targetUrl = u.searchParams.get('share') || '';
         }
         const parsed = new URL(targetUrl, origin);
+        const fbCode = parsed.searchParams.get('s');
+        if (fbCode) return fbCode.trim();
         const uid = parsed.searchParams.get('uid');
         if (uid) return uid;
         const token = parsed.searchParams.get('token');
@@ -5737,7 +6734,7 @@ export function extractShareId(url) {
         }
         return '';
     } catch {
-        const clean = url.split('/').filter(Boolean).pop()?.split('?')[0];
+        const clean = trimmed.split('/').filter(Boolean).pop()?.split('?')[0];
         if (clean && clean !== 'token-read' && clean !== 'read') {
             return clean;
         }
@@ -5747,15 +6744,19 @@ export function extractShareId(url) {
 
 export function normalizeShareUrl(url) {
     if (!url || typeof url !== 'string') return '';
+    const trimmed = url.trim();
     try {
         const origin = (typeof window !== 'undefined' && window.location?.origin) ? window.location.origin : 'http://localhost';
-        const u = new URL(url, origin);
+        const u = new URL(trimmed, origin);
+        if (u.searchParams.has('s')) {
+            return `fb:${(u.searchParams.get('s') || '').trim()}`;
+        }
         if (u.searchParams.has('share')) {
             return u.searchParams.get('share') || '';
         }
         return u.href;
     } catch {
-        return url;
+        return trimmed;
     }
 }
 

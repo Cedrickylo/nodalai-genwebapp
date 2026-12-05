@@ -33,6 +33,19 @@ import {
 } from '../helpers.js';
 import { isQuizAvailableOffline, isPuterSignedIn, getOfflineDownloads } from './quizOffline.js';
 import { isAppOnline, withTimeout, reportNetworkFailure } from '../networkStatus.js';
+import { getActiveAuthProvider } from '../authProvider.js';
+import { firebaseAdapter } from '../adapters/firebaseAdapter.js';
+
+function generateFirebaseShareCode(length = 10) {
+    const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
+    const bytes = new Uint8Array(length);
+    crypto.getRandomValues(bytes);
+    let out = '';
+    for (let i = 0; i < length; i++) {
+        out += alphabet[bytes[i] % alphabet.length];
+    }
+    return out;
+}
 
 const {
     historyList
@@ -73,56 +86,84 @@ export async function generateShareableLink(quizKey) {
         // Get expiry duration from the dropdown
         const days = parseInt(elements.shareExpirySelect.value);
         const expiryTimestamp = Date.now() + (days * 24 * 60 * 60 * 1000);
-        
-        // Prepare payload with metadata
-        const shareId = 'quiz-' + Math.random().toString(36).substring(2, 10) + '.json';
-        const sharePayload = { 
-            shareId: shareId,
-            n: quiz.fileName, 
-            c: quiz.config, 
-            q: quiz.questions,
-            expiryTimestamp: expiryTimestamp
-        };
-        
-        // Save to Puter filesystem
-        await withTimeout(puter.fs.write(shareId, JSON.stringify(sharePayload)), 6000, 'puter');
-        
-        // Generate public access URL
-        const publicUrl = await withTimeout(puter.fs.getReadURL(shareId), 5000, 'puter');
-        const fullShareUrl = `${window.location.origin}${window.location.pathname}?share=${encodeURIComponent(publicUrl)}`;
-        
-        // Attempt link shortening with graceful fallback
-        let shortUrl = null;
-        try {
-            showLoadingOverlay('Link Share Creation', 'Creating compact short link...');
-            const shortRes = await fetch('/api/shorten', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ url: fullShareUrl })
-            });
-            if (shortRes.ok) {
-                const shortData = await shortRes.json();
-                if (shortData && shortData.shortUrl && typeof shortData.shortUrl === 'string' && shortData.shortUrl.startsWith('http')) {
-                    shortUrl = shortData.shortUrl;
+        const provider = getActiveAuthProvider();
+
+        if (provider === 'firebase') {
+            const shareId = generateFirebaseShareCode(10);
+            const sharePayload = {
+                shareId,
+                n: quiz.fileName,
+                c: quiz.config,
+                q: quiz.questions,
+                expiryTimestamp
+            };
+
+            await withTimeout(firebaseAdapter.createSharedQuiz(shareId, sharePayload), 6000, 'firebase');
+
+            const firebaseShareUrl = `${window.location.origin}${window.location.pathname}?s=${encodeURIComponent(shareId)}`;
+
+            quiz.share = {
+                isShared: true,
+                provider: 'firebase',
+                shareId,
+                shareUrl: firebaseShareUrl,
+                shortUrl: null,
+                fullShareUrl: firebaseShareUrl,
+                publicUrl: firebaseShareUrl,
+                uid: shareId,
+                expiryTimestamp
+            };
+        } else {
+            // Legacy Puter filesystem + /api/shorten link generation
+            const shareId = 'quiz-' + Math.random().toString(36).substring(2, 10) + '.json';
+            const sharePayload = {
+                shareId: shareId,
+                n: quiz.fileName,
+                c: quiz.config,
+                q: quiz.questions,
+                expiryTimestamp: expiryTimestamp
+            };
+
+            // Save to Puter filesystem
+            await withTimeout(puter.fs.write(shareId, JSON.stringify(sharePayload)), 6000, 'puter');
+
+            // Generate public access URL
+            const publicUrl = await withTimeout(puter.fs.getReadURL(shareId), 5000, 'puter');
+            const fullShareUrl = `${window.location.origin}${window.location.pathname}?share=${encodeURIComponent(publicUrl)}`;
+
+            // Attempt link shortening with graceful fallback
+            let shortUrl = null;
+            try {
+                showLoadingOverlay('Link Share Creation', 'Creating compact short link...');
+                const shortRes = await fetch('/api/shorten', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ url: fullShareUrl })
+                });
+                if (shortRes.ok) {
+                    const shortData = await shortRes.json();
+                    if (shortData && shortData.shortUrl && typeof shortData.shortUrl === 'string' && shortData.shortUrl.startsWith('http')) {
+                        shortUrl = shortData.shortUrl;
+                    }
                 }
+            } catch (shortErr) {
+                console.warn('[Share] Shortener request failed, falling back to full URL:', shortErr);
             }
-        } catch (shortErr) {
-            console.warn('[Share] Shortener request failed, falling back to full URL:', shortErr);
+
+            const activeShareUrl = shortUrl || fullShareUrl;
+
+            quiz.share = {
+                isShared: true,
+                provider: 'puter',
+                shareId: shareId,
+                shareUrl: activeShareUrl,
+                shortUrl: shortUrl,
+                fullShareUrl: fullShareUrl,
+                publicUrl: publicUrl,
+                uid: extractShareId(publicUrl),
+                expiryTimestamp: expiryTimestamp
+            };
         }
-
-        const activeShareUrl = shortUrl || fullShareUrl;
-
-        // Update local state and commit persistence matrices
-        quiz.share = {
-            isShared: true,
-            shareId: shareId,
-            shareUrl: activeShareUrl,
-            shortUrl: shortUrl,
-            fullShareUrl: fullShareUrl,
-            publicUrl: publicUrl,
-            uid: extractShareId(publicUrl),
-            expiryTimestamp: expiryTimestamp
-        };
         // Updates individual quiz timestamp for sync tracking
         quiz.timestamp = Date.now();
 

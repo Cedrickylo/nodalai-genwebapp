@@ -48,6 +48,19 @@ service cloud.firestore {
       }
     }
 
+    // Unique lowercase username index: guarantees no two users share a username
+    match /usernames/{username} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isSignedIn()
+        && username.matches('^[a-z0-9][a-z0-9_]{2,23}$')
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.username == username
+        && !exists(/databases/$(database)/documents/usernames/$(username));
+      allow update: if false;
+      allow delete: if isSignedIn() && resource.data.uid == request.auth.uid;
+    }
+
     // Public shared quiz links readable by exact document ID (cannot list all shares)
     match /sharedQuizzes/{shareId} {
       allow get: if true;

@@ -4,14 +4,66 @@
 import {
     FIREBASE_SDK_VERSION,
     isFirebaseConfigured,
+    loadFirebaseConfig,
+    getFirebaseConfig,
     getFirebaseAuth,
     getFirebaseFirestore
 } from '../firebaseConfig.js';
+
+export const USERNAME_REGEX = /^[a-z0-9][a-z0-9_]{2,23}$/;
+const RESERVED_USERNAMES = new Set([
+    'admin', 'nodal', 'nodalai', 'support', 'system', 'root', 'staff', 'moderator', 'official', 'guest'
+]);
+
+export function normalizeUsername(raw) {
+    return String(raw ?? '').trim().replace(/^@+/, '').toLowerCase();
+}
+
+export function validateUsername(raw) {
+    const normalized = normalizeUsername(raw);
+    if (!normalized) {
+        return { valid: false, normalized: '', error: 'Username cannot be empty.' };
+    }
+    if (!USERNAME_REGEX.test(normalized)) {
+        return {
+            valid: false,
+            normalized,
+            error: 'Username must be 3–24 characters, start with a letter or number, and contain only lowercase letters, numbers, or underscores.'
+        };
+    }
+    if (RESERVED_USERNAMES.has(normalized)) {
+        return { valid: false, normalized, error: 'This username is reserved. Please choose another.' };
+    }
+    return { valid: true, normalized };
+}
+
+function decodeFirestoreRestValue(fv) {
+    if (!fv || typeof fv !== 'object') return null;
+    if ('nullValue' in fv) return null;
+    if ('booleanValue' in fv) return Boolean(fv.booleanValue);
+    if ('integerValue' in fv) return Number(fv.integerValue);
+    if ('doubleValue' in fv) return Number(fv.doubleValue);
+    if ('stringValue' in fv) return fv.stringValue;
+    if ('timestampValue' in fv) return fv.timestampValue;
+    if ('arrayValue' in fv) {
+        return (fv.arrayValue?.values || []).map((v) => decodeFirestoreRestValue(v));
+    }
+    if ('mapValue' in fv) {
+        const obj = {};
+        const fields = fv.mapValue?.fields || {};
+        for (const [k, v] of Object.entries(fields)) {
+            obj[k] = decodeFirestoreRestValue(v);
+        }
+        return obj;
+    }
+    return null;
+}
 
 let cachedAuthModule = null;
 let cachedFirestoreModule = null;
 let currentFirebaseUser = null;
 let cachedClaims = { role: 'user', plan: 'free' };
+let cachedProfile = { username: null, displayName: null };
 
 export function encodeFirestoreDocId(key) {
     return encodeURIComponent(String(key ?? '')).replace(/\./g, '%2E');
@@ -34,11 +86,42 @@ export function sanitizeForFirestore(value) {
     }
 }
 
+export function chunkArray(arr, size = 400) {
+    if (!Array.isArray(arr) || arr.length === 0) return [];
+    const safeSize = Math.max(1, Number(size) || 400);
+    const chunks = [];
+    for (let i = 0; i < arr.length; i += safeSize) {
+        chunks.push(arr.slice(i, i + safeSize));
+    }
+    return chunks;
+}
+
+export function mergeTakeArraysIdempotent(existingTakes = [], incomingTakes = []) {
+    const byKey = new Map();
+    const ingest = (list) => {
+        if (!Array.isArray(list)) return;
+        for (const item of list) {
+            if (!item || typeof item !== 'object') continue;
+            const dedupKey = item.attemptId
+                || item.id
+                || (item.timestamp !== undefined
+                    ? `ts:${item.timestamp}:${item.score ?? ''}:${item.total ?? item.totalQuestions ?? ''}`
+                    : JSON.stringify(item));
+            if (!byKey.has(dedupKey)) {
+                byKey.set(dedupKey, item);
+            }
+        }
+    };
+    ingest(existingTakes);
+    ingest(incomingTakes);
+    return Array.from(byKey.values()).sort((a, b) => (a?.timestamp || 0) - (b?.timestamp || 0));
+}
+
 export function formatFirebaseAuthError(err) {
     const code = err?.code || '';
     switch (code) {
         case 'firebase/not-configured':
-            return 'Firebase is not configured on this environment yet.';
+            return 'Nodal Account sign-in is not configured on this environment yet.';
         case 'auth/invalid-credential':
         case 'auth/wrong-password':
         case 'auth/user-not-found':
@@ -60,6 +143,18 @@ export function formatFirebaseAuthError(err) {
             return 'Network error while reaching authentication servers. Please check your connection.';
         case 'auth/user-disabled':
             return 'This account has been disabled by an administrator.';
+        case 'auth/requires-recent-login':
+            return 'For security, please verify your password or sign in again before changing your email.';
+        case 'auth/user-token-expired':
+            return 'Your session expired after an account update. Please sign in again with your new email.';
+        case 'auth/operation-not-allowed':
+            return 'This email action is currently unavailable.';
+        case 'auth/email-change-needs-verification':
+            return 'Please verify your new email address using the link sent to your inbox.';
+        case 'username/already-taken':
+            return 'That username is already taken. Please choose a different one.';
+        case 'username/invalid':
+            return 'Username must be 3–24 characters using letters, numbers, or underscores.';
         default:
             return err?.message || 'Authentication failed. Please try again.';
     }
@@ -86,19 +181,42 @@ async function fsMod() {
     return cachedFirestoreModule;
 }
 
-function normalizeFirebaseUser(user, claims = cachedClaims) {
+function normalizeFirebaseUser(user, claims = cachedClaims, profile = cachedProfile) {
     if (!user) return null;
+    const providerIds = Array.isArray(user.providerData)
+        ? user.providerData.map((p) => p?.providerId).filter(Boolean)
+        : [];
+    const fallbackName = user.email ? user.email.split('@')[0] : 'Nodal User';
     return {
         uid: user.uid,
         email: user.email || null,
-        displayName: user.displayName || (user.email ? user.email.split('@')[0] : 'Nodal User'),
+        username: profile?.username || null,
+        displayName: profile?.displayName || user.displayName || profile?.username || fallbackName,
         provider: 'firebase',
         emailVerified: Boolean(user.emailVerified),
         isAnonymous: Boolean(user.isAnonymous),
+        providerIds,
+        hasPasswordProvider: providerIds.includes('password'),
         role: claims?.role || 'user',
         plan: claims?.plan || 'free',
         raw: user
     };
+}
+
+function buildBaseUsername(user) {
+    const raw = (user?.email ? user.email.split('@')[0] : '') || user?.displayName || 'nodaluser';
+    let cleaned = raw.toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/_+/g, '_').replace(/^_+|_+$/g, '');
+    if (!cleaned || !/^[a-z0-9]/.test(cleaned)) {
+        cleaned = `u${cleaned}`;
+    }
+    cleaned = cleaned.slice(0, 18).replace(/_+$/g, '');
+    while (cleaned.length < 3) {
+        cleaned += '0';
+    }
+    if (RESERVED_USERNAMES.has(cleaned)) {
+        cleaned = `${cleaned}_u`;
+    }
+    return cleaned;
 }
 
 export const firebaseAdapter = {
@@ -114,7 +232,7 @@ export const firebaseAdapter = {
 
     getCurrentUserSync() {
         return currentFirebaseUser && !currentFirebaseUser.isAnonymous
-            ? normalizeFirebaseUser(currentFirebaseUser, cachedClaims)
+            ? normalizeFirebaseUser(currentFirebaseUser, cachedClaims, cachedProfile)
             : null;
     },
 
@@ -122,7 +240,10 @@ export const firebaseAdapter = {
         if (!isFirebaseConfigured()) return null;
         const auth = await getFirebaseAuth();
         currentFirebaseUser = auth.currentUser;
-        if (!currentFirebaseUser) return null;
+        if (!currentFirebaseUser) {
+            cachedProfile = { username: null, displayName: null };
+            return null;
+        }
         try {
             const tokenRes = await currentFirebaseUser.getIdTokenResult();
             cachedClaims = {
@@ -132,7 +253,22 @@ export const firebaseAdapter = {
         } catch {
             cachedClaims = { role: 'user', plan: 'free' };
         }
-        return normalizeFirebaseUser(currentFirebaseUser, cachedClaims);
+        if (!currentFirebaseUser.isAnonymous && (!cachedProfile.username || !cachedProfile.displayName)) {
+            try {
+                const [db, { doc, getDoc }] = await Promise.all([getFirebaseFirestore(), fsMod()]);
+                const snap = await getDoc(doc(db, 'users', currentFirebaseUser.uid));
+                if (snap.exists()) {
+                    const data = snap.data() || {};
+                    cachedProfile = {
+                        username: data.username || cachedProfile.username || null,
+                        displayName: data.displayName || currentFirebaseUser.displayName || cachedProfile.displayName || null
+                    };
+                }
+            } catch {
+                // Non-fatal if offline or permissions not yet ready
+            }
+        }
+        return normalizeFirebaseUser(currentFirebaseUser, cachedClaims, cachedProfile);
     },
 
     async getIdToken(forceRefresh = false) {
@@ -149,6 +285,7 @@ export const firebaseAdapter = {
             currentFirebaseUser = user || null;
             if (!user || user.isAnonymous) {
                 cachedClaims = { role: 'user', plan: 'free' };
+                cachedProfile = { username: null, displayName: null };
                 callback(null);
                 return;
             }
@@ -157,7 +294,71 @@ export const firebaseAdapter = {
         });
     },
 
-    async ensureUserProfileDoc(user) {
+    async isUsernameAvailable(rawUsername) {
+        const validation = validateUsername(rawUsername);
+        if (!validation.valid) {
+            return { available: false, normalized: validation.normalized, error: validation.error };
+        }
+        const [db, { doc, getDoc }] = await Promise.all([getFirebaseFirestore(), fsMod()]);
+        const snap = await getDoc(doc(db, 'usernames', validation.normalized));
+        return {
+            available: !snap.exists(),
+            normalized: validation.normalized
+        };
+    },
+
+    async claimUsernameAtomic(uid, desiredUsername, oldUsername = null) {
+        const validation = validateUsername(desiredUsername);
+        if (!validation.valid) {
+            throw Object.assign(new Error(validation.error), { code: 'username/invalid' });
+        }
+        const normalized = validation.normalized;
+        const [db, { doc, runTransaction, serverTimestamp }] = await Promise.all([
+            getFirebaseFirestore(),
+            fsMod()
+        ]);
+
+        await runTransaction(db, async (tx) => {
+            const userRef = doc(db, 'users', uid);
+            const usernameRef = doc(db, 'usernames', normalized);
+            const [userSnap, usernameSnap] = await Promise.all([tx.get(userRef), tx.get(usernameRef)]);
+
+            if (usernameSnap.exists()) {
+                const ownerUid = usernameSnap.data()?.uid;
+                if (ownerUid && ownerUid !== uid) {
+                    throw Object.assign(new Error('That username is already taken. Please choose a different one.'), {
+                        code: 'username/already-taken'
+                    });
+                }
+            }
+
+            const prevUsername = oldUsername || (userSnap.exists() ? userSnap.data()?.username : null);
+            if (prevUsername && prevUsername !== normalized) {
+                tx.delete(doc(db, 'usernames', prevUsername));
+            }
+
+            tx.set(usernameRef, {
+                uid,
+                username: normalized,
+                updatedAt: serverTimestamp()
+            });
+
+            tx.set(
+                userRef,
+                {
+                    username: normalized,
+                    usernameLower: normalized,
+                    lastActiveAt: serverTimestamp()
+                },
+                { merge: true }
+            );
+        });
+
+        cachedProfile = { ...cachedProfile, username: normalized };
+        return normalized;
+    },
+
+    async ensureUserProfileDoc(user, preferredUsername = '') {
         if (!user || user.isAnonymous || !isFirebaseConfigured()) return;
         const [db, { doc, getDoc, setDoc, serverTimestamp }] = await Promise.all([
             getFirebaseFirestore(),
@@ -165,10 +366,15 @@ export const firebaseAdapter = {
         ]);
         const ref = doc(db, 'users', user.uid);
         const snap = await getDoc(ref);
+        let existingUsername = null;
+        let existingDisplayName = null;
+
         if (!snap.exists()) {
+            const fallbackDisplay = user.displayName || (user.email ? user.email.split('@')[0] : 'Nodal User');
             await setDoc(ref, {
                 email: user.email || null,
-                displayName: user.displayName || (user.email ? user.email.split('@')[0] : 'Nodal User'),
+                username: null,
+                displayName: fallbackDisplay,
                 authProvider: 'firebase',
                 role: 'user',
                 status: 'active',
@@ -187,9 +393,69 @@ export const firebaseAdapter = {
                 createdAt: serverTimestamp(),
                 lastActiveAt: serverTimestamp()
             });
+            existingDisplayName = fallbackDisplay;
         } else {
-            await setDoc(ref, { lastActiveAt: serverTimestamp() }, { merge: true });
+            const data = snap.data() || {};
+            existingUsername = data.username || null;
+            existingDisplayName = data.displayName || user.displayName || null;
+            const updates = {
+                email: user.email || null,
+                lastActiveAt: serverTimestamp()
+            };
+            if (!data.displayName && user.displayName) {
+                updates.displayName = user.displayName;
+                existingDisplayName = user.displayName;
+            }
+            await setDoc(ref, updates, { merge: true });
         }
+
+        let resolvedUsername = existingUsername;
+        if (!resolvedUsername) {
+            if (preferredUsername) {
+                const check = validateUsername(preferredUsername);
+                if (check.valid) {
+                    try {
+                        resolvedUsername = await this.claimUsernameAtomic(user.uid, check.normalized);
+                    } catch (claimErr) {
+                        if (claimErr?.code !== 'username/already-taken') throw claimErr;
+                    }
+                }
+            }
+            if (!resolvedUsername) {
+                const seed = buildBaseUsername(user);
+                for (let attempt = 0; attempt < 6; attempt++) {
+                    const candidate = attempt === 0
+                        ? seed
+                        : `${seed.slice(0, 18)}_${Math.floor(1000 + Math.random() * 9000)}`;
+                    try {
+                        resolvedUsername = await this.claimUsernameAtomic(user.uid, candidate);
+                        break;
+                    } catch (claimErr) {
+                        if (claimErr?.code !== 'username/already-taken') {
+                            console.warn('[Auth] Auto-username assignment deferred:', claimErr);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        cachedProfile = {
+            username: resolvedUsername || cachedProfile.username || null,
+            displayName: existingDisplayName || user.displayName || cachedProfile.displayName || null
+        };
+    },
+
+    async changeUsername(newRawUsername) {
+        const validation = validateUsername(newRawUsername);
+        if (!validation.valid) {
+            throw Object.assign(new Error(validation.error), { code: 'username/invalid' });
+        }
+        const auth = await getFirebaseAuth();
+        if (!auth.currentUser) throw new Error('Not signed in to Firebase.');
+        await this.claimUsernameAtomic(auth.currentUser.uid, validation.normalized, cachedProfile.username);
+        currentFirebaseUser = auth.currentUser;
+        return this.getCurrentUser();
     },
 
     async updateDisplayName(displayName) {
@@ -208,6 +474,7 @@ export const firebaseAdapter = {
             { displayName: cleanName, lastActiveAt: serverTimestamp() },
             { merge: true }
         );
+        cachedProfile = { ...cachedProfile, displayName: cleanName };
         currentFirebaseUser = auth.currentUser;
         return this.getCurrentUser();
     },
@@ -220,8 +487,8 @@ export const firebaseAdapter = {
         return this.getCurrentUser();
     },
 
-    async signUpWithEmail(email, password, displayName = '') {
-        const [auth, { createUserWithEmailAndPassword, updateProfile }] = await Promise.all([
+    async signUpWithEmail(email, password, displayName = '', username = '') {
+        const [auth, { createUserWithEmailAndPassword, updateProfile, sendEmailVerification }] = await Promise.all([
             getFirebaseAuth(),
             authMod()
         ]);
@@ -229,9 +496,79 @@ export const firebaseAdapter = {
         if (displayName && displayName.trim()) {
             await updateProfile(cred.user, { displayName: displayName.trim() });
         }
+        await sendEmailVerification(cred.user, {
+            url: window.location.origin,
+            handleCodeInApp: false
+        });
         currentFirebaseUser = cred.user;
-        await this.ensureUserProfileDoc(cred.user);
+        try {
+            await this.ensureUserProfileDoc(cred.user, username);
+        } catch (profileErr) {
+            console.warn('[Auth] Initial profile doc write deferred:', profileErr);
+        }
         return this.getCurrentUser();
+    },
+
+    async sendVerificationEmail() {
+        const [auth, { sendEmailVerification }] = await Promise.all([getFirebaseAuth(), authMod()]);
+        if (!auth.currentUser) {
+            throw Object.assign(new Error('No active user session found.'), { code: 'auth/user-not-found' });
+        }
+        await sendEmailVerification(auth.currentUser, {
+            url: window.location.origin,
+            handleCodeInApp: false
+        });
+    },
+
+    async reloadCurrentUser() {
+        const auth = await getFirebaseAuth();
+        if (!auth.currentUser) {
+            currentFirebaseUser = null;
+            return null;
+        }
+        await auth.currentUser.reload();
+        await auth.currentUser.getIdToken(true);
+        currentFirebaseUser = auth.currentUser;
+        return this.getCurrentUser();
+    },
+
+    async deleteUnverifiedCurrentUser() {
+        if (!isFirebaseConfigured()) return { deleted: false };
+        const [auth, { deleteUser }] = await Promise.all([getFirebaseAuth(), authMod()]);
+        if (!auth.currentUser || auth.currentUser.emailVerified) {
+            return { deleted: false };
+        }
+        await deleteUser(auth.currentUser);
+        currentFirebaseUser = null;
+        cachedClaims = { role: 'user', plan: 'free' };
+        cachedProfile = { username: null, displayName: null };
+        return { deleted: true };
+    },
+
+    async reauthenticateWithPassword(currentPassword) {
+        const [auth, { EmailAuthProvider, reauthenticateWithCredential }] = await Promise.all([
+            getFirebaseAuth(),
+            authMod()
+        ]);
+        if (!auth.currentUser || !auth.currentUser.email) {
+            throw Object.assign(new Error('No signed-in email/password user found.'), { code: 'auth/user-not-found' });
+        }
+        const credential = EmailAuthProvider.credential(auth.currentUser.email, currentPassword);
+        await reauthenticateWithCredential(auth.currentUser, credential);
+    },
+
+    async requestEmailChange(newEmail) {
+        const [auth, { verifyBeforeUpdateEmail }] = await Promise.all([
+            getFirebaseAuth(),
+            authMod()
+        ]);
+        if (!auth.currentUser) {
+            throw Object.assign(new Error('No active user session found.'), { code: 'auth/user-not-found' });
+        }
+        await verifyBeforeUpdateEmail(auth.currentUser, newEmail, {
+            url: window.location.origin,
+            handleCodeInApp: false
+        });
     },
 
     async signInWithGoogle() {
@@ -265,6 +602,7 @@ export const firebaseAdapter = {
         await signOut(auth);
         currentFirebaseUser = null;
         cachedClaims = { role: 'user', plan: 'free' };
+        cachedProfile = { username: null, displayName: null };
     },
 
     async loadUserLibrary(uid) {
@@ -439,6 +777,7 @@ export const firebaseAdapter = {
             await deleteUser(auth.currentUser);
             currentFirebaseUser = null;
             cachedClaims = { role: 'user', plan: 'free' };
+            cachedProfile = { username: null, displayName: null };
             return { deleted: true, requiresRecentLogin: false };
         } catch (err) {
             if (err?.code === 'auth/requires-recent-login') {
@@ -451,10 +790,17 @@ export const firebaseAdapter = {
     async deleteRemoteAccountData(uid) {
         const targetUid = uid || currentFirebaseUser?.uid;
         if (!targetUid) return;
-        const [db, { collection, getDocs, writeBatch, doc }] = await Promise.all([
+        const [db, { collection, getDocs, getDoc, writeBatch, deleteDoc, doc }] = await Promise.all([
             getFirebaseFirestore(),
             fsMod()
         ]);
+        try {
+            const userSnap = await getDoc(doc(db, 'users', targetUid));
+            const uname = userSnap.exists() ? userSnap.data()?.username : null;
+            if (uname) {
+                await deleteDoc(doc(db, 'usernames', uname)).catch(() => {});
+            }
+        } catch {}
         const subcollections = ['quizzes', 'takes', 'meta', 'liveReports'];
         for (const sub of subcollections) {
             const snap = await getDocs(collection(db, 'users', targetUid, sub));
@@ -475,5 +821,210 @@ export const firebaseAdapter = {
         const batch = writeBatch(db);
         batch.delete(userRef);
         await batch.commit();
+    },
+
+    async createSharedQuiz(shareId, payload) {
+        const auth = await getFirebaseAuth();
+        if (!auth.currentUser) {
+            throw Object.assign(new Error('Must be signed in to share via Firebase.'), { code: 'auth/user-not-found' });
+        }
+        const [db, { doc, setDoc, serverTimestamp }] = await Promise.all([
+            getFirebaseFirestore(),
+            fsMod()
+        ]);
+        const clean = sanitizeForFirestore(payload) || {};
+        await setDoc(doc(db, 'sharedQuizzes', String(shareId)), {
+            ...clean,
+            shareId: String(shareId),
+            ownerUid: auth.currentUser.uid,
+            ownerUsername: cachedProfile.username || null,
+            ownerDisplayName: cachedProfile.displayName || auth.currentUser.displayName || null,
+            createdAt: serverTimestamp()
+        });
+        return String(shareId);
+    },
+
+    async getSharedQuiz(shareId) {
+        if (!shareId) return null;
+        await loadFirebaseConfig();
+        const cfg = getFirebaseConfig();
+        if (!cfg?.projectId) {
+            throw new Error('Firebase project configuration is unavailable.');
+        }
+        const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/(default)/documents/sharedQuizzes/${encodeURIComponent(String(shareId))}`;
+        const res = await fetch(url, { method: 'GET', headers: { Accept: 'application/json' } });
+        if (res.status === 404) return null;
+        if (!res.ok) {
+            throw new Error(`Failed to fetch shared quiz (${res.status}).`);
+        }
+        const docJson = await res.json();
+        const fields = docJson?.fields;
+        if (!fields || typeof fields !== 'object') return null;
+        const decoded = {};
+        for (const [k, v] of Object.entries(fields)) {
+            decoded[k] = decodeFirestoreRestValue(v);
+        }
+        return decoded;
+    },
+
+    async deleteSharedQuiz(shareId) {
+        if (!shareId || !isFirebaseConfigured()) return false;
+        const [db, { doc, deleteDoc }] = await Promise.all([getFirebaseFirestore(), fsMod()]);
+        await deleteDoc(doc(db, 'sharedQuizzes', String(shareId)));
+        return true;
+    },
+
+    async importMigrationSnapshot(uid, snapshot, onProgress = null) {
+        const targetUid = uid || currentFirebaseUser?.uid;
+        if (!targetUid) throw new Error('Target Firebase user is not signed in.');
+        const report = (pct, text) => {
+            if (typeof onProgress === 'function') {
+                onProgress(pct, text);
+            }
+        };
+
+        report(12, 'Inspecting existing Nodal Account data...');
+        const [db, { doc, getDoc, setDoc, writeBatch, serverTimestamp }] = await Promise.all([
+            getFirebaseFirestore(),
+            fsMod()
+        ]);
+
+        const [existingQuizzes, existingTakes, existingDeletedMeta, existingCooldownMeta, userSnap] = await Promise.all([
+            this.loadUserLibrary(targetUid).catch(() => ({})),
+            this.loadTakes(targetUid).catch(() => ({})),
+            this.loadMeta(targetUid, 'deletedKeys').catch(() => null),
+            this.loadMeta(targetUid, 'cooldown').catch(() => null),
+            getDoc(doc(db, 'users', targetUid)).catch(() => null)
+        ]);
+
+        report(28, 'Preparing idempotent batch operations...');
+        const incomingQuizzes = snapshot?.quizzes && typeof snapshot.quizzes === 'object' ? snapshot.quizzes : {};
+        const incomingTakes = snapshot?.takes && typeof snapshot.takes === 'object' ? snapshot.takes : {};
+        const incomingDeleted = snapshot?.deletedKeys && typeof snapshot.deletedKeys === 'object' ? snapshot.deletedKeys : {};
+        const incomingCooldown = Array.isArray(snapshot?.cooldown) ? snapshot.cooldown : [];
+
+        const mergedQuizzes = { ...existingQuizzes };
+        const ops = [];
+
+        for (const [quizKey, quizObj] of Object.entries(incomingQuizzes)) {
+            const cleanQuiz = sanitizeForFirestore(quizObj);
+            if (!cleanQuiz || typeof cleanQuiz !== 'object') continue;
+            const prevQuiz = existingQuizzes[quizKey];
+            const incomingTime = Math.max(cleanQuiz.timestamp || 0, cleanQuiz.lastModified || 0, cleanQuiz.config?.lastModified || 0);
+            const prevTime = Math.max(prevQuiz?.timestamp || 0, prevQuiz?.lastModified || 0, prevQuiz?.config?.lastModified || 0);
+            const chosenQuiz = (!prevQuiz || incomingTime >= prevTime) ? cleanQuiz : prevQuiz;
+            mergedQuizzes[quizKey] = chosenQuiz;
+
+            ops.push({
+                ref: doc(db, 'users', targetUid, 'quizzes', encodeFirestoreDocId(quizKey)),
+                data: { ...chosenQuiz, _quizKey: String(quizKey), updatedAt: serverTimestamp() }
+            });
+        }
+
+        const mergedTakes = { ...existingTakes };
+        for (const [quizKey, takeArr] of Object.entries(incomingTakes)) {
+            if (!Array.isArray(takeArr) || takeArr.length === 0) continue;
+            const mergedArr = mergeTakeArraysIdempotent(existingTakes[quizKey], takeArr);
+            mergedTakes[quizKey] = mergedArr;
+            ops.push({
+                ref: doc(db, 'users', targetUid, 'takes', encodeFirestoreDocId(quizKey)),
+                data: { items: sanitizeForFirestore(mergedArr) || [], _quizKey: String(quizKey), updatedAt: serverTimestamp() }
+            });
+        }
+
+        const mergedDeleted = { ...(existingDeletedMeta?.map || {}) };
+        for (const [dk, dt] of Object.entries(incomingDeleted)) {
+            if (!mergedDeleted[dk] || dt > mergedDeleted[dk]) {
+                mergedDeleted[dk] = dt;
+            }
+        }
+        ops.push({
+            ref: doc(db, 'users', targetUid, 'meta', 'deletedKeys'),
+            data: { map: sanitizeForFirestore(mergedDeleted) || {}, updatedAt: serverTimestamp() }
+        });
+
+        const existingCooldownTs = Array.isArray(existingCooldownMeta?.timestamps) ? existingCooldownMeta.timestamps : [];
+        const mergedCooldown = [...new Set([...existingCooldownTs, ...incomingCooldown])]
+            .filter((t) => typeof t === 'number' && Number.isFinite(t))
+            .sort((a, b) => a - b);
+        if (mergedCooldown.length > 0) {
+            ops.push({
+                ref: doc(db, 'users', targetUid, 'meta', 'cooldown'),
+                data: { timestamps: mergedCooldown, updatedAt: Date.now(), updatedAtServer: serverTimestamp() }
+            });
+        }
+
+        if (snapshot?.consent && typeof snapshot.consent === 'object') {
+            ops.push({
+                ref: doc(db, 'users', targetUid, 'meta', 'consent'),
+                data: { ...(sanitizeForFirestore(snapshot.consent) || {}), updatedAt: serverTimestamp() }
+            });
+        }
+
+        const batches = chunkArray(ops, 400);
+        if (batches.length === 0) {
+            report(72, 'No quiz records to transfer — finalizing profile...');
+        } else {
+            for (let idx = 0; idx < batches.length; idx++) {
+                const chunk = batches[idx];
+                const batch = writeBatch(db);
+                for (const op of chunk) {
+                    batch.set(op.ref, op.data, { merge: true });
+                }
+                await batch.commit();
+                const pct = 30 + Math.round(((idx + 1) / batches.length) * 45);
+                report(pct, `Uploaded batch ${idx + 1} of ${batches.length}...`);
+            }
+        }
+
+        report(82, 'Verifying migrated data in Nodal Cloud...');
+        const [verifiedLib, verifiedTakesMap] = await Promise.all([
+            this.loadUserLibrary(targetUid),
+            this.loadTakes(targetUid)
+        ]);
+
+        const expectedQuizKeys = Object.keys(incomingQuizzes);
+        const missingQuizKeys = expectedQuizKeys.filter((k) => !(k in verifiedLib));
+        const verifiedQuizCount = expectedQuizKeys.length - missingQuizKeys.length;
+        const verifiedTakeCount = Object.values(verifiedTakesMap).reduce(
+            (sum, arr) => sum + (Array.isArray(arr) ? arr.length : 0),
+            0
+        );
+        const importedTakeCount = Object.values(incomingTakes).reduce(
+            (sum, arr) => sum + (Array.isArray(arr) ? arr.length : 0),
+            0
+        );
+
+        report(94, 'Recording migration metadata...');
+        const userDocData = userSnap && userSnap.exists() ? userSnap.data() : {};
+        const userUpdates = {
+            migration: {
+                from: 'puter',
+                completedAt: serverTimestamp(),
+                importedQuizCount: expectedQuizKeys.length,
+                importedTakeCount,
+                verifiedQuizCount,
+                sourcePuterUser: snapshot?.sourcePuterUser?.username || snapshot?.sourcePuterUser?.uid || null
+            },
+            lastActiveAt: serverTimestamp()
+        };
+        if (snapshot?.displayName && (!userDocData?.displayName || userDocData.displayName === 'Nodal User')) {
+            userUpdates.displayName = snapshot.displayName;
+            cachedProfile = { ...cachedProfile, displayName: snapshot.displayName };
+        }
+        await setDoc(doc(db, 'users', targetUid), userUpdates, { merge: true });
+
+        report(100, 'Migration verified and complete!');
+        return {
+            importedQuizCount: expectedQuizKeys.length,
+            importedTakeCount,
+            verifiedQuizCount,
+            verifiedTakeCount,
+            missingQuizKeys,
+            mergedQuizzes: verifiedLib,
+            mergedTakes: verifiedTakesMap,
+            mergedDeleted,
+            mergedCooldown
+        };
     }
 };

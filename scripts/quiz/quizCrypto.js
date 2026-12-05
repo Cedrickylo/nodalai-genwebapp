@@ -295,27 +295,56 @@ export function exportDecryptedQuizJSON(quizData, quizKey = null, takes = []) {
 // AUTOMATED DATABASE MIGRATION ENGINE
 // ==================================================================
 
+export function hasNonEmptyUnencryptedData(raw) {
+    if (typeof raw !== 'string') return false;
+    const trimmed = raw.trim();
+    if (!trimmed || isEncryptedData(trimmed)) return false;
+    if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) {
+        return false;
+    }
+    try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) {
+            return parsed.length > 0;
+        }
+        if (parsed && typeof parsed === 'object') {
+            if ('items' in parsed || 'takes' in parsed) {
+                const itemsCount = parsed.items && typeof parsed.items === 'object' ? Object.keys(parsed.items).length : 0;
+                const takesCount = parsed.takes && typeof parsed.takes === 'object' ? Object.keys(parsed.takes).length : 0;
+                return itemsCount > 0 || takesCount > 0;
+            }
+            return Object.keys(parsed).length > 0;
+        }
+        return false;
+    } catch {
+        return false;
+    }
+}
+
 /**
- * Checks whether any legacy unencrypted data currently exists in localStorage
- * or in cloud storage without throwing.
- * @returns {boolean} True if unencrypted data is detected.
+ * Checks whether any non-empty legacy unencrypted data currently exists in localStorage
+ * without throwing. Empty `{}` or `[]` placeholders do not trigger the migration loader.
+ * @returns {boolean} True if actual unencrypted quiz/take data is detected.
  */
 export function hasLegacyUnencryptedData() {
     try {
-        // 1. Check active database keys for unencrypted data
+        // 1. Check active database keys for non-empty unencrypted data
         for (const key of ENCRYPTED_STORAGE_KEYS) {
             const raw = localStorage.getItem(key);
-            if (!raw) continue;
-            const trimmed = raw.trim();
-            // If it starts with '{' or '[' and is NOT an encrypted envelope/ciphertext
-            if ((trimmed.startsWith('{') || trimmed.startsWith('[')) && !isEncryptedData(trimmed)) {
+            if (hasNonEmptyUnencryptedData(raw)) {
                 return true;
             }
         }
 
-        // 2. Check if any deprecated legacy database keys exist that should be cleaned up
+        // 2. Check if any deprecated legacy database keys exist with actual content
         for (const legacyKey of LEGACY_LOCAL_STORAGE_KEYS) {
-            if (localStorage.getItem(legacyKey) !== null) {
+            const raw = localStorage.getItem(legacyKey);
+            if (!raw) continue;
+            const trimmed = raw.trim();
+            if (!trimmed || trimmed === 'null' || trimmed === 'undefined') continue;
+            if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+                if (hasNonEmptyUnencryptedData(trimmed)) return true;
+            } else {
                 return true;
             }
         }
@@ -523,7 +552,7 @@ export async function cleanupLingeringLegacyCloudFiles() {
  * Explicitly unlinks unencrypted files and purges duplicate copies and legacy KV keys.
  * @returns {Promise<boolean>}
  */
-export async function migrateCloudDataToEncrypted() {
+export async function migrateCloudDataToEncrypted(onWillEncrypt = null) {
     if (typeof puter === 'undefined' || !window.puter || !puter.auth?.isSignedIn() || !isAppOnline()) {
         return false;
     }
@@ -540,10 +569,14 @@ export async function migrateCloudDataToEncrypted() {
             if (kvRaw) {
                 const str = typeof kvRaw === 'string' ? kvRaw.trim() : JSON.stringify(kvRaw);
                 if (str.startsWith('{') && !isEncryptedData(str)) {
+                    const hasRealData = hasNonEmptyUnencryptedData(str);
+                    if (hasRealData && typeof onWillEncrypt === 'function') {
+                        onWillEncrypt();
+                    }
                     const parsed = typeof kvRaw === 'string' ? JSON.parse(kvRaw) : kvRaw;
                     const encrypted = encryptQuizData(parsed, NODAL_STORAGE_AES_KEY);
                     await puter.kv.set(CLOUD_SYNC_KEY, encrypted);
-                    migrated = true;
+                    migrated = migrated || hasRealData;
                     console.log('[Crypto Migration] Overwrote Puter KV with encrypted format in place.');
                 }
             }
@@ -567,6 +600,10 @@ export async function migrateCloudDataToEncrypted() {
 
                     const trimmed = text.trim();
                     if (trimmed.startsWith('{') && !isEncryptedData(trimmed)) {
+                        const hasRealData = hasNonEmptyUnencryptedData(trimmed);
+                        if (hasRealData && typeof onWillEncrypt === 'function') {
+                            onWillEncrypt();
+                        }
                         const parsed = JSON.parse(trimmed);
                         const encrypted = encryptQuizData(parsed, NODAL_STORAGE_AES_KEY);
 
@@ -581,7 +618,7 @@ export async function migrateCloudDataToEncrypted() {
 
                         // Write fresh encrypted payload
                         await puter.fs.write(file, encrypted, { overwrite: true, dedupe_name: false });
-                        migrated = true;
+                        migrated = migrated || hasRealData;
                         console.log(`[Crypto Migration] Unlinked old unencrypted file and wrote encrypted "${file}".`);
                     }
                 } catch (fsErr) {
@@ -593,9 +630,7 @@ export async function migrateCloudDataToEncrypted() {
         // 3. Perform comprehensive cleanup of lingering legacy cloud files & keys
         await cleanupLingeringLegacyCloudFiles();
 
-        if (migrated) {
-            localStorage.setItem('nodal_cloud_encrypted_v1', 'true');
-        }
+        localStorage.setItem('nodal_cloud_encrypted_v1', 'true');
     } catch (err) {
         console.error('[Crypto Migration] Cloud migration exception:', err);
     }
@@ -604,59 +639,79 @@ export async function migrateCloudDataToEncrypted() {
 
 /**
  * Master migration execution pipeline called at application startup.
- * Checks for legacy unencrypted data; if detected, displays the fullscreen loading screen,
+ * Checks for legacy unencrypted data; if detected with real quiz data, displays the fullscreen loading screen,
  * blocks interaction until all local and cloud data is encrypted, then smoothly closes.
- * If NO legacy unencrypted data is detected, exits instantly with ZERO screen interruption.
+ * If NO non-empty unencrypted data exists, quietly encrypts/purges empty placeholders with ZERO screen interruption.
  * @returns {Promise<boolean>}
  */
 export async function executeDatabaseMigration() {
-    // Fast path: if no unencrypted data exists, exit immediately without showing anything!
     const needsLocalMigration = hasLegacyUnencryptedData();
     const needsCloudCheck = (typeof puter !== 'undefined' && window.puter && puter.auth?.isSignedIn() && isAppOnline() && localStorage.getItem('nodal_cloud_encrypted_v1') !== 'true');
 
-    if (!needsLocalMigration && !needsCloudCheck) {
-        // Even if active data is already encrypted, clean up any lingering legacy local storage keys
-        // and trigger a non-blocking background sweep of cloud files so no disk space is wasted
-        purgeLegacyLocalStorageKeys();
-        if (typeof puter !== 'undefined' && window.puter && puter.auth?.isSignedIn() && isAppOnline()) {
-            cleanupLingeringLegacyCloudFiles().catch(err => {
-                console.warn('[Storage Cleanup] Background cloud sweep warning:', err);
-            });
+    if (!needsLocalMigration) {
+        // Silently encrypt any empty unencrypted placeholders (`{}` / `[]`) and purge empty legacy keys
+        for (const key of ENCRYPTED_STORAGE_KEYS) {
+            const raw = localStorage.getItem(key);
+            if (!raw) continue;
+            const trimmed = raw.trim();
+            if ((trimmed.startsWith('{') || trimmed.startsWith('[')) && !isEncryptedData(trimmed)) {
+                try {
+                    setEncryptedStorageItem(key, JSON.parse(trimmed));
+                } catch {}
+            }
         }
-        return false;
+        purgeLegacyLocalStorageKeys();
+        if (!needsCloudCheck) {
+            if (typeof puter !== 'undefined' && window.puter && puter.auth?.isSignedIn() && isAppOnline()) {
+                cleanupLingeringLegacyCloudFiles().catch(err => {
+                    console.warn('[Storage Cleanup] Background cloud sweep warning:', err);
+                });
+            }
+            return false;
+        }
     }
 
-    console.log('[Crypto Migration] Legacy unencrypted data detected. Initiating migration sequence...');
-    showMigrationLoader('Securing quiz history & attempts with AES-256...');
-    updateMigrationLoader('Scanning database records...', 20);
-
-    // Yield brief frame for smooth UI transition
-    await new Promise(r => setTimeout(r, 160));
+    let loaderShown = false;
+    const ensureMigrationLoader = (stepText, percent = null) => {
+        if (!loaderShown) {
+            loaderShown = true;
+            showMigrationLoader(stepText);
+        }
+        if (percent !== null) {
+            updateMigrationLoader(stepText, percent);
+        } else {
+            updateMigrationLoader(stepText);
+        }
+    };
 
     try {
-        // Step 1: Local database migration
+        // Step 1: Local database migration (only show loader if real non-empty data exists)
         if (needsLocalMigration) {
-            updateMigrationLoader('Encrypting local database in place...', 45);
-            await new Promise(r => setTimeout(r, 180));
+            console.log('[Crypto Migration] Non-empty unencrypted local data detected. Initiating migration...');
+            ensureMigrationLoader('Encrypting local quiz database with AES-256...', 45);
+            await new Promise(r => setTimeout(r, 160));
             migrateLocalDatabaseToEncrypted();
         }
 
-        // Step 2: Cloud database migration (if signed in)
+        // Step 2: Cloud database migration — lazily activates loader ONLY if real unencrypted cloud records exist
         if (needsCloudCheck) {
-            updateMigrationLoader('Encrypting Puter cloud backups...', 75);
-            await new Promise(r => setTimeout(r, 180));
-            await migrateCloudDataToEncrypted();
+            await migrateCloudDataToEncrypted(() => {
+                ensureMigrationLoader('Encrypting Puter cloud backups...', 75);
+            });
         }
 
-        updateMigrationLoader('Finalizing encryption...', 100);
-        await new Promise(r => setTimeout(r, 260));
-
-        console.log('[Crypto Migration] All databases successfully secured.');
-        return true;
+        if (loaderShown) {
+            updateMigrationLoader('Finalizing encryption...', 100);
+            await new Promise(r => setTimeout(r, 240));
+            console.log('[Crypto Migration] All databases successfully secured.');
+        }
+        return loaderShown;
     } catch (err) {
         console.error('[Crypto Migration] Execution failed:', err);
         return false;
     } finally {
-        hideMigrationLoader();
+        if (loaderShown) {
+            hideMigrationLoader();
+        }
     }
 }

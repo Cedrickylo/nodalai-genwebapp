@@ -6,6 +6,8 @@
 import { elements, state, constants } from './state.js';
 import { setEncryptedStorageItem } from './quiz/quizCrypto.js';
 import { isAppOnline } from './networkStatus.js';
+import { getActiveAuthProvider, isAnyCloudAccountSignedIn } from './authProvider.js';
+import { firebaseAdapter } from './adapters/firebaseAdapter.js';
 import { 
     showToast,
     showView,
@@ -450,8 +452,12 @@ export function attachQuizEventListeners() {
                 if (elements.shareModal) elements.shareModal.classList.add('hidden');
                 showLoadingOverlay('Revoking Link Access...', 'Removing shared quiz from cloud...');
                 
-                // Delete from Puter FS
-                await puter.fs.delete(quiz.share.shareId);
+                // Delete from active cloud store (Firestore or legacy Puter FS)
+                if (quiz.share.provider === 'firebase' || (getActiveAuthProvider() === 'firebase' && !String(quiz.share.shareId).endsWith('.json'))) {
+                    await firebaseAdapter.deleteSharedQuiz(quiz.share.shareId);
+                } else {
+                    await puter.fs.delete(quiz.share.shareId);
+                }
                 
                 // Reset metadata
                 quiz.share = { isShared: false };
@@ -497,9 +503,10 @@ export function attachQuizEventListeners() {
 
         const { 
             navigateToShareStep, 
+            closeShareModal,
+            openAccountAsModal,
             showToast, 
             customConfirm, 
-            loginToPuter, 
             isQuizShareActive, 
             updateShareLinkDisplay 
         } = await import('./helpers.js');
@@ -524,20 +531,18 @@ export function attachQuizEventListeners() {
             return;
         }
 
-        // Generating a public cloud share link requires Puter cloud access
-        if (typeof puter === 'undefined' || !window.puter || !puter.auth || !puter.auth.isSignedIn()) {
+        // Generating a public cloud share link requires an active Firebase or Legacy Puter account
+        if (!isAnyCloudAccountSignedIn()) {
             const wantsToLogin = await customConfirm(
-                'You must be signed in to Puter to create a public cloud share link.\n\nWould you like to sign in now? (You can also export as JSON without an account).',
+                'You must be signed in to create a public cloud share link.\n\nWould you like to sign in now? (You can also export as JSON without an account).',
                 'Sign In Required for Link Sharing',
-                'Sign In to Puter',
+                'Sign In',
                 'Cancel',
                 false
             );
             if (wantsToLogin) {
-                const loggedIn = await loginToPuter();
-                if (loggedIn) {
-                    navigateToShareStep('config');
-                }
+                closeShareModal();
+                await openAccountAsModal();
             }
             return;
         }

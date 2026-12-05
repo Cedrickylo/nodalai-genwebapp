@@ -2,6 +2,7 @@ import { initializeAudio, initializeAppState, attachAuthHandlers, updateAuthUI, 
 import { attachQuizEventListeners, loadSharedQuiz } from './quiz.js';
 import { showToast, syncHistoryWithCloud, validateAllInputs, setSyncing, cleanupExpiredSharedQuizzes } from './helpers.js';
 import { initNetlifyMigrationBannerAndNotice } from './quiz/quizMigration.js';
+import { initPuterToFirebaseWizard } from './puterToFirebaseWizard.js';
 import { executeDatabaseMigration } from './quiz/quizCrypto.js';
 import { elements, state } from './state.js';
 import { loadFirebaseConfig, isFirebaseConfigured } from './firebaseConfig.js';
@@ -160,10 +161,15 @@ async function initApp() {
                 if (!isFirebaseConfigured()) return;
                 let initialAuthResolved = false;
                 await firebaseAdapter.onAuthStateChange(async (user) => {
+                    if (state.isPuterMigrationInProgress) return;
                     await syncActiveProviderState();
                     if (!initialAuthResolved) {
                         initialAuthResolved = true;
                         if (!user) return;
+                    }
+                    if (state.pendingEmailVerification && user && !user.emailVerified) {
+                        await populateAccountData().catch(() => {});
+                        return;
                     }
                     if (user) {
                         await checkServerReachability({ force: true, silent: true }).catch(() => {});
@@ -203,6 +209,7 @@ async function initApp() {
         initComplianceAndGovernance();
         await initRouter();
         initNetlifyMigrationBannerAndNotice();
+        initPuterToFirebaseWizard();
 
         // Dismiss setup loader overlay only if an update is not currently in progress
         const isCurrentlyUpdating = (sessionStorage.getItem('nodal_is_updating') === 'true');
@@ -418,11 +425,15 @@ async function initApp() {
         }, 5 * 60 * 1000);
 
         const urlParams = new URLSearchParams(window.location.search);
-        const shareId = urlParams.get('share');
-        
-        if (shareId) {
+        const fbShareId = urlParams.get('s');
+        const legacyShareId = urlParams.get('share');
+
+        if (fbShareId) {
             window.history.replaceState({}, document.title, window.location.pathname);
-            loadSharedQuiz(shareId);
+            loadSharedQuiz(fbShareId, 'firebase');
+        } else if (legacyShareId) {
+            window.history.replaceState({}, document.title, window.location.pathname);
+            loadSharedQuiz(legacyShareId, 'auto');
         }
                 
     } catch (error) {
