@@ -1,5 +1,5 @@
-// Incremented to v97 for strict Nodal Account-only Change Password visibility guards
-const CACHE_NAME = 'nodal-ai-cache-v97';
+// Incremented to v98 for Google Account Add Password linking flow
+const CACHE_NAME = 'nodal-ai-cache-v98';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode

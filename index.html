@@ -2840,7 +2840,7 @@
             <div id="account-password-row" class="hidden space-y-1.5" hidden>
                 <label class="text-xs font-semibold text-gray-500 uppercase tracking-wider">Password</label>
                 <div class="flex items-center gap-2">
-                    <p class="flex-1 min-w-0 text-sm text-gray-300 truncate font-mono bg-gray-900/20 p-2 rounded border border-gray-700/30">••••••••••••</p>
+                    <p id="account-password-status" class="flex-1 min-w-0 text-sm text-gray-300 truncate font-mono bg-gray-900/20 p-2 rounded border border-gray-700/30">••••••••••••</p>
                     <button id="change-password-btn" type="button" hidden class="hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold p-2 sm:px-3 sm:py-2 rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Change Password" title="Change Password">
                         <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
@@ -2848,7 +2848,17 @@
                         </svg>
                         <span class="hidden sm:inline">Change Password</span>
                     </button>
+                    <button id="add-password-btn" type="button" hidden class="hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold p-2 sm:px-3 sm:py-2 rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Add Password" title="Add Password">
+                        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                            <line x1="12" y1="14" x2="12" y2="18"></line>
+                            <line x1="10" y1="16" x2="14" y2="16"></line>
+                        </svg>
+                        <span class="hidden sm:inline">Add Password</span>
+                    </button>
                 </div>
+                <p id="account-password-hint" hidden class="hidden text-[11px] text-gray-400 leading-relaxed"></p>
             </div>
             <div class="space-y-2.5 bg-gray-900/30 p-4 rounded-xl border border-gray-700/50 mt-2">
                 <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Custom Display Name</label>
@@ -3339,6 +3349,62 @@
 
             <p class="text-[11px] text-gray-400 leading-relaxed">Choose a strong password of at least 6 characters that differs from your current password.</p>
             <button id="change-password-submit-btn" type="submit" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl transition shadow-md text-sm cursor-pointer flex items-center justify-center gap-2">Update Password</button>
+        </form>
+    </div>
+</div>
+
+<!-- Add Password Modal (Google-Signed-In Nodal Accounts) -->
+<div id="add-password-modal" class="hidden fixed inset-0 z-[210] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
+    <div class="bg-gray-800 w-full max-w-md rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[90vh]">
+        <div class="p-4 sm:p-5 border-b border-gray-700 flex items-center justify-between gap-3">
+            <h3 class="text-base sm:text-lg font-bold text-white">Add Account Password</h3>
+            <button id="close-add-password-modal-btn" type="button" class="text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-700/60 transition cursor-pointer" aria-label="Close Add Password modal">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+            </button>
+        </div>
+
+        <form id="add-password-form" class="p-4 sm:p-5 space-y-3.5 overflow-y-auto" novalidate>
+            <div class="bg-gray-900/50 border border-gray-700/80 rounded-xl p-3 space-y-1 text-xs">
+                <p class="text-gray-400">Account Email: <span id="add-password-email-display" class="font-mono text-gray-200">---</span></p>
+                <p class="text-[11px] text-gray-400 leading-relaxed">You will be able to sign in with either Google or your email &amp; password.</p>
+            </div>
+
+            <div class="space-y-1">
+                <label for="add-password-new-input" class="block text-xs font-semibold text-gray-300">New Password</label>
+                <div class="relative">
+                    <input id="add-password-new-input" type="password" autocomplete="new-password" required placeholder="At least 6 characters" class="w-full bg-gray-900/70 border border-gray-600/80 focus:border-blue-500 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+                    <button type="button" data-password-target="add-password-new-input" aria-label="Show password" aria-pressed="false" class="password-toggle-btn absolute inset-y-0 right-0 px-3 flex items-center justify-center text-gray-400 hover:text-white transition cursor-pointer bg-transparent border-0">
+                        <svg class="icon-eye-open w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                            <circle cx="12" cy="12" r="3"></circle>
+                        </svg>
+                        <svg class="icon-eye-off hidden w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path>
+                            <line x1="1" y1="1" x2="23" y2="23"></line>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+
+            <div class="space-y-1">
+                <label for="add-password-confirm-input" class="block text-xs font-semibold text-gray-300">Confirm Password</label>
+                <div class="relative">
+                    <input id="add-password-confirm-input" type="password" autocomplete="new-password" required placeholder="Re-enter password" class="w-full bg-gray-900/70 border border-gray-600/80 focus:border-blue-500 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+                    <button type="button" data-password-target="add-password-confirm-input" aria-label="Show password" aria-pressed="false" class="password-toggle-btn absolute inset-y-0 right-0 px-3 flex items-center justify-center text-gray-400 hover:text-white transition cursor-pointer bg-transparent border-0">
+                        <svg class="icon-eye-open w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                            <circle cx="12" cy="12" r="3"></circle>
+                        </svg>
+                        <svg class="icon-eye-off hidden w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path>
+                            <line x1="1" y1="1" x2="23" y2="23"></line>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+
+            <p class="text-[11px] text-gray-400 leading-relaxed">Choose a strong password of at least 6 characters. If you signed in a while ago, Google may briefly ask you to confirm your identity.</p>
+            <button id="add-password-submit-btn" type="submit" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl transition shadow-md text-sm cursor-pointer flex items-center justify-center gap-2">Add Password</button>
         </form>
     </div>
 </div>

@@ -93,6 +93,45 @@ export function validateChangePasswordInputs(oldPassword, newPassword, confirmPa
     return { valid: true };
 }
 
+export function validateAddPasswordInputs(newPassword, confirmPassword) {
+    const newVal = String(newPassword ?? '');
+    const confirmVal = String(confirmPassword ?? '');
+
+    if (!newVal) {
+        return {
+            valid: false,
+            field: 'new',
+            title: 'Password Required',
+            error: 'Please enter a password.'
+        };
+    }
+    if (newVal.length < 6) {
+        return {
+            valid: false,
+            field: 'new',
+            title: 'Weak Password',
+            error: 'Password must be at least 6 characters long.'
+        };
+    }
+    if (!confirmVal) {
+        return {
+            valid: false,
+            field: 'confirm',
+            title: 'Confirmation Required',
+            error: 'Please confirm your password.'
+        };
+    }
+    if (newVal !== confirmVal) {
+        return {
+            valid: false,
+            field: 'confirm',
+            title: 'Passwords Do Not Match',
+            error: 'Password and confirmation do not match.'
+        };
+    }
+    return { valid: true };
+}
+
 function decodeFirestoreRestValue(fv) {
     if (!fv || typeof fv !== 'object') return null;
     if ('nullValue' in fv) return null;
@@ -288,7 +327,11 @@ export function formatFirebaseAuthError(err) {
         case 'auth/user-disabled':
             return 'This account has been disabled by an administrator.';
         case 'auth/requires-recent-login':
-            return 'For security, please verify your password or sign in again before changing your email.';
+            return 'For security, please verify your identity or sign in again before completing this change.';
+        case 'auth/provider-already-linked':
+            return 'A password is already linked to this account.';
+        case 'auth/credential-already-in-use':
+            return 'This email credential is already linked to another account.';
         case 'auth/user-token-expired':
             return 'Your session expired after an account update. Please sign in again with your new email.';
         case 'auth/operation-not-allowed':
@@ -341,6 +384,7 @@ function normalizeFirebaseUser(user, claims = cachedClaims, profile = cachedProf
         isAnonymous: Boolean(user.isAnonymous),
         providerIds,
         hasPasswordProvider: providerIds.includes('password'),
+        hasGoogleProvider: providerIds.includes('google.com'),
         role: claims?.role || 'user',
         plan: claims?.plan || 'free',
         raw: user
@@ -725,6 +769,37 @@ export const firebaseAdapter = {
         const credential = EmailAuthProvider.credential(auth.currentUser.email, currentPassword);
         await reauthenticateWithCredential(auth.currentUser, credential);
         await updatePassword(auth.currentUser, newPassword);
+    },
+
+    async addPasswordToGoogleAccount(newPassword) {
+        const [auth, { EmailAuthProvider, GoogleAuthProvider, linkWithCredential, reauthenticateWithPopup }] = await Promise.all([
+            getFirebaseAuth(),
+            authMod()
+        ]);
+        if (!auth.currentUser || auth.currentUser.isAnonymous || !auth.currentUser.email) {
+            throw Object.assign(new Error('No signed-in Google account with an email address found.'), { code: 'auth/user-not-found' });
+        }
+        const alreadyHasPassword = Array.isArray(auth.currentUser.providerData) &&
+            auth.currentUser.providerData.some((p) => p?.providerId === 'password');
+        if (alreadyHasPassword) {
+            throw Object.assign(new Error('Password is already linked to this account.'), { code: 'auth/provider-already-linked' });
+        }
+        const credential = EmailAuthProvider.credential(auth.currentUser.email, newPassword);
+        try {
+            await linkWithCredential(auth.currentUser, credential);
+        } catch (err) {
+            if (err?.code === 'auth/requires-recent-login') {
+                const googleProvider = new GoogleAuthProvider();
+                googleProvider.setCustomParameters({ login_hint: auth.currentUser.email });
+                await reauthenticateWithPopup(auth.currentUser, googleProvider);
+                await linkWithCredential(auth.currentUser, credential);
+            } else {
+                throw err;
+            }
+        }
+        await auth.currentUser.reload();
+        currentFirebaseUser = auth.currentUser;
+        return this.getCurrentUser();
     },
 
     async requestEmailChange(newEmail) {

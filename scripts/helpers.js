@@ -12,6 +12,7 @@ import {
     validateUsername,
     normalizeUsername,
     validateChangePasswordInputs,
+    validateAddPasswordInputs,
     computeFirebaseSyncDiff
 } from './adapters/firebaseAdapter.js';
 import { puterAdapter } from './adapters/puterAdapter.js';
@@ -80,6 +81,8 @@ function setAllAuthActionButtonsDisabled(disabled) {
         'change-email-check-status-btn',
         'change-password-btn',
         'change-password-submit-btn',
+        'add-password-btn',
+        'add-password-submit-btn',
         'firebase-edit-username-btn',
         'change-username-submit-btn'
     ];
@@ -548,7 +551,7 @@ export async function handleLogout() {
         }
 
         await signOutActiveProvider();
-        setPasswordChangeUiVisibility(false);
+        setAccountPasswordUiState('none');
 
         // Wipe account-scoped local state so switching providers never mixes histories or settings
         localStorage.removeItem(constants.DB_NAME);
@@ -1909,24 +1912,76 @@ export function canShowChangePasswordForAccount(provider, activeUser) {
     );
 }
 
-function setPasswordChangeUiVisibility(visible) {
-    const show = Boolean(visible);
+export function canShowAddPasswordForAccount(provider, activeUser) {
+    return Boolean(
+        provider === 'firebase' &&
+        activeUser &&
+        activeUser.provider === 'firebase' &&
+        !activeUser.isAnonymous &&
+        activeUser.hasPasswordProvider !== true &&
+        activeUser.hasGoogleProvider === true &&
+        Boolean(activeUser.email)
+    );
+}
+
+function setAccountPasswordUiState(mode, activeUser = null) {
+    const showRow = mode === 'change' || mode === 'add';
+    const showChange = mode === 'change';
+    const showAdd = mode === 'add';
     const accountPasswordRow = document.getElementById('account-password-row');
+    const passwordStatus = document.getElementById('account-password-status');
     const changePasswordBtn = document.getElementById('change-password-btn');
+    const addPasswordBtn = document.getElementById('add-password-btn');
+    const passwordHint = document.getElementById('account-password-hint');
     const changePasswordModal = document.getElementById('change-password-modal');
+    const addPasswordModal = document.getElementById('add-password-modal');
+
     if (accountPasswordRow) {
-        accountPasswordRow.hidden = !show;
-        accountPasswordRow.classList.toggle('hidden', !show);
-        accountPasswordRow.style.display = show ? '' : 'none';
+        accountPasswordRow.hidden = !showRow;
+        accountPasswordRow.classList.toggle('hidden', !showRow);
+        accountPasswordRow.style.display = showRow ? '' : 'none';
+    }
+    if (passwordStatus) {
+        if (showAdd) {
+            passwordStatus.textContent = 'Not set (Google sign-in)';
+            passwordStatus.classList.remove('text-gray-300', 'font-mono');
+            passwordStatus.classList.add('text-gray-400', 'italic');
+        } else {
+            passwordStatus.textContent = '••••••••••••';
+            passwordStatus.classList.remove('text-gray-400', 'italic');
+            passwordStatus.classList.add('text-gray-300', 'font-mono');
+        }
     }
     if (changePasswordBtn) {
-        changePasswordBtn.hidden = !show;
-        changePasswordBtn.classList.toggle('hidden', !show);
-        changePasswordBtn.classList.toggle('inline-flex', show);
-        changePasswordBtn.style.display = show ? '' : 'none';
+        changePasswordBtn.hidden = !showChange;
+        changePasswordBtn.classList.toggle('hidden', !showChange);
+        changePasswordBtn.classList.toggle('inline-flex', showChange);
+        changePasswordBtn.style.display = showChange ? '' : 'none';
     }
-    if (!show && changePasswordModal) {
+    if (addPasswordBtn) {
+        addPasswordBtn.hidden = !showAdd;
+        addPasswordBtn.classList.toggle('hidden', !showAdd);
+        addPasswordBtn.classList.toggle('inline-flex', showAdd);
+        addPasswordBtn.style.display = showAdd ? '' : 'none';
+    }
+    if (passwordHint) {
+        let hintText = '';
+        if (showAdd) {
+            hintText = 'Add a password so you can sign in with either Google or your email & password.';
+        } else if (showChange && activeUser?.hasGoogleProvider) {
+            hintText = 'You can sign in with Google or with your email & password.';
+        }
+        const showHint = Boolean(hintText);
+        passwordHint.textContent = hintText;
+        passwordHint.hidden = !showHint;
+        passwordHint.classList.toggle('hidden', !showHint);
+        passwordHint.style.display = showHint ? '' : 'none';
+    }
+    if (!showChange && changePasswordModal) {
         changePasswordModal.classList.add('hidden');
+    }
+    if (!showAdd && addPasswordModal) {
+        addPasswordModal.classList.add('hidden');
     }
 }
 
@@ -1946,7 +2001,7 @@ export async function populateAccountData() {
     const puterEditLink = document.getElementById('puter-edit-username-link');
     const storageTitle = document.getElementById('modal-storage-title');
 
-    setPasswordChangeUiVisibility(false);
+    setAccountPasswordUiState('none');
 
     if (legacySection) {
         const isSignUpTabActive = document.getElementById('firebase-tab-signup')?.getAttribute('aria-selected') === 'true';
@@ -1965,7 +2020,7 @@ export async function populateAccountData() {
 
     // Post-signup verification step keeps user inside compact verification panel until verified or reset
     if (provider === 'firebase' && state.pendingEmailVerification && !activeUser?.emailVerified) {
-        setPasswordChangeUiVisibility(false);
+        setAccountPasswordUiState('none');
         if (loggedInContent) loggedInContent.classList.add('hidden');
         if (loggedOutContent) loggedOutContent.classList.remove('hidden');
         if (authCardBody) authCardBody.classList.add('hidden');
@@ -1984,7 +2039,7 @@ export async function populateAccountData() {
 
     if (provider === 'guest') {
         state.pendingEmailVerification = null;
-        setPasswordChangeUiVisibility(false);
+        setAccountPasswordUiState('none');
         if (loggedInContent) loggedInContent.classList.add('hidden');
         if (loggedOutContent) loggedOutContent.classList.remove('hidden');
         if (authCardBody) authCardBody.classList.remove('hidden');
@@ -2016,8 +2071,10 @@ export async function populateAccountData() {
         }
         const hasPassword = Boolean(activeUser?.hasPasswordProvider);
         const canChangePassword = canShowChangePasswordForAccount(provider, activeUser);
+        const canAddPassword = canShowAddPasswordForAccount(provider, activeUser);
+        const passwordUiMode = canChangePassword ? 'change' : (canAddPassword ? 'add' : 'none');
         if (changeEmailBtn) changeEmailBtn.classList.toggle('hidden', !hasPassword);
-        setPasswordChangeUiVisibility(canChangePassword);
+        setAccountPasswordUiState(passwordUiMode, activeUser);
         if (googleEmailNote) googleEmailNote.classList.toggle('hidden', hasPassword);
         if (unverifiedBanner) {
             unverifiedBanner.classList.toggle('hidden', Boolean(activeUser?.emailVerified) || !hasPassword);
@@ -2094,7 +2151,7 @@ export async function populateAccountData() {
     }
 
     // Legacy Puter Account UI population
-    setPasswordChangeUiVisibility(false);
+    setAccountPasswordUiState('none');
     if (changeEmailBtn) changeEmailBtn.classList.add('hidden');
     if (firebaseEditUsernameBtn) firebaseEditUsernameBtn.classList.add('hidden');
     if (googleEmailNote) googleEmailNote.classList.add('hidden');
@@ -6407,6 +6464,120 @@ export function attachAuthHandlers() {
             if (pendingPopup) {
                 await showAuthPopup(pendingPopup.msg, pendingPopup.type, pendingPopup.title);
                 if (!didUpdate) changePasswordOldInput?.focus();
+            }
+        };
+    }
+
+    // 5b-3. Add Password Modal (Google-Signed-In Nodal Accounts Only)
+    const addPasswordBtn = document.getElementById('add-password-btn');
+    const addPasswordModal = document.getElementById('add-password-modal');
+    const closeAddPasswordBtn = document.getElementById('close-add-password-modal-btn');
+    const addPasswordForm = document.getElementById('add-password-form');
+    const addPasswordEmailDisplay = document.getElementById('add-password-email-display');
+    const addPasswordNewInput = document.getElementById('add-password-new-input');
+    const addPasswordConfirmInput = document.getElementById('add-password-confirm-input');
+    const addPasswordSubmitBtn = document.getElementById('add-password-submit-btn');
+
+    const resetAddPasswordModalInputs = () => {
+        if (addPasswordNewInput) addPasswordNewInput.value = '';
+        if (addPasswordConfirmInput) addPasswordConfirmInput.value = '';
+        resetPasswordToggle('add-password-new-input');
+        resetPasswordToggle('add-password-confirm-input');
+    };
+
+    const openAddPasswordModal = () => {
+        if (isAuthActionInFlight || !addPasswordModal) return;
+        const user = firebaseAdapter.getCurrentUserSync();
+        if (!canShowAddPasswordForAccount(getActiveAuthProvider(), user)) return;
+        if (addPasswordEmailDisplay) {
+            addPasswordEmailDisplay.textContent = user.email || '---';
+        }
+        resetAddPasswordModalInputs();
+        if (addPasswordModal._closeTimer) {
+            clearTimeout(addPasswordModal._closeTimer);
+            addPasswordModal._closeTimer = null;
+        }
+        addPasswordModal.classList.remove('modal-closing', 'hidden');
+        setTimeout(() => addPasswordNewInput?.focus(), 60);
+    };
+
+    const closeAddPasswordModal = () => {
+        if (isAuthActionInFlight || !addPasswordModal) return;
+        closeModalWithAnimation(addPasswordModal, () => {
+            resetAddPasswordModalInputs();
+        });
+    };
+
+    if (addPasswordBtn) addPasswordBtn.onclick = openAddPasswordModal;
+    if (closeAddPasswordBtn) closeAddPasswordBtn.onclick = closeAddPasswordModal;
+    if (addPasswordModal) {
+        addPasswordModal.onclick = (e) => {
+            if (e.target === addPasswordModal) closeAddPasswordModal();
+        };
+    }
+
+    if (addPasswordForm) {
+        addPasswordForm.onsubmit = async (e) => {
+            e.preventDefault();
+            if (isAuthActionInFlight) return;
+            if (!canShowAddPasswordForAccount(getActiveAuthProvider(), firebaseAdapter.getCurrentUserSync())) {
+                closeAddPasswordModal();
+                return;
+            }
+
+            if (!isAppOnline()) {
+                await showAuthPopup('Adding a password requires an internet connection. Please reconnect and try again.', 'error', 'Offline Mode');
+                return;
+            }
+
+            const newPwd = addPasswordNewInput?.value || '';
+            const confirmPwd = addPasswordConfirmInput?.value || '';
+
+            const check = validateAddPasswordInputs(newPwd, confirmPwd);
+            if (!check.valid) {
+                await showAuthPopup(check.error, 'error', check.title || 'Invalid Password');
+                if (check.field === 'new') addPasswordNewInput?.focus();
+                else addPasswordConfirmInput?.focus();
+                return;
+            }
+
+            isAuthActionInFlight = true;
+            setAllAuthActionButtonsDisabled(true);
+            setButtonLoading(addPasswordSubmitBtn, true, 'Saving...');
+            let pendingPopup = null;
+            let didLink = false;
+            try {
+                await firebaseAdapter.addPasswordToGoogleAccount(newPwd);
+                await syncActiveProviderState();
+                await populateAccountData();
+                didLink = true;
+                pendingPopup = {
+                    msg: 'Password added! You can now sign in with Google or your email & password.',
+                    type: 'success',
+                    title: 'Password Added'
+                };
+            } catch (err) {
+                const msg = err?.code === 'auth/popup-closed-by-user'
+                    ? 'Google verification was closed before finishing. Please try again to add a password.'
+                    : formatFirebaseAuthError(err);
+                pendingPopup = {
+                    msg,
+                    type: 'error',
+                    title: 'Add Password Failed'
+                };
+            } finally {
+                setButtonLoading(addPasswordSubmitBtn, false);
+                isAuthActionInFlight = false;
+                setAllAuthActionButtonsDisabled(false);
+            }
+
+            if (didLink) {
+                closeAddPasswordModal();
+                showToast('Password added! You can now sign in with Google or email & password.', 3500, 'success');
+            }
+            if (pendingPopup) {
+                await showAuthPopup(pendingPopup.msg, pendingPopup.type, pendingPopup.title);
+                if (!didLink) addPasswordNewInput?.focus();
             }
         };
     }
