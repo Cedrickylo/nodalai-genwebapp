@@ -610,6 +610,17 @@ ${state.fileContent || ''}`;
         const { recordGenerationEvent } = await import('../helpers.js');
         await recordGenerationEvent();
 
+        // Launch Live Host Setup if user started generation from the Live Quizzes Hub
+        if (state.pendingHostAfterCreate) {
+            state.pendingHostAfterCreate = false;
+            setTimeout(async () => {
+                showView('live-hub');
+                const { openHostLiveSetup } = await import('../liveMultiplayer.js');
+                await openHostLiveSetup(newKey);
+            }, 350);
+            return;
+        }
+
         // Smooth transition into quiz
         setTimeout(async () => {
             const { startQuiz } = await import('./quizExecution.js');
@@ -617,6 +628,7 @@ ${state.fileContent || ''}`;
         }, 350);
 
     } catch (error) {
+        state.pendingHostAfterCreate = false;
         clearInterval(state.aiGenerationInterval);
         state.aiGenerationInterval = null;
 

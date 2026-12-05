@@ -46,6 +46,10 @@ service cloud.firestore {
       match /liveReports/{docId} {
         allow read, write: if isOwner(uid) && !isAdmin();
       }
+
+      match /liveJoinedHistory/{docId} {
+        allow read, write: if isOwner(uid) && !isAdmin();
+      }
     }
 
     // Unique lowercase username index: guarantees no two users share a username

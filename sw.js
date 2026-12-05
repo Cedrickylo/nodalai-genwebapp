@@ -1,5 +1,5 @@
-// Incremented to v90 for Live Quiz sticky 2-row header, RTDB fixes, lobby editing, same-room retry & tutorial
-const CACHE_NAME = 'nodal-ai-cache-v90';
+// Incremented to v93 for hiding/locking room code field when joining via live link
+const CACHE_NAME = 'nodal-ai-cache-v93';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode

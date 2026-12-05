@@ -283,6 +283,18 @@
                     <span>Downloads</span>
                 </button>
 
+                <!-- Live Quizzes Button -->
+                <button id="desktop-nav-live-hub-btn" class="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-gray-300 hover:text-white hover:bg-gray-700 transition-colors duration-200">
+                    <svg class="w-5 h-5 flex-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"></path>
+                        <path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"></path>
+                        <circle cx="12" cy="12" r="2"></circle>
+                        <path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"></path>
+                        <path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"></path>
+                    </svg>
+                    <span>Live Quizzes</span>
+                </button>
+
                 <!-- Help Button -->
                 <button id="desktop-nav-help-btn" class="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-gray-300 hover:text-white hover:bg-gray-700 transition-colors duration-200">
                     <svg class="w-5 h-5 flex-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -797,6 +809,107 @@
                         </div>
                     </div>
                     <div id="downloads-list" class="space-y-3 mt-4 pr-1 sm:pr-2 hidden"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Dedicated Live Quizzes Hub View -->
+        <div id="live-hub-view" class="view w-full max-w-5xl self-start">
+            <div class="page-shell bg-gray-800/90 border border-gray-700/80 w-full p-5 sm:p-8 rounded-2xl shadow-2xl relative">
+                <div class="page-shell-glow page-shell-glow-left"></div>
+                <div class="page-shell-glow page-shell-glow-right"></div>
+                <div class="relative z-10 pt-0 sm:pt-0 space-y-6">
+                    <div id="live-hub-header-sentinel" class="h-px" aria-hidden="true"></div>
+                    <div class="page-sticky-header scroll-reactive-header">
+                        <button id="live-hub-back-btn" type="button" class="inline-flex md:hidden items-center gap-1.5 w-fit text-sm text-gray-300 bg-gray-700/30 hover:bg-gray-700 px-3 py-1.5 rounded-lg transition-colors duration-200 cursor-pointer" title="Back to Home" aria-label="Back to Home">
+                            <svg class="w-4 h-4 flex-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <polyline points="15 18 9 12 15 6"></polyline>
+                            </svg>
+                            <span>Back</span>
+                        </button>
+                        <h2 id="live-hub-header-title" class="text-base sm:text-2xl font-bold text-purple-300 text-center mt-0 break-words whitespace-normal px-1 min-w-0">Live Quizzes</h2>
+                        <button id="live-hub-refresh-btn" type="button" class="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-gray-700/50 hover:bg-gray-700 text-gray-200 border border-gray-600/70 transition cursor-pointer justify-self-end" title="Refresh Live History" aria-label="Refresh Live History">
+                            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+                            <span class="hidden sm:inline">Refresh</span>
+                        </button>
+                    </div>
+
+                    <!-- Summary KPI Strip -->
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                        <div class="bg-gray-900/65 border border-gray-700/70 rounded-xl p-3.5 text-center">
+                            <p class="text-[11px] uppercase tracking-wider text-gray-400 font-semibold">Hosted</p>
+                            <p id="live-hub-stat-hosted" class="text-xl sm:text-2xl font-extrabold text-purple-300 mt-0.5">0</p>
+                        </div>
+                        <div class="bg-gray-900/65 border border-gray-700/70 rounded-xl p-3.5 text-center">
+                            <p class="text-[11px] uppercase tracking-wider text-gray-400 font-semibold">Joined</p>
+                            <p id="live-hub-stat-joined" class="text-xl sm:text-2xl font-extrabold text-blue-300 mt-0.5">0</p>
+                        </div>
+                        <div class="bg-gray-900/65 border border-gray-700/70 rounded-xl p-3.5 text-center">
+                            <p class="text-[11px] uppercase tracking-wider text-gray-400 font-semibold">Avg Accuracy</p>
+                            <p id="live-hub-stat-accuracy" class="text-xl sm:text-2xl font-extrabold text-emerald-300 mt-0.5">0%</p>
+                        </div>
+                        <div class="bg-gray-900/65 border border-gray-700/70 rounded-xl p-3.5 text-center">
+                            <p class="text-[11px] uppercase tracking-wider text-gray-400 font-semibold">#1 Wins</p>
+                            <p id="live-hub-stat-wins" class="text-xl sm:text-2xl font-extrabold text-amber-300 mt-0.5">0</p>
+                        </div>
+                    </div>
+
+                    <!-- Primary Action Cards: Host vs Join -->
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div class="bg-gradient-to-br from-purple-950/60 to-gray-900/80 border border-purple-500/35 rounded-2xl p-5 flex flex-col justify-between gap-4">
+                            <div class="space-y-1.5">
+                                <div class="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-purple-300">
+                                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"></path><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"></path><circle cx="12" cy="12" r="2"></circle><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"></path><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"></path></svg>
+                                    <span>Host Session</span>
+                                </div>
+                                <h3 class="text-lg font-bold text-white">Host a Live Quiz</h3>
+                                <p class="text-xs sm:text-sm text-gray-300">Pick one of your saved quizzes or upload a document, import a file, or paste JSON to launch a live room right away.</p>
+                            </div>
+                            <button id="live-hub-host-btn" type="button" class="w-full bg-purple-600 hover:bg-purple-500 text-white font-bold py-3 px-4 rounded-xl transition shadow-md text-sm flex items-center justify-center gap-2 cursor-pointer">
+                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                                <span>Host a Live Quiz</span>
+                            </button>
+                        </div>
+
+                        <div class="bg-gradient-to-br from-blue-950/50 to-gray-900/80 border border-blue-500/35 rounded-2xl p-5 flex flex-col justify-between gap-4">
+                            <div class="space-y-1.5">
+                                <div class="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-blue-300">
+                                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"></path><polyline points="10 17 15 12 10 7"></polyline><line x1="15" y1="12" x2="3" y2="12"></line></svg>
+                                    <span>Join Session</span>
+                                </div>
+                                <h3 class="text-lg font-bold text-white">Join a Live Quiz</h3>
+                                <p class="text-xs sm:text-sm text-gray-300">Enter a 6-character room code to check availability and jump straight into a live classroom quiz.</p>
+                            </div>
+                            <form id="live-hub-join-form" class="flex flex-col sm:flex-row gap-2" novalidate>
+                                <input id="live-hub-join-code-input" type="text" maxlength="10" autocomplete="off" placeholder="Room Code (e.g. 7K9P2M)" class="flex-1 min-w-0 bg-gray-900/90 border border-gray-600/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm font-mono uppercase tracking-widest text-white placeholder-gray-500 outline-none">
+                                <button id="live-hub-join-btn" type="submit" class="bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl transition shadow-md text-sm shrink-0 cursor-pointer">Join Room</button>
+                            </form>
+                        </div>
+                    </div>
+
+                    <!-- Recently Taken Live Quizzes (Joined) -->
+                    <section id="live-hub-joined-section" class="space-y-3">
+                        <div class="flex items-center justify-between gap-2">
+                            <h3 class="text-base sm:text-lg font-bold text-white">Recently Taken Live Quizzes</h3>
+                            <span id="live-hub-joined-badge" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30">0 sessions</span>
+                        </div>
+                        <div id="live-hub-joined-empty" class="bg-gray-900/50 border border-gray-700/60 rounded-xl p-5 text-center text-xs sm:text-sm text-gray-400">
+                            No joined live quizzes yet. Enter a room code or open an invite link to join your first live quiz!
+                        </div>
+                        <div id="live-hub-joined-list" class="hidden grid grid-cols-1 gap-3"></div>
+                    </section>
+
+                    <!-- Hosted Live Quizzes -->
+                    <section id="live-hub-hosted-section" class="space-y-3">
+                        <div class="flex items-center justify-between gap-2">
+                            <h3 class="text-base sm:text-lg font-bold text-white">Your Hosted Live Quizzes</h3>
+                            <span id="live-hub-hosted-badge" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30">0 sessions</span>
+                        </div>
+                        <div id="live-hub-hosted-empty" class="bg-gray-900/50 border border-gray-700/60 rounded-xl p-5 text-center text-xs sm:text-sm text-gray-400">
+                            You haven't completed any hosted live sessions yet. Click <strong>Host a Live Quiz</strong> above to get started!
+                        </div>
+                        <div id="live-hub-hosted-list" class="hidden grid grid-cols-1 gap-3"></div>
+                    </section>
                 </div>
             </div>
         </div>
@@ -1402,7 +1515,7 @@
                                             <h3 class="text-base sm:text-lg font-bold text-white">December 5, 2026</h3>
                                             <span class="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-blue-600 text-white">Latest</span>
                                         </div>
-                                        <p class="text-xs text-gray-400 mt-0.5">Nodal Accounts &amp; One-Click Legacy Migration Wizard, Unique Usernames, Direct Cross-Compatible Share Links, Auth &amp; Sticky Header Polish, Interactive Tutorial &amp; Offline Mode</p>
+                                        <p class="text-xs text-gray-400 mt-0.5">Live Quizzes Hub &amp; Expanded Live Multiplayer, Nodal Accounts &amp; Migration Wizard, Faster Cloud Sync, Unique Usernames, Direct Share Links, Interactive Tutorial &amp; Offline Mode</p>
                                     </div>
                                 </div>
                                 <svg class="w-5 h-5 flex-shrink-0 text-gray-400 transform transition-transform duration-200 chevron-icon rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
@@ -1413,6 +1526,18 @@
                                 <div>
                                     <h4 class="text-xs font-bold uppercase tracking-wider text-blue-400 mb-2.5">🚀 Newly Added in this Release</h4>
                                     <ul class="space-y-2.5 text-xs sm:text-sm text-gray-300">
+                                        <li class="flex items-start gap-2.5">
+                                            <span class="text-blue-400 font-bold">•</span>
+                                            <span><strong>Dedicated Live Quizzes Hub (<code>#live-quizzes</code>):</strong> Added a dedicated <strong>Live Quizzes</strong> destination in the navigation menu (below Downloads) with summary metrics, 1-click <strong>Host a Live Quiz</strong> (pick any saved quiz or upload documents, import a file, or paste JSON to generate &amp; host immediately), quick <strong>Join a Live Quiz</strong> with upfront room availability checks before prompting for a nickname, <strong>Recently Taken Live Quizzes</strong> with <strong>My Statistics</strong> breakdowns, and <strong>Your Hosted Live Quizzes</strong> with <strong>Host Statistics</strong>, CSV export, and <strong>Host Again</strong>.</span>
+                                        </li>
+                                        <li class="flex items-start gap-2.5">
+                                            <span class="text-blue-400 font-bold">•</span>
+                                            <span><strong>Live Multiplayer Expansion, Sticky 2-Row Header &amp; Mobile Reactions:</strong> Upgraded real-time Live Quiz rooms with <strong>Host-as-Player</strong> mode, <strong>Synchronized Wait vs. Self-Paced Race</strong> pacing, <strong>Per-Player Random Question Order</strong>, full Customize Quiz rules (Summary-Only, Second Chance retries, Allow Change Before Advance, Per-Question/Total-Quiz/Untimed modes), Lobby QR code invites, live Lobby Settings editing, <strong>Pause / Resume / +10s</strong> host controls, always-accessible <strong>Live Standings</strong> modal, <strong>Retry Same Room</strong> rematch, sticky non-shrinking 2-row header, mobile <strong>React</strong> popover &amp; screen-level floating emoji reactions, green/red graded answer highlights, audio cues, clear popup modals for offline or ended rooms, and interactive Live tours.</span>
+                                        </li>
+                                        <li class="flex items-start gap-2.5">
+                                            <span class="text-blue-400 font-bold">•</span>
+                                            <span><strong>Nodal Cloud Sync &amp; Stability Fixes:</strong> Upgraded cloud syncing with adaptive long-polling fallback, incremental change batching, and automatic retry backoff; fixed the unsynced status indicator &amp; Edit/Delete quiz history bugs; updated offline download badges immediately when saving for offline use; removed legacy Puter wording from Share Links; and strengthened Admin Console (<code>/admin</code>) live room monitoring and moderation controls.</span>
+                                        </li>
                                         <li class="flex items-start gap-2.5">
                                             <span class="text-blue-400 font-bold">•</span>
                                             <span><strong>Live Multiplayer Quiz Sessions &amp; Admin Live Control:</strong> Host real-time multiplayer rooms directly from any saved quiz (<strong>Host Live Quiz</strong> in History Options or Quiz Results) with customizable timers, room locking, live scoreboards, speed/streak bonuses, and saved post-session reports—plus 1-click <strong>Join Live Quiz</strong> on the homepage or via invite link (<code>?join=CODE</code>) supporting both Nodal Accounts and classroom guests. Legacy Puter users are guided seamlessly through migration before hosting or joining live sessions, and administrators gain live room monitoring, phase control, pause/lock toggles, broadcast notices, and moderation tools inside the <code>/admin</code> console.</span>
@@ -1467,7 +1592,7 @@
                                         </li>
                                         <li class="flex items-start gap-2.5">
                                             <span class="text-blue-400 font-bold">•</span>
-                                            <span><strong>In-App Browser Cache Bypass &amp; What's New UI Upgrade:</strong> Embedded browsers like Facebook Messenger now automatically bypass website Service Worker caching and clear stale shell caches—always loading the latest site directly from the server while preserving 100% of your local quizzes, stats, and preferences. Standardized changelog chevrons/icons and upgraded Service Worker cache to v86 (<code>nodal-ai-cache-v86</code>).</span>
+                                            <span><strong>In-App Browser Cache Bypass &amp; What's New UI Upgrade:</strong> Embedded browsers like Facebook Messenger now automatically bypass website Service Worker caching and clear stale shell caches—always loading the latest site directly from the server while preserving 100% of your local quizzes, stats, and preferences. Standardized changelog chevrons/icons and upgraded Service Worker cache to v91 (<code>nodal-ai-cache-v91</code>).</span>
                                         </li>
                                     </ul>
                                 </div>
@@ -1782,7 +1907,6 @@
 
         <!-- Live Multiplayer View (Host & Player) -->
         <div id="live-view" class="view w-full max-w-4xl self-start">
-            <div id="live-reactions-stage" class="pointer-events-none fixed inset-0 z-[180] overflow-hidden" aria-hidden="true"></div>
             <div class="page-shell bg-gray-800/90 border border-gray-700/80 w-full p-5 sm:p-8 rounded-2xl shadow-2xl relative min-h-[60vh]">
                 <div class="page-shell-glow page-shell-glow-left"></div>
                 <div class="page-shell-glow page-shell-glow-right"></div>
@@ -1792,20 +1916,39 @@
 
                     <div class="page-sticky-header scroll-reactive-header live-sticky-header">
                         <div class="live-header-row-1">
-                            <button id="live-leave-btn" type="button" class="inline-flex items-center gap-1.5 w-fit text-sm text-gray-300 bg-gray-700/30 hover:bg-gray-700 px-3 py-1.5 rounded-lg transition-colors duration-200 cursor-pointer shrink-0">
+                            <button id="live-leave-btn" type="button" class="inline-flex items-center gap-1.5 w-fit text-sm text-gray-300 bg-gray-700/30 hover:bg-gray-700 px-2.5 md:px-3 py-1.5 rounded-lg transition-colors duration-200 cursor-pointer shrink-0" title="Leave Live Quiz" aria-label="Leave Live Quiz">
                                 <svg class="w-4 h-4 flex-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
-                                <span>Leave</span>
+                                <span class="hidden md:inline">Leave</span>
                             </button>
                             <h2 id="live-header-title" class="text-base sm:text-xl font-bold text-purple-300 text-center px-1 min-w-0 truncate">Live Quiz Session</h2>
-                            <div class="live-header-spacer" aria-hidden="true"></div>
                         </div>
                         <div class="live-header-row-2">
                             <div id="live-reaction-bar" class="flex items-center gap-1 min-w-0">
-                                <span class="text-[10px] text-gray-400 mr-0.5 hidden sm:inline shrink-0">React:</span>
-                                <button type="button" class="live-reaction-btn w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-gray-900/75 hover:bg-gray-700 border border-gray-700 text-sm inline-flex items-center justify-center transition cursor-pointer shrink-0" data-emoji="🔥" title="React Fire" aria-label="React Fire">🔥</button>
-                                <button type="button" class="live-reaction-btn w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-gray-900/75 hover:bg-gray-700 border border-gray-700 text-sm inline-flex items-center justify-center transition cursor-pointer shrink-0" data-emoji="👏" title="React Clap" aria-label="React Clap">👏</button>
-                                <button type="button" class="live-reaction-btn w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-gray-900/75 hover:bg-gray-700 border border-gray-700 text-sm inline-flex items-center justify-center transition cursor-pointer shrink-0" data-emoji="😮" title="React Wow" aria-label="React Wow">😮</button>
-                                <button type="button" class="live-reaction-btn w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-gray-900/75 hover:bg-gray-700 border border-gray-700 text-sm inline-flex items-center justify-center transition cursor-pointer shrink-0" data-emoji="🎉" title="React Celebrate" aria-label="React Celebrate">🎉</button>
+                                <!-- Mobile React Popover Button -->
+                                <div class="relative md:hidden">
+                                    <button id="live-reaction-toggle-btn" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-gray-900/80 hover:bg-gray-700 border border-gray-700 text-xs font-semibold text-gray-200 transition cursor-pointer" aria-expanded="false" aria-controls="live-reaction-popover" aria-label="Open Reactions">
+                                        <span aria-hidden="true">😊</span>
+                                        <span>React</span>
+                                    </button>
+                                    <div id="live-reaction-popover" class="hidden absolute left-0 top-full mt-2 z-50 flex items-center gap-1.5 p-2 rounded-2xl bg-gray-900/95 border border-purple-500/40 shadow-2xl backdrop-blur-md">
+                                        <button type="button" class="live-reaction-btn w-8 h-8 rounded-full bg-gray-800 hover:bg-gray-700 border border-gray-700 text-base inline-flex items-center justify-center transition cursor-pointer shrink-0" data-emoji="🔥" title="React Fire" aria-label="React Fire">🔥</button>
+                                        <button type="button" class="live-reaction-btn w-8 h-8 rounded-full bg-gray-800 hover:bg-gray-700 border border-gray-700 text-base inline-flex items-center justify-center transition cursor-pointer shrink-0" data-emoji="👏" title="React Clap" aria-label="React Clap">👏</button>
+                                        <button type="button" class="live-reaction-btn w-8 h-8 rounded-full bg-gray-800 hover:bg-gray-700 border border-gray-700 text-base inline-flex items-center justify-center transition cursor-pointer shrink-0" data-emoji="😮" title="React Wow" aria-label="React Wow">😮</button>
+                                        <button type="button" class="live-reaction-btn w-8 h-8 rounded-full bg-gray-800 hover:bg-gray-700 border border-gray-700 text-base inline-flex items-center justify-center transition cursor-pointer shrink-0" data-emoji="🎉" title="React Celebrate" aria-label="React Celebrate">🎉</button>
+                                        <button type="button" class="live-reaction-btn w-8 h-8 rounded-full bg-gray-800 hover:bg-gray-700 border border-gray-700 text-base inline-flex items-center justify-center transition cursor-pointer shrink-0" data-emoji="❤️" title="React Love" aria-label="React Love">❤️</button>
+                                        <button type="button" class="live-reaction-btn w-8 h-8 rounded-full bg-gray-800 hover:bg-gray-700 border border-gray-700 text-base inline-flex items-center justify-center transition cursor-pointer shrink-0" data-emoji="😂" title="React Laugh" aria-label="React Laugh">😂</button>
+                                    </div>
+                                </div>
+                                <!-- Desktop Inline Reactions -->
+                                <div class="hidden md:flex items-center gap-1 min-w-0">
+                                    <span class="text-[10px] text-gray-400 mr-0.5 shrink-0">React:</span>
+                                    <button type="button" class="live-reaction-btn w-8 h-8 rounded-full bg-gray-900/75 hover:bg-gray-700 border border-gray-700 text-sm inline-flex items-center justify-center transition cursor-pointer shrink-0" data-emoji="🔥" title="React Fire" aria-label="React Fire">🔥</button>
+                                    <button type="button" class="live-reaction-btn w-8 h-8 rounded-full bg-gray-900/75 hover:bg-gray-700 border border-gray-700 text-sm inline-flex items-center justify-center transition cursor-pointer shrink-0" data-emoji="👏" title="React Clap" aria-label="React Clap">👏</button>
+                                    <button type="button" class="live-reaction-btn w-8 h-8 rounded-full bg-gray-900/75 hover:bg-gray-700 border border-gray-700 text-sm inline-flex items-center justify-center transition cursor-pointer shrink-0" data-emoji="😮" title="React Wow" aria-label="React Wow">😮</button>
+                                    <button type="button" class="live-reaction-btn w-8 h-8 rounded-full bg-gray-900/75 hover:bg-gray-700 border border-gray-700 text-sm inline-flex items-center justify-center transition cursor-pointer shrink-0" data-emoji="🎉" title="React Celebrate" aria-label="React Celebrate">🎉</button>
+                                    <button type="button" class="live-reaction-btn w-8 h-8 rounded-full bg-gray-900/75 hover:bg-gray-700 border border-gray-700 text-sm inline-flex items-center justify-center transition cursor-pointer shrink-0" data-emoji="❤️" title="React Love" aria-label="React Love">❤️</button>
+                                    <button type="button" class="live-reaction-btn w-8 h-8 rounded-full bg-gray-900/75 hover:bg-gray-700 border border-gray-700 text-sm inline-flex items-center justify-center transition cursor-pointer shrink-0" data-emoji="😂" title="React Laugh" aria-label="React Laugh">😂</button>
+                                </div>
                             </div>
                             <div class="live-header-chips flex items-center justify-end gap-1.5 sm:gap-2 shrink-0">
                                 <button id="live-open-leaderboard-btn" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/35 text-xs font-bold transition cursor-pointer" title="Open Live Leaderboard" aria-label="Open Live Leaderboard">
@@ -1873,6 +2016,17 @@
                                     <span id="live-host-lobby-count" class="text-xs font-semibold text-purple-300">0 joined</span>
                                 </div>
                                 <div id="live-host-lobby-players" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2"></div>
+                            </div>
+
+                            <div id="live-host-kicked-wrap" class="hidden bg-gray-900/45 border border-rose-500/30 rounded-2xl p-4 space-y-3">
+                                <div class="flex items-center justify-between gap-2 flex-wrap">
+                                    <div class="flex items-center gap-2">
+                                        <h3 class="text-sm font-bold text-rose-200">Removed Players</h3>
+                                        <span id="live-host-kicked-count" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-200 border border-rose-500/35">0 removed</span>
+                                    </div>
+                                    <button id="live-host-unban-all-btn" type="button" class="text-xs font-semibold px-3 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-200 border border-emerald-500/40 transition cursor-pointer">Allow All to Rejoin</button>
+                                </div>
+                                <div id="live-host-kicked-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2"></div>
                             </div>
 
                             <button id="live-host-start-btn" type="button" class="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-bold py-3 px-4 rounded-xl transition shadow-lg text-sm cursor-pointer">Start Live Quiz</button>
@@ -2243,7 +2397,11 @@
                 </button>
             </div>
             <form id="live-join-form" class="p-4 sm:p-5 space-y-3.5" novalidate>
-                <div class="space-y-1">
+                <div id="live-join-verified-banner" class="hidden rounded-xl border border-emerald-500/35 bg-emerald-950/35 px-3 py-2 text-xs text-emerald-200 space-y-0.5">
+                    <p id="live-join-verified-title" class="font-bold text-white truncate">Verified Room</p>
+                    <p id="live-join-verified-meta" class="text-[11px] text-emerald-200/90"></p>
+                </div>
+                <div id="live-join-code-wrap" class="space-y-1">
                     <label for="live-join-code-input" class="block text-xs font-semibold text-gray-300">Room Code</label>
                     <input id="live-join-code-input" type="text" maxlength="10" autocomplete="off" placeholder="e.g. 7K9P2M" class="w-full bg-gray-900/80 border border-gray-600/80 focus:border-purple-500 rounded-xl px-3.5 py-2.5 text-sm font-mono uppercase tracking-widest text-white placeholder-gray-500 outline-none">
                 </div>
@@ -2299,6 +2457,77 @@
         </div>
     </div>
 
+    <!-- Live Host Quiz Picker Modal (Pick Saved Quiz or Create/Upload New) -->
+    <div id="live-host-picker-modal" class="hidden fixed inset-0 z-[215] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+        <div class="bg-gray-800 w-full max-w-lg rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[88vh]">
+            <div class="p-4 sm:p-5 border-b border-gray-700 flex items-center justify-between gap-3 shrink-0">
+                <div>
+                    <h3 class="text-base sm:text-lg font-bold text-white">Choose a Quiz to Host</h3>
+                    <p class="text-[11px] text-gray-400">Pick an existing saved quiz or upload/import a new one.</p>
+                </div>
+                <button id="close-live-host-picker-btn" type="button" class="text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-700/60 transition cursor-pointer" aria-label="Close">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                </button>
+            </div>
+            <div class="px-4 sm:px-5 pt-3 border-b border-gray-700/70 flex gap-2 shrink-0">
+                <button id="live-picker-tab-saved" type="button" class="px-3.5 py-2 text-xs font-bold rounded-t-lg border-b-2 border-purple-400 text-purple-200 bg-purple-500/10 cursor-pointer">My Saved Quizzes</button>
+                <button id="live-picker-tab-create" type="button" class="px-3.5 py-2 text-xs font-bold rounded-t-lg border-b-2 border-transparent text-gray-400 hover:text-gray-200 cursor-pointer">Create / Upload New</button>
+            </div>
+            <div id="live-picker-panel-saved" class="p-4 sm:p-5 space-y-3 overflow-y-auto flex-1">
+                <input id="live-picker-search-input" type="search" placeholder="Search your saved quizzes..." class="w-full bg-gray-900/80 border border-gray-600/80 focus:border-purple-500 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-white placeholder-gray-500 outline-none">
+                <div id="live-picker-quiz-list" class="space-y-2"></div>
+            </div>
+            <div id="live-picker-panel-create" class="hidden p-4 sm:p-5 space-y-3 overflow-y-auto flex-1">
+                <p class="text-xs text-gray-300">After your quiz is generated or imported, Live Host Setup will open automatically.</p>
+                <button id="live-picker-upload-btn" type="button" class="w-full text-left bg-gray-900/80 hover:bg-gray-700/70 border border-blue-500/35 rounded-xl p-3.5 flex items-center gap-3 transition cursor-pointer">
+                    <span class="w-10 h-10 rounded-xl bg-blue-500/20 text-blue-300 flex items-center justify-center shrink-0">
+                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+                    </span>
+                    <div class="min-w-0">
+                        <p class="text-sm font-bold text-white">Upload Document / File</p>
+                        <p class="text-[11px] text-gray-400">PDF, DOCX, PPTX, TXT, or Markdown notes</p>
+                    </div>
+                </button>
+                <button id="live-picker-import-file-btn" type="button" class="w-full text-left bg-gray-900/80 hover:bg-gray-700/70 border border-purple-500/35 rounded-xl p-3.5 flex items-center gap-3 transition cursor-pointer">
+                    <span class="w-10 h-10 rounded-xl bg-purple-500/20 text-purple-300 flex items-center justify-center shrink-0">
+                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><path d="M12 18v-6"></path><path d="m9 15 3 3 3-3"></path></svg>
+                    </span>
+                    <div class="min-w-0">
+                        <p class="text-sm font-bold text-white">Import Quiz File (.json / .nodal)</p>
+                        <p class="text-[11px] text-gray-400">Load an exported Nodal AI quiz package</p>
+                    </div>
+                </button>
+                <button id="live-picker-paste-json-btn" type="button" class="w-full text-left bg-gray-900/80 hover:bg-gray-700/70 border border-emerald-500/35 rounded-xl p-3.5 flex items-center gap-3 transition cursor-pointer">
+                    <span class="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-300 flex items-center justify-center shrink-0">
+                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
+                    </span>
+                    <div class="min-w-0">
+                        <p class="text-sm font-bold text-white">Paste Quiz JSON / Text</p>
+                        <p class="text-[11px] text-gray-400">Paste generated JSON from AI prompt tools</p>
+                    </div>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Live Session Statistics Modal (Joined My Statistics & Host Statistics) -->
+    <div id="live-stats-modal" class="hidden fixed inset-0 z-[225] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+        <div class="bg-gray-800 w-full max-w-2xl rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[88vh]">
+            <div class="p-4 sm:p-5 border-b border-gray-700 flex items-center justify-between gap-3 shrink-0">
+                <div class="min-w-0">
+                    <span id="live-stats-mode-badge" class="inline-block text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/35 mb-1">Statistics</span>
+                    <h3 id="live-stats-modal-title" class="text-base sm:text-lg font-bold text-white truncate">Live Quiz Statistics</h3>
+                    <p id="live-stats-modal-subtitle" class="text-[11px] text-gray-400 truncate"></p>
+                </div>
+                <button id="close-live-stats-modal-btn" type="button" class="text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-700/60 transition cursor-pointer shrink-0" aria-label="Close">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                </button>
+            </div>
+            <div id="live-stats-modal-body" class="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1"></div>
+            <div id="live-stats-modal-footer" class="p-4 border-t border-gray-700 bg-gray-900/50 flex flex-wrap justify-end gap-2 shrink-0"></div>
+        </div>
+    </div>
+
     <div id="mobile-menu-modal" class="hidden fixed inset-0 z-[100] flex flex-col md:hidden">
         <div class="flex-1 bg-black/60 backdrop-blur-sm" id="mobile-menu-backdrop"></div>
         <div class="w-full bg-gray-800 p-4 rounded-t-xl shadow-xl border-t border-gray-700">
@@ -2316,6 +2545,17 @@
                         <line x1="12" y1="15" x2="12" y2="3"></line>
                     </svg>
                     <span>Downloads</span>
+                </button>
+
+                <button id="mobile-menu-live-hub-btn" class="w-full flex items-center gap-3 px-4 py-3 rounded-md text-gray-300 bg-gray-700/30 hover:bg-gray-700 transition-colors duration-150">
+                    <svg class="w-5 h-5 flex-shrink-0 text-purple-400" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"></path>
+                        <path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"></path>
+                        <circle cx="12" cy="12" r="2"></circle>
+                        <path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"></path>
+                        <path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"></path>
+                    </svg>
+                    <span>Live Quizzes</span>
                 </button>
 
                 <button id="mobile-menu-help-btn" class="w-full flex items-center gap-3 px-4 py-3 rounded-md text-gray-300 bg-gray-700/30 hover:bg-gray-700 transition-colors duration-150">
@@ -2393,6 +2633,9 @@
                 } else if (clean === 'downloads') {
                     targetViewId = 'downloads-view';
                     targetNav = 'downloads';
+                } else if (clean === 'live-quizzes' || clean === 'live-hub') {
+                    targetViewId = 'live-hub-view';
+                    targetNav = 'live-hub';
                 } else if (clean === 'statistics') {
                     targetViewId = 'statistics-view';
                     targetNav = 'history';
@@ -2443,6 +2686,7 @@
                     home: document.getElementById('desktop-nav-home-btn'),
                     history: document.getElementById('desktop-nav-history-btn'),
                     downloads: document.getElementById('desktop-nav-downloads-btn'),
+                    'live-hub': document.getElementById('desktop-nav-live-hub-btn'),
                     help: document.getElementById('desktop-nav-help-btn'),
                     about: document.getElementById('desktop-nav-about-btn'),
                     account: document.getElementById('desktop-nav-account-btn')
@@ -2464,7 +2708,7 @@
                 var mHome = document.getElementById('mobile-nav-home-btn');
                 var mHistory = document.getElementById('mobile-nav-history-btn');
                 var mMenu = document.getElementById('mobile-nav-menu-btn');
-                var isMenuPage = (targetNav === 'help' || targetNav === 'about' || targetNav === 'account' || targetNav === 'downloads');
+                var isMenuPage = (targetNav === 'help' || targetNav === 'about' || targetNav === 'account' || targetNav === 'downloads' || targetNav === 'live-hub');
 
                 if (mHome) {
                     if (targetNav === 'home') {
@@ -2502,6 +2746,7 @@
     </script>
 
     <div id="toast-notification" class="hidden fixed bottom-10 left-1/2 -translate-x-1/2 text-white px-6 py-3 rounded-lg shadow-lg cursor-pointer select-none z-[350]"><span id="toast-message"></span></div>
+    <div id="live-reactions-stage" class="pointer-events-none fixed inset-0 z-[260] overflow-hidden" aria-hidden="true"></div>
 <div id="account-modal-overlay" class="hidden fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
     
 <div id="account-card" class="bg-gray-800 w-full max-w-md rounded-2xl shadow-2xl border border-gray-700 overflow-hidden relative flex flex-col max-h-[90vh] sm:max-h-[85vh]">

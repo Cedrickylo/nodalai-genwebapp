@@ -2568,7 +2568,7 @@ export function updateNavHighlights(activeKey) {
     }
 
     // --- NEW: Track if current layout is nested inside the Mobile Menu overlay drawer ---
-    const isMenuPage = ['help', 'about', 'account', 'downloads', 'whats-new'].includes(effectiveKey);
+    const isMenuPage = ['help', 'about', 'account', 'downloads', 'live-hub', 'whats-new'].includes(effectiveKey);
     if (elements.mobileNavMenuBtn) {
         elements.mobileNavMenuBtn.classList.toggle('text-white', isMenuPage);
         elements.mobileNavMenuBtn.classList.toggle('bg-blue-600', isMenuPage);
@@ -2581,6 +2581,12 @@ export function updateNavHighlights(activeKey) {
         elements.mobileMenuDownloadsBtn.classList.toggle('bg-blue-600', effectiveKey === 'downloads');
         elements.mobileMenuDownloadsBtn.classList.toggle('bg-gray-700/30', effectiveKey !== 'downloads');
         elements.mobileMenuDownloadsBtn.classList.toggle('text-gray-300', effectiveKey !== 'downloads');
+    }
+    if (elements.mobileMenuLiveHubBtn) {
+        elements.mobileMenuLiveHubBtn.classList.toggle('text-white', effectiveKey === 'live-hub');
+        elements.mobileMenuLiveHubBtn.classList.toggle('bg-blue-600', effectiveKey === 'live-hub');
+        elements.mobileMenuLiveHubBtn.classList.toggle('bg-gray-700/30', effectiveKey !== 'live-hub');
+        elements.mobileMenuLiveHubBtn.classList.toggle('text-gray-300', effectiveKey !== 'live-hub');
     }
     if (elements.mobileMenuHelpBtn) {
         elements.mobileMenuHelpBtn.classList.toggle('text-white', effectiveKey === 'help');
@@ -2606,6 +2612,7 @@ export function updateNavHighlights(activeKey) {
         home: elements.desktopNavHomeBtn,
         history: elements.desktopNavHistoryBtn,
         downloads: elements.desktopNavDownloadsBtn,
+        'live-hub': elements.desktopNavLiveHubBtn,
         help: elements.desktopNavHelpBtn,
         about: elements.desktopNavAboutBtn,
         account: elements.desktopNavAccountBtn
@@ -2769,13 +2776,18 @@ export function setupScrollReactiveHeader(viewId) {
             headerSelector: '#downloads-view .scroll-reactive-header',
             sentinelId: 'downloads-header-sentinel'
         },
+        'live-hub': {
+            headerSelector: '#live-hub-view .scroll-reactive-header',
+            sentinelId: 'live-hub-header-sentinel'
+        },
         'whats-new': {
             headerSelector: '#whats-new-view .scroll-reactive-header',
             sentinelId: 'whats-new-header-sentinel'
         },
         live: {
             headerSelector: '#live-view .scroll-reactive-header',
-            sentinelId: 'live-header-sentinel'
+            sentinelId: 'live-header-sentinel',
+            noTitleShrink: true
         }
     };
 
@@ -2786,7 +2798,9 @@ export function setupScrollReactiveHeader(viewId) {
     const sentinel = document.getElementById(config.sentinelId);
     if (!header || !sentinel) return;
 
-    ensureStickyTitleCrossfade(header);
+    if (!config.noTitleShrink) {
+        ensureStickyTitleCrossfade(header);
+    }
 
     const existingCleanup = scrollReactiveHeaderObservers.get(viewId);
     if (existingCleanup) {
@@ -2902,6 +2916,7 @@ export function viewToHash(viewId) {
         case 'start': return '#home';
         case 'history-fullscreen': return '#history';
         case 'downloads': return '#downloads';
+        case 'live-hub': return '#live-quizzes';
         case 'help': return '#help';
         case 'about': return '#about';
         case 'account': return '#account';
@@ -2923,6 +2938,8 @@ export function hashToView(hash) {
         case '': return 'start';
         case 'history': return 'history-fullscreen';
         case 'downloads': return 'downloads';
+        case 'live-quizzes':
+        case 'live-hub': return 'live-hub';
         case 'help': return 'help';
         case 'about': return 'about';
         case 'account': return 'account';
@@ -3164,6 +3181,10 @@ export function showView(id, pushHash = true) {
         if (window.location.hash !== targetHash) {
             window.history.pushState({ view: id }, '', targetHash);
         }
+    }
+
+    if (id === 'live-hub') {
+        import('./liveMultiplayer.js').then((m) => m.renderLiveHubView?.()).catch(() => {});
     }
 
     onViewChanged(id);
@@ -3696,6 +3717,9 @@ export async function handlePopState(event) {
         } else if (targetViewId === 'whats-new') {
             showView('whats-new', false);
             updateNavHighlights('help');
+        } else if (targetViewId === 'live-hub') {
+            showView('live-hub', false);
+            updateNavHighlights('live-hub');
         } else if (targetViewId === 'help') {
             showView('help', false);
             updateNavHighlights('help');
@@ -3728,6 +3752,9 @@ export async function restoreRouteFromHash(hash) {
         const { renderDownloadsView } = await import('./quiz/quizOffline.js');
         renderDownloadsView(false);
         updateNavHighlights('downloads');
+    } else if (clean === 'live-quizzes' || clean === 'live-hub') {
+        showView('live-hub', false);
+        updateNavHighlights('live-hub');
     } else if (clean === 'help') {
         showView('help', false);
         updateNavHighlights('help');
@@ -3880,7 +3907,7 @@ export async function initRouter() {
             const cleanUrl = `${window.location.pathname}${window.location.hash || '#home'}`;
             window.history.replaceState(window.history.state, '', cleanUrl);
             const { openJoinLiveModal } = await import('./liveMultiplayer.js');
-            await openJoinLiveModal(joinCode);
+            await openJoinLiveModal(joinCode, { validateRoomFirst: true, lockRoomCode: true });
         }
     } catch {}
 }

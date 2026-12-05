@@ -731,6 +731,15 @@ export function attachQuizEventListeners() {
                     renderDownloadsView(false);
                 });
             });
+            elements.mobileMenuLiveHubBtn?.addEventListener('click', async () => {
+                if (!await confirmLeaveCustomizeIfActive()) {
+                    return;
+                }
+                closeModalWithAnimation(elements.mobileMenuModal, () => {
+                    setDesktopNavActive('live-hub');
+                    showView('live-hub');
+                });
+            });
             elements.mobileMenuHelpBtn?.addEventListener('click', async () => {
                 if (!await confirmLeaveCustomizeIfActive()) {
                     return;
@@ -780,6 +789,11 @@ export function attachQuizEventListeners() {
                 const { renderDownloadsView } = await import('./quiz/quizOffline.js');
                 renderDownloadsView(false);
             });
+            elements.desktopNavLiveHubBtn?.addEventListener('click', async () => {
+                if (!await confirmLeaveCustomizeIfActive()) return;
+                setDesktopNavActive('live-hub');
+                showView('live-hub');
+            });
             elements.desktopNavHelpBtn?.addEventListener('click', async () => {
                 if (!await confirmLeaveCustomizeIfActive()) return;
                 setDesktopNavActive('help');
@@ -799,6 +813,15 @@ export function attachQuizEventListeners() {
             // Downloads Back button
             elements.downloadsBackBtn?.addEventListener('click', () => {
                 if (window.history.length > 1 && window.location.hash === '#downloads') {
+                    window.history.back();
+                } else {
+                    setDesktopNavActive('home'); setMobileNavActive('home');
+                    showView('start');
+                }
+            });
+
+            elements.liveHubBackBtn?.addEventListener('click', () => {
+                if (window.history.length > 1 && window.location.hash === '#live-quizzes') {
                     window.history.back();
                 } else {
                     setDesktopNavActive('home'); setMobileNavActive('home');
@@ -984,6 +1007,7 @@ export function attachQuizEventListeners() {
             );
             if (!confirmed) return;
             clearSubState('#customize');
+            state.pendingHostAfterCreate = false;
             resetApp(true);
             window.history.replaceState({ view: 'start' }, '', '#home');
             showToast('Quiz generation cancelled.', 2000, 'neutral');

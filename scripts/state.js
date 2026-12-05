@@ -14,6 +14,8 @@ export const constants = {
     WELCOME_DISMISSED_KEY: 'nodal_welcome_dismissed_v1', // Cleaned up duplicate
     QUIZ_ATTEMPTS_DB_KEY: 'nodal_quiz_takes_v1',
     OFFLINE_DOWNLOADS_DB_KEY: 'nodal_offline_downloads_v1',
+    LIVE_HOSTED_HISTORY_KEY: 'nodal_live_hosted_history_v1',
+    LIVE_JOINED_HISTORY_KEY: 'nodal_live_joined_history_v1',
     OFFLINE_EXPIRATION_MS: 7 * 24 * 60 * 60 * 1000,
     STORAGE_ENCRYPTION_KEY: 'NodalAI_Secure_Quiz_Storage_2026_@cedrickylo',
     STORAGE_ENC_PREFIX: 'NODAL_ENC_v1:'
@@ -39,6 +41,7 @@ export const elements = {
         statistics: document.getElementById('statistics-view'),
         review: document.getElementById('review-view'),
         downloads: document.getElementById('downloads-view'),
+        'live-hub': document.getElementById('live-hub-view'),
         'whats-new': document.getElementById('whats-new-view'),
         live: document.getElementById('live-view')
     },
@@ -151,6 +154,7 @@ export const elements = {
     mobileMenuModal: document.getElementById('mobile-menu-modal'),
     mobileMenuCloseBtn: document.getElementById('mobile-menu-close-btn'),
     mobileMenuDownloadsBtn: document.getElementById('mobile-menu-downloads-btn'),
+    mobileMenuLiveHubBtn: document.getElementById('mobile-menu-live-hub-btn'),
     mobileMenuHelpBtn: document.getElementById('mobile-menu-help-btn'),
     mobileMenuAboutBtn: document.getElementById('mobile-menu-about-btn'),
     mobileMenuAccountBtn: document.getElementById('mobile-menu-account-btn'),
@@ -159,6 +163,8 @@ export const elements = {
     desktopNavHomeBtn: document.getElementById('desktop-nav-home-btn'),
     desktopNavHistoryBtn: document.getElementById('desktop-nav-history-btn'),
     desktopNavDownloadsBtn: document.getElementById('desktop-nav-downloads-btn'),
+    desktopNavLiveHubBtn: document.getElementById('desktop-nav-live-hub-btn'),
+    liveHubBackBtn: document.getElementById('live-hub-back-btn'),
     desktopNavHelpBtn: document.getElementById('desktop-nav-help-btn'),
     desktopNavAboutBtn: document.getElementById('desktop-nav-about-btn'),
     desktopNavAccountBtn: document.getElementById('desktop-nav-account-btn'),
@@ -525,6 +531,7 @@ export const state = {
     authProvider: 'guest', // 'firebase' | 'puter' | 'guest'
     currentUser: null,
     pendingEmailVerification: null,
+    pendingHostAfterCreate: false,
     isPuterMigrationInProgress: false,
     isTutorialActive: false,
     isServerReachable: typeof navigator !== 'undefined' ? navigator.onLine : true,

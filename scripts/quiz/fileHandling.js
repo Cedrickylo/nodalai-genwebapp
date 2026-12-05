@@ -690,8 +690,15 @@ export async function handleQuizImport(event) {
             hideLoadingOverlay();
             showToast(`Imported "${state.currentFileName}" successfully!`, 3000, 'success');
             statusMessage.textContent = '';
-            showView('start', false);
-            openImportedQuizModal(state.currentQuizKey);
+            if (state.pendingHostAfterCreate) {
+                state.pendingHostAfterCreate = false;
+                showView('live-hub');
+                const { openHostLiveSetup } = await import('../liveMultiplayer.js');
+                await openHostLiveSetup(state.currentQuizKey);
+            } else {
+                showView('start', false);
+                openImportedQuizModal(state.currentQuizKey);
+            }
         } catch (err) {
             console.error('Import Err:', err);
             hideLoadingOverlay();
@@ -876,8 +883,15 @@ export async function importQuizFromText(rawText) {
         hideLoadingOverlay();
         showToast(`Imported "${state.currentFileName}" successfully!`, 3000, 'success');
         statusMessage.textContent = '';
-        showView('start', false);
-        openImportedQuizModal(state.currentQuizKey);
+        if (state.pendingHostAfterCreate) {
+            state.pendingHostAfterCreate = false;
+            showView('live-hub');
+            const { openHostLiveSetup } = await import('../liveMultiplayer.js');
+            await openHostLiveSetup(state.currentQuizKey);
+        } else {
+            showView('start', false);
+            openImportedQuizModal(state.currentQuizKey);
+        }
         return true;
     } catch (err) {
         console.error('Text Import Err:', err);

@@ -933,7 +933,7 @@ export const firebaseAdapter = {
                 await deleteDoc(doc(db, 'usernames', uname)).catch(() => {});
             }
         } catch {}
-        const subcollections = ['quizzes', 'takes', 'meta', 'liveReports'];
+        const subcollections = ['quizzes', 'takes', 'meta', 'liveReports', 'liveJoinedHistory'];
         for (const sub of subcollections) {
             const snap = await getDocs(collection(db, 'users', targetUid, sub));
             let batch = writeBatch(db);
@@ -1174,5 +1174,67 @@ export const firebaseAdapter = {
             archivedAt: serverTimestamp()
         }, { merge: true });
         return sessionId;
+    },
+
+    async loadLiveReports(uid, limitCount = 50) {
+        if (!uid) return [];
+        const [db, { collection, getDocs, query, orderBy, limit }] = await Promise.all([
+            getFirebaseFirestore(),
+            fsMod()
+        ]);
+        try {
+            const q = query(
+                collection(db, 'users', uid, 'liveReports'),
+                orderBy('endedAt', 'desc'),
+                limit(limitCount)
+            );
+            const snap = await getDocs(q);
+            return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        } catch {
+            const snap = await getDocs(collection(db, 'users', uid, 'liveReports'));
+            return snap.docs
+                .map((d) => ({ id: d.id, ...d.data() }))
+                .sort((a, b) => (Number(b.endedAt) || 0) - (Number(a.endedAt) || 0))
+                .slice(0, limitCount);
+        }
+    },
+
+    async saveJoinedLiveRecord(uid, recordData) {
+        if (!uid || !recordData) return null;
+        const [db, { doc, setDoc, serverTimestamp }] = await Promise.all([
+            getFirebaseFirestore(),
+            fsMod()
+        ]);
+        const sessionId = encodeFirestoreDocId(
+            recordData.sessionId || `${recordData.roomCode || 'room'}_${Date.now()}`
+        );
+        await setDoc(doc(db, 'users', uid, 'liveJoinedHistory', sessionId), {
+            ...sanitizeForFirestore(recordData),
+            savedAt: serverTimestamp()
+        }, { merge: true });
+        return sessionId;
+    },
+
+    async loadJoinedLiveRecords(uid, limitCount = 50) {
+        if (!uid) return [];
+        const [db, { collection, getDocs, query, orderBy, limit }] = await Promise.all([
+            getFirebaseFirestore(),
+            fsMod()
+        ]);
+        try {
+            const q = query(
+                collection(db, 'users', uid, 'liveJoinedHistory'),
+                orderBy('endedAt', 'desc'),
+                limit(limitCount)
+            );
+            const snap = await getDocs(q);
+            return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        } catch {
+            const snap = await getDocs(collection(db, 'users', uid, 'liveJoinedHistory'));
+            return snap.docs
+                .map((d) => ({ id: d.id, ...d.data() }))
+                .sort((a, b) => (Number(b.endedAt) || 0) - (Number(a.endedAt) || 0))
+                .slice(0, limitCount);
+        }
     }
 };

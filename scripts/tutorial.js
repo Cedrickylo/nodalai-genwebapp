@@ -429,7 +429,7 @@ export function getStepsForView(viewId) {
                     id: 'live-reactions-header',
                     title: 'Sticky Live Reactions',
                     body: 'Send quick emoji reactions right from the sticky header so everyone in the room sees your reaction live.',
-                    getTarget: () => document.getElementById('live-reaction-bar')
+                    getTarget: () => document.getElementById('live-reaction-toggle-btn') || document.getElementById('live-reaction-bar')
                 },
                 {
                     id: 'live-lobby-controls',
@@ -449,6 +449,34 @@ export function getStepsForView(viewId) {
                         || document.getElementById('live-player-question-card')
                         || document.getElementById('live-host-question-card')
                         || document.getElementById('live-view')
+                }
+            ];
+
+        case 'live-hub':
+            return [
+                {
+                    id: 'live-hub-host',
+                    title: 'Host a Live Quiz',
+                    body: 'Pick any saved quiz or upload documents to launch a real-time multiplayer room.',
+                    getTarget: () => document.getElementById('live-hub-host-btn')
+                },
+                {
+                    id: 'live-hub-join',
+                    title: 'Join by Room Code',
+                    body: 'Enter a room code to verify availability right away and join your group live session.',
+                    getTarget: () => document.getElementById('live-hub-join-form')
+                },
+                {
+                    id: 'live-hub-joined',
+                    title: 'Your Live Quiz History & Stats',
+                    body: 'Review every live quiz you joined with rank, score, accuracy, and full answer breakdowns.',
+                    getTarget: () => document.getElementById('live-hub-joined-section')
+                },
+                {
+                    id: 'live-hub-hosted',
+                    title: 'Hosted Session Reports',
+                    body: 'Inspect participant leaderboards, class accuracy, export CSV reports, or host a rematch anytime.',
+                    getTarget: () => document.getElementById('live-hub-hosted-section')
                 }
             ];
 

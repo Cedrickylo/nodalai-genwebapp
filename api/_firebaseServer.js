@@ -500,7 +500,8 @@ export async function deleteUserFirestoreTree(uid, knownUsername = null, env = n
         `users/${uid}/quizzes`,
         `users/${uid}/takes`,
         `users/${uid}/meta`,
-        `users/${uid}/liveReports`
+        `users/${uid}/liveReports`,
+        `users/${uid}/liveJoinedHistory`
     ];
     let deletedSubdocs = 0;
     for (const subPath of subcollections) {
