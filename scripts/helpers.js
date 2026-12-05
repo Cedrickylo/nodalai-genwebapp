@@ -2688,6 +2688,10 @@ export function setupScrollReactiveHeader(viewId) {
         'whats-new': {
             headerSelector: '#whats-new-view .scroll-reactive-header',
             sentinelId: 'whats-new-header-sentinel'
+        },
+        live: {
+            headerSelector: '#live-view .scroll-reactive-header',
+            sentinelId: 'live-header-sentinel'
         }
     };
 
@@ -2823,6 +2827,7 @@ export function viewToHash(viewId) {
         case 'statistics': return '#statistics';
         case 'review': return '#review';
         case 'whats-new': return '#whats-new';
+        case 'live': return '#live';
         default: return '#home';
     }
 }
@@ -2843,6 +2848,7 @@ export function hashToView(hash) {
         case 'statistics': return 'statistics';
         case 'review': return 'review';
         case 'whats-new': return 'whats-new';
+        case 'live': return 'live';
         case 'history-actions': return 'history-fullscreen';
         case 'offline-modal': return (getActiveViewId() === 'downloads' ? 'downloads' : 'history-fullscreen');
         case 'account-modal': return getActiveViewId() || 'start';
@@ -3647,6 +3653,9 @@ export async function restoreRouteFromHash(hash) {
     } else if (clean === 'whats-new') {
         showView('whats-new', false);
         updateNavHighlights('help');
+    } else if (clean === 'admin') {
+        window.location.replace('/admin');
+        return;
     } else if (clean === 'account') {
         await openAccountAsView();
         updateNavHighlights('account');
@@ -3778,6 +3787,18 @@ export async function initRouter() {
     } else {
         await restoreRouteFromHash(initialHash);
     }
+
+    // Detect deep-link ?join=ROOMCODE for Live Multiplayer
+    try {
+        const params = new URLSearchParams(window.location.search || '');
+        const joinCode = (params.get('join') || '').trim().toUpperCase();
+        if (joinCode) {
+            const cleanUrl = `${window.location.pathname}${window.location.hash || '#home'}`;
+            window.history.replaceState(window.history.state, '', cleanUrl);
+            const { openJoinLiveModal } = await import('./liveMultiplayer.js');
+            await openJoinLiveModal(joinCode);
+        }
+    } catch {}
 }
 
 export function getQuizDB() {
@@ -5470,8 +5491,32 @@ export function attachAuthHandlers() {
         showAuthFeedback('');
     };
 
+    const showAdminPortalConfirm = async () => {
+        const openAdmin = await customConfirm(
+            'Administrator accounts are restricted to the dedicated Admin Console and cannot access standard Nodal AI user features.<br><br>Would you like to open the Admin Console now?',
+            'Administrator Account',
+            'Open Admin Console',
+            'Close',
+            false
+        );
+        if (openAdmin) {
+            window.location.href = '/admin';
+        }
+    };
+
     const completeFirebaseAuthFlow = async (message) => {
         state.pendingEmailVerification = null;
+        const verifiedUser = await firebaseAdapter.getCurrentUser(true).catch(() => null);
+        if (verifiedUser?.role === 'admin') {
+            await firebaseAdapter.signOut().catch(() => {});
+            await syncActiveProviderState();
+            await updateAuthUI().catch(() => {});
+            await populateAccountData().catch(() => {});
+            throw Object.assign(
+                new Error('Administrator accounts must use the dedicated Admin Console.'),
+                { code: 'auth/admin-only-portal' }
+            );
+        }
         await syncActiveProviderState();
         await checkServerReachability({ force: true, silent: true }).catch(() => {});
         await updateAuthUI();
@@ -5584,18 +5629,22 @@ export function attachAuthHandlers() {
                 if (isSignUp) {
                     state.pendingEmailVerification = null;
                 }
-                pendingPopup = {
-                    msg: formatFirebaseAuthError(err),
-                    type: 'error',
-                    title: isSignUp ? 'Create Account Failed' : 'Sign In Failed'
-                };
+                pendingPopup = err?.code === 'auth/admin-only-portal'
+                    ? { isAdminOnly: true }
+                    : {
+                        msg: formatFirebaseAuthError(err),
+                        type: 'error',
+                        title: isSignUp ? 'Create Account Failed' : 'Sign In Failed'
+                    };
             } finally {
                 hideLoadingOverlay();
                 if (submitBtn) setButtonLoading(submitBtn, false);
                 isAuthActionInFlight = false;
                 setAllAuthActionButtonsDisabled(false);
             }
-            if (pendingPopup) {
+            if (pendingPopup?.isAdminOnly) {
+                await showAdminPortalConfirm();
+            } else if (pendingPopup) {
                 await showAuthFeedback(pendingPopup.msg, pendingPopup.type, pendingPopup.title);
             }
         };
@@ -5616,18 +5665,22 @@ export function attachAuthHandlers() {
                 showLoadingOverlay('Signing In...', 'Connecting your Google account and loading your data.');
                 await completeFirebaseAuthFlow('Signed in with Google!');
             } catch (err) {
-                pendingPopup = {
-                    msg: formatFirebaseAuthError(err),
-                    type: 'error',
-                    title: 'Google Sign In'
-                };
+                pendingPopup = err?.code === 'auth/admin-only-portal'
+                    ? { isAdminOnly: true }
+                    : {
+                        msg: formatFirebaseAuthError(err),
+                        type: 'error',
+                        title: 'Google Sign In'
+                    };
             } finally {
                 hideLoadingOverlay();
                 setButtonLoading(googleBtn, false);
                 isAuthActionInFlight = false;
                 setAllAuthActionButtonsDisabled(false);
             }
-            if (pendingPopup) {
+            if (pendingPopup?.isAdminOnly) {
+                await showAdminPortalConfirm();
+            } else if (pendingPopup) {
                 await showAuthFeedback(pendingPopup.msg, pendingPopup.type, pendingPopup.title);
             }
         };
@@ -6372,8 +6425,10 @@ export function updateResumeButtonVisibility() {
 
     if (isCustomizeOpen || isEditOpen) {
         elements.resumeQuizBtn.classList.add('hidden');
+        if (elements.openJoinLiveBtn) elements.openJoinLiveBtn.classList.add('hidden');
         return;
     }
+    if (elements.openJoinLiveBtn) elements.openJoinLiveBtn.classList.remove('hidden');
 
     // Only show on home/start view if valid progress exists
     const saved = state.savedProgress || (function() {

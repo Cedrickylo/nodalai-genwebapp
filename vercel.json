@@ -10,6 +10,9 @@
     },
     "api/firebase-config.js": {
       "maxDuration": 10
+    },
+    "api/admin/*.js": {
+      "maxDuration": 15
     }
   },
   "headers": [

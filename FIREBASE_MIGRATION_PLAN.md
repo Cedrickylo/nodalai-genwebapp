@@ -13,9 +13,9 @@ Work through one stage per session and check off each box as it is verified:
 |---|---|---|---|
 | **Stage 0** | Firebase Project Setup, CSP Coexistence & Provider Abstraction Layer | `[x] Completed (Vercel Env Vars + Rules Ready)` | Firebase project created |
 | **Stage 1** | Firebase Auth + Firestore for New Users & Dual-Mode Puter Access | `[x] Completed (Verified Locally — Ready for Live Firebase Testing)` | Stage 0 |
-| **Stage 2** | One-Click Puter → Firebase Migration Wizard & Transition Banners | `[ ] Not Started` | Stage 1 |
-| **Stage 3** | Live Multiplayer Quiz Sessions (Firebase RTDB) & Puter Conditional Gate | `[ ] Not Started` | Stage 1 & Stage 2 |
-| **Stage 4** | Admin Dashboard (`#admin-view`) & Protected Admin APIs | `[ ] Not Started` | Stage 1 |
+| **Stage 2** | One-Click Puter → Firebase Migration Wizard & Transition Banners | `[x] Completed (Verified Locally Dec 5, 2026)` | Stage 1 |
+| **Stage 3** | Live Multiplayer Quiz Sessions (Firebase RTDB) & Puter Conditional Gate | `[x] Completed (Verified Locally Dec 5, 2026)` | Stage 1 & Stage 2 |
+| **Stage 4** | Standalone Admin Console (`/admin`) & Protected Admin APIs | `[x] Completed (Verified Locally Dec 5, 2026)` | Stage 1 |
 | **Stage 5** | Paid Subscriptions, Webhooks & Server-Enforced Feature Gating | `[ ] Not Started` | Stage 1 & Stage 4 |
 | **Stage 6** | Puter Deprecation & Complete Legacy Code Removal | `[ ] Not Started` | Stage 2 & cutoff date |
 | **Stage 7** | *(Optional Future)* Migrate Hosting/APIs from Vercel to Cloudflare Pages + Workers | `[ ] Optional` | Stage 0+ |
@@ -274,22 +274,23 @@ liveSessionKeys/{roomCode}              // Read ONLY by hostUid (or server API)
   - Only `hostUid` (`data.child('hostUid').val() === auth.uid`) can advance `status`, mutate `currentQuestionIndex`, or read `liveSessionKeys/{roomCode}`.
 - On session end (`status === 'finished'`): archive final summary/leaderboard into host's Firestore `users/{hostUid}/liveReports/{sessionId}` and clean up temporary RTDB nodes.
 
-### Stage 3 Verification
-- [ ] Puter-authenticated user clicking "Host Live Quiz" OR "Join Live Quiz" sees the conditional transition modal (`migration_required`), cannot enter RTDB lobby until migrated, and flows smoothly into multiplayer right after migrating.
-- [ ] Guest joining via room code enters Lobby via Anonymous Auth (`onDisconnect()` updates presence accurately if tab closes).
-- [ ] Network inspection confirms players **cannot** read `liveSessionKeys/{roomCode}` before question reveal.
-- [ ] Host + 2 simultaneous browser players complete a full multi-question quiz with live leaderboard updates and zero JS console errors.
+### Stage 3 Verification (Implemented — Verified Locally Dec 5, 2026)
+- [x] Pure session builder (`buildLiveSessionPayloads`) strips all answers & explanations from `questionsPublic`; `evaluateLiveAnswer` (MC, T/F, Identification, Enumeration), `calculateLivePoints`, `buildSortedLeaderboard`, and `generateRoomCode` verified via Node ESM unit tests.
+- [x] Conditional gate (`checkFeatureAccess('live_multiplayer_host' | 'live_multiplayer_join')`) verified for `'firebase'` (`allowed`), `'puter'` (`migration_required` launching Stage 2 wizard), and `'guest'` (`auth_required` vs `anonymous_guest`).
+- [x] Admin Live Quiz Control endpoints (`GET /api/admin/live-sessions`, `POST /api/admin/live-actions`) + `/admin` **Live Quizzes** tab (`lock_room`, `unlock_room`, `pause_room`, `resume_room`, `advance_phase`, `broadcast_notice`, `kick_player`, `end_session`, `delete_room` with immutable `adminAuditLogs`) verified via Node ESM security & unit tests.
+- [x] Homescreen **"Join Live Quiz"**, `?join=CODE` deep-link prefill, `#whats-new` v86 note, zero `"Firebase"`/`"Firestore"`/`"RTDB"` visible text, and `/admin` 3-tab UI verified in browser on desktop and mobile.
+- [ ] Live multi-browser RTDB test with a signed-in host + 2 simultaneous players once `database.rules.json` is published in Firebase Console.
 
 ---
 
-## Stage 4 — Admin Dashboard (`#admin-view`) & Protected Admin APIs
+## Stage 4 — Standalone Admin Console (`/admin`) & Protected Admin APIs
 
-**Goal:** Give administrators a secure interface to view users, manage accounts, inspect usage/migrations, and manage access.
+**Goal:** Give administrators a dedicated, isolated interface (`/admin` via `admin.html` & `scripts/adminPage.js`) separate from the main Nodal AI app (`index.html`), blocking admin accounts from standard user features and enforcing server-side admin tokens + audit logging.
 
 ### Deliverables
-1. **Admin Role Setup**
-   - Add one-time CLI/Node bootstrap script (`scripts/admin/setAdminClaim.mjs`, never deployed as public endpoint) to assign Firebase Auth Custom Claim `{ role: 'admin' }` to your owner UID.
-   - Add `#admin-view` (visible in navigation **only** when `user.role === 'admin'`; server enforces authorization independently).
+1. **Standalone Admin Account Setup & Role Isolation**
+   - `scripts/admin/setAdminClaim.mjs` supports both promoting an account created in **Firebase Console → Authentication → Users → Add user** (`--email ... --role admin`) and creating a fresh standalone Email/Password admin account directly (`--create --email ... --password ...`), setting Custom Claims `{ role: 'admin', accountType: 'admin_only' }`.
+   - Admin accounts run on an isolated `admin.html` (`'nodal-admin'` Firebase app, session-only persistence), are blocked from signing into `index.html` / migration wizard, and are blocked in `firestore.rules` from writing `quizzes`, `takes`, `meta`, `liveReports`, or `sharedQuizzes`.
 2. **Protected Vercel API Endpoints (using `api/_firebaseServer.js` + `api/_security.js`)**
    - `api/admin/users.js` (`GET`): Verify `Authorization: Bearer <firebaseIdToken>` and `decodedToken.role === 'admin'`. Returns paginated Firestore `users` merged with Firebase Auth status (`disabled`, `emailVerified`, `lastSignInTime`), supporting search by email/UID and filters (`plan`, `migration.from`, `status`).
    - `api/admin/user-actions.js` (`POST`): CSRF + Admin Bearer verification. Supports:
@@ -302,9 +303,12 @@ liveSessionKeys/{roomCode}              // Read ONLY by hostUid (or server API)
 3. **Audit Logging**
    - Write an immutable `adminAuditLogs/{logId}` Firestore document (`actorUid`, `action`, `targetUid`, `timestamp`, `details`) for every privileged admin mutation.
 
-### Stage 4 Verification
-- [ ] Non-admin signed-in user calling `GET /api/admin/users` or `POST /api/admin/user-actions` receives HTTP `403 Forbidden`.
-- [ ] Admin can list, search, disable/re-enable a test user, reset cooldown, and grant test access cleanly with audit log entries recorded.
+### Stage 4 Verification (Implemented — Verified Locally Dec 5, 2026)
+- [x] Non-admin / unauthenticated requests to `GET /api/admin/users`, `GET /api/admin/metrics`, `GET /api/admin/audit-logs`, and `POST /api/admin/user-actions` return `401` / `403 Forbidden` (verified via Node ESM API security tests + live `http://localhost:3000/api/admin/users` probe).
+- [x] Bootstrap CLI `scripts/admin/setAdminClaim.mjs` supports `--create` and Firebase Console promotion; `/scripts/admin/` is blocked over HTTP in `dev-server.mjs`.
+- [x] Admin user merge/filter, `disable_user`/`enable_user`/`revoke_sessions`/`set_plan`/`set_role`/`reset_cooldown`/`delete_user`, self-action protection, and immutable `adminAuditLogs` recording verified via Node ESM unit tests.
+- [x] Standalone `/admin` (`admin.html` + `scripts/adminPage.js`), `#admin` → `/admin` redirect, complete removal of `#admin-view` and Admin nav buttons from `index.html`, admin-account rejection in main app & `firestore.rules`, zero `"Firebase"`/`"Firestore"` visible copy, and mobile/desktop responsiveness verified on `http://localhost:3000` (`nodal-ai-cache-v85`).
+- [ ] End-to-end live test against deployed Firebase Auth + Firestore using a dedicated admin account added via Firebase Console / `setAdminClaim.mjs`.
 
 ---
 

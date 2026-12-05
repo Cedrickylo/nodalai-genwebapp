@@ -1220,6 +1220,35 @@ export function attachQuizEventListeners() {
             }
         });
     }
+    if (elements.historySubmenuHostLiveBtn) {
+        elements.historySubmenuHostLiveBtn.addEventListener('click', async () => {
+            const key = state.activeHistoryMenuKey;
+            const { closeHistoryActionsModal } = await import('./helpers.js');
+            closeHistoryActionsModal(false, false);
+            if (key) {
+                state.lastHistoryMenuKey = key;
+                const { openHostLiveSetup } = await import('./liveMultiplayer.js');
+                await openHostLiveSetup(key);
+            }
+        });
+    }
+    if (elements.resultsHostLiveBtn) {
+        elements.resultsHostLiveBtn.addEventListener('click', async () => {
+            const key = state.currentQuizKey;
+            if (!key || !state.quizHistory?.[key]) {
+                showToast('Save this quiz to History first to host it live.', 3500, 'info');
+                return;
+            }
+            const { openHostLiveSetup } = await import('./liveMultiplayer.js');
+            await openHostLiveSetup(key);
+        });
+    }
+    if (elements.openJoinLiveBtn) {
+        elements.openJoinLiveBtn.addEventListener('click', async () => {
+            const { openJoinLiveModal } = await import('./liveMultiplayer.js');
+            await openJoinLiveModal('');
+        });
+    }
     if (elements.historySubmenuShareBtn) {
         elements.historySubmenuShareBtn.addEventListener('click', async () => {
             const key = state.activeHistoryMenuKey;

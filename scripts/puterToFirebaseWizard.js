@@ -818,13 +818,24 @@ export function initPuterToFirebaseWizard() {
                     fbUser = await firebaseAdapter.signUpWithEmail(email, password, displayName, normalizedUsername);
                 } else {
                     fbUser = await firebaseAdapter.signInWithEmail(email, password);
+                    const refreshed = await firebaseAdapter.getCurrentUser(true).catch(() => fbUser);
+                    if (refreshed?.role === 'admin') {
+                        await firebaseAdapter.signOut().catch(() => {});
+                        throw Object.assign(
+                            new Error('Administrator accounts cannot receive migrated user quizzes. Please use a standard Nodal Account instead.'),
+                            { code: 'auth/admin-only-portal' }
+                        );
+                    }
+                    fbUser = refreshed || fbUser;
                 }
                 if (pwdEl) pwdEl.value = '';
                 if (confEl) confEl.value = '';
                 resetWizardPasswordToggles();
             } catch (err) {
                 state.isPuterMigrationInProgress = false;
-                authErrPopup = formatFirebaseAuthError(err);
+                authErrPopup = err?.code === 'auth/admin-only-portal'
+                    ? err.message
+                    : formatFirebaseAuthError(err);
             } finally {
                 hideLoadingOverlay();
                 isWizardBusy = false;
@@ -855,9 +866,20 @@ export function initPuterToFirebaseWizard() {
                     throw Object.assign(new Error(), { code: 'firebase/not-configured' });
                 }
                 fbUser = await firebaseAdapter.signInWithGoogle();
+                const refreshed = await firebaseAdapter.getCurrentUser(true).catch(() => fbUser);
+                if (refreshed?.role === 'admin') {
+                    await firebaseAdapter.signOut().catch(() => {});
+                    throw Object.assign(
+                        new Error('Administrator accounts cannot receive migrated user quizzes. Please use a standard Nodal Account instead.'),
+                        { code: 'auth/admin-only-portal' }
+                    );
+                }
+                fbUser = refreshed || fbUser;
             } catch (err) {
                 state.isPuterMigrationInProgress = false;
-                authErrPopup = formatFirebaseAuthError(err);
+                authErrPopup = err?.code === 'auth/admin-only-portal'
+                    ? err.message
+                    : formatFirebaseAuthError(err);
             } finally {
                 isWizardBusy = false;
                 setWizardAuthButtonsDisabled(false);

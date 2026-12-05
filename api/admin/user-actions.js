@@ -1,0 +1,207 @@
+// api/admin/user-actions.js
+// POST /api/admin/user-actions — Privileged user mutations with immutable audit logging.
+
+import { guardAdminRequest } from './_adminGuard.js';
+import {
+    getAuthUser as defaultGetAuthUser,
+    updateAuthUser as defaultUpdateAuthUser,
+    revokeAuthUserSessions as defaultRevokeAuthUserSessions,
+    setCustomUserClaims as defaultSetCustomUserClaims,
+    deleteAuthUser as defaultDeleteAuthUser,
+    patchFirestoreDoc as defaultPatchFirestoreDoc,
+    deleteFirestoreDoc as defaultDeleteFirestoreDoc,
+    deleteUserFirestoreTree as defaultDeleteUserFirestoreTree,
+    writeAdminAuditLog as defaultWriteAdminAuditLog
+} from '../_firebaseServer.js';
+
+const SUPPORTED_ACTIONS = new Set([
+    'disable_user',
+    'enable_user',
+    'revoke_sessions',
+    'set_plan',
+    'set_role',
+    'reset_cooldown',
+    'delete_user'
+]);
+
+function parseBody(rawBody) {
+    if (!rawBody) return {};
+    if (typeof rawBody === 'string') {
+        try {
+            return JSON.parse(rawBody);
+        } catch {
+            return {};
+        }
+    }
+    return typeof rawBody === 'object' ? rawBody : {};
+}
+
+function parseClaims(rawAttrs) {
+    if (!rawAttrs) return {};
+    if (typeof rawAttrs === 'object') return { ...rawAttrs };
+    try {
+        return JSON.parse(rawAttrs) || {};
+    } catch {
+        return {};
+    }
+}
+
+export async function handleAdminUserActions(req, res, deps = {}) {
+    const guard = await guardAdminRequest(req, res, {
+        allowedMethod: 'POST',
+        requireCsrf: true,
+        requireServiceAccount: true,
+        rateKey: 'admin_actions',
+        maxPerMin: 30,
+        deps
+    });
+    if (!guard.ok) return;
+
+    const admin = guard.admin;
+    const body = parseBody(req.body);
+    const action = String(body.action || '').trim();
+    const targetUid = String(body.targetUid || '').trim();
+
+    if (!SUPPORTED_ACTIONS.has(action)) {
+        res.status(400).json({ error: `Unsupported admin action: ${action || '(none)'}` });
+        return;
+    }
+    if (!targetUid || targetUid.length > 128) {
+        res.status(400).json({ error: 'Valid targetUid is required.' });
+        return;
+    }
+
+    const isSelf = targetUid === admin.uid;
+    if (isSelf && (action === 'disable_user' || action === 'delete_user')) {
+        res.status(400).json({ error: `You cannot perform "${action}" on your own active admin account.` });
+        return;
+    }
+
+    const getAuthUserFn = deps.getAuthUser || defaultGetAuthUser;
+    const updateAuthUserFn = deps.updateAuthUser || defaultUpdateAuthUser;
+    const revokeAuthUserSessionsFn = deps.revokeAuthUserSessions || defaultRevokeAuthUserSessions;
+    const setCustomUserClaimsFn = deps.setCustomUserClaims || defaultSetCustomUserClaims;
+    const deleteAuthUserFn = deps.deleteAuthUser || defaultDeleteAuthUser;
+    const patchFirestoreDocFn = deps.patchFirestoreDoc || defaultPatchFirestoreDoc;
+    const deleteFirestoreDocFn = deps.deleteFirestoreDoc || defaultDeleteFirestoreDoc;
+    const deleteUserFirestoreTreeFn = deps.deleteUserFirestoreTree || defaultDeleteUserFirestoreTree;
+    const writeAdminAuditLogFn = deps.writeAdminAuditLog || defaultWriteAdminAuditLog;
+
+    const nowIso = new Date().toISOString();
+    const auditDetails = {};
+
+    try {
+        if (action === 'disable_user') {
+            await updateAuthUserFn(targetUid, { disableUser: true });
+            await revokeAuthUserSessionsFn(targetUid);
+            await patchFirestoreDocFn(`users/${targetUid}`, { status: 'disabled', updatedAt: nowIso }).catch(() => null);
+            auditDetails.status = 'disabled';
+        } else if (action === 'enable_user') {
+            await updateAuthUserFn(targetUid, { disableUser: false });
+            await patchFirestoreDocFn(`users/${targetUid}`, { status: 'active', updatedAt: nowIso }).catch(() => null);
+            auditDetails.status = 'active';
+        } else if (action === 'revoke_sessions') {
+            await revokeAuthUserSessionsFn(targetUid);
+            auditDetails.revokedAt = nowIso;
+        } else if (action === 'set_plan') {
+            const plan = String(body.plan || '').trim().toLowerCase();
+            if (!['free', 'pro'].includes(plan)) {
+                res.status(400).json({ error: 'Invalid plan. Expected "free" or "pro".' });
+                return;
+            }
+            const authUser = await getAuthUserFn(targetUid);
+            if (!authUser) {
+                res.status(404).json({ error: 'Target account not found.' });
+                return;
+            }
+            const existingClaims = parseClaims(authUser.customAttributes);
+            const nextClaims = {
+                role: existingClaims.role || 'user',
+                ...existingClaims,
+                plan
+            };
+            await setCustomUserClaimsFn(targetUid, nextClaims);
+            await patchFirestoreDocFn(`users/${targetUid}`, {
+                subscription: {
+                    plan,
+                    status: plan === 'pro' ? 'active' : 'none',
+                    provider: plan === 'pro' ? 'admin_grant' : null,
+                    customerId: null,
+                    currentPeriodEnd: null
+                },
+                updatedAt: nowIso
+            }).catch(() => null);
+            auditDetails.plan = plan;
+        } else if (action === 'set_role') {
+            const role = String(body.role || '').trim().toLowerCase();
+            if (!['user', 'admin'].includes(role)) {
+                res.status(400).json({ error: 'Invalid role. Expected "user" or "admin".' });
+                return;
+            }
+            if (isSelf && role !== 'admin') {
+                res.status(400).json({ error: 'You cannot remove your own admin role while signed in as admin.' });
+                return;
+            }
+            const authUser = await getAuthUserFn(targetUid);
+            if (!authUser) {
+                res.status(404).json({ error: 'Target account not found.' });
+                return;
+            }
+            const existingClaims = parseClaims(authUser.customAttributes);
+            const nextClaims = {
+                plan: existingClaims.plan || 'free',
+                ...existingClaims,
+                role
+            };
+            await setCustomUserClaimsFn(targetUid, nextClaims);
+            await patchFirestoreDocFn(`users/${targetUid}`, {
+                role,
+                updatedAt: nowIso
+            }).catch(() => null);
+            auditDetails.role = role;
+        } else if (action === 'reset_cooldown') {
+            await deleteFirestoreDocFn(`users/${targetUid}/meta/cooldown`);
+            auditDetails.cooldownReset = true;
+        } else if (action === 'delete_user') {
+            const treeRes = await deleteUserFirestoreTreeFn(targetUid);
+            try {
+                await deleteAuthUserFn(targetUid);
+            } catch (delAuthErr) {
+                const msg = String(delAuthErr?.message || '');
+                if (!msg.includes('USER_NOT_FOUND') && !msg.includes('404')) {
+                    throw delAuthErr;
+                }
+            }
+            auditDetails.deletedSubdocs = Number(treeRes?.deletedSubdocs) || 0;
+            if (treeRes?.deletedUsername) {
+                auditDetails.releasedUsername = treeRes.deletedUsername;
+            }
+        }
+
+        const auditDoc = await writeAdminAuditLogFn({
+            actorUid: admin.uid,
+            actorEmail: admin.email || null,
+            action,
+            targetUid,
+            details: auditDetails
+        }).catch((auditErr) => {
+            console.warn('[api/admin/user-actions] Audit log warning:', auditErr);
+            return null;
+        });
+
+        res.status(200).json({
+            ok: true,
+            action,
+            targetUid,
+            auditLogId: auditDoc?._id || null,
+            details: auditDetails
+        });
+    } catch (err) {
+        console.error(`[api/admin/user-actions] ${action} failed:`, err);
+        res.status(500).json({ error: err?.message || `Failed to execute "${action}".` });
+    }
+}
+
+export default function handler(req, res) {
+    return handleAdminUserActions(req, res);
+}

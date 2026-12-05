@@ -10,7 +10,7 @@ const TUTORIAL_COMPLETED_PAGES_KEY = 'nodal_tutorial_completed_pages_v1';
 const TUTORIAL_OPTED_IN_KEY = 'nodal_tutorial_opted_in_v1';
 const TUTORIAL_SESSION_SKIPPED_KEY = 'nodal_tutorial_skipped_session_v1';
 
-const EXCLUDED_VIEWS = new Set(['help', 'about', 'whats-new', 'loading']);
+const EXCLUDED_VIEWS = new Set(['help', 'about', 'whats-new', 'loading', 'live']);
 
 const PAGE_LABELS = {
     start: 'Home Tour',

@@ -18,20 +18,40 @@ function getEnv(name, env = null) {
     return undefined;
 }
 
+function tryParseServiceAccountJson(raw) {
+    if (!raw || typeof raw !== 'string') return null;
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    try {
+        const parsed = JSON.parse(trimmed);
+        if (typeof parsed === 'string') return JSON.parse(parsed);
+        if (parsed && typeof parsed === 'object') return parsed;
+    } catch {}
+    try {
+        let candidate = trimmed;
+        if (
+            (candidate.startsWith('"') && candidate.endsWith('"') && candidate.length >= 2) ||
+            (candidate.startsWith("'") && candidate.endsWith("'") && candidate.length >= 2)
+        ) {
+            candidate = candidate.slice(1, -1);
+        }
+        candidate = candidate.replace(/\\"/g, '"');
+        const parsed = JSON.parse(candidate);
+        if (parsed && typeof parsed === 'object') return parsed;
+    } catch {}
+    return null;
+}
+
 function getServiceAccountCredentials(env = null) {
     const rawJson = getEnv('FIREBASE_SERVICE_ACCOUNT_JSON', env);
     if (rawJson) {
-        try {
-            const parsed = JSON.parse(rawJson);
-            if (parsed?.project_id && parsed?.client_email && parsed?.private_key) {
-                return {
-                    projectId: parsed.project_id,
-                    clientEmail: parsed.client_email,
-                    privateKey: String(parsed.private_key).replace(/\\n/g, '\n')
-                };
-            }
-        } catch {
-            // Fall through to individual env vars
+        const parsed = tryParseServiceAccountJson(rawJson);
+        if (parsed?.project_id && parsed?.client_email && parsed?.private_key) {
+            return {
+                projectId: parsed.project_id,
+                clientEmail: parsed.client_email,
+                privateKey: String(parsed.private_key).replace(/\\n/g, '\n')
+            };
         }
     }
 
@@ -414,10 +434,11 @@ export async function deleteFirestoreDoc(docPath, env = null) {
     return true;
 }
 
-export async function listFirestoreCollection(colPath, { pageSize = 50, pageToken = '' } = {}, env = null) {
+export async function listFirestoreCollection(colPath, { pageSize = 50, pageToken = '', orderBy = '' } = {}, env = null) {
     const [base, token] = await Promise.all([firestoreBaseUrl(env), getServiceAccountAccessToken(env)]);
     const params = new URLSearchParams({ pageSize: String(pageSize) });
     if (pageToken) params.set('pageToken', pageToken);
+    if (orderBy) params.set('orderBy', orderBy);
     const res = await fetch(`${base}/${colPath.replace(/^\/+/, '')}?${params}`, {
         headers: { Authorization: `Bearer ${token}` }
     });
@@ -427,6 +448,164 @@ export async function listFirestoreCollection(colPath, { pageSize = 50, pageToke
         docs: (json.documents || []).map(unwrapFirestoreDoc),
         nextPageToken: json.nextPageToken || null
     };
+}
+
+export async function createFirestoreDoc(colPath, dataObj, docId = null, env = null) {
+    const [base, token] = await Promise.all([firestoreBaseUrl(env), getServiceAccountAccessToken(env)]);
+    const fields = {};
+    for (const [k, v] of Object.entries(dataObj || {})) {
+        if (v !== undefined) {
+            fields[k] = toFirestoreValue(v);
+        }
+    }
+    const qs = docId ? `?documentId=${encodeURIComponent(docId)}` : '';
+    const res = await fetch(`${base}/${colPath.replace(/^\/+/, '')}${qs}`, {
+        method: 'POST',
+        headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ fields })
+    });
+    if (!res.ok) {
+        const text = await res.text().catch(() => '');
+        throw new Error(`Firestore CREATE ${colPath} failed (${res.status}): ${text}`);
+    }
+    return unwrapFirestoreDoc(await res.json());
+}
+
+export async function deleteFirestoreSubcollection(colPath, env = null) {
+    let deletedCount = 0;
+    let pageToken = '';
+    do {
+        const page = await listFirestoreCollection(colPath, { pageSize: 100, pageToken }, env);
+        for (const doc of page.docs) {
+            if (!doc?._id) continue;
+            await deleteFirestoreDoc(`${colPath.replace(/^\/+/, '')}/${doc._id}`, env);
+            deletedCount++;
+        }
+        pageToken = page.nextPageToken || '';
+    } while (pageToken);
+    return { deletedCount };
+}
+
+export async function deleteUserFirestoreTree(uid, knownUsername = null, env = null) {
+    let username = knownUsername;
+    if (username === null) {
+        const profile = await getFirestoreDoc(`users/${uid}`, env).catch(() => null);
+        username = profile?.username || null;
+    }
+
+    const subcollections = [
+        `users/${uid}/quizzes`,
+        `users/${uid}/takes`,
+        `users/${uid}/meta`,
+        `users/${uid}/liveReports`
+    ];
+    let deletedSubdocs = 0;
+    for (const subPath of subcollections) {
+        const res = await deleteFirestoreSubcollection(subPath, env);
+        deletedSubdocs += res.deletedCount;
+    }
+
+    if (username) {
+        const normalizedUsername = String(username).trim().toLowerCase();
+        if (normalizedUsername) {
+            const unameDoc = await getFirestoreDoc(`usernames/${normalizedUsername}`, env).catch(() => null);
+            if (unameDoc?.uid === uid) {
+                await deleteFirestoreDoc(`usernames/${normalizedUsername}`, env);
+            }
+        }
+    }
+
+    await deleteFirestoreDoc(`users/${uid}`, env);
+    return { deletedSubdocs, deletedUsername: username || null };
+}
+
+function rtdbNodeUrl(nodePath, token, shallow = false, env = null) {
+    const rawDbUrl = getEnv('FIREBASE_DATABASE_URL', env);
+    if (!rawDbUrl) return null;
+    const dbUrl = String(rawDbUrl).replace(/\/+$/, '');
+    const cleanPath = String(nodePath || '').replace(/^\/+/, '').replace(/\/+$/, '');
+    const params = new URLSearchParams({ access_token: token });
+    if (shallow) params.set('shallow', 'true');
+    return `${dbUrl}/${cleanPath}.json?${params.toString()}`;
+}
+
+export async function getRtdbJson(nodePath, { shallow = false } = {}, env = null) {
+    if (!getEnv('FIREBASE_DATABASE_URL', env)) return null;
+    const token = await getServiceAccountAccessToken(env);
+    const url = rtdbNodeUrl(nodePath, token, shallow, env);
+    if (!url) return null;
+    const res = await fetch(url);
+    if (res.status === 404) return null;
+    if (!res.ok) {
+        const text = await res.text().catch(() => '');
+        throw new Error(`RTDB GET ${nodePath} failed (${res.status}): ${text}`);
+    }
+    return res.json().catch(() => null);
+}
+
+export async function patchRtdbJson(nodePath, dataObj, env = null) {
+    if (!getEnv('FIREBASE_DATABASE_URL', env)) {
+        throw new Error('FIREBASE_DATABASE_URL is not configured.');
+    }
+    const token = await getServiceAccountAccessToken(env);
+    const url = rtdbNodeUrl(nodePath, token, false, env);
+    const res = await fetch(url, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(dataObj || {})
+    });
+    if (!res.ok) {
+        const text = await res.text().catch(() => '');
+        throw new Error(`RTDB PATCH ${nodePath} failed (${res.status}): ${text}`);
+    }
+    return res.json().catch(() => null);
+}
+
+export async function deleteRtdbNode(nodePath, env = null) {
+    if (!getEnv('FIREBASE_DATABASE_URL', env)) {
+        throw new Error('FIREBASE_DATABASE_URL is not configured.');
+    }
+    const token = await getServiceAccountAccessToken(env);
+    const url = rtdbNodeUrl(nodePath, token, false, env);
+    const res = await fetch(url, { method: 'DELETE' });
+    if (!res.ok && res.status !== 404) {
+        const text = await res.text().catch(() => '');
+        throw new Error(`RTDB DELETE ${nodePath} failed (${res.status}): ${text}`);
+    }
+    return true;
+}
+
+export async function countRtdbChildren(nodePath, env = null) {
+    try {
+        const json = await getRtdbJson(nodePath, { shallow: true }, env);
+        if (!json || typeof json !== 'object') return 0;
+        return Object.keys(json).length;
+    } catch {
+        return 0;
+    }
+}
+
+export async function writeAdminAuditLog(
+    { actorUid, actorEmail = null, action, targetUid = null, details = {} },
+    env = null
+) {
+    return createFirestoreDoc(
+        'adminAuditLogs',
+        {
+            actorUid: String(actorUid || 'unknown'),
+            actorEmail: actorEmail || null,
+            action: String(action || ''),
+            targetUid: targetUid ? String(targetUid) : null,
+            details: details && typeof details === 'object' ? details : {},
+            timestamp: new Date().toISOString(),
+            createdAtMs: Date.now()
+        },
+        null,
+        env
+    );
 }
 
 // --- Identity Toolkit Auth Admin REST Helpers ---
@@ -452,6 +631,26 @@ async function callIdentityToolkit(endpointPath, body, env = null) {
 
 export async function getAuthUser(uid, env = null) {
     const res = await callIdentityToolkit('accounts:lookup', { localId: [uid] }, env);
+    return res.users?.[0] || null;
+}
+
+export async function createAuthUser(
+    { email, password, displayName = '', emailVerified = true },
+    env = null
+) {
+    const payload = {
+        email: String(email || '').trim(),
+        password: String(password || ''),
+        emailVerified: Boolean(emailVerified)
+    };
+    if (displayName && String(displayName).trim()) {
+        payload.displayName = String(displayName).trim();
+    }
+    return callIdentityToolkit('accounts', payload, env);
+}
+
+export async function getAuthUserByEmail(email, env = null) {
+    const res = await callIdentityToolkit('accounts:lookup', { email: [String(email).trim()] }, env);
     return res.users?.[0] || null;
 }
 
@@ -484,6 +683,10 @@ export async function updateAuthUser(uid, fields, env = null) {
         localId: uid,
         ...fields
     }, env);
+}
+
+export async function revokeAuthUserSessions(uid, env = null) {
+    return updateAuthUser(uid, { validSince: String(Math.floor(Date.now() / 1000)) }, env);
 }
 
 export async function deleteAuthUser(uid, env = null) {

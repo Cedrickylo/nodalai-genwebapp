@@ -1,0 +1,169 @@
+// api/admin/users.js
+// GET /api/admin/users — Paginated, searchable list of Nodal Accounts merged with Auth state.
+
+import { guardAdminRequest } from './_adminGuard.js';
+import {
+    listAuthUsers as defaultListAuthUsers,
+    listFirestoreCollection as defaultListFirestoreCollection,
+    getFirestoreDoc as defaultGetFirestoreDoc
+} from '../_firebaseServer.js';
+
+function normalizeTimestampMs(raw) {
+    if (!raw) return null;
+    if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+    if (typeof raw === 'string') {
+        if (/^\d+$/.test(raw.trim())) {
+            const num = Number(raw.trim());
+            return Number.isFinite(num) ? num : null;
+        }
+        const parsed = Date.parse(raw);
+        return Number.isFinite(parsed) ? parsed : null;
+    }
+    return null;
+}
+
+function parseClaimsJson(rawAttrs) {
+    if (!rawAttrs) return {};
+    if (typeof rawAttrs === 'object') return rawAttrs;
+    try {
+        return JSON.parse(rawAttrs) || {};
+    } catch {
+        return {};
+    }
+}
+
+export function mergeAndFilterAdminUsers(authUsers = [], firestoreDocs = [], filters = {}) {
+    const fsByUid = new Map();
+    for (const doc of firestoreDocs || []) {
+        const uid = doc?._id || doc?.uid;
+        if (uid) fsByUid.set(uid, doc);
+    }
+
+    const search = String(filters.search || '').trim().toLowerCase();
+    const planFilter = String(filters.plan || 'all').trim().toLowerCase();
+    const migrationFilter = String(filters.migration || 'all').trim().toLowerCase();
+    const statusFilter = String(filters.status || 'all').trim().toLowerCase();
+
+    const merged = [];
+    for (const au of authUsers || []) {
+        const uid = au?.localId || au?.uid;
+        if (!uid) continue;
+        const fs = fsByUid.get(uid) || {};
+        const claims = parseClaimsJson(au.customAttributes);
+        const disabled = Boolean(au.disabled) || fs.status === 'disabled';
+        const status = disabled ? 'disabled' : 'active';
+        const plan = (claims.plan || fs.subscription?.plan || 'free').toLowerCase();
+        const role = (claims.role || fs.role || 'user').toLowerCase();
+        const migratedFromPuter = fs.migration?.from === 'puter';
+
+        const providerIds = Array.isArray(au.providerUserInfo)
+            ? au.providerUserInfo.map((p) => p?.providerId).filter(Boolean)
+            : [];
+
+        const record = {
+            uid,
+            email: au.email || fs.email || null,
+            username: fs.username || null,
+            displayName: fs.displayName || au.displayName || fs.username || null,
+            role,
+            status,
+            disabled,
+            emailVerified: Boolean(au.emailVerified),
+            plan,
+            subscriptionStatus: fs.subscription?.status || (plan === 'pro' ? 'active' : 'none'),
+            migratedFromPuter,
+            importedQuizCount: Number(fs.migration?.importedQuizCount) || 0,
+            createdAt: normalizeTimestampMs(au.createdAt) || normalizeTimestampMs(fs.createdAt),
+            lastSignInAt: normalizeTimestampMs(au.lastLoginAt),
+            lastActiveAt: normalizeTimestampMs(fs.lastActiveAt),
+            providerIds
+        };
+
+        if (planFilter !== 'all' && record.plan !== planFilter) continue;
+        if (migrationFilter === 'puter' && !record.migratedFromPuter) continue;
+        if (migrationFilter === 'native' && record.migratedFromPuter) continue;
+        if (statusFilter !== 'all' && record.status !== statusFilter) continue;
+
+        if (search) {
+            const haystack = [
+                record.uid,
+                record.email,
+                record.username,
+                record.displayName
+            ]
+                .filter(Boolean)
+                .join(' ')
+                .toLowerCase();
+            if (!haystack.includes(search)) continue;
+        }
+
+        merged.push(record);
+    }
+
+    return merged;
+}
+
+export async function handleAdminUsers(req, res, deps = {}) {
+    const guard = await guardAdminRequest(req, res, {
+        allowedMethod: 'GET',
+        requireCsrf: false,
+        requireServiceAccount: true,
+        rateKey: 'admin_users',
+        maxPerMin: 60,
+        deps
+    });
+    if (!guard.ok) return;
+
+    const listAuthUsersFn = deps.listAuthUsers || defaultListAuthUsers;
+    const listFirestoreCollectionFn = deps.listFirestoreCollection || defaultListFirestoreCollection;
+    const getFirestoreDocFn = deps.getFirestoreDoc || defaultGetFirestoreDoc;
+
+    const query = req.query || {};
+    const rawPageSize = Number(query.pageSize);
+    const pageSize = Number.isFinite(rawPageSize) ? Math.min(100, Math.max(1, Math.floor(rawPageSize))) : 50;
+    const pageToken = String(query.pageToken || '').trim();
+
+    try {
+        const [authPage, fsPage] = await Promise.all([
+            listAuthUsersFn({ maxResults: pageSize, nextPageToken: pageToken }),
+            listFirestoreCollectionFn('users', { pageSize: 200 }).catch(() => ({ docs: [] }))
+        ]);
+
+        const authUsers = Array.isArray(authPage?.users) ? authPage.users : [];
+        const fsDocs = Array.isArray(fsPage?.docs) ? [...fsPage.docs] : [];
+        const knownIds = new Set(fsDocs.map((d) => d?._id || d?.uid).filter(Boolean));
+
+        const missingUids = authUsers
+            .map((u) => u?.localId || u?.uid)
+            .filter((uid) => uid && !knownIds.has(uid));
+
+        if (missingUids.length > 0 && missingUids.length <= 25) {
+            const extraDocs = await Promise.all(
+                missingUids.map((uid) => getFirestoreDocFn(`users/${uid}`).catch(() => null))
+            );
+            extraDocs.forEach((doc) => {
+                if (doc) fsDocs.push(doc);
+            });
+        }
+
+        const users = mergeAndFilterAdminUsers(authUsers, fsDocs, {
+            search: query.search,
+            plan: query.plan,
+            migration: query.migration,
+            status: query.status
+        });
+
+        res.status(200).json({
+            users,
+            nextPageToken: authPage?.nextPageToken || null,
+            totalReturned: users.length
+        });
+    } catch (err) {
+        console.error('[api/admin/users] Error:', err);
+        res.status(500).json({ error: err?.message || 'Failed to load admin user directory.' });
+    }
+}
+
+export default function handler(req, res) {
+    return handleAdminUsers(req, res);
+}

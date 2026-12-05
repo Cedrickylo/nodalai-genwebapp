@@ -30,19 +30,41 @@ const MIME_TYPES = {
 function loadEnvFile(filePath, override = false) {
     if (!fs.existsSync(filePath)) return;
     const raw = fs.readFileSync(filePath, 'utf8');
-    for (const line of raw.split(/\r?\n/)) {
-        const trimmed = line.trim();
+    const lines = raw.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+        const trimmed = lines[i].trim();
         if (!trimmed || trimmed.startsWith('#')) continue;
         const eqIdx = trimmed.indexOf('=');
         if (eqIdx <= 0) continue;
         const key = trimmed.slice(0, eqIdx).trim();
         let val = trimmed.slice(eqIdx + 1).trim();
-        if (
-            (val.startsWith('"') && val.endsWith('"') && val.length >= 2) ||
-            (val.startsWith("'") && val.endsWith("'") && val.length >= 2)
-        ) {
-            val = val.slice(1, -1);
+
+        if (val.startsWith('{')) {
+            let parsedOk = false;
+            try {
+                JSON.parse(val);
+                parsedOk = true;
+            } catch {}
+            while (!parsedOk && i + 1 < lines.length) {
+                val += '\n' + lines[++i];
+                try {
+                    JSON.parse(val);
+                    parsedOk = true;
+                } catch {}
+            }
+        } else if (val.startsWith('"') || val.startsWith("'")) {
+            const quote = val[0];
+            while ((val.length < 2 || !val.endsWith(quote)) && i + 1 < lines.length) {
+                val += '\n' + lines[++i];
+            }
+            if (val.length >= 2 && val.startsWith(quote) && val.endsWith(quote)) {
+                val = val.slice(1, -1);
+                if (quote === '"' && val.includes('\\"')) {
+                    val = val.replace(/\\"/g, '"');
+                }
+            }
         }
+
         if (override || process.env[key] === undefined || process.env[key] === '') {
             process.env[key] = val;
         }
@@ -145,12 +167,13 @@ function handleStaticRequest(req, res, pathname) {
     let cleanPath = decodeURIComponent(pathname);
     if (cleanPath === '/') cleanPath = '/index.html';
 
-    // Block access to .env files, dotfiles, and private/server files over HTTP
+    // Block access to .env files, dotfiles, and private/server/admin-cli files over HTTP
     const segments = cleanPath.split('/').filter(Boolean);
     if (
         segments.some((s) => s.startsWith('.')) ||
         (cleanPath.endsWith('.mjs') && cleanPath === '/dev-server.mjs') ||
-        (segments[0] === 'api' && path.basename(cleanPath).startsWith('_'))
+        (segments[0] === 'api' && path.basename(cleanPath).startsWith('_')) ||
+        (segments[0] === 'scripts' && segments[1] === 'admin')
     ) {
         res.status(403).json({ error: 'Forbidden' });
         return;

@@ -1,0 +1,982 @@
+// scripts/adminPage.js
+// Standalone Admin Console module (/admin via admin.html).
+// Uses an isolated named app instance ('nodal-admin') with session-only persistence
+// so admin credentials never mix with standard Nodal AI user sessions.
+
+import { FIREBASE_SDK_VERSION, loadFirebaseConfig, getFirebaseConfig } from './firebaseConfig.js';
+
+let adminAuth = null;
+let currentAdminUser = null;
+let activeAdminTab = 'users';
+let nextPageToken = null;
+let loadedUsers = [];
+let loadedLiveSessions = [];
+let loadedLogs = [];
+let busyUserUids = new Set();
+let busyRoomCodes = new Set();
+let livePollInterval = null;
+let toastTimer = null;
+
+function escapeHtml(str) {
+    return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+export function buildAdminAuthHeaders(idToken, includeJson = false) {
+    const headers = {
+        'x-csrf-token': 'nodal-admin-action'
+    };
+    if (idToken) {
+        headers.Authorization = `Bearer ${idToken}`;
+    }
+    if (includeJson) {
+        headers['Content-Type'] = 'application/json';
+    }
+    return headers;
+}
+
+export function formatAdminActionMeta(action) {
+    const map = {
+        disable_user: { label: 'Account Disabled', badgeClass: 'bg-red-500/20 text-red-300 border-red-500/30' },
+        enable_user: { label: 'Account Enabled', badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' },
+        revoke_sessions: { label: 'Sessions Revoked', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
+        set_plan: { label: 'Plan Updated', badgeClass: 'bg-purple-500/20 text-purple-300 border-purple-500/30' },
+        set_role: { label: 'Role Updated', badgeClass: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30' },
+        cli_set_role: { label: 'CLI Role Update', badgeClass: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30' },
+        cli_create_admin: { label: 'CLI Admin Created', badgeClass: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30' },
+        reset_cooldown: { label: 'Cooldown Reset', badgeClass: 'bg-blue-500/20 text-blue-300 border-blue-500/30' },
+        delete_user: { label: 'Account Deleted', badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/30' },
+        lock_room: { label: 'Room Locked', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
+        unlock_room: { label: 'Room Unlocked', badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' },
+        pause_room: { label: 'Live Quiz Paused', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
+        resume_room: { label: 'Live Quiz Resumed', badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' },
+        advance_phase: { label: 'Phase Advanced', badgeClass: 'bg-purple-500/20 text-purple-300 border-purple-500/30' },
+        broadcast_notice: { label: 'Notice Broadcast', badgeClass: 'bg-blue-500/20 text-blue-300 border-blue-500/30' },
+        kick_player: { label: 'Player Removed', badgeClass: 'bg-orange-500/20 text-orange-300 border-orange-500/30' },
+        end_session: { label: 'Live Session Ended', badgeClass: 'bg-red-500/20 text-red-300 border-red-500/30' },
+        delete_room: { label: 'Room Deleted', badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/30' }
+    };
+    return map[action] || {
+        label: String(action || 'Admin Action').replace(/_/g, ' '),
+        badgeClass: 'bg-gray-700/70 text-gray-300 border-gray-600/60'
+    };
+}
+
+function formatDateTime(msOrIso) {
+    if (!msOrIso) return '—';
+    const ts = typeof msOrIso === 'number' ? msOrIso : Date.parse(msOrIso);
+    if (!Number.isFinite(ts) || ts <= 0) return '—';
+    try {
+        return new Date(ts).toLocaleString(undefined, {
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric',
+            hour: 'numeric',
+            minute: '2-digit'
+        });
+    } catch {
+        return new Date(ts).toISOString();
+    }
+}
+
+function formatAdminLoginError(err) {
+    const code = err?.code || '';
+    switch (code) {
+        case 'auth/invalid-credential':
+        case 'auth/wrong-password':
+        case 'auth/user-not-found':
+            return 'Incorrect email or password.';
+        case 'auth/invalid-email':
+            return 'Please enter a valid email address.';
+        case 'auth/too-many-requests':
+            return 'Too many failed attempts. Please wait a moment and try again.';
+        case 'auth/user-disabled':
+            return 'This administrator account is currently disabled.';
+        case 'admin/not-authorized':
+            return 'Access Denied: This account does not have administrator privileges.';
+        case 'admin/not-configured':
+            return 'Admin Console authentication is not configured on this environment yet.';
+        default:
+            return err?.message || 'Unable to sign in to Admin Console.';
+    }
+}
+
+function showToast(message, tone = 'info') {
+    const el = document.getElementById('admin-toast');
+    if (!el) return;
+    if (toastTimer) clearTimeout(toastTimer);
+    const borderClass = tone === 'success'
+        ? 'border-emerald-500/50 text-emerald-200'
+        : tone === 'error'
+            ? 'border-red-500/50 text-red-200'
+            : 'border-gray-700 text-white';
+    el.className = `fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-gray-800 border text-xs sm:text-sm font-medium shadow-xl ${borderClass}`;
+    el.textContent = message;
+    el.classList.remove('hidden');
+    toastTimer = setTimeout(() => {
+        el.classList.add('hidden');
+    }, 3000);
+}
+
+function showModal({ title, messageHtml, confirmText = 'Confirm', cancelText = 'Cancel', isDestructive = false, showCancel = true, inputPlaceholder = '', initialInputValue = '' }) {
+    return new Promise((resolve) => {
+        const modal = document.getElementById('admin-modal');
+        const titleEl = document.getElementById('admin-modal-title');
+        const msgEl = document.getElementById('admin-modal-message');
+        const inputWrap = document.getElementById('admin-modal-input-wrap');
+        const inputEl = document.getElementById('admin-modal-input');
+        const confirmBtn = document.getElementById('admin-modal-confirm-btn');
+        const cancelBtn = document.getElementById('admin-modal-cancel-btn');
+        if (!modal || !titleEl || !msgEl || !confirmBtn || !cancelBtn) {
+            resolve(null);
+            return;
+        }
+
+        const hasPromptInput = Boolean(inputPlaceholder);
+        if (inputWrap && inputEl) {
+            inputWrap.classList.toggle('hidden', !hasPromptInput);
+            inputEl.placeholder = inputPlaceholder || '';
+            inputEl.value = initialInputValue || '';
+        }
+
+        titleEl.textContent = title || 'Notice';
+        msgEl.innerHTML = messageHtml || '';
+        confirmBtn.textContent = confirmText;
+        cancelBtn.textContent = cancelText;
+        cancelBtn.classList.toggle('hidden', !showCancel);
+        confirmBtn.className = isDestructive
+            ? 'px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-red-600 hover:bg-red-500 text-white transition cursor-pointer'
+            : 'px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-purple-600 hover:bg-purple-500 text-white transition cursor-pointer';
+
+        const cleanup = (result) => {
+            modal.classList.add('hidden');
+            confirmBtn.onclick = null;
+            cancelBtn.onclick = null;
+            modal.onclick = null;
+            if (inputWrap && inputEl) {
+                inputEl.onkeydown = null;
+                inputWrap.classList.add('hidden');
+            }
+            resolve(result);
+        };
+
+        confirmBtn.onclick = () => cleanup(hasPromptInput ? (inputEl?.value || '') : true);
+        cancelBtn.onclick = () => cleanup(hasPromptInput ? null : false);
+        if (hasPromptInput && inputEl) {
+            inputEl.onkeydown = (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    cleanup(inputEl.value || '');
+                }
+            };
+        }
+        modal.onclick = (e) => {
+            if (e.target === modal && showCancel) cleanup(hasPromptInput ? null : false);
+        };
+        modal.classList.remove('hidden');
+        if (hasPromptInput && inputEl) {
+            setTimeout(() => inputEl.focus(), 40);
+        }
+    });
+}
+
+function showLoginError(message = '') {
+    const el = document.getElementById('admin-login-error');
+    if (!el) return;
+    if (!message) {
+        el.classList.add('hidden');
+        el.textContent = '';
+        return;
+    }
+    el.textContent = message;
+    el.classList.remove('hidden');
+}
+
+function showStatusBanner(message = '', tone = 'error') {
+    const el = document.getElementById('admin-status-banner');
+    if (!el) return;
+    if (!message) {
+        el.classList.add('hidden');
+        el.textContent = '';
+        return;
+    }
+    const toneClass = tone === 'amber'
+        ? 'bg-amber-950/40 border-amber-500/40 text-amber-200'
+        : 'bg-red-950/40 border-red-500/40 text-red-200';
+    el.className = `rounded-xl border px-4 py-3 text-xs sm:text-sm ${toneClass}`;
+    el.textContent = message;
+    el.classList.remove('hidden');
+}
+
+function switchPortalScreen(isAuthenticatedAdmin) {
+    const authScreen = document.getElementById('admin-auth-screen');
+    const dashScreen = document.getElementById('admin-dashboard-screen');
+    if (authScreen) authScreen.classList.toggle('hidden', isAuthenticatedAdmin);
+    if (dashScreen) dashScreen.classList.toggle('hidden', !isAuthenticatedAdmin);
+}
+
+async function getIsolatedAdminAuth() {
+    if (adminAuth) return adminAuth;
+    await loadFirebaseConfig();
+    const cfg = getFirebaseConfig();
+    if (!cfg || !cfg.apiKey || !cfg.projectId) {
+        throw Object.assign(new Error('Admin authentication is not configured.'), { code: 'admin/not-configured' });
+    }
+    const [{ initializeApp, getApps, getApp }, { getAuth, setPersistence, browserSessionPersistence }] = await Promise.all([
+        import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-app.js`),
+        import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-auth.js`)
+    ]);
+    const app = getApps().some((a) => a.name === 'nodal-admin')
+        ? getApp('nodal-admin')
+        : initializeApp(cfg, 'nodal-admin');
+    adminAuth = getAuth(app);
+    await setPersistence(adminAuth, browserSessionPersistence).catch(() => {});
+    return adminAuth;
+}
+
+async function fetchAdminJson(url, options = {}, forceTokenRefresh = false) {
+    if (!currentAdminUser) {
+        throw new Error('Administrator session unavailable. Please sign in again.');
+    }
+    const idToken = await currentAdminUser.getIdToken(forceTokenRefresh);
+    const headers = buildAdminAuthHeaders(idToken, Boolean(options.body));
+    const res = await fetch(url, {
+        ...options,
+        headers: {
+            ...headers,
+            ...(options.headers || {})
+        }
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) {
+        const err = new Error(payload?.error || `Admin request failed (${res.status})`);
+        err.status = res.status;
+        throw err;
+    }
+    return payload;
+}
+
+function renderMetrics(data) {
+    const map = {
+        'admin-metric-total': data?.totalUsers ?? '—',
+        'admin-metric-pro': data?.proSubscribers ?? '—',
+        'admin-metric-migrations': data?.completedMigrations ?? '—',
+        'admin-metric-rooms': data?.activeMultiplayerRooms ?? '—',
+        'admin-metric-active': data?.activeUsers ?? '—',
+        'admin-metric-disabled': data?.disabledUsers ?? '—',
+        'admin-metric-verified': data?.verifiedUsers ?? '—',
+        'admin-metric-admins': data?.adminCount ?? '—'
+    };
+    for (const [id, val] of Object.entries(map)) {
+        const el = document.getElementById(id);
+        if (el) el.textContent = String(val);
+    }
+}
+
+function renderUsersList() {
+    const listEl = document.getElementById('admin-users-list');
+    const emptyEl = document.getElementById('admin-users-empty');
+    const loadMoreBtn = document.getElementById('admin-load-more-btn');
+    if (!listEl) return;
+
+    if (!loadedUsers.length) {
+        listEl.innerHTML = '';
+        if (emptyEl) emptyEl.classList.remove('hidden');
+        if (loadMoreBtn) loadMoreBtn.classList.add('hidden');
+        return;
+    }
+
+    if (emptyEl) emptyEl.classList.add('hidden');
+    if (loadMoreBtn) loadMoreBtn.classList.toggle('hidden', !nextPageToken);
+
+    const selfUid = currentAdminUser?.uid || '';
+
+    listEl.innerHTML = loadedUsers.map((user) => {
+        const isSelf = user.uid === selfUid;
+        const isBusy = busyUserUids.has(user.uid);
+        const primaryName = escapeHtml(user.displayName || user.email || user.username || 'Nodal User');
+        const usernameText = user.username ? `@${escapeHtml(user.username)}` : 'No username';
+        const emailText = escapeHtml(user.email || 'No email');
+        const uidSafe = escapeHtml(user.uid);
+
+        const roleBadge = user.role === 'admin'
+            ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-purple-500/20 text-purple-300 border border-purple-500/30">Admin</span>'
+            : '';
+        const statusBadge = user.disabled
+            ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-500/20 text-red-300 border border-red-500/30">Disabled</span>'
+            : '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Active</span>';
+        const planBadge = user.plan === 'pro'
+            ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30">Pro</span>'
+            : '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-gray-700/70 text-gray-300 border border-gray-600/60">Free</span>';
+        const verifiedBadge = user.emailVerified
+            ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-blue-500/15 text-blue-300 border border-blue-500/25">Verified</span>'
+            : '<span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-gray-800 text-gray-400 border border-gray-700">Unverified</span>';
+        const migBadge = user.migratedFromPuter
+            ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-cyan-500/15 text-cyan-300 border border-cyan-500/25">Migrated (${Number(user.importedQuizCount) || 0})</span>`
+            : '';
+
+        const disabledAttr = isBusy ? 'disabled' : '';
+        const busyOpacity = isBusy ? 'opacity-60 pointer-events-none' : '';
+        const toggleDisabledAction = user.disabled ? 'enable_user' : 'disable_user';
+        const toggleDisabledLabel = user.disabled ? 'Enable' : 'Disable';
+        const togglePlanTarget = user.plan === 'pro' ? 'free' : 'pro';
+        const togglePlanLabel = user.plan === 'pro' ? 'Set Free' : 'Grant Pro';
+        const toggleRoleTarget = user.role === 'admin' ? 'user' : 'admin';
+        const toggleRoleLabel = user.role === 'admin' ? 'Remove Admin' : 'Make Admin';
+
+        return `
+            <div class="bg-gray-800/80 border border-gray-700/70 rounded-2xl p-4 space-y-3 ${busyOpacity}" data-admin-uid="${uidSafe}">
+                <div class="min-w-0 space-y-1">
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span class="text-sm sm:text-base font-bold text-white break-words">${primaryName}</span>
+                        ${roleBadge}
+                        ${statusBadge}
+                        ${planBadge}
+                        ${verifiedBadge}
+                        ${migBadge}
+                    </div>
+                    <p class="text-xs text-gray-300 break-all">${emailText} <span class="text-gray-500 mx-1">•</span> <span class="text-blue-300 font-mono">${usernameText}</span></p>
+                    <div class="flex items-center gap-2 flex-wrap text-[11px] text-gray-400">
+                        <span class="font-mono bg-gray-900/80 border border-gray-700/70 px-2 py-0.5 rounded">UID: ${uidSafe}</span>
+                        <button type="button" class="admin-copy-uid-btn text-purple-300 hover:text-purple-200 underline bg-transparent border-0 p-0 cursor-pointer" data-uid="${uidSafe}">Copy UID</button>
+                        <span>Joined: ${escapeHtml(formatDateTime(user.createdAt))}</span>
+                        <span>Last Sign-In: ${escapeHtml(formatDateTime(user.lastSignInAt))}</span>
+                    </div>
+                </div>
+                <div class="flex flex-wrap gap-2 pt-2 border-t border-gray-700/50">
+                    <button type="button" ${isSelf ? 'disabled title="Cannot disable your active session"' : disabledAttr}
+                        class="admin-user-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${user.disabled ? 'bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-200 border-emerald-500/40' : 'bg-amber-600/20 hover:bg-amber-600/30 text-amber-200 border-amber-500/40'} ${isSelf ? 'opacity-40 cursor-not-allowed' : ''}"
+                        data-action="${toggleDisabledAction}" data-uid="${uidSafe}" data-email="${emailText}">
+                        ${toggleDisabledLabel}
+                    </button>
+                    <button type="button" ${disabledAttr}
+                        class="admin-user-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-purple-600/20 hover:bg-purple-600/30 text-purple-200 border border-purple-500/40 transition cursor-pointer"
+                        data-action="set_plan" data-plan="${togglePlanTarget}" data-uid="${uidSafe}" data-email="${emailText}">
+                        ${togglePlanLabel}
+                    </button>
+                    <button type="button" ${disabledAttr}
+                        class="admin-user-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600/20 hover:bg-blue-600/30 text-blue-200 border border-blue-500/40 transition cursor-pointer"
+                        data-action="reset_cooldown" data-uid="${uidSafe}" data-email="${emailText}">
+                        Reset Cooldown
+                    </button>
+                    <button type="button" ${disabledAttr}
+                        class="admin-user-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-700/70 hover:bg-gray-600 text-gray-200 border border-gray-600 transition cursor-pointer"
+                        data-action="revoke_sessions" data-uid="${uidSafe}" data-email="${emailText}">
+                        Revoke Sessions
+                    </button>
+                    <button type="button" ${isSelf && user.role === 'admin' ? 'disabled title="Cannot demote your own admin role"' : disabledAttr}
+                        class="admin-user-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-200 border border-indigo-500/40 transition cursor-pointer ${isSelf && user.role === 'admin' ? 'opacity-40 cursor-not-allowed' : ''}"
+                        data-action="set_role" data-role="${toggleRoleTarget}" data-uid="${uidSafe}" data-email="${emailText}">
+                        ${toggleRoleLabel}
+                    </button>
+                    <button type="button" ${isSelf ? 'disabled title="Cannot delete your own admin account"' : disabledAttr}
+                        class="admin-user-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-600/20 hover:bg-red-600/30 text-red-200 border border-red-500/40 transition cursor-pointer ml-auto ${isSelf ? 'opacity-40 cursor-not-allowed' : ''}"
+                        data-action="delete_user" data-uid="${uidSafe}" data-email="${emailText}">
+                        Delete Account
+                    </button>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+function renderAuditLogs() {
+    const listEl = document.getElementById('admin-audit-list');
+    if (!listEl) return;
+
+    if (!loadedLogs.length) {
+        listEl.innerHTML = '<div class="text-center py-8 text-xs sm:text-sm text-gray-400 bg-gray-800/50 border border-gray-700/50 rounded-2xl">No audit log entries recorded yet.</div>';
+        return;
+    }
+
+    listEl.innerHTML = loadedLogs.map((entry) => {
+        const meta = formatAdminActionMeta(entry.action);
+        const actor = escapeHtml(entry.actorEmail || entry.actorUid || 'system');
+        const target = escapeHtml(entry.targetUid || '—');
+        const when = escapeHtml(formatDateTime(entry.createdAtMs || entry.timestamp));
+        const detailText = entry.details && Object.keys(entry.details).length > 0
+            ? escapeHtml(JSON.stringify(entry.details))
+            : '';
+
+        return `
+            <div class="bg-gray-800/70 border border-gray-700/60 rounded-xl p-3.5 space-y-1.5">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                    <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${meta.badgeClass}">${escapeHtml(meta.label)}</span>
+                    <span class="text-[11px] text-gray-400">${when}</span>
+                </div>
+                <p class="text-xs text-gray-300 break-all">Actor: <span class="text-white font-medium">${actor}</span> <span class="text-gray-500 mx-1">&rarr;</span> Target UID: <span class="font-mono text-purple-300">${target}</span></p>
+                ${detailText ? `<p class="text-[11px] font-mono text-gray-400 break-all">${detailText}</p>` : ''}
+            </div>
+        `;
+    }).join('');
+}
+
+async function loadAdminUsers({ append = false } = {}) {
+    const skel = document.getElementById('admin-users-skeleton');
+    const listEl = document.getElementById('admin-users-list');
+    if (!append) {
+        if (skel) skel.classList.remove('hidden');
+        if (listEl) listEl.classList.add('hidden');
+    }
+
+    const search = (document.getElementById('admin-user-search')?.value || '').trim();
+    const plan = document.getElementById('admin-filter-plan')?.value || 'all';
+    const migration = document.getElementById('admin-filter-migration')?.value || 'all';
+    const status = document.getElementById('admin-filter-status')?.value || 'all';
+
+    const params = new URLSearchParams({
+        pageSize: '50',
+        plan,
+        migration,
+        status
+    });
+    if (search) params.set('search', search);
+    if (append && nextPageToken) params.set('pageToken', nextPageToken);
+
+    try {
+        const data = await fetchAdminJson(`/api/admin/users?${params.toString()}`);
+        const pageUsers = Array.isArray(data?.users) ? data.users : [];
+        loadedUsers = append ? [...loadedUsers, ...pageUsers] : pageUsers;
+        nextPageToken = data?.nextPageToken || null;
+        renderUsersList();
+    } finally {
+        if (skel) skel.classList.add('hidden');
+        if (listEl) listEl.classList.remove('hidden');
+    }
+}
+
+function renderLiveSessionsList() {
+    const listEl = document.getElementById('admin-live-list');
+    const emptyEl = document.getElementById('admin-live-empty');
+    const badgeEl = document.getElementById('admin-live-count-badge');
+    const activeCount = loadedLiveSessions.filter((s) => s.status !== 'finished').length;
+    if (badgeEl) badgeEl.textContent = String(activeCount);
+    if (!listEl) return;
+
+    if (!loadedLiveSessions.length) {
+        listEl.innerHTML = '';
+        if (emptyEl) emptyEl.classList.remove('hidden');
+        return;
+    }
+
+    if (emptyEl) emptyEl.classList.add('hidden');
+
+    const statusBadgeClassMap = {
+        lobby: 'bg-blue-500/20 text-blue-300 border-blue-500/30',
+        question: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30',
+        reveal: 'bg-amber-500/20 text-amber-300 border-amber-500/30',
+        leaderboard: 'bg-purple-500/20 text-purple-300 border-purple-500/30',
+        finished: 'bg-gray-700/70 text-gray-300 border-gray-600/60'
+    };
+
+    listEl.innerHTML = loadedLiveSessions.map((room) => {
+        const codeSafe = escapeHtml(room.roomCode);
+        const titleSafe = escapeHtml(room.quizTitle || 'Untitled Live Quiz');
+        const hostSafe = escapeHtml(room.hostName || room.hostUid || 'Host');
+        const statusCls = statusBadgeClassMap[room.status] || statusBadgeClassMap.lobby;
+        const isBusy = busyRoomCodes.has(room.roomCode);
+        const isFinished = room.status === 'finished';
+        const qLabel = room.totalQuestions > 0
+            ? `Q${Math.min(room.totalQuestions, room.currentQuestionIndex + 1)} / ${room.totalQuestions}`
+            : '0 questions';
+
+        const playersHtml = room.players.length > 0
+            ? room.players.map((p) => {
+                const pUid = escapeHtml(p.uid);
+                const pName = escapeHtml(p.nickname || 'Player');
+                return `
+                    <div class="flex items-center justify-between gap-2 bg-gray-900/60 border border-gray-700/60 rounded-lg px-2.5 py-1.5 text-xs">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="w-2 h-2 rounded-full shrink-0 ${p.connected ? 'bg-emerald-400' : 'bg-gray-500'}"></span>
+                            <span class="font-medium text-white truncate">${pName}</span>
+                            <span class="font-mono text-purple-300 shrink-0">${Number(p.score) || 0} pts</span>
+                        </div>
+                        <button type="button" ${isBusy ? 'disabled' : ''} class="admin-kick-player-btn px-2 py-0.5 rounded bg-red-500/15 hover:bg-red-500/30 text-red-300 border border-red-500/30 text-[11px] font-semibold cursor-pointer shrink-0" data-room="${codeSafe}" data-player-uid="${pUid}" data-player-name="${pName}">Kick</button>
+                    </div>
+                `;
+            }).join('')
+            : '<p class="text-[11px] text-gray-400 italic">No players in room yet.</p>';
+
+        return `
+            <div class="bg-gray-800/80 border border-gray-700/70 rounded-2xl p-4 space-y-3 ${isBusy ? 'opacity-60 pointer-events-none' : ''}">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div class="min-w-0 space-y-1">
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <span class="font-mono text-sm font-bold px-2.5 py-0.5 rounded-lg bg-purple-500/20 text-purple-200 border border-purple-500/40">${codeSafe}</span>
+                            <span class="text-sm sm:text-base font-bold text-white break-words">${titleSafe}</span>
+                            <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold uppercase border ${statusCls}">${escapeHtml(room.status)}</span>
+                            ${room.locked ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30">Locked</span>' : ''}
+                            ${room.paused ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/20 text-amber-200 border border-amber-500/30">Paused</span>' : ''}
+                        </div>
+                        <p class="text-xs text-gray-300">Host: <span class="text-white font-medium">${hostSafe}</span> <span class="text-gray-500 mx-1">•</span> ${qLabel} (${room.questionDurationSec}s) <span class="text-gray-500 mx-1">•</span> Players: <strong>${room.connectedCount}</strong>/${room.playerCount} online <span class="text-gray-500 mx-1">•</span> Created ${escapeHtml(formatDateTime(room.createdAt))}</p>
+                        ${room.adminNotice?.message ? `<p class="text-[11px] text-blue-300 bg-blue-950/40 border border-blue-500/30 rounded-lg px-2.5 py-1">Active Notice: ${escapeHtml(room.adminNotice.message)}</p>` : ''}
+                    </div>
+                    <button type="button" class="admin-copy-room-btn self-start px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-gray-700 hover:bg-gray-600 text-gray-200 border border-gray-600 transition cursor-pointer shrink-0" data-room="${codeSafe}">Copy Code</button>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">${playersHtml}</div>
+
+                <div class="flex flex-wrap gap-2 pt-2 border-t border-gray-700/50">
+                    ${!isFinished ? `
+                        <button type="button" ${isBusy ? 'disabled' : ''} class="admin-live-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-purple-600/25 hover:bg-purple-600/40 text-purple-200 border border-purple-500/40 transition cursor-pointer" data-action="advance_phase" data-room="${codeSafe}">Advance Phase</button>
+                        <button type="button" ${isBusy ? 'disabled' : ''} class="admin-live-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-600/20 hover:bg-amber-600/35 text-amber-200 border border-amber-500/40 transition cursor-pointer" data-action="${room.paused ? 'resume_room' : 'pause_room'}" data-room="${codeSafe}">${room.paused ? 'Resume' : 'Pause'}</button>
+                        <button type="button" ${isBusy ? 'disabled' : ''} class="admin-live-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold ${room.locked ? 'bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-200 border-emerald-500/40' : 'bg-amber-600/20 hover:bg-amber-600/35 text-amber-200 border-amber-500/40'} border transition cursor-pointer" data-action="${room.locked ? 'unlock_room' : 'lock_room'}" data-room="${codeSafe}">${room.locked ? 'Unlock Join' : 'Lock Join'}</button>
+                        <button type="button" ${isBusy ? 'disabled' : ''} class="admin-live-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600/20 hover:bg-blue-600/35 text-blue-200 border border-blue-500/40 transition cursor-pointer" data-action="broadcast_notice" data-room="${codeSafe}">Send Notice</button>
+                        <button type="button" ${isBusy ? 'disabled' : ''} class="admin-live-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-600/20 hover:bg-red-600/35 text-red-200 border border-red-500/40 transition cursor-pointer" data-action="end_session" data-room="${codeSafe}">End Session</button>
+                    ` : ''}
+                    <button type="button" ${isBusy ? 'disabled' : ''} class="admin-live-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600/20 hover:bg-rose-600/35 text-rose-200 border border-rose-500/40 transition cursor-pointer ml-auto" data-action="delete_room" data-room="${codeSafe}">Delete Room</button>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+async function loadAdminLiveSessions({ silent = false } = {}) {
+    const skel = document.getElementById('admin-live-skeleton');
+    const listEl = document.getElementById('admin-live-list');
+    if (!silent) {
+        if (skel) skel.classList.remove('hidden');
+        if (listEl) listEl.classList.add('hidden');
+    }
+    try {
+        const data = await fetchAdminJson('/api/admin/live-sessions');
+        loadedLiveSessions = Array.isArray(data?.sessions) ? data.sessions : [];
+        renderLiveSessionsList();
+    } finally {
+        if (skel) skel.classList.add('hidden');
+        if (listEl) listEl.classList.remove('hidden');
+    }
+}
+
+async function executeLiveRoomAction(action, roomCode, extra = {}) {
+    if (!roomCode || busyRoomCodes.has(roomCode)) return;
+    const payload = { action, roomCode, ...extra };
+
+    if (action === 'broadcast_notice') {
+        const msg = await showModal({
+            title: `Broadcast Notice to Room ${escapeHtml(roomCode)}`,
+            messageHtml: 'This announcement banner appears immediately to the host and all connected players.',
+            confirmText: 'Send Notice',
+            inputPlaceholder: 'Type announcement (max 240 characters)...'
+        });
+        if (!msg || !msg.trim()) return;
+        payload.message = msg.trim();
+    } else if (action === 'end_session' || action === 'delete_room') {
+        const isDelete = action === 'delete_room';
+        const ok = await showModal({
+            title: isDelete ? `Delete Room ${escapeHtml(roomCode)}` : `End Live Session ${escapeHtml(roomCode)}`,
+            messageHtml: isDelete
+                ? `Delete room <strong>${escapeHtml(roomCode)}</strong> and clear all live session state permanently?`
+                : `Force-end live session <strong>${escapeHtml(roomCode)}</strong> for the host and all players?`,
+            confirmText: isDelete ? 'Delete Room' : 'End Session',
+            isDestructive: true
+        });
+        if (!ok) return;
+    } else if (action === 'kick_player') {
+        const ok = await showModal({
+            title: 'Remove Player',
+            messageHtml: `Kick <strong>${escapeHtml(extra.playerName || extra.targetPlayerUid)}</strong> from room <strong>${escapeHtml(roomCode)}</strong>?`,
+            confirmText: 'Remove Player',
+            isDestructive: true
+        });
+        if (!ok) return;
+    }
+
+    busyRoomCodes.add(roomCode);
+    renderLiveSessionsList();
+    try {
+        await fetchAdminJson('/api/admin/live-actions', {
+            method: 'POST',
+            body: JSON.stringify(payload)
+        });
+        showToast(`${formatAdminActionMeta(action).label} succeeded.`, 'success');
+        await loadAllDashboardData();
+    } catch (err) {
+        await showModal({
+            title: 'Live Control Failed',
+            messageHtml: escapeHtml(err?.message || 'Unable to perform live room control action.'),
+            confirmText: 'OK',
+            showCancel: false
+        });
+    } finally {
+        busyRoomCodes.delete(roomCode);
+        renderLiveSessionsList();
+    }
+}
+
+async function loadAdminAuditLogs() {
+    const skel = document.getElementById('admin-audit-skeleton');
+    const listEl = document.getElementById('admin-audit-list');
+    if (skel) skel.classList.remove('hidden');
+    if (listEl) listEl.classList.add('hidden');
+    try {
+        const data = await fetchAdminJson('/api/admin/audit-logs?limit=40');
+        loadedLogs = Array.isArray(data?.logs) ? data.logs : [];
+        renderAuditLogs();
+    } finally {
+        if (skel) skel.classList.add('hidden');
+        if (listEl) listEl.classList.remove('hidden');
+    }
+}
+
+async function loadAllDashboardData() {
+    if (!currentAdminUser) return;
+    showStatusBanner('');
+    try {
+        const [metrics] = await Promise.all([
+            fetchAdminJson('/api/admin/metrics'),
+            loadAdminUsers({ append: false }),
+            loadAdminLiveSessions({ silent: true }),
+            activeAdminTab === 'audit' ? loadAdminAuditLogs() : Promise.resolve()
+        ]);
+        renderMetrics(metrics);
+    } catch (err) {
+        showStatusBanner(err?.message || 'Unable to load Admin Console data.', err?.status === 503 ? 'amber' : 'error');
+    }
+}
+
+async function executeAdminAction(action, uid, email, extra = {}) {
+    if (!uid || busyUserUids.has(uid)) return;
+    const label = email && email !== 'No email' ? `${email} (${uid})` : uid;
+
+    if (action === 'delete_user') {
+        const ok = await showModal({
+            title: 'Delete Account Permanently',
+            messageHtml: `Permanently delete account <strong>${escapeHtml(label)}</strong>, all synced quizzes, take history, and username claim?<br><br>This cannot be undone.`,
+            confirmText: 'Delete Account',
+            isDestructive: true
+        });
+        if (!ok) return;
+    } else if (action === 'disable_user') {
+        const ok = await showModal({
+            title: 'Disable Account',
+            messageHtml: `Disable account <strong>${escapeHtml(label)}</strong> and revoke all active sessions?`,
+            confirmText: 'Disable',
+            isDestructive: true
+        });
+        if (!ok) return;
+    } else if (action === 'set_role') {
+        const ok = await showModal({
+            title: 'Update Account Role',
+            messageHtml: `Change role of <strong>${escapeHtml(label)}</strong> to <strong>${escapeHtml(extra.role)}</strong>?`,
+            confirmText: 'Confirm',
+            isDestructive: extra.role === 'admin'
+        });
+        if (!ok) return;
+    }
+
+    busyUserUids.add(uid);
+    renderUsersList();
+
+    try {
+        await fetchAdminJson('/api/admin/user-actions', {
+            method: 'POST',
+            body: JSON.stringify({
+                action,
+                targetUid: uid,
+                ...extra
+            })
+        });
+        showToast(`${formatAdminActionMeta(action).label} succeeded.`, 'success');
+        await loadAllDashboardData();
+    } catch (err) {
+        await showModal({
+            title: 'Action Failed',
+            messageHtml: escapeHtml(err?.message || 'Unable to execute admin action.'),
+            confirmText: 'OK',
+            showCancel: false
+        });
+    } finally {
+        busyUserUids.delete(uid);
+        renderUsersList();
+    }
+}
+
+function updateLivePollingTimer() {
+    if (livePollInterval) {
+        clearInterval(livePollInterval);
+        livePollInterval = null;
+    }
+    const autoCheck = document.getElementById('admin-live-autorefresh');
+    if (activeAdminTab === 'live' && currentAdminUser && autoCheck?.checked) {
+        livePollInterval = setInterval(() => {
+            if (activeAdminTab === 'live' && currentAdminUser) {
+                loadAdminLiveSessions({ silent: true }).catch(() => {});
+            }
+        }, 5000);
+    }
+}
+
+function setAdminTab(tabName) {
+    activeAdminTab = (tabName === 'audit' || tabName === 'live') ? tabName : 'users';
+    const tabMap = {
+        users: { tab: document.getElementById('admin-tab-users'), panel: document.getElementById('admin-users-panel') },
+        live: { tab: document.getElementById('admin-tab-live'), panel: document.getElementById('admin-live-panel') },
+        audit: { tab: document.getElementById('admin-tab-audit'), panel: document.getElementById('admin-audit-panel') }
+    };
+
+    for (const [key, { tab, panel }] of Object.entries(tabMap)) {
+        const isActive = key === activeAdminTab;
+        if (tab) {
+            tab.className = isActive
+                ? `py-2 px-3 sm:px-4 rounded-lg text-xs sm:text-sm font-bold text-white bg-purple-600 transition cursor-pointer${key === 'live' ? ' inline-flex items-center justify-center gap-1.5' : ''}`
+                : `py-2 px-3 sm:px-4 rounded-lg text-xs sm:text-sm font-semibold text-gray-300 hover:text-white transition cursor-pointer${key === 'live' ? ' inline-flex items-center justify-center gap-1.5' : ''}`;
+            tab.setAttribute('aria-selected', String(isActive));
+        }
+        if (panel) panel.classList.toggle('hidden', !isActive);
+    }
+
+    updateLivePollingTimer();
+
+    if (activeAdminTab === 'live' && currentAdminUser) {
+        loadAdminLiveSessions({ silent: false }).catch((err) => {
+            showStatusBanner(err?.message || 'Unable to load live sessions.');
+        });
+    } else if (activeAdminTab === 'audit' && currentAdminUser) {
+        loadAdminAuditLogs().catch((err) => {
+            showStatusBanner(err?.message || 'Unable to load audit logs.');
+        });
+    }
+}
+
+async function bootstrapAdminPage() {
+    const loginForm = document.getElementById('admin-login-form');
+    const emailInput = document.getElementById('admin-email-input');
+    const passwordInput = document.getElementById('admin-password-input');
+    const passwordToggleBtn = document.getElementById('admin-password-toggle-btn');
+    const loginSubmitBtn = document.getElementById('admin-login-submit-btn');
+    const actorEmailEl = document.getElementById('admin-actor-email');
+    const refreshBtn = document.getElementById('admin-refresh-btn');
+    const signOutBtn = document.getElementById('admin-signout-btn');
+    const tabUsers = document.getElementById('admin-tab-users');
+    const tabLive = document.getElementById('admin-tab-live');
+    const tabAudit = document.getElementById('admin-tab-audit');
+    const searchBtn = document.getElementById('admin-search-btn');
+    const searchInput = document.getElementById('admin-user-search');
+    const filterPlan = document.getElementById('admin-filter-plan');
+    const filterMigration = document.getElementById('admin-filter-migration');
+    const filterStatus = document.getElementById('admin-filter-status');
+    const loadMoreBtn = document.getElementById('admin-load-more-btn');
+    const liveRefreshBtn = document.getElementById('admin-live-refresh-btn');
+    const liveAutoRefresh = document.getElementById('admin-live-autorefresh');
+    const liveList = document.getElementById('admin-live-list');
+    const auditRefreshBtn = document.getElementById('admin-audit-refresh-btn');
+    const usersList = document.getElementById('admin-users-list');
+
+    if (passwordToggleBtn && passwordInput) {
+        passwordToggleBtn.onclick = () => {
+            const willShow = passwordInput.type === 'password';
+            passwordInput.type = willShow ? 'text' : 'password';
+            passwordToggleBtn.setAttribute('aria-pressed', String(willShow));
+            passwordToggleBtn.setAttribute('aria-label', willShow ? 'Hide password' : 'Show password');
+            passwordToggleBtn.querySelector('.icon-eye-open')?.classList.toggle('hidden', willShow);
+            passwordToggleBtn.querySelector('.icon-eye-off')?.classList.toggle('hidden', !willShow);
+        };
+    }
+
+    if (tabUsers) tabUsers.onclick = () => setAdminTab('users');
+    if (tabLive) tabLive.onclick = () => setAdminTab('live');
+    if (tabAudit) tabAudit.onclick = () => setAdminTab('audit');
+
+    if (liveRefreshBtn) {
+        liveRefreshBtn.onclick = () => {
+            if (currentAdminUser) {
+                loadAdminLiveSessions({ silent: false }).catch((err) => {
+                    showStatusBanner(err?.message || 'Unable to load live sessions.');
+                });
+            }
+        };
+    }
+    if (liveAutoRefresh) {
+        liveAutoRefresh.onchange = () => updateLivePollingTimer();
+    }
+    if (liveList) {
+        liveList.onclick = async (e) => {
+            const copyBtn = e.target.closest('.admin-copy-room-btn');
+            if (copyBtn) {
+                const code = copyBtn.dataset.room || '';
+                if (code && navigator.clipboard?.writeText) {
+                    await navigator.clipboard.writeText(code).catch(() => {});
+                    showToast(`Copied room code ${code}`, 'success');
+                }
+                return;
+            }
+            const kickBtn = e.target.closest('.admin-kick-player-btn');
+            if (kickBtn && !kickBtn.disabled) {
+                await executeLiveRoomAction('kick_player', kickBtn.dataset.room, {
+                    targetPlayerUid: kickBtn.dataset.playerUid,
+                    playerName: kickBtn.dataset.playerName
+                });
+                return;
+            }
+            const actionBtn = e.target.closest('.admin-live-action-btn');
+            if (actionBtn && !actionBtn.disabled) {
+                await executeLiveRoomAction(actionBtn.dataset.action, actionBtn.dataset.room);
+            }
+        };
+    }
+
+    const triggerFilterLoad = () => {
+        if (currentAdminUser) {
+            loadAdminUsers({ append: false }).catch((err) => {
+                showStatusBanner(err?.message || 'Unable to filter users.');
+            });
+        }
+    };
+
+    if (searchBtn) searchBtn.onclick = triggerFilterLoad;
+    if (searchInput) {
+        searchInput.onkeydown = (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                triggerFilterLoad();
+            }
+        };
+    }
+    if (filterPlan) filterPlan.onchange = triggerFilterLoad;
+    if (filterMigration) filterMigration.onchange = triggerFilterLoad;
+    if (filterStatus) filterStatus.onchange = triggerFilterLoad;
+    if (loadMoreBtn) {
+        loadMoreBtn.onclick = () => {
+            if (currentAdminUser && nextPageToken) {
+                loadAdminUsers({ append: true }).catch(() => {});
+            }
+        };
+    }
+    if (refreshBtn) refreshBtn.onclick = () => loadAllDashboardData();
+    if (auditRefreshBtn) {
+        auditRefreshBtn.onclick = () => {
+            if (currentAdminUser) {
+                loadAdminAuditLogs().catch(() => {});
+            }
+        };
+    }
+
+    if (usersList) {
+        usersList.onclick = async (e) => {
+            const copyBtn = e.target.closest('.admin-copy-uid-btn');
+            if (copyBtn) {
+                const uid = copyBtn.dataset.uid || '';
+                if (uid && navigator.clipboard?.writeText) {
+                    await navigator.clipboard.writeText(uid).catch(() => {});
+                    showToast('Copied UID', 'success');
+                }
+                return;
+            }
+            const actionBtn = e.target.closest('.admin-user-action-btn');
+            if (!actionBtn || actionBtn.disabled) return;
+            const action = actionBtn.dataset.action;
+            const uid = actionBtn.dataset.uid;
+            const email = actionBtn.dataset.email || '';
+            const extra = {};
+            if (actionBtn.dataset.plan) extra.plan = actionBtn.dataset.plan;
+            if (actionBtn.dataset.role) extra.role = actionBtn.dataset.role;
+            await executeAdminAction(action, uid, email, extra);
+        };
+    }
+
+    try {
+        const auth = await getIsolatedAdminAuth();
+        const { signInWithEmailAndPassword, signOut, onAuthStateChanged } = await import(
+            `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-auth.js`
+        );
+
+        onAuthStateChanged(auth, async (user) => {
+            if (!user) {
+                currentAdminUser = null;
+                switchPortalScreen(false);
+                return;
+            }
+            try {
+                const tokenRes = await user.getIdTokenResult(true);
+                if (tokenRes?.claims?.role !== 'admin') {
+                    await signOut(auth).catch(() => {});
+                    currentAdminUser = null;
+                    switchPortalScreen(false);
+                    showLoginError(formatAdminLoginError({ code: 'admin/not-authorized' }));
+                    return;
+                }
+                currentAdminUser = user;
+                if (actorEmailEl) {
+                    actorEmailEl.textContent = user.email || user.uid;
+                }
+                showLoginError('');
+                switchPortalScreen(true);
+                await loadAllDashboardData();
+            } catch (err) {
+                await signOut(auth).catch(() => {});
+                currentAdminUser = null;
+                switchPortalScreen(false);
+                showLoginError(formatAdminLoginError(err));
+            }
+        });
+
+        if (signOutBtn) {
+            signOutBtn.onclick = async () => {
+                await signOut(auth).catch(() => {});
+                currentAdminUser = null;
+                loadedUsers = [];
+                loadedLiveSessions = [];
+                loadedLogs = [];
+                updateLivePollingTimer();
+                switchPortalScreen(false);
+                showToast('Signed out of Admin Console.');
+            };
+        }
+
+        if (loginForm) {
+            loginForm.onsubmit = async (e) => {
+                e.preventDefault();
+                showLoginError('');
+                const email = (emailInput?.value || '').trim();
+                const password = passwordInput?.value || '';
+
+                if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+                    showLoginError(formatAdminLoginError({ code: 'auth/invalid-email' }));
+                    emailInput?.focus();
+                    return;
+                }
+                if (!password) {
+                    showLoginError('Please enter your administrator password.');
+                    passwordInput?.focus();
+                    return;
+                }
+
+                if (loginSubmitBtn) {
+                    loginSubmitBtn.disabled = true;
+                    loginSubmitBtn.textContent = 'Verifying...';
+                }
+                try {
+                    const cred = await signInWithEmailAndPassword(auth, email, password);
+                    const tokenRes = await cred.user.getIdTokenResult(true);
+                    if (tokenRes?.claims?.role !== 'admin') {
+                        await signOut(auth).catch(() => {});
+                        throw Object.assign(new Error(), { code: 'admin/not-authorized' });
+                    }
+                    if (passwordInput) passwordInput.value = '';
+                } catch (err) {
+                    showLoginError(formatAdminLoginError(err));
+                } finally {
+                    if (loginSubmitBtn) {
+                        loginSubmitBtn.disabled = false;
+                        loginSubmitBtn.textContent = 'Sign In to Admin Console';
+                    }
+                }
+            };
+        }
+    } catch (initErr) {
+        showLoginError(formatAdminLoginError(initErr));
+    }
+}
+
+if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', bootstrapAdminPage);
+    } else {
+        bootstrapAdminPage();
+    }
+}

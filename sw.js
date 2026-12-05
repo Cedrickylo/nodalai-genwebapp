@@ -1,5 +1,5 @@
-// Incremented to v83 for post-migration Puter association wipe and existing-users-only Puter sign-in gate
-const CACHE_NAME = 'nodal-ai-cache-v83';
+// Incremented to v86 for Stage 3 Live Multiplayer Quiz Sessions & Admin Live Quiz Control
+const CACHE_NAME = 'nodal-ai-cache-v86';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode
@@ -18,6 +18,7 @@ const LOCAL_ASSETS_TO_CACHE = [
     '/scripts/adapters/firebaseAdapter.js',
     '/scripts/authProvider.js',
     '/scripts/puterToFirebaseWizard.js',
+    '/scripts/liveMultiplayer.js',
     '/scripts/cloudStorage.js',
     '/scripts/networkStatus.js',
     '/scripts/tutorial.js',
@@ -308,7 +309,13 @@ self.addEventListener('fetch', (event) => {
     }
 
     // Bypass all live Vercel serverless API endpoints (/api/firebase-config, /api/generate-quiz, etc.)
-    if (requestUrl.pathname.startsWith('/api/')) {
+    // and standalone Admin Console assets so /admin always loads fresh from the server
+    if (
+        requestUrl.pathname.startsWith('/api/') ||
+        requestUrl.pathname === '/admin' ||
+        requestUrl.pathname === '/admin.html' ||
+        requestUrl.pathname === '/scripts/adminPage.js'
+    ) {
         return;
     }
 

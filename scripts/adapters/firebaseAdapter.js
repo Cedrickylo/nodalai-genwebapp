@@ -236,7 +236,7 @@ export const firebaseAdapter = {
             : null;
     },
 
-    async getCurrentUser() {
+    async getCurrentUser(forceRefresh = false) {
         if (!isFirebaseConfigured()) return null;
         const auth = await getFirebaseAuth();
         currentFirebaseUser = auth.currentUser;
@@ -245,7 +245,7 @@ export const firebaseAdapter = {
             return null;
         }
         try {
-            const tokenRes = await currentFirebaseUser.getIdTokenResult();
+            const tokenRes = await currentFirebaseUser.getIdTokenResult(Boolean(forceRefresh));
             cachedClaims = {
                 role: tokenRes?.claims?.role || 'user',
                 plan: tokenRes?.claims?.plan || 'free'
@@ -1026,5 +1026,21 @@ export const firebaseAdapter = {
             mergedDeleted,
             mergedCooldown
         };
+    },
+
+    async saveLiveReport(uid, reportData) {
+        if (!uid || !reportData) return null;
+        const [db, { doc, setDoc, serverTimestamp }] = await Promise.all([
+            getFirebaseFirestore(),
+            fsMod()
+        ]);
+        const sessionId = encodeFirestoreDocId(
+            reportData.sessionId || `${reportData.roomCode || 'room'}_${Date.now()}`
+        );
+        await setDoc(doc(db, 'users', uid, 'liveReports', sessionId), {
+            ...sanitizeForFirestore(reportData),
+            archivedAt: serverTimestamp()
+        }, { merge: true });
+        return sessionId;
     }
 };

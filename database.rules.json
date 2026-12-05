@@ -14,7 +14,7 @@
         "answers": {
           "$qIdx": {
             "$uid": {
-              ".write": "auth != null && auth.uid === $uid && !data.exists() && root.child('liveSessions').child($roomCode).child('status').val() === 'question'"
+              ".write": "auth != null && ((auth.uid === $uid && !data.exists() && root.child('liveSessions').child($roomCode).child('status').val() === 'question' && !newData.hasChild('isCorrect') && !newData.hasChild('pointsAwarded')) || root.child('liveSessions').child($roomCode).child('hostUid').val() === auth.uid)"
             }
           }
         }

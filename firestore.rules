@@ -32,19 +32,19 @@ service cloud.firestore {
       allow delete: if isOwner(uid);
 
       match /quizzes/{docId} {
-        allow read, write: if isOwner(uid);
+        allow read, write: if isOwner(uid) && !isAdmin();
       }
 
       match /takes/{docId} {
-        allow read, write: if isOwner(uid);
+        allow read, write: if isOwner(uid) && !isAdmin();
       }
 
       match /meta/{docId} {
-        allow read, write: if isOwner(uid);
+        allow read, write: if isOwner(uid) && !isAdmin();
       }
 
       match /liveReports/{docId} {
-        allow read, write: if isOwner(uid);
+        allow read, write: if isOwner(uid) && !isAdmin();
       }
     }
 
@@ -65,7 +65,7 @@ service cloud.firestore {
     match /sharedQuizzes/{shareId} {
       allow get: if true;
       allow list: if false;
-      allow create: if isSignedIn() && request.resource.data.ownerUid == request.auth.uid;
+      allow create: if isSignedIn() && !isAdmin() && request.resource.data.ownerUid == request.auth.uid;
       allow update, delete: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
     }
 

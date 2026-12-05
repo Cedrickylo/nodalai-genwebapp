@@ -39,7 +39,8 @@ export const elements = {
         statistics: document.getElementById('statistics-view'),
         review: document.getElementById('review-view'),
         downloads: document.getElementById('downloads-view'),
-        'whats-new': document.getElementById('whats-new-view')
+        'whats-new': document.getElementById('whats-new-view'),
+        live: document.getElementById('live-view')
     },
     account: document.getElementById('account-view'),
     globalSyncDone: document.getElementById('sync-icon-done'),
@@ -164,6 +165,8 @@ export const elements = {
     desktopNavInstallBtn: document.getElementById('desktop-nav-install-btn'),
     syncCloudBtn: document.getElementById('sync-cloud-btn'),
     resumeQuizBtn: document.getElementById('resume-quiz-btn'),
+    openJoinLiveBtn: document.getElementById('open-join-live-btn'),
+    resultsHostLiveBtn: document.getElementById('results-host-live-btn'),
     toastEl: document.getElementById('toast-notification'),
     toastMessageEl: document.getElementById('toast-message'),
     loadingOverlay: document.getElementById('loading-overlay'),
@@ -339,6 +342,7 @@ export const elements = {
     historyActionsCloseBtn: document.getElementById('history-actions-close-btn'),
     historyActionsCancelBtn: document.getElementById('history-actions-cancel-btn'),
     historySubmenuQuizTitle: document.getElementById('history-submenu-quiz-title'),
+    historySubmenuHostLiveBtn: document.getElementById('history-submenu-host-live-btn'),
     historySubmenuShareBtn: document.getElementById('history-submenu-share-btn'),
     historySubmenuEditBtn: document.getElementById('history-submenu-edit-btn'),
     historySubmenuDeleteBtn: document.getElementById('history-submenu-delete-btn'),
