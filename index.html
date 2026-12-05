@@ -1782,37 +1782,49 @@
 
         <!-- Live Multiplayer View (Host & Player) -->
         <div id="live-view" class="view w-full max-w-4xl self-start">
-            <div class="page-shell bg-gray-800/90 border border-gray-700/80 w-full p-5 sm:p-8 rounded-2xl shadow-2xl relative min-h-[60vh] overflow-hidden">
+            <div id="live-reactions-stage" class="pointer-events-none fixed inset-0 z-[180] overflow-hidden" aria-hidden="true"></div>
+            <div class="page-shell bg-gray-800/90 border border-gray-700/80 w-full p-5 sm:p-8 rounded-2xl shadow-2xl relative min-h-[60vh]">
                 <div class="page-shell-glow page-shell-glow-left"></div>
                 <div class="page-shell-glow page-shell-glow-right"></div>
-                <div id="live-reactions-stage" class="pointer-events-none absolute inset-0 z-30 overflow-hidden" aria-hidden="true"></div>
 
                 <div class="relative z-10 pt-0 sm:pt-0 space-y-5">
                     <div id="live-header-sentinel" class="h-px" aria-hidden="true"></div>
 
-                    <div class="page-sticky-header scroll-reactive-header">
-                        <button id="live-leave-btn" type="button" class="inline-flex items-center gap-1.5 w-fit text-sm text-gray-300 bg-gray-700/30 hover:bg-gray-700 px-3 py-1.5 rounded-lg transition-colors duration-200 cursor-pointer">
-                            <svg class="w-4 h-4 flex-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
-                            <span>Leave</span>
-                        </button>
-                        <h2 id="live-header-title" class="text-base sm:text-2xl font-bold text-purple-300 text-center mt-0 break-words whitespace-normal px-2 min-w-0">Live Quiz Session</h2>
-                        <div class="justify-self-end flex items-center gap-1.5 sm:gap-2">
-                            <button id="live-open-leaderboard-btn" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/35 text-xs font-bold transition cursor-pointer" title="Open Live Leaderboard" aria-label="Open Live Leaderboard">
-                                <svg class="w-3.5 h-3.5 text-amber-300 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path>
-                                    <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path>
-                                    <path d="M4 22h16"></path>
-                                    <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"></path>
-                                    <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path>
-                                    <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path>
-                                </svg>
-                                <span id="live-header-rank-pill" class="hidden font-mono text-[11px] text-amber-100">#1</span>
+                    <div class="page-sticky-header scroll-reactive-header live-sticky-header">
+                        <div class="live-header-row-1">
+                            <button id="live-leave-btn" type="button" class="inline-flex items-center gap-1.5 w-fit text-sm text-gray-300 bg-gray-700/30 hover:bg-gray-700 px-3 py-1.5 rounded-lg transition-colors duration-200 cursor-pointer shrink-0">
+                                <svg class="w-4 h-4 flex-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+                                <span>Leave</span>
                             </button>
-                            <button id="live-mute-btn" type="button" class="p-1.5 rounded-full bg-gray-800/80 hover:bg-gray-700 text-gray-300 hover:text-white border border-gray-600/70 transition cursor-pointer" title="Toggle Sound Effects" aria-label="Toggle Sound Effects">
-                                <svg id="live-mute-icon-on" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>
-                                <svg id="live-mute-icon-off" class="hidden w-3.5 h-3.5 text-rose-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>
-                            </button>
-                            <span id="live-room-badge" class="text-xs font-mono font-bold px-2.5 py-1 rounded-full bg-purple-500/20 text-purple-200 border border-purple-500/35 whitespace-nowrap">Live</span>
+                            <h2 id="live-header-title" class="text-base sm:text-xl font-bold text-purple-300 text-center px-1 min-w-0 truncate">Live Quiz Session</h2>
+                            <div class="live-header-spacer" aria-hidden="true"></div>
+                        </div>
+                        <div class="live-header-row-2">
+                            <div id="live-reaction-bar" class="flex items-center gap-1 min-w-0">
+                                <span class="text-[10px] text-gray-400 mr-0.5 hidden sm:inline shrink-0">React:</span>
+                                <button type="button" class="live-reaction-btn w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-gray-900/75 hover:bg-gray-700 border border-gray-700 text-sm inline-flex items-center justify-center transition cursor-pointer shrink-0" data-emoji="🔥" title="React Fire" aria-label="React Fire">🔥</button>
+                                <button type="button" class="live-reaction-btn w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-gray-900/75 hover:bg-gray-700 border border-gray-700 text-sm inline-flex items-center justify-center transition cursor-pointer shrink-0" data-emoji="👏" title="React Clap" aria-label="React Clap">👏</button>
+                                <button type="button" class="live-reaction-btn w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-gray-900/75 hover:bg-gray-700 border border-gray-700 text-sm inline-flex items-center justify-center transition cursor-pointer shrink-0" data-emoji="😮" title="React Wow" aria-label="React Wow">😮</button>
+                                <button type="button" class="live-reaction-btn w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-gray-900/75 hover:bg-gray-700 border border-gray-700 text-sm inline-flex items-center justify-center transition cursor-pointer shrink-0" data-emoji="🎉" title="React Celebrate" aria-label="React Celebrate">🎉</button>
+                            </div>
+                            <div class="live-header-chips flex items-center justify-end gap-1.5 sm:gap-2 shrink-0">
+                                <button id="live-open-leaderboard-btn" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/35 text-xs font-bold transition cursor-pointer" title="Open Live Leaderboard" aria-label="Open Live Leaderboard">
+                                    <svg class="w-3.5 h-3.5 text-amber-300 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path>
+                                        <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path>
+                                        <path d="M4 22h16"></path>
+                                        <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"></path>
+                                        <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path>
+                                        <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path>
+                                    </svg>
+                                    <span id="live-header-rank-pill" class="hidden font-mono text-[11px] text-amber-100">#1</span>
+                                </button>
+                                <button id="live-mute-btn" type="button" class="p-1.5 rounded-full bg-gray-800/80 hover:bg-gray-700 text-gray-300 hover:text-white border border-gray-600/70 transition cursor-pointer" title="Toggle Sound Effects" aria-label="Toggle Sound Effects">
+                                    <svg id="live-mute-icon-on" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>
+                                    <svg id="live-mute-icon-off" class="hidden w-3.5 h-3.5 text-rose-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>
+                                </button>
+                                <span id="live-room-badge" class="text-xs font-mono font-bold px-2.5 py-1 rounded-full bg-purple-500/20 text-purple-200 border border-purple-500/35 whitespace-nowrap">Live</span>
+                            </div>
                         </div>
                     </div>
 
@@ -1831,11 +1843,21 @@
                                         <p class="text-xs font-semibold uppercase tracking-wider text-purple-300">Room Code</p>
                                         <p id="live-host-room-code" class="text-3xl sm:text-5xl font-mono font-extrabold tracking-widest text-white">------</p>
                                         <div id="live-host-mode-chips" class="flex flex-wrap justify-center md:justify-start gap-1.5 pt-1"></div>
-                                        <div class="flex flex-wrap justify-center md:justify-start gap-2 pt-2">
-                                            <button id="live-host-copy-code-btn" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-gray-800 hover:bg-gray-700 text-gray-200 border border-gray-600 transition cursor-pointer">Copy Code</button>
-                                            <button id="live-host-copy-link-btn" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-purple-600/25 hover:bg-purple-600/40 text-purple-200 border border-purple-500/40 transition cursor-pointer">Copy Invite Link</button>
-                                            <button id="live-host-lock-btn" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-600/20 hover:bg-amber-600/35 text-amber-200 border border-amber-500/40 transition cursor-pointer">Lock Room</button>
-                                            <button id="live-host-toggle-play-btn" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-blue-600/20 hover:bg-blue-600/35 text-blue-200 border border-blue-500/40 transition cursor-pointer">Join as Player</button>
+                                        <div class="flex flex-wrap items-center justify-center md:justify-start gap-2 pt-2">
+                                            <button id="live-host-copy-code-btn" type="button" class="w-9 h-9 rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-200 border border-gray-600 inline-flex items-center justify-center transition cursor-pointer" title="Copy Room Code" aria-label="Copy Room Code">
+                                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                                            </button>
+                                            <button id="live-host-copy-link-btn" type="button" class="w-9 h-9 rounded-xl bg-purple-600/25 hover:bg-purple-600/40 text-purple-200 border border-purple-500/40 inline-flex items-center justify-center transition cursor-pointer" title="Copy Invite Link" aria-label="Copy Invite Link">
+                                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
+                                            </button>
+                                            <button id="live-host-lock-btn" type="button" class="w-9 h-9 rounded-xl bg-amber-600/20 hover:bg-amber-600/35 text-amber-200 border border-amber-500/40 inline-flex items-center justify-center transition cursor-pointer" title="Lock Room" aria-label="Lock Room">
+                                                <svg id="live-host-lock-icon-open" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 9.9-1"></path></svg>
+                                                <svg id="live-host-lock-icon-closed" class="hidden w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+                                            </button>
+                                            <button id="live-host-edit-settings-btn" type="button" class="w-9 h-9 rounded-xl bg-gray-800 hover:bg-gray-700 text-blue-200 border border-blue-500/40 inline-flex items-center justify-center transition cursor-pointer" title="Edit Live Quiz Settings" aria-label="Edit Live Quiz Settings">
+                                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+                                            </button>
+                                            <button id="live-host-toggle-play-btn" type="button" class="px-3 py-2 rounded-xl text-xs font-semibold bg-blue-600/20 hover:bg-blue-600/35 text-blue-200 border border-blue-500/40 transition cursor-pointer">Join as Player</button>
                                         </div>
                                     </div>
                                     <div class="flex flex-col items-center gap-2 shrink-0 bg-gray-950/60 border border-gray-700/70 rounded-2xl p-3">
@@ -1949,15 +1971,25 @@
                             <p class="text-xs sm:text-sm text-gray-300">Session summary has been saved to your account reports.</p>
                             <div id="live-host-podium-top3" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-center"></div>
                             <div id="live-host-podium" class="space-y-2 text-left"></div>
-                            <div id="live-host-question-breakdown" class="hidden bg-gray-900/55 border border-gray-700/70 rounded-2xl p-4 text-left space-y-2"></div>
-                            <div id="live-host-summary-review-wrap" class="hidden bg-gray-900/55 border border-gray-700/70 rounded-2xl p-4 text-left space-y-2">
-                                <h4 class="text-sm font-bold text-white">Your Answer Review</h4>
-                                <div id="live-host-summary-review" class="space-y-2"></div>
-                            </div>
-                            <div class="flex flex-col sm:flex-row gap-2.5">
-                                <button id="live-host-export-csv-btn" type="button" class="flex-1 bg-gray-700 hover:bg-gray-600 text-gray-100 font-bold py-3 px-4 rounded-xl transition text-xs sm:text-sm border border-gray-600 cursor-pointer">Export CSV</button>
-                                <button id="live-host-rematch-btn" type="button" class="flex-1 bg-purple-600 hover:bg-purple-500 text-white font-bold py-3 px-4 rounded-xl transition shadow-md text-xs sm:text-sm cursor-pointer">Host Again</button>
-                                <button id="live-host-finish-cleanup-btn" type="button" class="flex-1 bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 px-4 rounded-xl transition shadow-md text-xs sm:text-sm cursor-pointer">Close &amp; Clean Up</button>
+                            <details id="live-host-question-breakdown" class="live-collapsible hidden bg-gray-900/55 border border-gray-700/70 rounded-2xl p-4 text-left">
+                                <summary class="flex items-center justify-between gap-2 text-sm font-bold text-white cursor-pointer select-none">
+                                    <span>Question Accuracy Breakdown</span>
+                                    <svg class="live-collapsible-chevron w-4 h-4 text-gray-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                </summary>
+                                <div id="live-host-question-breakdown-list" class="space-y-2 pt-3"></div>
+                            </details>
+                            <details id="live-host-summary-review-wrap" class="live-collapsible hidden bg-gray-900/55 border border-gray-700/70 rounded-2xl p-4 text-left">
+                                <summary class="flex items-center justify-between gap-2 text-sm font-bold text-white cursor-pointer select-none">
+                                    <span>Your Answer Review</span>
+                                    <svg class="live-collapsible-chevron w-4 h-4 text-gray-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                </summary>
+                                <div id="live-host-summary-review" class="space-y-2 pt-3"></div>
+                            </details>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                                <button id="live-host-retry-same-room-btn" type="button" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 px-4 rounded-xl transition shadow-md text-xs sm:text-sm cursor-pointer">Retry Same Room</button>
+                                <button id="live-host-export-csv-btn" type="button" class="bg-gray-700 hover:bg-gray-600 text-gray-100 font-bold py-3 px-4 rounded-xl transition text-xs sm:text-sm border border-gray-600 cursor-pointer">Export CSV</button>
+                                <button id="live-host-rematch-btn" type="button" class="bg-purple-600 hover:bg-purple-500 text-white font-bold py-3 px-4 rounded-xl transition shadow-md text-xs sm:text-sm cursor-pointer">New Room</button>
+                                <button id="live-host-finish-cleanup-btn" type="button" class="bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 px-4 rounded-xl transition shadow-md text-xs sm:text-sm cursor-pointer">Close &amp; Clean Up</button>
                             </div>
                         </div>
                     </div>
@@ -2028,21 +2060,15 @@
                             <p id="live-player-final-score" class="text-sm font-semibold text-blue-300"></p>
                             <div id="live-player-podium-top3" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-center"></div>
                             <div id="live-player-podium" class="space-y-2 text-left"></div>
-                            <div id="live-player-summary-review-wrap" class="hidden bg-gray-900/55 border border-gray-700/70 rounded-2xl p-4 text-left space-y-2">
-                                <h4 class="text-sm font-bold text-white">Your Answer Review</h4>
-                                <div id="live-player-summary-review" class="space-y-2"></div>
-                            </div>
+                            <details id="live-player-summary-review-wrap" class="live-collapsible hidden bg-gray-900/55 border border-gray-700/70 rounded-2xl p-4 text-left">
+                                <summary class="flex items-center justify-between gap-2 text-sm font-bold text-white cursor-pointer select-none">
+                                    <span>Your Answer Review</span>
+                                    <svg class="live-collapsible-chevron w-4 h-4 text-gray-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                </summary>
+                                <div id="live-player-summary-review" class="space-y-2 pt-3"></div>
+                            </details>
                             <button id="live-player-finish-home-btn" type="button" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 px-4 rounded-xl transition shadow-md text-sm cursor-pointer">Return Home</button>
                         </div>
-                    </div>
-
-                    <!-- Quick Live Reactions Bar -->
-                    <div id="live-reaction-bar" class="hidden flex items-center justify-center gap-2 pt-2">
-                        <span class="text-[11px] text-gray-400 mr-1">React:</span>
-                        <button type="button" class="live-reaction-btn px-2.5 py-1 rounded-full bg-gray-900/70 hover:bg-gray-700 border border-gray-700 text-base transition cursor-pointer" data-emoji="🔥" aria-label="React Fire">🔥</button>
-                        <button type="button" class="live-reaction-btn px-2.5 py-1 rounded-full bg-gray-900/70 hover:bg-gray-700 border border-gray-700 text-base transition cursor-pointer" data-emoji="👏" aria-label="React Clap">👏</button>
-                        <button type="button" class="live-reaction-btn px-2.5 py-1 rounded-full bg-gray-900/70 hover:bg-gray-700 border border-gray-700 text-base transition cursor-pointer" data-emoji="😮" aria-label="React Wow">😮</button>
-                        <button type="button" class="live-reaction-btn px-2.5 py-1 rounded-full bg-gray-900/70 hover:bg-gray-700 border border-gray-700 text-base transition cursor-pointer" data-emoji="🎉" aria-label="React Celebrate">🎉</button>
                     </div>
                 </div>
             </div>
@@ -2054,7 +2080,7 @@
         <div class="bg-gray-800 w-full max-w-xl rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[88vh]">
             <div class="p-4 sm:p-5 border-b border-gray-700 flex items-center justify-between gap-3 shrink-0">
                 <div>
-                    <h3 class="text-base sm:text-lg font-bold text-white">Host Live Quiz</h3>
+                    <h3 id="live-host-setup-title" class="text-base sm:text-lg font-bold text-white">Host Live Quiz</h3>
                     <p class="text-[11px] text-gray-400">Customize pacing, randomization, scoring, and quiz rules</p>
                 </div>
                 <button id="close-live-host-setup-btn" type="button" class="text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-700/60 transition cursor-pointer" aria-label="Close">
@@ -2202,7 +2228,7 @@
                     </label>
                 </div>
 
-                <button type="submit" class="w-full bg-purple-600 hover:bg-purple-500 text-white font-bold py-2.5 px-4 rounded-xl transition shadow-md text-sm cursor-pointer">Create Live Lobby</button>
+                <button id="live-host-setup-submit-btn" type="submit" class="w-full bg-purple-600 hover:bg-purple-500 text-white font-bold py-2.5 px-4 rounded-xl transition shadow-md text-sm cursor-pointer">Create Live Lobby</button>
             </form>
         </div>
     </div>

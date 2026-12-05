@@ -1713,7 +1713,73 @@ dialog.tutorial-prompt-dialog::backdrop {
     }
 }
 
-/* Live Multiplayer Part 2 Animations & Timer Bar */
+/* Live Multiplayer Part 2 Animations, 2-Row Sticky Header & Timer Bar */
+.page-sticky-header.live-sticky-header,
+.page-sticky-header.live-sticky-header.is-stuck {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.45rem;
+    padding: 0.65rem 0.85rem !important;
+    z-index: 30;
+}
+
+.live-header-row-1 {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+}
+
+.live-header-spacer {
+    width: 4.5rem;
+}
+
+@media (max-width: 767px) {
+    .live-header-row-1 {
+        grid-template-columns: auto minmax(0, 1fr);
+    }
+    .live-header-spacer {
+        display: none;
+        width: 0;
+    }
+    .live-header-row-1 h2 {
+        text-align: right;
+    }
+}
+
+.live-header-row-2 {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    padding-top: 0.45rem;
+    border-top: 1px solid rgba(75, 85, 99, 0.45);
+}
+
+.live-header-chips {
+    grid-column: 2;
+    justify-self: end;
+}
+
+.live-collapsible summary {
+    list-style: none;
+}
+
+.live-collapsible summary::-webkit-details-marker {
+    display: none;
+}
+
+.live-collapsible-chevron {
+    transition: transform 0.2s ease;
+}
+
+.live-collapsible[open] .live-collapsible-chevron {
+    transform: rotate(180deg);
+}
+
 .live-timer-bar-fill {
     transition: width 0.35s linear, background-color 0.3s ease;
 }

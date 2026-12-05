@@ -10,7 +10,7 @@ const TUTORIAL_COMPLETED_PAGES_KEY = 'nodal_tutorial_completed_pages_v1';
 const TUTORIAL_OPTED_IN_KEY = 'nodal_tutorial_opted_in_v1';
 const TUTORIAL_SESSION_SKIPPED_KEY = 'nodal_tutorial_skipped_session_v1';
 
-const EXCLUDED_VIEWS = new Set(['help', 'about', 'whats-new', 'loading', 'live']);
+const EXCLUDED_VIEWS = new Set(['help', 'about', 'whats-new', 'loading']);
 
 const PAGE_LABELS = {
     start: 'Home Tour',
@@ -20,7 +20,8 @@ const PAGE_LABELS = {
     review: 'Review Tour',
     quiz: 'Quiz Tour',
     results: 'Results Tour',
-    account: 'Account Tour'
+    account: 'Account Tour',
+    live: 'Live Quiz Tour'
 };
 
 let initialized = false;
@@ -198,7 +199,7 @@ function exitCustomizePreview() {
     customizePreviewSnapshot = null;
 }
 
-function getStepsForView(viewId) {
+export function getStepsForView(viewId) {
     switch (viewId) {
         case 'start':
             return [
@@ -415,6 +416,41 @@ function getStepsForView(viewId) {
                         getTarget: () => document.getElementById('account-advanced-options-logged-out')
                     }
                 ];
+
+        case 'live':
+            return [
+                {
+                    id: 'live-leaderboard-btn',
+                    title: 'Live Standings Anytime',
+                    body: 'Tap the trophy button in the sticky header anytime to open the live leaderboard without interrupting the current question.',
+                    getTarget: () => document.getElementById('live-open-leaderboard-btn')
+                },
+                {
+                    id: 'live-reactions-header',
+                    title: 'Sticky Live Reactions',
+                    body: 'Send quick emoji reactions right from the sticky header so everyone in the room sees your reaction live.',
+                    getTarget: () => document.getElementById('live-reaction-bar')
+                },
+                {
+                    id: 'live-lobby-controls',
+                    title: 'Lobby QR & Quick Controls',
+                    body: 'Hosts can share the room code or QR code, lock joining, toggle Host-as-Player mode, or edit live quiz settings before starting.',
+                    getTarget: () =>
+                        document.getElementById('live-host-edit-settings-btn')
+                        || document.getElementById('live-host-qr-box')
+                        || document.getElementById('live-player-lobby')
+                },
+                {
+                    id: 'live-gameplay-area',
+                    title: 'Play & Host Controls',
+                    body: 'Answer questions directly in real time. Hosts can also pause, extend the timer by +10s, or jump straight to the next phase.',
+                    getTarget: () =>
+                        document.getElementById('live-host-start-btn')
+                        || document.getElementById('live-player-question-card')
+                        || document.getElementById('live-host-question-card')
+                        || document.getElementById('live-view')
+                }
+            ];
 
         default:
             return [];

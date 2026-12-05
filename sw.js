@@ -1,5 +1,5 @@
-// Incremented to v89 for Part 2 Live Quiz expansion (Host-as-Player, Self-Paced, Per-Player Random, Customize rules, QR, Leaderboard)
-const CACHE_NAME = 'nodal-ai-cache-v89';
+// Incremented to v90 for Live Quiz sticky 2-row header, RTDB fixes, lobby editing, same-room retry & tutorial
+const CACHE_NAME = 'nodal-ai-cache-v90';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode
