@@ -11,6 +11,7 @@ import {
     formatFirebaseAuthError,
     validateUsername,
     normalizeUsername,
+    validateChangePasswordInputs,
     computeFirebaseSyncDiff
 } from './adapters/firebaseAdapter.js';
 import { puterAdapter } from './adapters/puterAdapter.js';
@@ -77,6 +78,8 @@ function setAllAuthActionButtonsDisabled(disabled) {
         'change-email-verify-pwd-btn',
         'change-email-send-link-btn',
         'change-email-check-status-btn',
+        'change-password-btn',
+        'change-password-submit-btn',
         'firebase-edit-username-btn',
         'change-username-submit-btn'
     ];
@@ -545,6 +548,7 @@ export async function handleLogout() {
         }
 
         await signOutActiveProvider();
+        setPasswordChangeUiVisibility(false);
 
         // Wipe account-scoped local state so switching providers never mixes histories or settings
         localStorage.removeItem(constants.DB_NAME);
@@ -1895,6 +1899,37 @@ export async function openAccountAsView() {
     await populateAccountData();
 }
 
+export function canShowChangePasswordForAccount(provider, activeUser) {
+    return Boolean(
+        provider === 'firebase' &&
+        activeUser &&
+        activeUser.provider === 'firebase' &&
+        !activeUser.isAnonymous &&
+        activeUser.hasPasswordProvider === true
+    );
+}
+
+function setPasswordChangeUiVisibility(visible) {
+    const show = Boolean(visible);
+    const accountPasswordRow = document.getElementById('account-password-row');
+    const changePasswordBtn = document.getElementById('change-password-btn');
+    const changePasswordModal = document.getElementById('change-password-modal');
+    if (accountPasswordRow) {
+        accountPasswordRow.hidden = !show;
+        accountPasswordRow.classList.toggle('hidden', !show);
+        accountPasswordRow.style.display = show ? '' : 'none';
+    }
+    if (changePasswordBtn) {
+        changePasswordBtn.hidden = !show;
+        changePasswordBtn.classList.toggle('hidden', !show);
+        changePasswordBtn.classList.toggle('inline-flex', show);
+        changePasswordBtn.style.display = show ? '' : 'none';
+    }
+    if (!show && changePasswordModal) {
+        changePasswordModal.classList.add('hidden');
+    }
+}
+
 export async function populateAccountData() {
     const loggedInContent = document.getElementById('account-logged-in-content');
     const loggedOutContent = document.getElementById('account-logged-out-content');
@@ -1910,6 +1945,8 @@ export async function populateAccountData() {
     const firebaseEditUsernameBtn = document.getElementById('firebase-edit-username-btn');
     const puterEditLink = document.getElementById('puter-edit-username-link');
     const storageTitle = document.getElementById('modal-storage-title');
+
+    setPasswordChangeUiVisibility(false);
 
     if (legacySection) {
         const isSignUpTabActive = document.getElementById('firebase-tab-signup')?.getAttribute('aria-selected') === 'true';
@@ -1928,6 +1965,7 @@ export async function populateAccountData() {
 
     // Post-signup verification step keeps user inside compact verification panel until verified or reset
     if (provider === 'firebase' && state.pendingEmailVerification && !activeUser?.emailVerified) {
+        setPasswordChangeUiVisibility(false);
         if (loggedInContent) loggedInContent.classList.add('hidden');
         if (loggedOutContent) loggedOutContent.classList.remove('hidden');
         if (authCardBody) authCardBody.classList.add('hidden');
@@ -1946,6 +1984,7 @@ export async function populateAccountData() {
 
     if (provider === 'guest') {
         state.pendingEmailVerification = null;
+        setPasswordChangeUiVisibility(false);
         if (loggedInContent) loggedInContent.classList.add('hidden');
         if (loggedOutContent) loggedOutContent.classList.remove('hidden');
         if (authCardBody) authCardBody.classList.remove('hidden');
@@ -1976,7 +2015,9 @@ export async function populateAccountData() {
             state.pendingEmailVerification = null;
         }
         const hasPassword = Boolean(activeUser?.hasPasswordProvider);
+        const canChangePassword = canShowChangePasswordForAccount(provider, activeUser);
         if (changeEmailBtn) changeEmailBtn.classList.toggle('hidden', !hasPassword);
+        setPasswordChangeUiVisibility(canChangePassword);
         if (googleEmailNote) googleEmailNote.classList.toggle('hidden', hasPassword);
         if (unverifiedBanner) {
             unverifiedBanner.classList.toggle('hidden', Boolean(activeUser?.emailVerified) || !hasPassword);
@@ -2053,6 +2094,7 @@ export async function populateAccountData() {
     }
 
     // Legacy Puter Account UI population
+    setPasswordChangeUiVisibility(false);
     if (changeEmailBtn) changeEmailBtn.classList.add('hidden');
     if (firebaseEditUsernameBtn) firebaseEditUsernameBtn.classList.add('hidden');
     if (googleEmailNote) googleEmailNote.classList.add('hidden');
@@ -5304,6 +5346,9 @@ export async function loginToPuter() {
                     'Loading your Puter account and syncing your quizzes.'
                 );
                 state.pendingEmailVerification = null;
+                if (firebaseAdapter.isSignedIn()) {
+                    await firebaseAdapter.signOut().catch(() => {});
+                }
                 await syncActiveProviderState();
                 await checkServerReachability({ force: true, silent: true }).catch(() => {});
                 await updateAuthUI();
@@ -6250,6 +6295,118 @@ export function attachAuthHandlers() {
             }
             if (pendingPopup) {
                 await showAuthPopup(pendingPopup.msg, pendingPopup.type, pendingPopup.title);
+            }
+        };
+    }
+
+    // 5b-2. Change Password Modal (Nodal Email/Password Users Only)
+    const changePasswordBtn = document.getElementById('change-password-btn');
+    const changePasswordModal = document.getElementById('change-password-modal');
+    const closeChangePasswordBtn = document.getElementById('close-change-password-modal-btn');
+    const changePasswordForm = document.getElementById('change-password-form');
+    const changePasswordOldInput = document.getElementById('change-password-old-input');
+    const changePasswordNewInput = document.getElementById('change-password-new-input');
+    const changePasswordConfirmInput = document.getElementById('change-password-confirm-input');
+    const changePasswordSubmitBtn = document.getElementById('change-password-submit-btn');
+
+    const resetChangePasswordModalInputs = () => {
+        if (changePasswordOldInput) changePasswordOldInput.value = '';
+        if (changePasswordNewInput) changePasswordNewInput.value = '';
+        if (changePasswordConfirmInput) changePasswordConfirmInput.value = '';
+        resetPasswordToggle('change-password-old-input');
+        resetPasswordToggle('change-password-new-input');
+        resetPasswordToggle('change-password-confirm-input');
+    };
+
+    const openChangePasswordModal = () => {
+        if (isAuthActionInFlight || !changePasswordModal) return;
+        if (!canShowChangePasswordForAccount(getActiveAuthProvider(), firebaseAdapter.getCurrentUserSync())) return;
+        resetChangePasswordModalInputs();
+        if (changePasswordModal._closeTimer) {
+            clearTimeout(changePasswordModal._closeTimer);
+            changePasswordModal._closeTimer = null;
+        }
+        changePasswordModal.classList.remove('modal-closing', 'hidden');
+        setTimeout(() => changePasswordOldInput?.focus(), 60);
+    };
+
+    const closeChangePasswordModal = () => {
+        if (isAuthActionInFlight || !changePasswordModal) return;
+        closeModalWithAnimation(changePasswordModal, () => {
+            resetChangePasswordModalInputs();
+        });
+    };
+
+    if (changePasswordBtn) changePasswordBtn.onclick = openChangePasswordModal;
+    if (closeChangePasswordBtn) closeChangePasswordBtn.onclick = closeChangePasswordModal;
+    if (changePasswordModal) {
+        changePasswordModal.onclick = (e) => {
+            if (e.target === changePasswordModal) closeChangePasswordModal();
+        };
+    }
+
+    if (changePasswordForm) {
+        changePasswordForm.onsubmit = async (e) => {
+            e.preventDefault();
+            if (isAuthActionInFlight) return;
+            if (!canShowChangePasswordForAccount(getActiveAuthProvider(), firebaseAdapter.getCurrentUserSync())) {
+                closeChangePasswordModal();
+                return;
+            }
+
+            if (!isAppOnline()) {
+                await showAuthPopup('Changing your password requires an internet connection. Please reconnect and try again.', 'error', 'Offline Mode');
+                return;
+            }
+
+            const oldPwd = changePasswordOldInput?.value || '';
+            const newPwd = changePasswordNewInput?.value || '';
+            const confirmPwd = changePasswordConfirmInput?.value || '';
+
+            const check = validateChangePasswordInputs(oldPwd, newPwd, confirmPwd);
+            if (!check.valid) {
+                await showAuthPopup(check.error, 'error', check.title || 'Invalid Password');
+                if (check.field === 'old') changePasswordOldInput?.focus();
+                else if (check.field === 'new') changePasswordNewInput?.focus();
+                else changePasswordConfirmInput?.focus();
+                return;
+            }
+
+            isAuthActionInFlight = true;
+            setAllAuthActionButtonsDisabled(true);
+            setButtonLoading(changePasswordSubmitBtn, true, 'Updating...');
+            let pendingPopup = null;
+            let didUpdate = false;
+            try {
+                await firebaseAdapter.changePassword(oldPwd, newPwd);
+                didUpdate = true;
+                pendingPopup = {
+                    msg: 'Your password has been updated successfully.',
+                    type: 'success',
+                    title: 'Password Updated'
+                };
+            } catch (err) {
+                const isWrongOldPwd = err?.code === 'auth/wrong-password' || err?.code === 'auth/invalid-credential' || err?.code === 'auth/invalid-login-credentials';
+                pendingPopup = {
+                    msg: isWrongOldPwd
+                        ? 'Your current password is incorrect. Please check and try again.'
+                        : formatFirebaseAuthError(err),
+                    type: 'error',
+                    title: 'Change Password Failed'
+                };
+            } finally {
+                setButtonLoading(changePasswordSubmitBtn, false);
+                isAuthActionInFlight = false;
+                setAllAuthActionButtonsDisabled(false);
+            }
+
+            if (didUpdate) {
+                closeChangePasswordModal();
+                showToast('Password updated successfully!', 3500, 'success');
+            }
+            if (pendingPopup) {
+                await showAuthPopup(pendingPopup.msg, pendingPopup.type, pendingPopup.title);
+                if (!didUpdate) changePasswordOldInput?.focus();
             }
         };
     }

@@ -1,5 +1,5 @@
-// Incremented to v95: Network-First (with 2s fast offline fallback) for local JS/CSS so ES module imports never mismatch cached versions
-const CACHE_NAME = 'nodal-ai-cache-v95';
+// Incremented to v97 for strict Nodal Account-only Change Password visibility guards
+const CACHE_NAME = 'nodal-ai-cache-v97';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode

@@ -37,6 +37,62 @@ export function validateUsername(raw) {
     return { valid: true, normalized };
 }
 
+export function validateChangePasswordInputs(oldPassword, newPassword, confirmPassword) {
+    const oldVal = String(oldPassword ?? '');
+    const newVal = String(newPassword ?? '');
+    const confirmVal = String(confirmPassword ?? '');
+
+    if (!oldVal) {
+        return {
+            valid: false,
+            field: 'old',
+            title: 'Current Password Required',
+            error: 'Please enter your current password.'
+        };
+    }
+    if (!newVal) {
+        return {
+            valid: false,
+            field: 'new',
+            title: 'New Password Required',
+            error: 'Please enter a new password.'
+        };
+    }
+    if (newVal.length < 6) {
+        return {
+            valid: false,
+            field: 'new',
+            title: 'Weak Password',
+            error: 'New password must be at least 6 characters long.'
+        };
+    }
+    if (!confirmVal) {
+        return {
+            valid: false,
+            field: 'confirm',
+            title: 'Confirmation Required',
+            error: 'Please confirm your new password.'
+        };
+    }
+    if (newVal !== confirmVal) {
+        return {
+            valid: false,
+            field: 'confirm',
+            title: 'Passwords Do Not Match',
+            error: 'New password and confirmation do not match.'
+        };
+    }
+    if (newVal === oldVal) {
+        return {
+            valid: false,
+            field: 'new',
+            title: 'Choose a Different Password',
+            error: 'New password must be different from your current password.'
+        };
+    }
+    return { valid: true };
+}
+
 function decodeFirestoreRestValue(fv) {
     if (!fv || typeof fv !== 'object') return null;
     if ('nullValue' in fv) return null;
@@ -656,6 +712,19 @@ export const firebaseAdapter = {
         }
         const credential = EmailAuthProvider.credential(auth.currentUser.email, currentPassword);
         await reauthenticateWithCredential(auth.currentUser, credential);
+    },
+
+    async changePassword(currentPassword, newPassword) {
+        const [auth, { EmailAuthProvider, reauthenticateWithCredential, updatePassword }] = await Promise.all([
+            getFirebaseAuth(),
+            authMod()
+        ]);
+        if (!auth.currentUser || !auth.currentUser.email) {
+            throw Object.assign(new Error('No signed-in email/password user found.'), { code: 'auth/user-not-found' });
+        }
+        const credential = EmailAuthProvider.credential(auth.currentUser.email, currentPassword);
+        await reauthenticateWithCredential(auth.currentUser, credential);
+        await updatePassword(auth.currentUser, newPassword);
     },
 
     async requestEmailChange(newEmail) {
