@@ -829,9 +829,11 @@ export function attachQuizEventListeners() {
                         const isExpanded = !targetEl.classList.contains('hidden');
                         if (isExpanded) {
                             targetEl.classList.add('hidden');
+                            btn.setAttribute('aria-expanded', 'false');
                             if (chevron) chevron.classList.remove('rotate-180');
                         } else {
                             targetEl.classList.remove('hidden');
+                            btn.setAttribute('aria-expanded', 'true');
                             if (chevron) chevron.classList.add('rotate-180');
                         }
                     }

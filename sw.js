@@ -1,5 +1,5 @@
-// Incremented to v64 so quiz generation AI unavailability does not trigger Offline Mode
-const CACHE_NAME = 'nodal-ai-cache-v64';
+// Incremented to v65 to deliver Help/What's New updates and cross-fade sticky headers
+const CACHE_NAME = 'nodal-ai-cache-v65';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode

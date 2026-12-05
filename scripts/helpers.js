@@ -2008,6 +2008,43 @@ export function updateNavHighlights(activeKey) {
 
 const scrollReactiveHeaderObservers = new Map();
 
+function ensureStickyTitleCrossfade(header) {
+    if (!header) return;
+    let stack = header.querySelector('.sticky-title-stack');
+    let expandedEl = stack ? stack.querySelector('.sticky-title-expanded') : header.querySelector('h2');
+    if (!expandedEl) return;
+
+    if (!stack) {
+        stack = document.createElement('div');
+        stack.className = 'sticky-title-stack';
+        expandedEl.parentNode.insertBefore(stack, expandedEl);
+        stack.appendChild(expandedEl);
+    }
+
+    expandedEl.classList.add('sticky-title-expanded');
+
+    let compactEl = stack.querySelector('.sticky-title-compact');
+    if (!compactEl) {
+        compactEl = document.createElement('span');
+        compactEl.className = 'sticky-title-compact';
+        compactEl.setAttribute('aria-hidden', 'true');
+        compactEl.textContent = expandedEl.textContent;
+        stack.appendChild(compactEl);
+    } else if (compactEl.textContent !== expandedEl.textContent) {
+        compactEl.textContent = expandedEl.textContent;
+    }
+
+    if (!header._titleObserver) {
+        const titleObserver = new MutationObserver(() => {
+            if (compactEl.textContent !== expandedEl.textContent) {
+                compactEl.textContent = expandedEl.textContent;
+            }
+        });
+        titleObserver.observe(expandedEl, { childList: true, characterData: true, subtree: true });
+        header._titleObserver = titleObserver;
+    }
+}
+
 export function setupScrollReactiveHeader(viewId) {
     const configMap = {
         'history-fullscreen': {
@@ -2052,6 +2089,8 @@ export function setupScrollReactiveHeader(viewId) {
     const sentinel = document.getElementById(config.sentinelId);
     if (!header || !sentinel) return;
 
+    ensureStickyTitleCrossfade(header);
+
     const existingCleanup = scrollReactiveHeaderObservers.get(viewId);
     if (existingCleanup) {
         if (typeof existingCleanup === 'function') {
@@ -2073,32 +2112,10 @@ export function setupScrollReactiveHeader(viewId) {
     // Set initial state based on current scroll position
     if (isAtTop()) {
         header.classList.remove('is-stuck');
-        header.classList.remove('is-unstuck');
     }
 
-    let unstuckTimeout = null;
-
     const setStuck = (stuck) => {
-        if (stuck) {
-            if (unstuckTimeout) {
-                clearTimeout(unstuckTimeout);
-                unstuckTimeout = null;
-            }
-            if (!header.classList.contains('is-stuck')) {
-                header.classList.remove('is-unstuck');
-                header.classList.add('is-stuck');
-            }
-        } else {
-            if (header.classList.contains('is-stuck')) {
-                header.classList.remove('is-stuck');
-                header.classList.add('is-unstuck');
-                if (unstuckTimeout) clearTimeout(unstuckTimeout);
-                unstuckTimeout = setTimeout(() => {
-                    header.classList.remove('is-unstuck');
-                    unstuckTimeout = null;
-                }, 300);
-            }
-        }
+        header.classList.toggle('is-stuck', Boolean(stuck));
     };
 
     // Hysteresis Observer:
@@ -2141,7 +2158,6 @@ export function setupScrollReactiveHeader(viewId) {
         observer.disconnect();
         window.removeEventListener('scroll', onScroll);
         if (rafId) cancelAnimationFrame(rafId);
-        if (unstuckTimeout) clearTimeout(unstuckTimeout);
     };
 
     scrollReactiveHeaderObservers.set(viewId, cleanup);

@@ -304,24 +304,22 @@
             box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
         }
 
-        .page-sticky-header > :first-child:not(h2) {
+        .page-sticky-header > :first-child:not(h2):not(.sticky-title-stack) {
             grid-column: 1;
             justify-self: start;
         }
 
-        .page-sticky-header h2 {
+        .page-sticky-header h2,
+        .page-sticky-header .sticky-title-stack {
             grid-column: 2;
             justify-self: center;
             text-align: center;
             margin: 0;
-            line-height: 1.1;
             min-width: 0;
-            word-break: break-word;
-            overflow-wrap: anywhere;
-            white-space: normal;
+            max-width: 100%;
         }
 
-        .page-sticky-header > :last-child:not(h2) {
+        .page-sticky-header > :last-child:not(h2):not(.sticky-title-stack) {
             grid-column: 3;
             justify-self: end;
         }
@@ -366,17 +364,50 @@
                         box-shadow 0.2s ease;
         }
 
-        .page-sticky-header h2 {
-            transform: translateZ(0);
+        .page-sticky-header .sticky-title-stack {
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .page-sticky-header .sticky-title-expanded,
+        .page-sticky-header .sticky-title-compact {
+            text-align: center;
+            margin: 0;
+            font-weight: 700;
+            color: #60a5fa;
+            word-break: break-word;
+            overflow-wrap: anywhere;
+            white-space: normal;
             backface-visibility: hidden;
             -webkit-backface-visibility: hidden;
-            transform-origin: center center;
             -webkit-font-smoothing: antialiased;
             -moz-osx-font-smoothing: grayscale;
             text-rendering: optimizeLegibility;
-            will-change: font-size, line-height;
-            transition: font-size 0.28s cubic-bezier(0.16, 1, 0.3, 1),
-                        line-height 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+            will-change: opacity;
+            transition: opacity 0.22s ease;
+        }
+
+        .page-sticky-header .sticky-title-expanded {
+            position: relative;
+            transform: translateZ(0);
+            font-size: 1.5rem;
+            line-height: 1.2;
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .page-sticky-header .sticky-title-compact {
+            position: absolute;
+            left: 50%;
+            transform: translateX(-50%) translateZ(0);
+            width: max-content;
+            max-width: min(72vw, 32rem);
+            font-size: 1.15rem;
+            line-height: 1.25;
+            opacity: 0;
+            pointer-events: none;
         }
 
         /* Back Button Resizing & Text Slide Animation */
@@ -439,52 +470,25 @@
             gap: 0.45rem !important;
         }
 
-        /* Sticky Header Text Line-Wrap Blur Animation (Dual Alternating) */
-        @keyframes headerTextMotionBlurStuck {
-            0% {
-                filter: blur(0px);
-            }
-            35% {
-                filter: blur(1.8px);
-                opacity: 0.88;
-            }
-            75% {
-                filter: blur(0.8px);
-            }
-            100% {
-                filter: blur(0px);
-                opacity: 1;
-            }
+        /* Two-endpoint cross-fade: swap flow & opacity without blur or font-size interpolation */
+        .page-sticky-header.is-stuck .sticky-title-expanded {
+            position: absolute;
+            left: 50%;
+            transform: translateX(-50%) translateZ(0);
+            width: max-content;
+            max-width: min(72vw, 32rem);
+            opacity: 0;
+            pointer-events: none;
         }
 
-        @keyframes headerTextMotionBlurUnstuck {
-            0% {
-                filter: blur(0px);
-            }
-            35% {
-                filter: blur(1.8px);
-                opacity: 0.88;
-            }
-            75% {
-                filter: blur(0.8px);
-            }
-            100% {
-                filter: blur(0px);
-                opacity: 1;
-            }
-        }
-
-        .page-sticky-header.is-stuck h2 {
-            font-size: 1.15rem !important;
-            line-height: 1.25 !important;
-            word-break: break-word !important;
-            overflow-wrap: anywhere !important;
-            white-space: normal !important;
-            animation: headerTextMotionBlurStuck 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-        }
-
-        .page-sticky-header.is-unstuck h2 {
-            animation: headerTextMotionBlurUnstuck 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        .page-sticky-header.is-stuck .sticky-title-compact {
+            position: relative;
+            left: auto;
+            transform: translateZ(0);
+            width: auto;
+            max-width: 100%;
+            opacity: 1;
+            pointer-events: auto;
         }
 
         /* ==================================================================
@@ -591,12 +595,15 @@
                 padding: 0.5rem 0.65rem;
             }
 
-            .page-sticky-header h2 {
+            .page-sticky-header .sticky-title-expanded {
                 font-size: 1.125rem;
                 line-height: 1.25;
-                word-break: break-word;
-                overflow-wrap: anywhere;
-                white-space: normal;
+            }
+
+            .page-sticky-header .sticky-title-compact {
+                font-size: 0.875rem;
+                line-height: 1.15;
+                max-width: calc(100vw - 8.5rem);
             }
 
             .header-spacer {
@@ -609,9 +616,12 @@
                 gap: 0.35rem !important;
             }
 
-            .page-sticky-header.is-stuck h2 {
-                font-size: 0.875rem !important;
-                line-height: 1.15 !important;
+            .page-sticky-header.is-stuck .sticky-title-expanded {
+                max-width: calc(100vw - 8.5rem);
+            }
+
+            .page-sticky-header.is-stuck .sticky-title-compact {
+                max-width: 100%;
             }
 
             .page-sticky-header.is-stuck button[id*="back-btn"] {
@@ -620,16 +630,14 @@
         }
 
         @media (prefers-reduced-motion: reduce), (update: slow) {
-            .page-sticky-header.is-stuck h2,
-            .page-sticky-header.is-unstuck h2 {
-                animation: none !important;
-                filter: none !important;
+            .page-sticky-header .sticky-title-expanded,
+            .page-sticky-header .sticky-title-compact {
+                transition: none !important;
             }
         }
-        .reduce-motion .page-sticky-header.is-stuck h2,
-        .reduce-motion .page-sticky-header.is-unstuck h2 {
-            animation: none !important;
-            filter: none !important;
+        .reduce-motion .page-sticky-header .sticky-title-expanded,
+        .reduce-motion .page-sticky-header .sticky-title-compact {
+            transition: none !important;
         }
 
         .page-hero p {
@@ -1498,7 +1506,8 @@ html.reduce-motion #mobile-bottom-nav button:active {
 
 /* 30Hz Stepped Mode Exception: Header resizing transitions run at a deliberate 30Hz step rate (steps(9, end) over 300ms) when Reduce Motion is enabled */
 html.reduce-motion .page-sticky-header,
-html.reduce-motion .page-sticky-header h2,
+html.reduce-motion .page-sticky-header .sticky-title-expanded,
+html.reduce-motion .page-sticky-header .sticky-title-compact,
 html.reduce-motion #statistics-back-btn,
 html.reduce-motion #downloads-back-btn,
 html.reduce-motion #whats-new-back-btn,
@@ -1525,7 +1534,8 @@ html.reduce-motion #whats-new-badge {
     }
 
     .page-sticky-header,
-    .page-sticky-header h2,
+    .page-sticky-header .sticky-title-expanded,
+    .page-sticky-header .sticky-title-compact,
     #statistics-back-btn,
     #downloads-back-btn,
     #whats-new-back-btn,

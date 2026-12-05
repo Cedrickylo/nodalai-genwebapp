@@ -943,7 +943,17 @@
 
                         <section class="info-card">
                             <h3>Can I use Nodal AI offline? How does offline retention work?</h3>
-                            <p>Yes! Quizzes less than 1 week old are automatically cached on your device. For any quiz, open Quiz Options and tap <strong>"Make Available Offline"</strong> to download the quiz and its full statistics for 1 week of offline use. You can view storage usage and renew or remove quizzes anytime in the <strong>Offline Downloads</strong> tab.</p>
+                            <p>Yes! Quizzes less than 1 week old are automatically cached on your device. For cloud-synced accounts, open Quiz Options on any quiz and tap <strong>"Download for Offline Use"</strong> to cache the quiz and its statistics for 1 week. If Puter or cloud servers become unreachable despite an active connection, Nodal AI automatically switches to Offline Mode (while temporary AI generation outages keep the rest of the website online).</p>
+                        </section>
+
+                        <section class="info-card">
+                            <h3>How does the Interactive Tutorial work?</h3>
+                            <p>On your first visit, Nodal AI offers an interactive page-by-page walkthrough for Home, History, Downloads, Statistics, Review, Active Quiz (with automatic timer pause), Results, and Account. You can choose <strong>Start Tutorial</strong>, <strong>Skip for Now</strong> (asks again next session), or <strong>Don't show tutorial again</strong>, and replay it anytime under <strong>Account &rarr; Advanced Options</strong>.</p>
+                        </section>
+
+                        <section class="info-card">
+                            <h3>Where are Reduce Motion, Data Migration, and Account Deletion?</h3>
+                            <p><strong>Reduce Motion</strong>, <strong>Migrate Data (Import / Export)</strong>, <strong>Replay Interactive Tutorial</strong>, <strong>Data Deletion Request (GDPR / CCPA)</strong>, and <strong>Delete Nodal Profile</strong> are grouped inside the collapsible <strong>Advanced Options</strong> menu in the Account tab. Your <strong>Age &amp; Guardian Consent</strong> card hides automatically once verified.</p>
                         </section>
 
                         <section class="info-card">
@@ -1354,27 +1364,78 @@
 
                     <!-- Accordion Container -->
                     <div id="whats-new-accordion-container" class="space-y-4">
-                        
-                        <!-- Release: September 10, 2026 (EXPANDED BY DEFAULT - LATEST) -->
+
+                        <!-- Release: December 5, 2026 (EXPANDED BY DEFAULT - LATEST) -->
                         <div class="whats-new-item bg-gray-900/60 border border-blue-500/40 rounded-2xl overflow-hidden shadow-lg transition-all">
-                            <button type="button" class="whats-new-toggle w-full p-4 sm:p-5 flex items-center justify-between text-left hover:bg-gray-800/60 transition cursor-pointer" data-target="changelog-sep-10-2026">
-                                <div class="flex items-center gap-3">
-                                    <span class="p-2 rounded-xl bg-blue-500/20 text-blue-400">
-                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+                            <button type="button" class="whats-new-toggle w-full p-4 sm:p-5 flex items-center justify-between gap-3 text-left hover:bg-gray-800/60 transition cursor-pointer" data-target="changelog-dec-05-2026" aria-expanded="true">
+                                <div class="flex items-center gap-3 min-w-0 flex-1">
+                                    <span class="w-9 h-9 flex-shrink-0 flex items-center justify-center rounded-xl bg-blue-500/20 text-blue-400">
+                                        <svg class="w-5 h-5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
                                     </span>
-                                    <div>
-                                        <div class="flex items-center gap-2">
-                                            <h3 class="text-base sm:text-lg font-bold text-white">September 10, 2026</h3>
+                                    <div class="min-w-0 flex-1">
+                                        <div class="flex items-center gap-2 flex-wrap">
+                                            <h3 class="text-base sm:text-lg font-bold text-white">December 5, 2026</h3>
                                             <span class="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-blue-600 text-white">Latest</span>
                                         </div>
-                                        <p class="text-xs text-gray-400 mt-0.5">Comprehensive Update: Delete Nodal Profile with Typing Confirmation, Device Orientation Lock Check & Auto-Rotation Prevention, Terms of Use Direct Linking, Complete Documentation Suite</p>
+                                        <p class="text-xs text-gray-400 mt-0.5">Interactive Page-by-Page Tutorial, Reachability-Aware Offline Mode, Cross-Fade Sticky Headers, Account Advanced Options &amp; Mobile UI Polish</p>
                                     </div>
                                 </div>
-                                <svg class="w-5 h-5 text-gray-400 transform transition-transform duration-200 chevron-icon rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                <svg class="w-5 h-5 flex-shrink-0 text-gray-400 transform transition-transform duration-200 chevron-icon rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
                             </button>
 
-                            <!-- Dropdown for September 10: Expanded by default (no hidden class) -->
-                            <div id="changelog-sep-10-2026" class="whats-new-content p-4 sm:p-6 border-t border-gray-700/60 bg-gray-900/40 space-y-4">
+                            <!-- Dropdown for December 5: Expanded by default -->
+                            <div id="changelog-dec-05-2026" class="whats-new-content p-4 sm:p-6 border-t border-gray-700/60 bg-gray-900/40 space-y-4">
+                                <div>
+                                    <h4 class="text-xs font-bold uppercase tracking-wider text-blue-400 mb-2.5">🚀 Newly Added in this Release</h4>
+                                    <ul class="space-y-2.5 text-xs sm:text-sm text-gray-300">
+                                        <li class="flex items-start gap-2.5">
+                                            <span class="text-blue-400 font-bold">•</span>
+                                            <span><strong>First-Time Use Interactive Tutorial (Page-by-Page Walkthrough):</strong> Added a welcoming startup prompt on the homepage offering <strong>Start Tutorial</strong>, <strong>Skip for Now</strong> (asks again on a later visit), or <strong>Don't show tutorial again</strong>. Starting the walkthrough introduces the homepage—including a safe, non-destructive preview of <strong>Customize Quiz Settings</strong>—and automatically guides you on your first visit to History, Downloads, Statistics, Review, Active Quiz (automatically pausing countdown timers while open), Results, and Account (Help and About are excluded). Optimized for both mobile and desktop layouts, with a <strong>Replay Interactive Tutorial</strong> button inside Account &rarr; Advanced Options.</span>
+                                        </li>
+                                        <li class="flex items-start gap-2.5">
+                                            <span class="text-blue-400 font-bold">•</span>
+                                            <span><strong>Reachability-Aware Offline Mode:</strong> Added fast server reachability probes with timeout and single-retry protection so blocked or unreachable cloud servers switch to Offline Mode immediately instead of hanging. Non-downloaded cloud quizzes in Quiz History are clearly marked <strong>Unavailable Offline</strong> and blocked immediately when offline. Temporary Quiz Generation AI outages keep the rest of the website online (offering prompt copy instead), and signed-out users are never forced offline solely due to Puter reachability.</span>
+                                        </li>
+                                        <li class="flex items-start gap-2.5">
+                                            <span class="text-blue-400 font-bold">•</span>
+                                            <span><strong>Two-Endpoint Cross-Fade Sticky Header Titles:</strong> Replaced the continuous font-size scaling and motion-blur title animation on sticky page headers with a clean two-endpoint opacity cross-fade between expanded and compact title states, eliminating heavy row-to-row text jumping while scrolling across desktop and mobile views.</span>
+                                        </li>
+                                        <li class="flex items-start gap-2.5">
+                                            <span class="text-blue-400 font-bold">•</span>
+                                            <span><strong>Account Advanced Options &amp; Auto-Hidden Consent Card:</strong> Grouped <strong>Reduce Motion</strong>, <strong>Migrate Data (Import / Export)</strong>, <strong>Replay Interactive Tutorial</strong>, <strong>Data Deletion Request (GDPR / CCPA)</strong>, and <strong>Permanent Wipe</strong> into a collapsible <strong>Advanced Options</strong> menu for both signed-in and signed-out Account views. The <strong>Age &amp; Guardian Consent</strong> card now hides automatically once valid consent has been saved locally or synced from cloud.</span>
+                                        </li>
+                                        <li class="flex items-start gap-2.5">
+                                            <span class="text-blue-400 font-bold">•</span>
+                                            <span><strong>Mobile Homescreen CTA Polish:</strong> Shortened the mobile (&lt; 640px) primary upload button label to <strong>"Select Documents"</strong> so it never crops next to the Import button while keeping <strong>"Select Documents to Generate Quiz"</strong> on tablet and desktop screens.</span>
+                                        </li>
+                                        <li class="flex items-start gap-2.5">
+                                            <span class="text-blue-400 font-bold">•</span>
+                                            <span><strong>What's New UI &amp; Service Worker Cache Upgrade:</strong> Standardized dropdown chevron and release badge icon sizing across all changelog cards, paired each release entry with a feature-matched icon, and upgraded the Service Worker cache to v65 (<code>nodal-ai-cache-v65</code>).</span>
+                                        </li>
+                                    </ul>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- Release: September 10, 2026 (COLLAPSED) -->
+                        <div class="whats-new-item bg-gray-900/60 border border-gray-700/60 rounded-2xl overflow-hidden shadow-lg transition-all">
+                            <button type="button" class="whats-new-toggle w-full p-4 sm:p-5 flex items-center justify-between gap-3 text-left hover:bg-gray-800/60 transition cursor-pointer" data-target="changelog-sep-10-2026" aria-expanded="false">
+                                <div class="flex items-center gap-3 min-w-0 flex-1">
+                                    <span class="w-9 h-9 flex-shrink-0 flex items-center justify-center rounded-xl bg-rose-500/20 text-rose-400">
+                                        <svg class="w-5 h-5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+                                    </span>
+                                    <div class="min-w-0 flex-1">
+                                        <div class="flex items-center gap-2 flex-wrap">
+                                            <h3 class="text-base sm:text-lg font-bold text-white">September 10, 2026</h3>
+                                        </div>
+                                        <p class="text-xs text-gray-400 mt-0.5">Comprehensive Update: Delete Nodal Profile with Typing Confirmation, Device Orientation Lock Check &amp; Auto-Rotation Prevention, Terms of Use Direct Linking, Complete Documentation Suite</p>
+                                    </div>
+                                </div>
+                                <svg class="w-5 h-5 flex-shrink-0 text-gray-400 transform transition-transform duration-200 chevron-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                            </button>
+
+                            <!-- Dropdown for September 10: Collapsed (hidden class) -->
+                            <div id="changelog-sep-10-2026" class="whats-new-content hidden p-4 sm:p-6 border-t border-gray-700/60 bg-gray-900/40 space-y-4">
                                 <div>
                                     <h4 class="text-xs font-bold uppercase tracking-wider text-blue-400 mb-2.5">🚀 Newly Added in this Release</h4>
                                     <ul class="space-y-2.5 text-xs sm:text-sm text-gray-300">
@@ -1409,19 +1470,19 @@
 
                         <!-- Release: September 9, 2026 (COLLAPSED) -->
                         <div class="whats-new-item bg-gray-900/60 border border-gray-700/60 rounded-2xl overflow-hidden shadow-lg transition-all">
-                            <button type="button" class="whats-new-toggle w-full p-4 sm:p-5 flex items-center justify-between text-left hover:bg-gray-800/60 transition cursor-pointer" data-target="changelog-sep-09-2026">
-                                <div class="flex items-center gap-3">
-                                    <span class="p-2 rounded-xl bg-blue-500/20 text-blue-400">
-                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+                            <button type="button" class="whats-new-toggle w-full p-4 sm:p-5 flex items-center justify-between gap-3 text-left hover:bg-gray-800/60 transition cursor-pointer" data-target="changelog-sep-09-2026" aria-expanded="false">
+                                <div class="flex items-center gap-3 min-w-0 flex-1">
+                                    <span class="w-9 h-9 flex-shrink-0 flex items-center justify-center rounded-xl bg-cyan-500/20 text-cyan-400">
+                                        <svg class="w-5 h-5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="m10 13-2 2 2 2"/><path d="m14 17 2-2-2-2"/></svg>
                                     </span>
-                                    <div>
-                                        <div class="flex items-center gap-2">
+                                    <div class="min-w-0 flex-1">
+                                        <div class="flex items-center gap-2 flex-wrap">
                                             <h3 class="text-base sm:text-lg font-bold text-white">September 9, 2026</h3>
                                         </div>
-                                        <p class="text-xs text-gray-400 mt-0.5">Comprehensive Update: Raw JSON Pasting & Unified Import Modal, 60fps Modal Transitions, Customize Navigation Guard, Universal Sync Icons, Centered Headers, Document File Limits & Timer Display</p>
+                                        <p class="text-xs text-gray-400 mt-0.5">Comprehensive Update: Raw JSON Pasting &amp; Unified Import Modal, 60fps Modal Transitions, Customize Navigation Guard, Universal Sync Icons, Centered Headers, Document File Limits &amp; Timer Display</p>
                                     </div>
                                 </div>
-                                <svg class="w-5 h-5 text-gray-400 transform transition-transform duration-200 chevron-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                <svg class="w-5 h-5 flex-shrink-0 text-gray-400 transform transition-transform duration-200 chevron-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
                             </button>
 
                             <!-- Dropdown for September 9: Collapsed (hidden class) -->
@@ -1504,19 +1565,19 @@
 
                         <!-- Release: September 8, 2026 (COLLAPSED) -->
                         <div class="whats-new-item bg-gray-900/60 border border-gray-700/60 rounded-2xl overflow-hidden shadow-lg transition-all">
-                            <button type="button" class="whats-new-toggle w-full p-4 sm:p-5 flex items-center justify-between text-left hover:bg-gray-800/60 transition cursor-pointer" data-target="changelog-sep-08-2026">
-                                <div class="flex items-center gap-3">
-                                    <span class="p-2 rounded-xl bg-blue-500/20 text-blue-400">
-                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+                            <button type="button" class="whats-new-toggle w-full p-4 sm:p-5 flex items-center justify-between gap-3 text-left hover:bg-gray-800/60 transition cursor-pointer" data-target="changelog-sep-08-2026" aria-expanded="false">
+                                <div class="flex items-center gap-3 min-w-0 flex-1">
+                                    <span class="w-9 h-9 flex-shrink-0 flex items-center justify-center rounded-xl bg-amber-500/20 text-amber-400">
+                                        <svg class="w-5 h-5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/><path d="M5 3v4"/><path d="M19 17v4"/><path d="M3 5h4"/><path d="M17 19h4"/></svg>
                                     </span>
-                                    <div>
-                                        <div class="flex items-center gap-2">
+                                    <div class="min-w-0 flex-1">
+                                        <div class="flex items-center gap-2 flex-wrap">
                                             <h3 class="text-base sm:text-lg font-bold text-white">September 8, 2026</h3>
                                         </div>
-                                        <p class="text-xs text-gray-400 mt-0.5">Comprehensive Update: Homepage Drag & Drop, Encrypted Data Migration, Site-Wide Animations, Reduce Motion, Offline Mode & Enhanced File Management</p>
+                                        <p class="text-xs text-gray-400 mt-0.5">Comprehensive Update: Homepage Drag &amp; Drop, Encrypted Data Migration, Site-Wide Animations, Reduce Motion, Offline Mode &amp; Enhanced File Management</p>
                                     </div>
                                 </div>
-                                <svg class="w-5 h-5 text-gray-400 transform transition-transform duration-200 chevron-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                <svg class="w-5 h-5 flex-shrink-0 text-gray-400 transform transition-transform duration-200 chevron-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
                             </button>
 
                             <!-- Dropdown for September 8: Collapsed (hidden class) -->
@@ -1615,17 +1676,17 @@
 
                         <!-- Release: September 6, 2026 -->
                         <div class="whats-new-item bg-gray-900/60 border border-gray-700/60 rounded-2xl overflow-hidden shadow-lg transition-all">
-                            <button type="button" class="whats-new-toggle w-full p-4 sm:p-5 flex items-center justify-between text-left hover:bg-gray-800/60 transition cursor-pointer" data-target="changelog-sep-06-2026">
-                                <div class="flex items-center gap-3">
-                                    <span class="p-2 rounded-xl bg-purple-500/20 text-purple-400">
-                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>
+                            <button type="button" class="whats-new-toggle w-full p-4 sm:p-5 flex items-center justify-between gap-3 text-left hover:bg-gray-800/60 transition cursor-pointer" data-target="changelog-sep-06-2026" aria-expanded="false">
+                                <div class="flex items-center gap-3 min-w-0 flex-1">
+                                    <span class="w-9 h-9 flex-shrink-0 flex items-center justify-center rounded-xl bg-purple-500/20 text-purple-400">
+                                        <svg class="w-5 h-5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h20"/><path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3"/><path d="m7 21 5-5 5 5"/></svg>
                                     </span>
-                                    <div>
+                                    <div class="min-w-0 flex-1">
                                         <h3 class="text-base sm:text-lg font-bold text-white">September 6, 2026</h3>
-                                        <p class="text-xs text-gray-400 mt-0.5">PowerPoint Text Extraction & Filename Wrapping Controls</p>
+                                        <p class="text-xs text-gray-400 mt-0.5">PowerPoint Text Extraction &amp; Filename Wrapping Controls</p>
                                     </div>
                                 </div>
-                                <svg class="w-5 h-5 text-gray-400 transform transition-transform duration-200 chevron-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                <svg class="w-5 h-5 flex-shrink-0 text-gray-400 transform transition-transform duration-200 chevron-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
                             </button>
 
                             <div id="changelog-sep-06-2026" class="whats-new-content hidden p-4 sm:p-6 border-t border-gray-700/60 bg-gray-900/40 space-y-2 text-xs sm:text-sm text-gray-300">
@@ -1637,17 +1698,17 @@
 
                         <!-- Release: September 4, 2026 -->
                         <div class="whats-new-item bg-gray-900/60 border border-gray-700/60 rounded-2xl overflow-hidden shadow-lg transition-all">
-                            <button type="button" class="whats-new-toggle w-full p-4 sm:p-5 flex items-center justify-between text-left hover:bg-gray-800/60 transition cursor-pointer" data-target="changelog-sep-04-2026">
-                                <div class="flex items-center gap-3">
-                                    <span class="p-2 rounded-xl bg-green-500/20 text-green-400">
-                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                            <button type="button" class="whats-new-toggle w-full p-4 sm:p-5 flex items-center justify-between gap-3 text-left hover:bg-gray-800/60 transition cursor-pointer" data-target="changelog-sep-04-2026" aria-expanded="false">
+                                <div class="flex items-center gap-3 min-w-0 flex-1">
+                                    <span class="w-9 h-9 flex-shrink-0 flex items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-400">
+                                        <svg class="w-5 h-5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
                                     </span>
-                                    <div>
+                                    <div class="min-w-0 flex-1">
                                         <h3 class="text-base sm:text-lg font-bold text-white">September 4, 2026</h3>
-                                        <p class="text-xs text-gray-400 mt-0.5">Quiz Statistics & 1-Week Offline Downloads Manager</p>
+                                        <p class="text-xs text-gray-400 mt-0.5">Quiz Statistics &amp; 1-Week Offline Downloads Manager</p>
                                     </div>
                                 </div>
-                                <svg class="w-5 h-5 text-gray-400 transform transition-transform duration-200 chevron-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                <svg class="w-5 h-5 flex-shrink-0 text-gray-400 transform transition-transform duration-200 chevron-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
                             </button>
 
                             <div id="changelog-sep-04-2026" class="whats-new-content hidden p-4 sm:p-6 border-t border-gray-700/60 bg-gray-900/40 space-y-2 text-xs sm:text-sm text-gray-300">
