@@ -7,6 +7,7 @@ import {
     signOutActiveProvider
 } from './authProvider.js';
 import { firebaseAdapter, formatFirebaseAuthError, validateUsername, normalizeUsername } from './adapters/firebaseAdapter.js';
+import { puterAdapter } from './adapters/puterAdapter.js';
 import { isFirebaseConfigured, loadFirebaseConfig } from './firebaseConfig.js';
 import {
     encryptQuizData,
@@ -5132,6 +5133,7 @@ export async function loginToPuter() {
     if (legacyBtn) setButtonLoading(legacyBtn, true, 'Signing In...');
 
     let signedIn = false;
+    let blockReason = null;
     try {
         showLoadingOverlay(
             'Puter Authentication',
@@ -5145,17 +5147,37 @@ export async function loginToPuter() {
 
         signedIn = Boolean(puter.auth.isSignedIn());
         if (signedIn) {
-            // Popup closed and user is signed in — transition seamlessly into data-loading screen
+            // Restrict legacy Puter login strictly to previous Nodal AI users
             showLoadingOverlay(
-                'Signing In...',
-                'Loading your Puter account and syncing your quizzes.'
+                'Verifying Legacy Account...',
+                'Checking for existing Nodal AI data on this Puter account...'
             );
-            state.pendingEmailVerification = null;
-            await syncActiveProviderState();
-            await checkServerReachability({ force: true, silent: true }).catch(() => {});
-            await updateAuthUI();
-            await syncHistoryWithCloud(false).catch(() => {});
-            await populateAccountData();
+            const eligibility = await puterAdapter.checkExistingNodalAccountData();
+            if (!eligibility.checkedSuccessfully) {
+                await puterAdapter.signOut().catch(() => {});
+                await syncActiveProviderState();
+                await updateAuthUI().catch(() => {});
+                signedIn = false;
+                blockReason = 'network_error';
+            } else if (!eligibility.hasNodalData) {
+                await puterAdapter.signOut().catch(() => {});
+                await syncActiveProviderState();
+                await updateAuthUI().catch(() => {});
+                signedIn = false;
+                blockReason = 'no_nodal_data';
+            } else {
+                // Returning Nodal AI Puter user verified — load account & sync quizzes
+                showLoadingOverlay(
+                    'Signing In...',
+                    'Loading your Puter account and syncing your quizzes.'
+                );
+                state.pendingEmailVerification = null;
+                await syncActiveProviderState();
+                await checkServerReachability({ force: true, silent: true }).catch(() => {});
+                await updateAuthUI();
+                await syncHistoryWithCloud(false).catch(() => {});
+                await populateAccountData();
+            }
         }
     } finally {
         hideLoadingOverlay();
@@ -5164,7 +5186,31 @@ export async function loginToPuter() {
         setAllAuthActionButtonsDisabled(false);
     }
 
-    if (signedIn) {
+    if (blockReason === 'no_nodal_data') {
+        const switchToSignUp = await customConfirm(
+            'This Puter account does not have any saved Nodal AI quizzes, settings, or previous account data.<br><br>Legacy Puter sign-in is only available for <strong>previous Nodal AI users</strong>. First-time users must create or sign in with a <strong>Nodal Account</strong> instead.',
+            'Use a Nodal Account Instead',
+            'Create Nodal Account',
+            'Close',
+            false
+        );
+        if (switchToSignUp) {
+            const tabSignUp = document.getElementById('firebase-tab-signup');
+            if (tabSignUp) tabSignUp.click();
+            setTimeout(() => {
+                const focusTarget = document.getElementById('firebase-username-input') || document.getElementById('firebase-email-input');
+                focusTarget?.focus();
+            }, 60);
+        }
+        return false;
+    } else if (blockReason === 'network_error') {
+        await customAlert(
+            'Unable to verify whether this Puter account has existing Nodal AI data due to a connection error.<br><br>Please check your internet connection and try again, or sign in with a Nodal Account.',
+            'Verification Unavailable',
+            'OK'
+        );
+        return false;
+    } else if (signedIn) {
         showToast('Signed in to Puter successfully!', 3000, 'success');
         if (elements.accountCard?.parentElement?.id === 'account-modal-overlay') {
             closeAccountHandler();

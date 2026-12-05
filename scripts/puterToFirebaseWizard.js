@@ -489,9 +489,17 @@ async function runUploadAndCutover(fbUser) {
         const result = await firebaseAdapter.importMigrationSnapshot(fbUser.uid, activeSnapshot, updateProgress);
         lastMigrationResult = result;
 
-        // Clean cutover: only after upload verification succeeds, sign out of legacy Puter session
-        updateProgress(97, 'Finalizing switch to your Nodal Account...');
-        await puterAdapter.signOut().catch(() => {});
+        // Clean cutover: only after upload & read-back verification succeed,
+        // delete all Nodal AI data/KV from legacy Puter and sever the session.
+        updateProgress(95, 'Clearing Nodal AI data and disconnecting legacy Puter account...');
+        const puterCleanup = await puterAdapter.clearNodalAccountAssociation().catch((cleanupErr) => {
+            console.warn('[Stage2] Post-migration Puter cleanup warning:', cleanupErr);
+            return { cleared: false, signedOut: false };
+        });
+        if (!puterCleanup?.signedOut && puterAdapter.isSignedIn()) {
+            await puterAdapter.signOut().catch(() => {});
+        }
+        updateProgress(98, 'Finalizing switch to your Nodal Account...');
 
         // Sync local encrypted caches cleanly to match verified Firebase state
         state.quizHistory = result.mergedQuizzes || activeSnapshot.quizzes || {};
@@ -527,7 +535,10 @@ async function runUploadAndCutover(fbUser) {
         await populateAccountData();
         updatePuterTransitionBanners();
 
-        const summaryText = `Migrated ${result.verifiedQuizCount} quiz${result.verifiedQuizCount === 1 ? '' : 'zes'} and ${result.verifiedTakeCount} quiz attempt${result.verifiedTakeCount === 1 ? '' : 's'} cleanly into your Nodal Account.`;
+        const cleanupNote = puterCleanup?.cleared
+            ? ' Your legacy Puter account has been disconnected and its Nodal AI data has been cleared.'
+            : ' Your legacy Puter session has been disconnected.';
+        const summaryText = `Migrated ${result.verifiedQuizCount} quiz${result.verifiedQuizCount === 1 ? '' : 'zes'} and ${result.verifiedTakeCount} quiz attempt${result.verifiedTakeCount === 1 ? '' : 's'} cleanly into your Nodal Account.${cleanupNote}`;
         const doneSummaryEl = document.getElementById('p2f-done-summary');
         if (doneSummaryEl) doneSummaryEl.textContent = summaryText;
 

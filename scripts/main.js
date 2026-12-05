@@ -7,6 +7,7 @@ import { executeDatabaseMigration } from './quiz/quizCrypto.js';
 import { elements, state } from './state.js';
 import { loadFirebaseConfig, isFirebaseConfigured } from './firebaseConfig.js';
 import { firebaseAdapter } from './adapters/firebaseAdapter.js';
+import { puterAdapter } from './adapters/puterAdapter.js';
 import { syncActiveProviderState } from './authProvider.js';
 import { initNetworkMonitor, onConnectivityChange, isAppOnline, reportNetworkFailure, checkServerReachability } from './networkStatus.js';
 
@@ -119,6 +120,21 @@ async function initApp() {
         }
         bindUserGestureToStartAudio();
 
+        // Reject empty/first-time Puter sessions before any migration or cloud writes occur
+        let puterSignedInOnBoot = typeof puter !== 'undefined' && Boolean(window.puter?.auth?.isSignedIn?.());
+        let blockedFreshPuterOnBoot = false;
+        if (puterSignedInOnBoot && navigator.onLine) {
+            const bootCheck = await puterAdapter.checkExistingNodalAccountData().catch(() => ({
+                hasNodalData: false,
+                checkedSuccessfully: false
+            }));
+            if (bootCheck.checkedSuccessfully && !bootCheck.hasNodalData) {
+                await puterAdapter.signOut().catch(() => {});
+                puterSignedInOnBoot = false;
+                blockedFreshPuterOnBoot = true;
+            }
+        }
+
         // Check and migrate legacy unencrypted data with fullscreen loader if needed
         try {
             await executeDatabaseMigration();
@@ -155,7 +171,6 @@ async function initApp() {
                 populateAccountData().catch(() => {});
             }
         });
-        const puterSignedInOnBoot = typeof puter !== 'undefined' && Boolean(window.puter?.auth?.isSignedIn?.());
         if (!puterSignedInOnBoot) {
             loadFirebaseConfig().then(async () => {
                 if (!isFirebaseConfigured()) return;
@@ -210,6 +225,9 @@ async function initApp() {
         await initRouter();
         initNetlifyMigrationBannerAndNotice();
         initPuterToFirebaseWizard();
+        if (blockedFreshPuterOnBoot) {
+            showToast('Legacy Puter sign-in is only for previous Nodal AI users. Please use a Nodal Account instead.', 5000, 'warning');
+        }
 
         // Dismiss setup loader overlay only if an update is not currently in progress
         const isCurrentlyUpdating = (sessionStorage.getItem('nodal_is_updating') === 'true');

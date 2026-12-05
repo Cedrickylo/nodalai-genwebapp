@@ -1409,7 +1409,7 @@
                                         </li>
                                         <li class="flex items-start gap-2.5">
                                             <span class="text-blue-400 font-bold">•</span>
-                                            <span><strong>One-Click Legacy Puter &rarr; Nodal Account Migration Wizard:</strong> Added a guided 5-step migration wizard launched from dismissible upgrade banners in Account and History for Legacy Puter users. Supports downloading an optional encrypted <code>.nodal</code> safety backup, idempotent transfer of all quizzes, retake history, cooldown logs, display name, and consent with read-back verification before cutover, plus mobile-friendly banner spacing so the close button never clips.</span>
+                                            <span><strong>One-Click Legacy Puter &rarr; Nodal Account Migration Wizard:</strong> Added a guided 5-step migration wizard launched from dismissible upgrade banners in Account and History for Legacy Puter users. Supports downloading an optional encrypted <code>.nodal</code> safety backup, idempotent transfer of all quizzes, retake history, cooldown logs, display name, and consent with read-back verification before cutover, automatically deletes and clears Nodal AI's association from the legacy Puter account once complete, restricts Legacy Puter login strictly to previous Nodal AI users (directing first-time users to Nodal Accounts), and includes mobile-friendly banner spacing so the close button never clips.</span>
                                         </li>
                                         <li class="flex items-start gap-2.5">
                                             <span class="text-blue-400 font-bold">•</span>
@@ -1449,7 +1449,7 @@
                                         </li>
                                         <li class="flex items-start gap-2.5">
                                             <span class="text-blue-400 font-bold">•</span>
-                                            <span><strong>In-App Browser Cache Bypass &amp; What's New UI Upgrade:</strong> Embedded browsers like Facebook Messenger now automatically bypass website Service Worker caching and clear stale shell caches—always loading the latest site directly from the server while preserving 100% of your local quizzes, stats, and preferences. Standardized changelog chevrons/icons and upgraded Service Worker cache to v82 (<code>nodal-ai-cache-v82</code>).</span>
+                                            <span><strong>In-App Browser Cache Bypass &amp; What's New UI Upgrade:</strong> Embedded browsers like Facebook Messenger now automatically bypass website Service Worker caching and clear stale shell caches—always loading the latest site directly from the server while preserving 100% of your local quizzes, stats, and preferences. Standardized changelog chevrons/icons and upgraded Service Worker cache to v83 (<code>nodal-ai-cache-v83</code>).</span>
                                         </li>
                                     </ul>
                                 </div>
@@ -2331,9 +2331,9 @@
             <div id="legacy-puter-login-section" class="bg-gray-900/40 border border-amber-500/25 rounded-2xl p-4 space-y-2.5">
                 <div class="flex items-center justify-between gap-2">
                     <span class="text-xs font-bold uppercase tracking-wider text-amber-300">Using a Legacy Puter Account?</span>
-                    <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">Transitional</span>
+                    <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">Existing Users Only</span>
                 </div>
-                <p class="text-xs text-gray-400 leading-relaxed">Existing Puter users can still access their saved Puter quizzes and stats during the transition period.</p>
+                <p class="text-xs text-gray-400 leading-relaxed">For previous Nodal AI Puter users only to access or migrate existing quizzes. First-time users must create a Nodal Account above.</p>
                 <button id="account-login-btn" type="button" class="w-full bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/40 font-semibold py-2.5 px-4 rounded-xl transition text-xs sm:text-sm text-center cursor-pointer">Sign in with Legacy Puter Account</button>
             </div>
             <details id="account-advanced-options-logged-out" class="advanced-options-disclosure bg-gray-900/40 border border-gray-700/70 rounded-xl overflow-hidden">
@@ -2523,7 +2523,7 @@
             <div id="p2f-step-1" class="space-y-4">
                 <div class="bg-blue-500/10 border border-blue-500/30 rounded-xl p-3.5 space-y-1.5">
                     <p class="text-xs sm:text-sm font-semibold text-blue-300">Zero Data Loss Transfer</p>
-                    <p class="text-xs text-gray-300 leading-relaxed">We will copy your Puter quizzes, retake statistics, display name, cooldown history, and compliance consent directly into your new Nodal Account.</p>
+                    <p class="text-xs text-gray-300 leading-relaxed">We will transfer your Puter quizzes, retake statistics, display name, cooldown history, and compliance consent into your new Nodal Account. Once verified, Nodal AI will automatically clear its data and disconnect from your legacy Puter account.</p>
                     <p id="p2f-step1-counts" class="text-[11px] font-mono text-blue-200 pt-1">Checking loaded data...</p>
                 </div>
 

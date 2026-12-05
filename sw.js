@@ -1,5 +1,5 @@
-// Incremented to v82 for December 5 What's New changelog update (Nodal Account, migration wizard, usernames, share links, and UX polish)
-const CACHE_NAME = 'nodal-ai-cache-v82';
+// Incremented to v83 for post-migration Puter association wipe and existing-users-only Puter sign-in gate
+const CACHE_NAME = 'nodal-ai-cache-v83';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode
