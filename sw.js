@@ -1,5 +1,5 @@
-// Incremented to v81 for UI branding cleanup (Nodal Account) and non-clipping migration banner dismiss button
-const CACHE_NAME = 'nodal-ai-cache-v81';
+// Incremented to v82 for December 5 What's New changelog update (Nodal Account, migration wizard, usernames, share links, and UX polish)
+const CACHE_NAME = 'nodal-ai-cache-v82';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode

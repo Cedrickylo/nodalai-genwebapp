@@ -1392,7 +1392,7 @@
                                             <h3 class="text-base sm:text-lg font-bold text-white">December 5, 2026</h3>
                                             <span class="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-blue-600 text-white">Latest</span>
                                         </div>
-                                        <p class="text-xs text-gray-400 mt-0.5">Interactive Page-by-Page Tutorial, Reachability-Aware Offline Mode, Cross-Fade Sticky Headers, Account Advanced Options &amp; Mobile UI Polish</p>
+                                        <p class="text-xs text-gray-400 mt-0.5">Nodal Accounts &amp; One-Click Legacy Migration Wizard, Unique Usernames, Direct Cross-Compatible Share Links, Auth &amp; Sticky Header Polish, Interactive Tutorial &amp; Offline Mode</p>
                                     </div>
                                 </div>
                                 <svg class="w-5 h-5 flex-shrink-0 text-gray-400 transform transition-transform duration-200 chevron-icon rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
@@ -1403,6 +1403,30 @@
                                 <div>
                                     <h4 class="text-xs font-bold uppercase tracking-wider text-blue-400 mb-2.5">🚀 Newly Added in this Release</h4>
                                     <ul class="space-y-2.5 text-xs sm:text-sm text-gray-300">
+                                        <li class="flex items-start gap-2.5">
+                                            <span class="text-blue-400 font-bold">•</span>
+                                            <span><strong>New Nodal Accounts &amp; Encrypted Cloud Sync:</strong> Introduced native <strong>Nodal Accounts</strong> (Email &amp; Password or Google Sign-In) with real-time encrypted cloud sync for quizzes, retake history, fair-use cooldown logs, custom display name, and age consent, alongside transitional <strong>Legacy Puter Account</strong> support. Account creation now includes a <strong>Confirm Password</strong> field, floating show/hide password eye toggles, automatic input clearing when switching between Sign In and Create Account, and hides the Legacy Puter option in Create Account mode.</span>
+                                        </li>
+                                        <li class="flex items-start gap-2.5">
+                                            <span class="text-blue-400 font-bold">•</span>
+                                            <span><strong>One-Click Legacy Puter &rarr; Nodal Account Migration Wizard:</strong> Added a guided 5-step migration wizard launched from dismissible upgrade banners in Account and History for Legacy Puter users. Supports downloading an optional encrypted <code>.nodal</code> safety backup, idempotent transfer of all quizzes, retake history, cooldown logs, display name, and consent with read-back verification before cutover, plus mobile-friendly banner spacing so the close button never clips.</span>
+                                        </li>
+                                        <li class="flex items-start gap-2.5">
+                                            <span class="text-blue-400 font-bold">•</span>
+                                            <span><strong>Unique Usernames &amp; Custom Display Names:</strong> Nodal Accounts now pair a unique, editable account username (with live availability checks during signup and in the <strong>Change Username</strong> modal) with a separate <strong>Custom Display Name</strong> shown to other users (which does not need to be unique). Added clear <strong>(Username)</strong> labeling and responsive icon-only action buttons on mobile (icon + label on desktop).</span>
+                                        </li>
+                                        <li class="flex items-start gap-2.5">
+                                            <span class="text-blue-400 font-bold">•</span>
+                                            <span><strong>Email Verification &amp; 2-Step Change Email:</strong> New Email &amp; Password signups send a native verification link with a dedicated verification screen, resend cooldown timer, and a <strong>"Wrong email? Delete &amp; start over"</strong> recovery option. Added a fixed single-row unverified email banner on mobile and a password-verified <strong>2-Step Change Email</strong> modal that confirms the new address before updating.</span>
+                                        </li>
+                                        <li class="flex items-start gap-2.5">
+                                            <span class="text-blue-400 font-bold">•</span>
+                                            <span><strong>Direct Nodal Share Links &amp; Cross-Account Compatibility:</strong> Nodal Accounts now create short <code>?s=&lt;code&gt;</code> <strong>Nodal Share Links</strong> directly through Nodal Cloud without relying on external URL shorteners, while Legacy Puter accounts retain their existing share links. Share links are fully cross-compatible in both directions—Nodal Account users can open Legacy Puter links and Legacy Puter users or guests can open Nodal Share Links seamlessly.</span>
+                                        </li>
+                                        <li class="flex items-start gap-2.5">
+                                            <span class="text-blue-400 font-bold">•</span>
+                                            <span><strong>Auth UX, Popup Alerts, Loading Overlays &amp; Sticky Header Fixes:</strong> Added fullscreen loading overlays with double-click guards for Sign In, Create Account, Legacy Puter sign-in, and Sign Out; upgraded auth, verification, username, and email validation feedback to modal popup alerts instead of inline errors; skipped the <strong>"Securing Your Quiz Data..."</strong> screen when there is no quiz data to encrypt; and fixed sticky page headers getting stuck blank in an in-between scroll state.</span>
+                                        </li>
                                         <li class="flex items-start gap-2.5">
                                             <span class="text-blue-400 font-bold">•</span>
                                             <span><strong>First-Time Use Interactive Tutorial (Page-by-Page Walkthrough):</strong> Added a welcoming startup prompt on the homepage offering <strong>Start Tutorial</strong>, <strong>Skip for Now</strong> (asks again on a later visit), or <strong>Don't show tutorial again</strong>. Starting the walkthrough introduces the homepage—including a safe, non-destructive preview of <strong>Customize Quiz Settings</strong>—and automatically guides you on your first visit to History, Downloads, Statistics, Review, Active Quiz (automatically pausing countdown timers while open), Results, and Account (Help and About are excluded). Optimized for both mobile and desktop layouts, with a <strong>Replay Interactive Tutorial</strong> button inside Account &rarr; Advanced Options.</span>
@@ -1425,7 +1449,7 @@
                                         </li>
                                         <li class="flex items-start gap-2.5">
                                             <span class="text-blue-400 font-bold">•</span>
-                                            <span><strong>In-App Browser Cache Bypass &amp; What's New UI Upgrade:</strong> Embedded browsers like Facebook Messenger now automatically bypass website Service Worker caching and clear stale shell caches—always loading the latest site directly from the server while preserving 100% of your local quizzes, stats, and preferences. Standardized changelog chevrons/icons and upgraded Service Worker cache to v70 (<code>nodal-ai-cache-v70</code>).</span>
+                                            <span><strong>In-App Browser Cache Bypass &amp; What's New UI Upgrade:</strong> Embedded browsers like Facebook Messenger now automatically bypass website Service Worker caching and clear stale shell caches—always loading the latest site directly from the server while preserving 100% of your local quizzes, stats, and preferences. Standardized changelog chevrons/icons and upgraded Service Worker cache to v82 (<code>nodal-ai-cache-v82</code>).</span>
                                         </li>
                                     </ul>
                                 </div>
