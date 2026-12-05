@@ -1713,4 +1713,52 @@ dialog.tutorial-prompt-dialog::backdrop {
     }
 }
 
+/* Live Multiplayer Part 2 Animations & Timer Bar */
+.live-timer-bar-fill {
+    transition: width 0.35s linear, background-color 0.3s ease;
+}
+
+@keyframes liveReactionFloatUp {
+    0% {
+        opacity: 0;
+        transform: translate3d(0, 18px, 0) scale(0.75);
+    }
+    15% {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1.05);
+    }
+    100% {
+        opacity: 0;
+        transform: translate3d(var(--live-drift, 12px), -140px, 0) scale(1.2);
+    }
+}
+
+.live-reaction-float {
+    position: absolute;
+    bottom: 18px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 9999px;
+    background: rgba(17, 24, 39, 0.85);
+    border: 1px solid rgba(168, 85, 247, 0.4);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+    animation: liveReactionFloatUp 2.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    will-change: transform, opacity;
+}
+
+.reduce-motion .live-reaction-float {
+    animation: none;
+    bottom: 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .live-reaction-float {
+        animation: none;
+        bottom: 16px;
+    }
+}
+
+
 

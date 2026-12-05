@@ -8,14 +8,19 @@
         ".write": "auth != null && ((!data.exists() && newData.child('hostUid').val() === auth.uid) || (data.exists() && data.child('hostUid').val() === auth.uid))",
         "players": {
           "$uid": {
-            ".write": "auth != null && (auth.uid === $uid || root.child('liveSessions').child($roomCode).child('hostUid').val() === auth.uid)"
+            ".write": "auth != null && (root.child('liveSessions').child($roomCode).child('hostUid').val() === auth.uid || (auth.uid === $uid && ((!data.exists() && newData.child('score').val() === 0 && newData.child('streak').val() === 0 && (!newData.hasChild('isHost') || newData.child('isHost').val() === false)) || (data.exists() && newData.child('score').val() === data.child('score').val() && newData.child('streak').val() === data.child('streak').val() && newData.child('bestStreak').val() === data.child('bestStreak').val() && newData.child('correctCount').val() === data.child('correctCount').val() && newData.child('answeredCount').val() === data.child('answeredCount').val() && newData.child('isHost').val() === data.child('isHost').val()))))"
           }
         },
         "answers": {
           "$qIdx": {
             "$uid": {
-              ".write": "auth != null && ((auth.uid === $uid && !data.exists() && root.child('liveSessions').child($roomCode).child('status').val() === 'question' && !newData.hasChild('isCorrect') && !newData.hasChild('pointsAwarded')) || root.child('liveSessions').child($roomCode).child('hostUid').val() === auth.uid)"
+              ".write": "auth != null && (root.child('liveSessions').child($roomCode).child('hostUid').val() === auth.uid || (auth.uid === $uid && (root.child('liveSessions').child($roomCode).child('status').val() === 'question' || root.child('liveSessions').child($roomCode).child('status').val() === 'active') && !newData.hasChild('isCorrect') && !newData.hasChild('pointsAwarded') && !newData.hasChild('gradedAt') && !newData.hasChild('correctAnswer') && !newData.hasChild('explanation') && !newData.hasChild('remainingChances') && (!data.exists() || data.child('locked').val() !== true)))"
             }
+          }
+        },
+        "reactions": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && (root.child('liveSessions').child($roomCode).child('players').child(auth.uid).exists() || root.child('liveSessions').child($roomCode).child('hostUid').val() === auth.uid)"
           }
         }
       }

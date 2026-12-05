@@ -95,11 +95,17 @@ export async function handleAdminLiveActions(req, res, deps = {}) {
             await patchRtdbJsonFn(`liveSessions/${roomCode}`, { locked: false });
             details.locked = false;
         } else if (action === 'pause_room') {
-            await patchRtdbJsonFn(`liveSessions/${roomCode}`, { paused: true });
+            await patchRtdbJsonFn(`liveSessions/${roomCode}`, {
+                paused: true,
+                pausedBy: 'admin'
+            });
             details.paused = true;
+            details.pausedBy = 'admin';
         } else if (action === 'resume_room') {
             await patchRtdbJsonFn(`liveSessions/${roomCode}`, {
                 paused: false,
+                pausedBy: null,
+                remainingMsOnPause: null,
                 questionStartedAt: Date.now()
             });
             details.paused = false;
@@ -122,6 +128,11 @@ export async function handleAdminLiveActions(req, res, deps = {}) {
                 res.status(400).json({ error: 'Valid targetPlayerUid is required.' });
                 return;
             }
+            const room = await getRtdbJsonFn(`liveSessions/${roomCode}`).catch(() => null);
+            if (room?.hostUid && targetPlayerUid === room.hostUid) {
+                res.status(400).json({ error: 'Cannot kick the room host; use End Session or Delete Room instead.' });
+                return;
+            }
             await deleteRtdbNodeFn(`liveSessions/${roomCode}/players/${targetPlayerUid}`);
             await patchRtdbJsonFn(`liveSessions/${roomCode}/kicked`, {
                 [targetPlayerUid]: Date.now()
@@ -131,13 +142,14 @@ export async function handleAdminLiveActions(req, res, deps = {}) {
             await patchRtdbJsonFn(`liveSessions/${roomCode}`, {
                 status: 'finished',
                 paused: false,
+                pausedBy: null,
                 endedAt: Date.now(),
                 endedByAdmin: true
             });
             details.status = 'finished';
         } else if (action === 'delete_room') {
-            await deleteRtdbNodeFn(`liveSessions/${roomCode}`);
             await deleteRtdbNodeFn(`liveSessionKeys/${roomCode}`).catch(() => {});
+            await deleteRtdbNodeFn(`liveSessions/${roomCode}`);
             details.deleted = true;
         } else if (action === 'advance_phase') {
             const room = await getRtdbJsonFn(`liveSessions/${roomCode}`);
@@ -150,70 +162,173 @@ export async function handleAdminLiveActions(req, res, deps = {}) {
             const currentIdx = Number(room.currentQuestionIndex) || 0;
             const totalQuestions = Number(room.totalQuestions)
                 || (Array.isArray(room.questionsPublic) ? room.questionsPublic.length : 0);
+            const isSelfPaced = room.pacingMode === 'self_paced';
+            const isPerPlayer = room.questionOrderMode === 'per_player';
+            const isSummaryOnly = Boolean(room.summaryOnly);
+            const scoringMode = room.scoringMode === 'accuracy_only' ? 'accuracy_only' : 'speed_streak';
+
+            const computePoints = (isCorrect, elapsed, durationMs, prevStreak, attemptNumber = 1) => {
+                if (!isCorrect) return 0;
+                const retryMult = Math.max(0.25, 1 - (Math.max(1, attemptNumber) - 1) * 0.25);
+                let base = 1000;
+                if (scoringMode !== 'accuracy_only') {
+                    const speedRatio = Math.max(0, Math.min(1, 1 - (elapsed / durationMs)));
+                    base = 500 + Math.round(500 * speedRatio) + Math.min(prevStreak * 50, 250);
+                }
+                return Math.round(base * retryMult);
+            };
 
             if (status === 'lobby') {
+                const now = Date.now();
+                const nextStatus = totalQuestions > 0 ? (isSelfPaced ? 'active' : 'question') : 'finished';
                 await patchRtdbJsonFn(`liveSessions/${roomCode}`, {
-                    status: totalQuestions > 0 ? 'question' : 'finished',
+                    status: nextStatus,
                     currentQuestionIndex: 0,
-                    questionStartedAt: Date.now(),
-                    paused: false
+                    questionStartedAt: now,
+                    quizStartedAt: now,
+                    paused: false,
+                    pausedBy: null,
+                    remainingMsOnPause: null
                 });
-                details.nextStatus = totalQuestions > 0 ? 'question' : 'finished';
+                details.nextStatus = nextStatus;
                 details.questionIndex = 0;
+            } else if (status === 'active') {
+                const keysRoot = await getRtdbJsonFn(`liveSessionKeys/${roomCode}/answers`).catch(() => ({})) || {};
+                const playersMap = room.players || {};
+                const allAnswers = room.answers || {};
+                const durationMs = Math.max(1000, (Number(room.questionDurationSec) || 20) * 1000);
+                const revealPatches = {};
+                const answerNodePatches = {};
+                const playerPatches = {};
+
+                for (const [qIdx, qAnswers] of Object.entries(allAnswers)) {
+                    if (!qAnswers || typeof qAnswers !== 'object') continue;
+                    const keyDoc = keysRoot?.[qIdx] || null;
+                    if (keyDoc) {
+                        revealPatches[qIdx] = {
+                            correctAnswer: keyDoc.correctAnswer ?? null,
+                            explanation: keyDoc.explanation || ''
+                        };
+                    }
+                    for (const [pUid, ans] of Object.entries(qAnswers)) {
+                        if (!ans || typeof ans !== 'object' || typeof ans.isCorrect === 'boolean') continue;
+                        const isCorrect = scoreLiveAnswerValue(keyDoc, ans.choice);
+                        const pState = playerPatches[pUid] || playersMap[pUid] || {};
+                        const prevStreak = Number(pState.streak) || 0;
+                        const pts = computePoints(isCorrect, 0, durationMs, prevStreak, Number(ans.attemptNumber) || 1);
+                        const newStreak = isCorrect ? prevStreak + 1 : 0;
+                        answerNodePatches[`${qIdx}/${pUid}`] = {
+                            ...ans,
+                            isCorrect,
+                            pointsAwarded: pts,
+                            locked: true
+                        };
+                        if (playersMap[pUid]) {
+                            playerPatches[pUid] = {
+                                ...pState,
+                                score: (Number(pState.score) || 0) + pts,
+                                streak: newStreak,
+                                bestStreak: Math.max(Number(pState.bestStreak) || 0, newStreak),
+                                answeredCount: (Number(pState.answeredCount) || 0) + 1,
+                                correctCount: (Number(pState.correctCount) || 0) + (isCorrect ? 1 : 0)
+                            };
+                        }
+                    }
+                }
+                if (Object.keys(answerNodePatches).length > 0) {
+                    await patchRtdbJsonFn(`liveSessions/${roomCode}/answers`, answerNodePatches);
+                }
+                if (Object.keys(playerPatches).length > 0) {
+                    await patchRtdbJsonFn(`liveSessions/${roomCode}/players`, playerPatches);
+                }
+                await patchRtdbJsonFn(`liveSessions/${roomCode}`, {
+                    status: 'finished',
+                    paused: false,
+                    pausedBy: null,
+                    endedAt: Date.now(),
+                    ...(Object.keys(revealPatches).length > 0 ? { revealedAnswer: { ...(room.revealedAnswer || {}), ...revealPatches } } : {})
+                });
+                details.nextStatus = 'finished';
             } else if (status === 'question') {
-                const keyDoc = await getRtdbJsonFn(`liveSessionKeys/${roomCode}/answers/${currentIdx}`).catch(() => null);
-                const answersMap = room.answers?.[currentIdx] || {};
+                const keysRoot = await getRtdbJsonFn(`liveSessionKeys/${roomCode}/answers`).catch(() => ({})) || {};
                 const playersMap = room.players || {};
                 const durationMs = Math.max(1000, (Number(room.questionDurationSec) || 20) * 1000);
                 const startedAt = Number(room.questionStartedAt) || Date.now();
 
                 const playerPatches = {};
-                const answerPatches = {};
-                for (const [pUid, ans] of Object.entries(answersMap)) {
-                    if (!ans || typeof ans !== 'object') continue;
-                    if (typeof ans.isCorrect === 'boolean') continue;
-                    const isCorrect = scoreLiveAnswerValue(keyDoc, ans.choice);
-                    const pState = playersMap[pUid] || {};
-                    const elapsed = Math.max(0, (Number(ans.submittedAt) || Date.now()) - startedAt);
-                    const speedRatio = Math.max(0, Math.min(1, 1 - (elapsed / durationMs)));
-                    const prevStreak = Number(pState.streak) || 0;
-                    const pointsAwarded = isCorrect
-                        ? 500 + Math.round(500 * speedRatio) + Math.min(prevStreak * 50, 250)
-                        : 0;
-                    answerPatches[pUid] = {
-                        ...ans,
-                        isCorrect,
-                        pointsAwarded
-                    };
-                    if (playersMap[pUid]) {
+                const answerPathPatches = {};
+                const perPlayerReveals = {};
+
+                for (const [pUid, pState] of Object.entries(playersMap)) {
+                    if (!pState || typeof pState !== 'object') continue;
+                    const canonicalIdx = (isPerPlayer && Array.isArray(pState.questionOrder) && currentIdx < pState.questionOrder.length)
+                        ? (Number(pState.questionOrder[currentIdx]) || 0)
+                        : currentIdx;
+                    const keyDoc = keysRoot?.[canonicalIdx] || null;
+                    const ans = room.answers?.[canonicalIdx]?.[pUid];
+
+                    if (ans && typeof ans === 'object' && typeof ans.isCorrect !== 'boolean') {
+                        const isCorrect = scoreLiveAnswerValue(keyDoc, ans.choice);
+                        const elapsed = Math.max(0, (Number(ans.submittedAt) || Date.now()) - startedAt);
+                        const prevStreak = Number(pState.streak) || 0;
+                        const pointsAwarded = computePoints(isCorrect, elapsed, durationMs, prevStreak, Number(ans.attemptNumber) || 1);
+                        const newStreak = isCorrect ? prevStreak + 1 : 0;
+
+                        answerPathPatches[`${canonicalIdx}/${pUid}`] = {
+                            ...ans,
+                            isCorrect,
+                            pointsAwarded,
+                            locked: true
+                        };
                         playerPatches[pUid] = {
                             ...pState,
                             score: (Number(pState.score) || 0) + pointsAwarded,
-                            streak: isCorrect ? prevStreak + 1 : 0
+                            streak: newStreak,
+                            bestStreak: Math.max(Number(pState.bestStreak) || 0, newStreak),
+                            answeredCount: (Number(pState.answeredCount) || 0) + 1,
+                            correctCount: (Number(pState.correctCount) || 0) + (isCorrect ? 1 : 0)
+                        };
+                    }
+
+                    if (isPerPlayer && keyDoc && !isSummaryOnly) {
+                        perPlayerReveals[pUid] = {
+                            questionIndex: canonicalIdx,
+                            correctAnswer: keyDoc.correctAnswer ?? null,
+                            explanation: keyDoc.explanation || ''
                         };
                     }
                 }
 
-                if (Object.keys(answerPatches).length > 0) {
-                    await patchRtdbJsonFn(`liveSessions/${roomCode}/answers/${currentIdx}`, answerPatches);
+                if (Object.keys(answerPathPatches).length > 0) {
+                    await patchRtdbJsonFn(`liveSessions/${roomCode}/answers`, answerPathPatches);
                 }
                 if (Object.keys(playerPatches).length > 0) {
                     await patchRtdbJsonFn(`liveSessions/${roomCode}/players`, playerPatches);
                 }
 
-                await patchRtdbJsonFn(`liveSessions/${roomCode}`, {
+                const keyDoc = keysRoot?.[currentIdx] || null;
+                const roomPatch = {
                     status: 'reveal',
                     paused: false,
-                    [`revealedAnswer/${currentIdx}`]: keyDoc
+                    pausedBy: null,
+                    remainingMsOnPause: null
+                };
+                if (isPerPlayer && !isSummaryOnly && Object.keys(perPlayerReveals).length > 0) {
+                    roomPatch[`revealedPerPlayer/${currentIdx}`] = perPlayerReveals;
+                } else if (!isPerPlayer && !isSummaryOnly) {
+                    roomPatch[`revealedAnswer/${currentIdx}`] = keyDoc
                         ? { correctAnswer: keyDoc.correctAnswer ?? null, explanation: keyDoc.explanation || '' }
-                        : { correctAnswer: null, explanation: '' }
-                });
+                        : { correctAnswer: null, explanation: '' };
+                }
+
+                await patchRtdbJsonFn(`liveSessions/${roomCode}`, roomPatch);
                 details.nextStatus = 'reveal';
                 details.questionIndex = currentIdx;
             } else if (status === 'reveal') {
                 await patchRtdbJsonFn(`liveSessions/${roomCode}`, {
                     status: 'leaderboard',
-                    paused: false
+                    paused: false,
+                    pausedBy: null
                 });
                 details.nextStatus = 'leaderboard';
                 details.questionIndex = currentIdx;
@@ -224,7 +339,9 @@ export async function handleAdminLiveActions(req, res, deps = {}) {
                         status: 'question',
                         currentQuestionIndex: nextIdx,
                         questionStartedAt: Date.now(),
-                        paused: false
+                        paused: false,
+                        pausedBy: null,
+                        remainingMsOnPause: null
                     });
                     details.nextStatus = 'question';
                     details.questionIndex = nextIdx;
@@ -232,6 +349,7 @@ export async function handleAdminLiveActions(req, res, deps = {}) {
                     await patchRtdbJsonFn(`liveSessions/${roomCode}`, {
                         status: 'finished',
                         paused: false,
+                        pausedBy: null,
                         endedAt: Date.now()
                     });
                     details.nextStatus = 'finished';

@@ -1782,9 +1782,10 @@
 
         <!-- Live Multiplayer View (Host & Player) -->
         <div id="live-view" class="view w-full max-w-4xl self-start">
-            <div class="page-shell bg-gray-800/90 border border-gray-700/80 w-full p-5 sm:p-8 rounded-2xl shadow-2xl relative min-h-[60vh]">
+            <div class="page-shell bg-gray-800/90 border border-gray-700/80 w-full p-5 sm:p-8 rounded-2xl shadow-2xl relative min-h-[60vh] overflow-hidden">
                 <div class="page-shell-glow page-shell-glow-left"></div>
                 <div class="page-shell-glow page-shell-glow-right"></div>
+                <div id="live-reactions-stage" class="pointer-events-none absolute inset-0 z-30 overflow-hidden" aria-hidden="true"></div>
 
                 <div class="relative z-10 pt-0 sm:pt-0 space-y-5">
                     <div id="live-header-sentinel" class="h-px" aria-hidden="true"></div>
@@ -1794,8 +1795,25 @@
                             <svg class="w-4 h-4 flex-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
                             <span>Leave</span>
                         </button>
-                        <h2 id="live-header-title" class="text-lg sm:text-2xl font-bold text-purple-300 text-center mt-0 break-words whitespace-normal px-2 min-w-0">Live Quiz Session</h2>
-                        <span id="live-room-badge" class="text-xs font-mono font-bold px-2.5 py-1 rounded-full bg-purple-500/20 text-purple-200 border border-purple-500/35 justify-self-end whitespace-nowrap">Live</span>
+                        <h2 id="live-header-title" class="text-base sm:text-2xl font-bold text-purple-300 text-center mt-0 break-words whitespace-normal px-2 min-w-0">Live Quiz Session</h2>
+                        <div class="justify-self-end flex items-center gap-1.5 sm:gap-2">
+                            <button id="live-open-leaderboard-btn" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/35 text-xs font-bold transition cursor-pointer" title="Open Live Leaderboard" aria-label="Open Live Leaderboard">
+                                <svg class="w-3.5 h-3.5 text-amber-300 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path>
+                                    <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path>
+                                    <path d="M4 22h16"></path>
+                                    <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"></path>
+                                    <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path>
+                                    <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path>
+                                </svg>
+                                <span id="live-header-rank-pill" class="hidden font-mono text-[11px] text-amber-100">#1</span>
+                            </button>
+                            <button id="live-mute-btn" type="button" class="p-1.5 rounded-full bg-gray-800/80 hover:bg-gray-700 text-gray-300 hover:text-white border border-gray-600/70 transition cursor-pointer" title="Toggle Sound Effects" aria-label="Toggle Sound Effects">
+                                <svg id="live-mute-icon-on" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>
+                                <svg id="live-mute-icon-off" class="hidden w-3.5 h-3.5 text-rose-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>
+                            </button>
+                            <span id="live-room-badge" class="text-xs font-mono font-bold px-2.5 py-1 rounded-full bg-purple-500/20 text-purple-200 border border-purple-500/35 whitespace-nowrap">Live</span>
+                        </div>
                     </div>
 
                     <div id="live-admin-notice-banner" class="hidden rounded-xl border border-blue-500/40 bg-blue-950/50 px-4 py-2.5 text-xs sm:text-sm text-blue-200 flex items-center gap-2">
@@ -1807,13 +1825,23 @@
                     <div id="live-host-container" class="hidden space-y-5">
                         <!-- Host Lobby -->
                         <div id="live-host-lobby" class="space-y-4">
-                            <div class="bg-gray-900/70 border border-purple-500/35 rounded-2xl p-5 sm:p-6 text-center space-y-3">
-                                <p class="text-xs font-semibold uppercase tracking-wider text-purple-300">Room Code</p>
-                                <p id="live-host-room-code" class="text-3xl sm:text-5xl font-mono font-extrabold tracking-widest text-white">------</p>
-                                <div class="flex flex-wrap justify-center gap-2 pt-1">
-                                    <button id="live-host-copy-code-btn" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-gray-800 hover:bg-gray-700 text-gray-200 border border-gray-600 transition cursor-pointer">Copy Code</button>
-                                    <button id="live-host-copy-link-btn" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-purple-600/25 hover:bg-purple-600/40 text-purple-200 border border-purple-500/40 transition cursor-pointer">Copy Invite Link</button>
-                                    <button id="live-host-lock-btn" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-600/20 hover:bg-amber-600/35 text-amber-200 border border-amber-500/40 transition cursor-pointer">Lock Room</button>
+                            <div class="bg-gray-900/70 border border-purple-500/35 rounded-2xl p-5 sm:p-6">
+                                <div class="flex flex-col md:flex-row items-center justify-between gap-5">
+                                    <div class="text-center md:text-left space-y-2.5 flex-1">
+                                        <p class="text-xs font-semibold uppercase tracking-wider text-purple-300">Room Code</p>
+                                        <p id="live-host-room-code" class="text-3xl sm:text-5xl font-mono font-extrabold tracking-widest text-white">------</p>
+                                        <div id="live-host-mode-chips" class="flex flex-wrap justify-center md:justify-start gap-1.5 pt-1"></div>
+                                        <div class="flex flex-wrap justify-center md:justify-start gap-2 pt-2">
+                                            <button id="live-host-copy-code-btn" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-gray-800 hover:bg-gray-700 text-gray-200 border border-gray-600 transition cursor-pointer">Copy Code</button>
+                                            <button id="live-host-copy-link-btn" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-purple-600/25 hover:bg-purple-600/40 text-purple-200 border border-purple-500/40 transition cursor-pointer">Copy Invite Link</button>
+                                            <button id="live-host-lock-btn" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-600/20 hover:bg-amber-600/35 text-amber-200 border border-amber-500/40 transition cursor-pointer">Lock Room</button>
+                                            <button id="live-host-toggle-play-btn" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-blue-600/20 hover:bg-blue-600/35 text-blue-200 border border-blue-500/40 transition cursor-pointer">Join as Player</button>
+                                        </div>
+                                    </div>
+                                    <div class="flex flex-col items-center gap-2 shrink-0 bg-gray-950/60 border border-gray-700/70 rounded-2xl p-3">
+                                        <div id="live-host-qr-box" class="rounded-xl overflow-hidden bg-white p-1 shadow-md flex items-center justify-center"></div>
+                                        <button id="live-host-enlarge-qr-btn" type="button" class="text-[11px] font-semibold text-purple-300 hover:text-purple-200 underline cursor-pointer">Enlarge QR Code</button>
+                                    </div>
                                 </div>
                             </div>
 
@@ -1828,35 +1856,82 @@
                             <button id="live-host-start-btn" type="button" class="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-bold py-3 px-4 rounded-xl transition shadow-lg text-sm cursor-pointer">Start Live Quiz</button>
                         </div>
 
-                        <!-- Host Question -->
+                        <!-- Host Question / Active -->
                         <div id="live-host-question" class="hidden space-y-4">
-                            <div class="flex items-center justify-between gap-2 flex-wrap bg-gray-900/60 border border-gray-700/70 rounded-xl px-4 py-3">
-                                <div class="flex items-center gap-2">
-                                    <span id="live-host-q-progress" class="text-xs sm:text-sm font-bold text-blue-300">Question 1</span>
-                                    <span id="live-host-paused-badge" class="hidden text-[11px] font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/35">Paused by Admin</span>
+                            <div class="bg-gray-900/60 border border-gray-700/70 rounded-xl overflow-hidden">
+                                <div class="flex items-center justify-between gap-2 flex-wrap px-4 py-3">
+                                    <div class="flex items-center gap-2 flex-wrap">
+                                        <span id="live-host-q-progress" class="text-xs sm:text-sm font-bold text-blue-300">Question 1</span>
+                                        <span id="live-host-paused-badge" class="hidden text-[11px] font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/35">Paused</span>
+                                    </div>
+                                    <div class="flex items-center gap-3 text-xs sm:text-sm">
+                                        <span id="live-host-answered-count" class="font-semibold text-emerald-300">0 / 0 answered</span>
+                                        <span id="live-host-timer" class="font-mono font-bold px-2.5 py-1 rounded-lg bg-purple-600/25 text-purple-200 border border-purple-500/40">--s</span>
+                                    </div>
                                 </div>
-                                <div class="flex items-center gap-3 text-xs sm:text-sm">
-                                    <span id="live-host-answered-count" class="font-semibold text-emerald-300">0 / 0 answered</span>
-                                    <span id="live-host-timer" class="font-mono font-bold px-2.5 py-1 rounded-lg bg-purple-600/25 text-purple-200 border border-purple-500/40">--s</span>
+                                <div id="live-host-timer-bar-wrap" class="w-full h-1.5 bg-gray-800 overflow-hidden">
+                                    <div id="live-host-timer-bar" class="live-timer-bar-fill h-full bg-emerald-400" style="width: 100%;"></div>
                                 </div>
                             </div>
 
-                            <div class="bg-gray-900/60 border border-gray-700/70 rounded-2xl p-5 space-y-4">
+                            <!-- Host Question / Interactive Card -->
+                            <div id="live-host-question-card" class="bg-gray-900/60 border border-gray-700/70 rounded-2xl p-5 space-y-4">
                                 <p id="live-host-q-prompt" class="text-base sm:text-lg font-bold text-white leading-relaxed"></p>
+                                <!-- Read-only options when Host-Only -->
                                 <div id="live-host-q-options" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+                                <!-- Interactive gameplay when Host-as-Player -->
+                                <div id="live-host-player-play-wrap" class="hidden space-y-3">
+                                    <div id="live-host-second-chance-banner" class="hidden rounded-xl border border-amber-500/40 bg-amber-950/40 px-3.5 py-2 text-xs text-amber-200 font-semibold"></div>
+                                    <div id="live-host-answer-area"></div>
+                                    <p id="live-host-allow-change-note" class="hidden text-[11px] text-blue-300">You can change your selection before advancing.</p>
+                                    <div class="flex flex-col sm:flex-row gap-2">
+                                        <button id="live-host-submit-btn" type="button" class="hidden flex-1 bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl transition text-sm cursor-pointer">Submit Answer</button>
+                                        <button id="live-host-next-self-btn" type="button" class="hidden flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 px-4 rounded-xl transition text-sm cursor-pointer">Next Question</button>
+                                    </div>
+                                    <p id="live-host-submitted-note" class="hidden text-xs text-emerald-300 font-semibold text-center">Answer locked in! Waiting for others...</p>
+                                </div>
                             </div>
 
-                            <button id="live-host-reveal-btn" type="button" class="w-full bg-purple-600 hover:bg-purple-500 text-white font-bold py-3 px-4 rounded-xl transition shadow-md text-sm cursor-pointer">Reveal Answer Now</button>
+                            <!-- Participating Host Early Finish Banner in Self-Paced -->
+                            <div id="live-host-self-done-card" class="hidden bg-gray-900/60 border border-emerald-500/35 rounded-2xl p-5 text-center space-y-2">
+                                <p class="text-base font-bold text-emerald-300">You've finished your questions!</p>
+                                <p class="text-xs text-gray-300">You can watch participants finish below or end the live session when ready.</p>
+                            </div>
+
+                            <!-- Live Race Board (Self-Paced mode) -->
+                            <div id="live-host-race-board" class="hidden bg-gray-900/50 border border-gray-700/70 rounded-2xl p-4 space-y-3">
+                                <div class="flex items-center justify-between gap-2">
+                                    <h3 class="text-sm font-bold text-white">Live Race Progress</h3>
+                                    <span id="live-host-race-count" class="text-xs text-purple-300 font-semibold">0 / 0 finished</span>
+                                </div>
+                                <div id="live-host-race-list" class="space-y-2"></div>
+                            </div>
+
+                            <!-- Pinned Host Controls -->
+                            <div class="flex flex-wrap gap-2">
+                                <button id="live-host-pause-btn" type="button" class="px-4 py-3 rounded-xl text-xs sm:text-sm font-bold bg-amber-600/20 hover:bg-amber-600/35 text-amber-200 border border-amber-500/40 transition cursor-pointer">Pause</button>
+                                <button id="live-host-extend-time-btn" type="button" class="px-4 py-3 rounded-xl text-xs sm:text-sm font-bold bg-blue-600/20 hover:bg-blue-600/35 text-blue-200 border border-blue-500/40 transition cursor-pointer">+10s</button>
+                                <button id="live-host-reveal-btn" type="button" class="flex-1 min-w-[180px] bg-purple-600 hover:bg-purple-500 text-white font-bold py-3 px-4 rounded-xl transition shadow-md text-xs sm:text-sm cursor-pointer">Reveal Answer Now</button>
+                            </div>
                         </div>
 
                         <!-- Host Reveal -->
                         <div id="live-host-reveal" class="hidden space-y-4">
-                            <div class="bg-emerald-950/35 border border-emerald-500/40 rounded-2xl p-5 space-y-2.5">
+                            <div id="live-host-personal-reveal" class="hidden bg-gray-900/65 border border-purple-500/40 rounded-2xl p-4 text-center space-y-1">
+                                <p id="live-host-personal-outcome" class="text-lg font-bold text-white">Your Result</p>
+                                <p id="live-host-personal-points" class="text-xs font-semibold text-emerald-300"></p>
+                            </div>
+                            <div id="live-host-reveal-answer-card" class="bg-emerald-950/35 border border-emerald-500/40 rounded-2xl p-5 space-y-2.5">
                                 <p class="text-xs font-bold uppercase tracking-wider text-emerald-300">Correct Answer</p>
                                 <p id="live-host-reveal-answer" class="text-lg sm:text-xl font-bold text-white"></p>
                                 <p id="live-host-reveal-explanation" class="text-xs sm:text-sm text-gray-300 leading-relaxed"></p>
                                 <p id="live-host-reveal-stats" class="text-xs font-semibold text-emerald-200 pt-1"></p>
                             </div>
+                            <div id="live-host-distribution-wrap" class="hidden bg-gray-900/55 border border-gray-700/70 rounded-2xl p-4 space-y-2.5">
+                                <p class="text-xs font-bold uppercase tracking-wider text-gray-300">Answer Distribution</p>
+                                <div id="live-host-distribution-chart" class="space-y-2"></div>
+                            </div>
+                            <p id="live-host-auto-advance-note" class="hidden text-center text-xs text-purple-300 font-semibold"></p>
                             <button id="live-host-to-leaderboard-btn" type="button" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 px-4 rounded-xl transition shadow-md text-sm cursor-pointer">Show Leaderboard</button>
                         </div>
 
@@ -1864,6 +1939,7 @@
                         <div id="live-host-leaderboard" class="hidden space-y-4">
                             <h3 class="text-base sm:text-lg font-bold text-white text-center">Live Leaderboard</h3>
                             <div id="live-host-leaderboard-list" class="space-y-2"></div>
+                            <p id="live-host-lb-auto-advance-note" class="hidden text-center text-xs text-purple-300 font-semibold"></p>
                             <button id="live-host-next-btn" type="button" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 px-4 rounded-xl transition shadow-md text-sm cursor-pointer">Next Question</button>
                         </div>
 
@@ -1871,8 +1947,18 @@
                         <div id="live-host-finished" class="hidden space-y-4 text-center">
                             <h3 class="text-xl sm:text-2xl font-bold text-yellow-300">Final Results</h3>
                             <p class="text-xs sm:text-sm text-gray-300">Session summary has been saved to your account reports.</p>
+                            <div id="live-host-podium-top3" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-center"></div>
                             <div id="live-host-podium" class="space-y-2 text-left"></div>
-                            <button id="live-host-finish-cleanup-btn" type="button" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 px-4 rounded-xl transition shadow-md text-sm cursor-pointer">Close &amp; Clean Up Room</button>
+                            <div id="live-host-question-breakdown" class="hidden bg-gray-900/55 border border-gray-700/70 rounded-2xl p-4 text-left space-y-2"></div>
+                            <div id="live-host-summary-review-wrap" class="hidden bg-gray-900/55 border border-gray-700/70 rounded-2xl p-4 text-left space-y-2">
+                                <h4 class="text-sm font-bold text-white">Your Answer Review</h4>
+                                <div id="live-host-summary-review" class="space-y-2"></div>
+                            </div>
+                            <div class="flex flex-col sm:flex-row gap-2.5">
+                                <button id="live-host-export-csv-btn" type="button" class="flex-1 bg-gray-700 hover:bg-gray-600 text-gray-100 font-bold py-3 px-4 rounded-xl transition text-xs sm:text-sm border border-gray-600 cursor-pointer">Export CSV</button>
+                                <button id="live-host-rematch-btn" type="button" class="flex-1 bg-purple-600 hover:bg-purple-500 text-white font-bold py-3 px-4 rounded-xl transition shadow-md text-xs sm:text-sm cursor-pointer">Host Again</button>
+                                <button id="live-host-finish-cleanup-btn" type="button" class="flex-1 bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 px-4 rounded-xl transition shadow-md text-xs sm:text-sm cursor-pointer">Close &amp; Clean Up</button>
+                            </div>
                         </div>
                     </div>
 
@@ -1883,23 +1969,39 @@
                             <p class="text-xs uppercase tracking-wider font-semibold text-purple-300">Joined Lobby As</p>
                             <p id="live-player-lobby-name" class="text-xl font-bold text-white">Participant</p>
                             <p id="live-player-lobby-count" class="text-xs sm:text-sm text-gray-300">Waiting for host to start...</p>
+                            <div id="live-player-lobby-chips" class="flex flex-wrap justify-center gap-1.5 pt-1"></div>
                         </div>
 
                         <!-- Player Question -->
                         <div id="live-player-question" class="hidden space-y-4">
-                            <div class="flex items-center justify-between gap-2 bg-gray-900/60 border border-gray-700/70 rounded-xl px-4 py-3">
-                                <div class="flex items-center gap-2">
-                                    <span id="live-player-q-progress" class="text-xs sm:text-sm font-bold text-blue-300">Question 1</span>
-                                    <span id="live-player-paused-badge" class="hidden text-[11px] font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/35">Paused</span>
+                            <div class="bg-gray-900/60 border border-gray-700/70 rounded-xl overflow-hidden">
+                                <div class="flex items-center justify-between gap-2 px-4 py-3">
+                                    <div class="flex items-center gap-2 flex-wrap">
+                                        <span id="live-player-q-progress" class="text-xs sm:text-sm font-bold text-blue-300">Question 1</span>
+                                        <span id="live-player-paused-badge" class="hidden text-[11px] font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/35">Paused</span>
+                                    </div>
+                                    <span id="live-player-timer" class="font-mono font-bold text-xs sm:text-sm px-2.5 py-1 rounded-lg bg-purple-600/25 text-purple-200 border border-purple-500/40">--s</span>
                                 </div>
-                                <span id="live-player-timer" class="font-mono font-bold text-xs sm:text-sm px-2.5 py-1 rounded-lg bg-purple-600/25 text-purple-200 border border-purple-500/40">--s</span>
+                                <div id="live-player-timer-bar-wrap" class="w-full h-1.5 bg-gray-800 overflow-hidden">
+                                    <div id="live-player-timer-bar" class="live-timer-bar-fill h-full bg-emerald-400" style="width: 100%;"></div>
+                                </div>
                             </div>
 
-                            <div class="bg-gray-900/60 border border-gray-700/70 rounded-2xl p-5 space-y-4">
+                            <div id="live-player-question-card" class="bg-gray-900/60 border border-gray-700/70 rounded-2xl p-5 space-y-4">
+                                <div id="live-player-second-chance-banner" class="hidden rounded-xl border border-amber-500/40 bg-amber-950/40 px-3.5 py-2 text-xs text-amber-200 font-semibold"></div>
                                 <p id="live-player-q-prompt" class="text-base sm:text-lg font-bold text-white leading-relaxed"></p>
                                 <div id="live-player-answer-area"></div>
-                                <button id="live-player-submit-btn" type="button" class="hidden w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl transition text-sm cursor-pointer">Submit Answer</button>
+                                <p id="live-player-allow-change-note" class="hidden text-[11px] text-blue-300">You can change your selection before advancing.</p>
+                                <div class="flex flex-col sm:flex-row gap-2">
+                                    <button id="live-player-submit-btn" type="button" class="hidden flex-1 bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl transition text-sm cursor-pointer">Submit Answer</button>
+                                    <button id="live-player-next-self-btn" type="button" class="hidden flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 px-4 rounded-xl transition text-sm cursor-pointer">Next Question</button>
+                                </div>
                                 <p id="live-player-submitted-note" class="hidden text-xs text-emerald-300 font-semibold text-center">Answer locked in! Waiting for reveal...</p>
+                            </div>
+
+                            <div id="live-player-self-done-card" class="hidden bg-gray-900/65 border border-emerald-500/35 rounded-2xl p-6 text-center space-y-2.5">
+                                <p class="text-lg font-bold text-emerald-300">All Questions Completed!</p>
+                                <p id="live-player-self-done-score" class="text-xs sm:text-sm text-gray-200 font-semibold">Waiting for the host or remaining players to finish...</p>
                             </div>
                         </div>
 
@@ -1907,7 +2009,7 @@
                         <div id="live-player-reveal" class="hidden bg-gray-900/60 border border-gray-700/70 rounded-2xl p-6 text-center space-y-3">
                             <p id="live-player-reveal-outcome" class="text-xl font-bold text-white">Results</p>
                             <p id="live-player-reveal-points" class="text-xs sm:text-sm font-semibold text-emerald-300"></p>
-                            <div class="bg-gray-800/70 border border-gray-700 rounded-xl p-3.5 text-left space-y-1">
+                            <div id="live-player-reveal-answer-box" class="bg-gray-800/70 border border-gray-700 rounded-xl p-3.5 text-left space-y-1">
                                 <p class="text-[11px] uppercase tracking-wider font-semibold text-gray-400">Official Answer</p>
                                 <p id="live-player-reveal-answer" class="text-sm font-bold text-white"></p>
                                 <p id="live-player-reveal-explanation" class="text-xs text-gray-300 leading-relaxed"></p>
@@ -1924,9 +2026,23 @@
                         <div id="live-player-finished" class="hidden space-y-4 text-center">
                             <h3 class="text-xl sm:text-2xl font-bold text-yellow-300">Quiz Finished!</h3>
                             <p id="live-player-final-score" class="text-sm font-semibold text-blue-300"></p>
+                            <div id="live-player-podium-top3" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-center"></div>
                             <div id="live-player-podium" class="space-y-2 text-left"></div>
+                            <div id="live-player-summary-review-wrap" class="hidden bg-gray-900/55 border border-gray-700/70 rounded-2xl p-4 text-left space-y-2">
+                                <h4 class="text-sm font-bold text-white">Your Answer Review</h4>
+                                <div id="live-player-summary-review" class="space-y-2"></div>
+                            </div>
                             <button id="live-player-finish-home-btn" type="button" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 px-4 rounded-xl transition shadow-md text-sm cursor-pointer">Return Home</button>
                         </div>
+                    </div>
+
+                    <!-- Quick Live Reactions Bar -->
+                    <div id="live-reaction-bar" class="hidden flex items-center justify-center gap-2 pt-2">
+                        <span class="text-[11px] text-gray-400 mr-1">React:</span>
+                        <button type="button" class="live-reaction-btn px-2.5 py-1 rounded-full bg-gray-900/70 hover:bg-gray-700 border border-gray-700 text-base transition cursor-pointer" data-emoji="🔥" aria-label="React Fire">🔥</button>
+                        <button type="button" class="live-reaction-btn px-2.5 py-1 rounded-full bg-gray-900/70 hover:bg-gray-700 border border-gray-700 text-base transition cursor-pointer" data-emoji="👏" aria-label="React Clap">👏</button>
+                        <button type="button" class="live-reaction-btn px-2.5 py-1 rounded-full bg-gray-900/70 hover:bg-gray-700 border border-gray-700 text-base transition cursor-pointer" data-emoji="😮" aria-label="React Wow">😮</button>
+                        <button type="button" class="live-reaction-btn px-2.5 py-1 rounded-full bg-gray-900/70 hover:bg-gray-700 border border-gray-700 text-base transition cursor-pointer" data-emoji="🎉" aria-label="React Celebrate">🎉</button>
                     </div>
                 </div>
             </div>
@@ -1935,32 +2051,157 @@
 
     <!-- Live Host Setup Modal -->
     <div id="live-host-setup-modal" class="hidden fixed inset-0 z-[210] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-        <div class="bg-gray-800 w-full max-w-md rounded-2xl shadow-2xl border border-gray-700 overflow-hidden">
-            <div class="p-4 sm:p-5 border-b border-gray-700 flex items-center justify-between gap-3">
-                <h3 class="text-base sm:text-lg font-bold text-white">Host Live Quiz</h3>
+        <div class="bg-gray-800 w-full max-w-xl rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[88vh]">
+            <div class="p-4 sm:p-5 border-b border-gray-700 flex items-center justify-between gap-3 shrink-0">
+                <div>
+                    <h3 class="text-base sm:text-lg font-bold text-white">Host Live Quiz</h3>
+                    <p class="text-[11px] text-gray-400">Customize pacing, randomization, scoring, and quiz rules</p>
+                </div>
                 <button id="close-live-host-setup-btn" type="button" class="text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-700/60 transition cursor-pointer" aria-label="Close">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                 </button>
             </div>
-            <form id="live-host-setup-form" class="p-4 sm:p-5 space-y-4">
+            <form id="live-host-setup-form" class="p-4 sm:p-5 space-y-4 overflow-y-auto">
                 <div class="bg-gray-900/60 border border-gray-700 rounded-xl p-3">
                     <p class="text-[11px] uppercase tracking-wider font-semibold text-gray-400">Selected Quiz</p>
                     <p id="live-host-setup-quiz-title" class="text-xs sm:text-sm font-bold text-blue-300 mt-0.5 break-words">Quiz</p>
                 </div>
-                <div class="space-y-1.5">
-                    <label for="live-host-duration-select" class="block text-xs font-semibold text-gray-300">Time Per Question</label>
-                    <select id="live-host-duration-select" class="w-full bg-gray-900/80 border border-gray-600/80 focus:border-purple-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none">
-                        <option value="15">15 seconds</option>
-                        <option value="20" selected>20 seconds (Default)</option>
-                        <option value="30">30 seconds</option>
-                        <option value="45">45 seconds</option>
-                        <option value="60">60 seconds</option>
-                    </select>
+
+                <!-- Host Participation -->
+                <div class="bg-gray-900/45 border border-gray-700/70 rounded-xl p-3.5 space-y-2.5">
+                    <label class="flex items-start gap-2.5 text-xs sm:text-sm text-gray-200 cursor-pointer">
+                        <input id="live-host-participate-toggle" type="checkbox" class="mt-0.5 rounded bg-gray-800 border-gray-600 text-purple-500 focus:ring-purple-500 cursor-pointer">
+                        <div>
+                            <span class="font-semibold">Play alongside participants</span>
+                            <p class="text-[11px] text-gray-400">Join the game on this screen while keeping all host controls.</p>
+                        </div>
+                    </label>
+                    <div id="live-host-nickname-wrap" class="hidden pl-6 space-y-1">
+                        <label for="live-host-nickname-input" class="block text-[11px] font-semibold text-gray-400">Your In-Game Nickname</label>
+                        <input id="live-host-nickname-input" type="text" maxlength="28" placeholder="Host name" class="w-full bg-gray-800 border border-gray-600/80 focus:border-purple-500 rounded-lg px-3 py-1.5 text-xs sm:text-sm text-white outline-none">
+                    </div>
                 </div>
-                <label class="flex items-center gap-2.5 text-xs sm:text-sm text-gray-300 cursor-pointer">
-                    <input id="live-host-shuffle-toggle" type="checkbox" class="rounded bg-gray-800 border-gray-600 text-purple-500 focus:ring-purple-500 cursor-pointer">
-                    <span>Shuffle question order for live session</span>
-                </label>
+
+                <!-- Pacing & Timer -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="space-y-1">
+                        <label for="live-host-pacing-select" class="block text-xs font-semibold text-gray-300">Progression Mode</label>
+                        <select id="live-host-pacing-select" class="w-full bg-gray-900/80 border border-gray-600/80 focus:border-purple-500 rounded-xl px-3 py-2 text-xs sm:text-sm text-white outline-none">
+                            <option value="wait_all" selected>Wait for all players (Synchronized)</option>
+                            <option value="self_paced">Continue without waiting (Self-Paced Race)</option>
+                        </select>
+                    </div>
+                    <div class="space-y-1">
+                        <label for="live-host-timer-mode-select" class="block text-xs font-semibold text-gray-300">Timer Style</label>
+                        <select id="live-host-timer-mode-select" class="w-full bg-gray-900/80 border border-gray-600/80 focus:border-purple-500 rounded-xl px-3 py-2 text-xs sm:text-sm text-white outline-none">
+                            <option value="question" selected>Per-Question Timer</option>
+                            <option value="quiz">Quiz-Wide Total Time</option>
+                            <option value="none">Untimed</option>
+                        </select>
+                    </div>
+                    <div id="live-host-duration-wrap" class="space-y-1">
+                        <label for="live-host-duration-select" class="block text-xs font-semibold text-gray-300">Time Per Question</label>
+                        <select id="live-host-duration-select" class="w-full bg-gray-900/80 border border-gray-600/80 focus:border-purple-500 rounded-xl px-3 py-2 text-xs sm:text-sm text-white outline-none">
+                            <option value="15">15 seconds</option>
+                            <option value="20" selected>20 seconds (Default)</option>
+                            <option value="30">30 seconds</option>
+                            <option value="45">45 seconds</option>
+                            <option value="60">60 seconds</option>
+                            <option value="90">90 seconds</option>
+                            <option value="120">120 seconds</option>
+                        </select>
+                    </div>
+                    <div id="live-host-quiz-time-wrap" class="hidden space-y-1">
+                        <label for="live-host-quiz-time-select" class="block text-xs font-semibold text-gray-300">Total Quiz Duration</label>
+                        <select id="live-host-quiz-time-select" class="w-full bg-gray-900/80 border border-gray-600/80 focus:border-purple-500 rounded-xl px-3 py-2 text-xs sm:text-sm text-white outline-none">
+                            <option value="300">5 minutes</option>
+                            <option value="600" selected>10 minutes</option>
+                            <option value="900">15 minutes</option>
+                            <option value="1800">30 minutes</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Randomization Settings -->
+                <div class="bg-gray-900/45 border border-gray-700/70 rounded-xl p-3.5 space-y-2.5">
+                    <p class="text-[11px] font-bold uppercase tracking-wider text-purple-300">Randomization Settings</p>
+                    <div class="space-y-1">
+                        <label for="live-host-order-select" class="block text-xs font-semibold text-gray-300">Question Order</label>
+                        <select id="live-host-order-select" class="w-full bg-gray-800 border border-gray-600/80 focus:border-purple-500 rounded-xl px-3 py-2 text-xs sm:text-sm text-white outline-none">
+                            <option value="original" selected>Original Order (Same for everyone)</option>
+                            <option value="shared_shuffle">Shuffle Shared (Same shuffle for everyone)</option>
+                            <option value="per_player">Random Per Player (Unique order per participant)</option>
+                        </select>
+                    </div>
+                    <label class="flex items-center gap-2.5 text-xs sm:text-sm text-gray-300 cursor-pointer pt-1">
+                        <input id="live-host-shuffle-choices-toggle" type="checkbox" class="rounded bg-gray-800 border-gray-600 text-purple-500 focus:ring-purple-500 cursor-pointer">
+                        <span>Shuffle Multiple-Choice Options</span>
+                    </label>
+                </div>
+
+                <!-- Customize Quiz Rules -->
+                <div class="bg-gray-900/45 border border-gray-700/70 rounded-xl p-3.5 space-y-2.5">
+                    <p class="text-[11px] font-bold uppercase tracking-wider text-blue-300">Quiz Answer Rules</p>
+                    <label class="flex items-start gap-2.5 text-xs sm:text-sm text-gray-200 cursor-pointer">
+                        <input id="live-host-summary-only-toggle" type="checkbox" class="mt-0.5 rounded bg-gray-800 border-gray-600 text-purple-500 focus:ring-purple-500 cursor-pointer">
+                        <div>
+                            <span>Don't auto-validate answers (Show in Summary Only)</span>
+                            <p class="text-[11px] text-gray-400">Hides correct/incorrect feedback until the quiz finishes.</p>
+                        </div>
+                    </label>
+                    <div class="space-y-2 pt-1 border-t border-gray-800/70">
+                        <label class="flex items-center gap-2.5 text-xs sm:text-sm text-gray-200 cursor-pointer">
+                            <input id="live-host-second-chance-toggle" type="checkbox" class="rounded bg-gray-800 border-gray-600 text-purple-500 focus:ring-purple-500 cursor-pointer">
+                            <span>Enable Second Chance</span>
+                        </label>
+                        <div id="live-host-max-chances-wrap" class="hidden flex items-center gap-2 pl-6">
+                            <label for="live-host-max-chances-select" class="text-xs text-gray-400">Max extra chances:</label>
+                            <select id="live-host-max-chances-select" class="bg-gray-800 border border-gray-600 rounded-lg px-2 py-1 text-xs text-white">
+                                <option value="1" selected>1 Chance</option>
+                                <option value="2">2 Chances</option>
+                                <option value="3">3 Chances</option>
+                            </select>
+                        </div>
+                    </div>
+                    <label class="flex items-start gap-2.5 text-xs sm:text-sm text-gray-200 cursor-pointer pt-1 border-t border-gray-800/70">
+                        <input id="live-host-allow-change-toggle" type="checkbox" class="mt-0.5 rounded bg-gray-800 border-gray-600 text-purple-500 focus:ring-purple-500 cursor-pointer">
+                        <div>
+                            <span>Allow changing selections before advancing</span>
+                            <p class="text-[11px] text-gray-400">Players can update their choice until reveal or Next Question.</p>
+                        </div>
+                    </label>
+                </div>
+
+                <!-- Scoring & Room Controls -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="space-y-1">
+                        <label for="live-host-scoring-select" class="block text-xs font-semibold text-gray-300">Scoring Mode</label>
+                        <select id="live-host-scoring-select" class="w-full bg-gray-900/80 border border-gray-600/80 focus:border-purple-500 rounded-xl px-3 py-2 text-xs sm:text-sm text-white outline-none">
+                            <option value="speed_streak" selected>Speed + Streak Bonus</option>
+                            <option value="accuracy_only">Accuracy Only (1000 pts flat)</option>
+                        </select>
+                    </div>
+                    <div class="space-y-1">
+                        <label for="live-host-max-players-select" class="block text-xs font-semibold text-gray-300">Max Players Cap</label>
+                        <select id="live-host-max-players-select" class="w-full bg-gray-900/80 border border-gray-600/80 focus:border-purple-500 rounded-xl px-3 py-2 text-xs sm:text-sm text-white outline-none">
+                            <option value="20">20 players</option>
+                            <option value="50" selected>50 players</option>
+                            <option value="100">100 players</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="space-y-2 pt-1">
+                    <label class="flex items-center gap-2.5 text-xs sm:text-sm text-gray-300 cursor-pointer">
+                        <input id="live-host-late-join-toggle" type="checkbox" checked class="rounded bg-gray-800 border-gray-600 text-purple-500 focus:ring-purple-500 cursor-pointer">
+                        <span>Allow late join while room is unlocked</span>
+                    </label>
+                    <label id="live-host-auto-advance-wrap" class="flex items-center gap-2.5 text-xs sm:text-sm text-gray-300 cursor-pointer">
+                        <input id="live-host-auto-advance-toggle" type="checkbox" class="rounded bg-gray-800 border-gray-600 text-purple-500 focus:ring-purple-500 cursor-pointer">
+                        <span>Auto-advance Reveal &amp; Leaderboard (5s)</span>
+                    </label>
+                </div>
+
                 <button type="submit" class="w-full bg-purple-600 hover:bg-purple-500 text-white font-bold py-2.5 px-4 rounded-xl transition shadow-md text-sm cursor-pointer">Create Live Lobby</button>
             </form>
         </div>
@@ -1986,6 +2227,49 @@
                 </div>
                 <button type="submit" class="w-full bg-purple-600 hover:bg-purple-500 text-white font-bold py-2.5 px-4 rounded-xl transition shadow-md text-sm cursor-pointer">Join Room</button>
             </form>
+        </div>
+    </div>
+
+    <!-- Live Leaderboard Modal (Always Accessible) -->
+    <div id="live-leaderboard-modal" class="hidden fixed inset-0 z-[220] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+        <div class="bg-gray-800 w-full max-w-md rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[82vh]">
+            <div class="p-4 sm:p-5 border-b border-gray-700 flex items-center justify-between gap-3 shrink-0">
+                <div class="flex items-center gap-2.5">
+                    <span class="p-2 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/35">
+                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path>
+                            <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path>
+                            <path d="M4 22h16"></path>
+                            <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"></path>
+                            <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path>
+                            <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path>
+                        </svg>
+                    </span>
+                    <div>
+                        <h3 class="text-base sm:text-lg font-bold text-white">Live Standings</h3>
+                        <p id="live-modal-leaderboard-meta" class="text-[11px] text-gray-400">Real-time scoreboard</p>
+                    </div>
+                </div>
+                <button id="close-live-leaderboard-btn" type="button" class="text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-700/60 transition cursor-pointer" aria-label="Close">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                </button>
+            </div>
+            <div id="live-modal-leaderboard-list" class="p-4 sm:p-5 space-y-2 overflow-y-auto"></div>
+        </div>
+    </div>
+
+    <!-- Live Enlarged QR Modal -->
+    <div id="live-qr-modal" class="hidden fixed inset-0 z-[220] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+        <div class="bg-gray-800 w-full max-w-sm rounded-2xl shadow-2xl border border-gray-700 overflow-hidden text-center p-5 space-y-4">
+            <div class="flex items-center justify-between">
+                <h3 class="text-base font-bold text-white">Scan to Join Live Quiz</h3>
+                <button id="close-live-qr-modal-btn" type="button" class="text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-700/60 transition cursor-pointer" aria-label="Close">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                </button>
+            </div>
+            <p id="live-qr-modal-code" class="text-2xl font-mono font-extrabold tracking-widest text-purple-300">------</p>
+            <div id="live-qr-modal-svg" class="inline-flex bg-white p-2.5 rounded-2xl shadow-lg mx-auto"></div>
+            <p id="live-qr-modal-url" class="text-[11px] text-gray-400 break-all font-mono"></p>
         </div>
     </div>
 

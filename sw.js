@@ -1,5 +1,5 @@
-// Incremented to v88 for Part 1 bug fixes (history edit/sync badge, share text, liveSessionKeys cleanup, instant download icon)
-const CACHE_NAME = 'nodal-ai-cache-v88';
+// Incremented to v89 for Part 2 Live Quiz expansion (Host-as-Player, Self-Paced, Per-Player Random, Customize rules, QR, Leaderboard)
+const CACHE_NAME = 'nodal-ai-cache-v89';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode
@@ -19,6 +19,7 @@ const LOCAL_ASSETS_TO_CACHE = [
     '/scripts/authProvider.js',
     '/scripts/puterToFirebaseWizard.js',
     '/scripts/liveMultiplayer.js',
+    '/scripts/liveQr.js',
     '/scripts/cloudStorage.js',
     '/scripts/networkStatus.js',
     '/scripts/tutorial.js',

@@ -467,6 +467,7 @@ function renderLiveSessionsList() {
 
     const statusBadgeClassMap = {
         lobby: 'bg-blue-500/20 text-blue-300 border-blue-500/30',
+        active: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30',
         question: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30',
         reveal: 'bg-amber-500/20 text-amber-300 border-amber-500/30',
         leaderboard: 'bg-purple-500/20 text-purple-300 border-purple-500/30',
@@ -483,6 +484,12 @@ function renderLiveSessionsList() {
         const qLabel = room.totalQuestions > 0
             ? `Q${Math.min(room.totalQuestions, room.currentQuestionIndex + 1)} / ${room.totalQuestions}`
             : '0 questions';
+        const modeChips = [
+            room.pacingMode === 'self_paced' ? 'Self-Paced' : 'Wait-All',
+            room.questionOrderMode === 'per_player' ? 'Per-Player Random' : null,
+            room.hostParticipating ? 'Host Playing' : null,
+            room.paused ? (room.pausedBy === 'admin' ? 'Paused by Admin' : 'Paused by Host') : null
+        ].filter(Boolean);
 
         const playersHtml = room.players.length > 0
             ? room.players.map((p) => {
@@ -493,9 +500,10 @@ function renderLiveSessionsList() {
                         <div class="flex items-center gap-2 min-w-0">
                             <span class="w-2 h-2 rounded-full shrink-0 ${p.connected ? 'bg-emerald-400' : 'bg-gray-500'}"></span>
                             <span class="font-medium text-white truncate">${pName}</span>
+                            ${p.isHost ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/25 text-purple-200 border border-purple-500/40 shrink-0">Host</span>' : ''}
                             <span class="font-mono text-purple-300 shrink-0">${Number(p.score) || 0} pts</span>
                         </div>
-                        <button type="button" ${isBusy ? 'disabled' : ''} class="admin-kick-player-btn px-2 py-0.5 rounded bg-red-500/15 hover:bg-red-500/30 text-red-300 border border-red-500/30 text-[11px] font-semibold cursor-pointer shrink-0" data-room="${codeSafe}" data-player-uid="${pUid}" data-player-name="${pName}">Kick</button>
+                        ${p.isHost ? '' : `<button type="button" ${isBusy ? 'disabled' : ''} class="admin-kick-player-btn px-2 py-0.5 rounded bg-red-500/15 hover:bg-red-500/30 text-red-300 border border-red-500/30 text-[11px] font-semibold cursor-pointer shrink-0" data-room="${codeSafe}" data-player-uid="${pUid}" data-player-name="${pName}">Kick</button>`}
                     </div>
                 `;
             }).join('')
@@ -510,7 +518,7 @@ function renderLiveSessionsList() {
                             <span class="text-sm sm:text-base font-bold text-white break-words">${titleSafe}</span>
                             <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold uppercase border ${statusCls}">${escapeHtml(room.status)}</span>
                             ${room.locked ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30">Locked</span>' : ''}
-                            ${room.paused ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/20 text-amber-200 border border-amber-500/30">Paused</span>' : ''}
+                            ${modeChips.map((c) => `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-gray-700/70 text-gray-200 border border-gray-600/70">${escapeHtml(c)}</span>`).join('')}
                         </div>
                         <p class="text-xs text-gray-300">Host: <span class="text-white font-medium">${hostSafe}</span> <span class="text-gray-500 mx-1">•</span> ${qLabel} (${room.questionDurationSec}s) <span class="text-gray-500 mx-1">•</span> Players: <strong>${room.connectedCount}</strong>/${room.playerCount} online <span class="text-gray-500 mx-1">•</span> Created ${escapeHtml(formatDateTime(room.createdAt))}</p>
                         ${room.adminNotice?.message ? `<p class="text-[11px] text-blue-300 bg-blue-950/40 border border-blue-500/30 rounded-lg px-2.5 py-1">Active Notice: ${escapeHtml(room.adminNotice.message)}</p>` : ''}
