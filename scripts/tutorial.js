@@ -1,7 +1,8 @@
 import { state, elements } from './state.js';
+import { isAnyCloudAccountSignedIn } from './authProvider.js';
 
 function isPuterSignedIn() {
-    return typeof puter !== 'undefined' && !!window.puter?.auth?.isSignedIn?.();
+    return isAnyCloudAccountSignedIn();
 }
 
 const TUTORIAL_NEVER_SHOW_KEY = 'nodal_tutorial_never_show_v1';

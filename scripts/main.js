@@ -4,7 +4,10 @@ import { showToast, syncHistoryWithCloud, validateAllInputs, setSyncing, cleanup
 import { initNetlifyMigrationBannerAndNotice } from './quiz/quizMigration.js';
 import { executeDatabaseMigration } from './quiz/quizCrypto.js';
 import { elements, state } from './state.js';
-import { initNetworkMonitor, onConnectivityChange, isAppOnline, reportNetworkFailure } from './networkStatus.js';
+import { loadFirebaseConfig, isFirebaseConfigured } from './firebaseConfig.js';
+import { firebaseAdapter } from './adapters/firebaseAdapter.js';
+import { syncActiveProviderState } from './authProvider.js';
+import { initNetworkMonitor, onConnectivityChange, isAppOnline, reportNetworkFailure, checkServerReachability } from './networkStatus.js';
 
 // ==================================================================
 // GLOBAL UNHANDLED REJECTION SAFETY NET
@@ -17,7 +20,7 @@ window.addEventListener('unhandledrejection', (event) => {
         String(event.reason).includes('puter') || 
         String(event.reason.message || '').includes('puter')
     );
-    if (isPuterRelated) {
+    if (isPuterRelated && state.authProvider !== 'firebase') {
         reportNetworkFailure('puter', 'unhandled_rejection');
     }
     if (isPuterRelated || !isAppOnline()) {
@@ -151,6 +154,28 @@ async function initApp() {
                 populateAccountData().catch(() => {});
             }
         });
+        const puterSignedInOnBoot = typeof puter !== 'undefined' && Boolean(window.puter?.auth?.isSignedIn?.());
+        if (!puterSignedInOnBoot) {
+            loadFirebaseConfig().then(async () => {
+                if (!isFirebaseConfigured()) return;
+                let initialAuthResolved = false;
+                await firebaseAdapter.onAuthStateChange(async (user) => {
+                    await syncActiveProviderState();
+                    if (!initialAuthResolved) {
+                        initialAuthResolved = true;
+                        if (!user) return;
+                    }
+                    if (user) {
+                        await checkServerReachability({ force: true, silent: true }).catch(() => {});
+                    }
+                    await updateAuthUI().catch(() => {});
+                    const activeView = getActiveViewId();
+                    if (activeView === 'account' || (elements.accountModalOverlay && !elements.accountModalOverlay.classList.contains('hidden'))) {
+                        populateAccountData().catch(() => {});
+                    }
+                });
+            }).catch(() => {});
+        }
         initNetworkMonitor();
 
         initializeAppState();

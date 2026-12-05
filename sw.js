@@ -1,5 +1,5 @@
-// Incremented to v70 to center mobile sticky header titles with symmetric side columns
-const CACHE_NAME = 'nodal-ai-cache-v70';
+// Incremented to v74 for provider-isolated reachability probes and clean Firestore permission error handling
+const CACHE_NAME = 'nodal-ai-cache-v74';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode
@@ -13,6 +13,11 @@ const LOCAL_ASSETS_TO_CACHE = [
     '/scripts/main.js',
     '/scripts/helpers.js',
     '/scripts/state.js',
+    '/scripts/firebaseConfig.js',
+    '/scripts/adapters/puterAdapter.js',
+    '/scripts/adapters/firebaseAdapter.js',
+    '/scripts/authProvider.js',
+    '/scripts/cloudStorage.js',
     '/scripts/networkStatus.js',
     '/scripts/tutorial.js',
     '/scripts/aiService.js',
@@ -43,6 +48,7 @@ const ALLOWED_CDN_ORIGINS = [
     'fonts.googleapis.com',
     'fonts.gstatic.com',
     'cdnjs.cloudflare.com',
+    'www.gstatic.com',
     'js.puter.com',
     'unpkg.com'
 ];
@@ -292,16 +298,16 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
-    // Bypass Vercel serverless API functions
-    if (requestUrl.pathname.startsWith('/api/generate-quiz')) {
-        return;
-    }
-
-    // Offline Quiz API requests
+    // Offline Quiz API requests (must run before generic /api/ network bypass)
     if (requestUrl.pathname.startsWith('/api/offline-quiz/') || requestUrl.pathname.startsWith('/api/offline-takes/')) {
         event.respondWith(
             caches.open(OFFLINE_QUIZ_CACHE).then((cache) => cache.match(event.request))
         );
+        return;
+    }
+
+    // Bypass all live Vercel serverless API endpoints (/api/firebase-config, /api/generate-quiz, etc.)
+    if (requestUrl.pathname.startsWith('/api/')) {
         return;
     }
 

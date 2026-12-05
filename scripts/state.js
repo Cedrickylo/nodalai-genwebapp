@@ -19,6 +19,13 @@ export const constants = {
     STORAGE_ENC_PREFIX: 'NODAL_ENC_v1:'
 };
 
+export const TRANSITION_CONFIG = {
+    mode: 'dual', // 'dual' | 'warning' | 'deprecated'
+    deprecationDate: '2027-03-01',
+    allowLegacyPuterLogin: true,
+    allowLiveMultiplayerForPuter: false
+};
+
 export const elements = {
     views: {
         start: document.getElementById('start-view'),
@@ -510,12 +517,15 @@ export const state = {
     preModalScrollY: null,
     isQuizCompleted: false,
     preQuizHash: '#home',
-    // --- TUTORIAL & NETWORK REACHABILITY STATE ---
+    // --- TUTORIAL, AUTH PROVIDER & NETWORK REACHABILITY STATE ---
+    authProvider: 'guest', // 'firebase' | 'puter' | 'guest'
+    currentUser: null,
     isTutorialActive: false,
     isServerReachable: typeof navigator !== 'undefined' ? navigator.onLine : true,
     networkStatus: {
         apiReachable: typeof navigator !== 'undefined' ? navigator.onLine : true,
         puterReachable: typeof navigator !== 'undefined' ? navigator.onLine : true,
+        firebaseReachable: typeof navigator !== 'undefined' ? navigator.onLine : true,
         lastCheckedAt: 0,
         reason: ''
     }

@@ -1,4 +1,5 @@
 import { elements, state, constants } from '../state.js';
+import { isAnyCloudAccountSignedIn } from '../authProvider.js';
 import { getEncryptedStorageItem, setEncryptedStorageItem } from './quizCrypto.js';
 import {
     showView,
@@ -14,16 +15,26 @@ import {
     getQuizTypeLabel,
     formatQuizMetadata,
     initMetadataAutoScroll,
-    getActiveViewId
+    getActiveViewId,
+    openAccountAsModal
 } from '../helpers.js';
 import { handleHistoryClick } from './quizHistory.js';
 
 /**
- * Checks if the current user is authenticated with a Puter account.
+ * Checks if the current user is signed into any cloud provider (Firebase or Legacy Puter).
+ * @returns {boolean}
+ */
+export function isCloudAccountSignedIn() {
+    return isAnyCloudAccountSignedIn();
+}
+
+/**
+ * Legacy-named alias retained for compatibility across modules; returns true for
+ * any cloud-synced account (Firebase or transitional Puter).
  * @returns {boolean}
  */
 export function isPuterSignedIn() {
-    return typeof puter !== 'undefined' && !!window.puter?.auth?.isSignedIn?.();
+    return isCloudAccountSignedIn();
 }
 
 /**
@@ -654,17 +665,17 @@ export function renderDownloadsView(pushHash = true) {
                         While signed out, all your quizzes, questions, and statistics are stored directly on this device and are <strong>always accessible offline</strong> without needing to be downloaded.
                     </p>
                     <p class="text-xs text-gray-400 leading-relaxed max-w-md mx-auto pt-1">
-                        Offline downloading is exclusively used by cloud-synced Puter accounts to selectively cache remote library quizzes for offline practice.
+                        Offline downloading is used by cloud-synced accounts to selectively cache remote library quizzes for offline practice.
                     </p>
                 </div>
                 <div class="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
-                    <button id="downloads-goto-history-btn" class="w-full sm:w-auto px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold rounded-xl transition-colors shadow-md flex items-center justify-center gap-2 cursor-pointer">
+                    <button id="downloads-goto-history-btn" type="button" class="w-full sm:w-auto px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold rounded-xl transition-colors shadow-md flex items-center justify-center gap-2 cursor-pointer">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
                         <span>View All Quizzes in History</span>
                     </button>
-                    <button id="downloads-signin-puter-btn" class="w-full sm:w-auto px-5 py-2.5 bg-gray-700/80 hover:bg-gray-700 text-gray-200 text-sm font-semibold rounded-xl border border-gray-600 transition-colors flex items-center justify-center gap-2 cursor-pointer">
+                    <button id="downloads-signin-puter-btn" type="button" class="w-full sm:w-auto px-5 py-2.5 bg-gray-700/80 hover:bg-gray-700 text-gray-200 text-sm font-semibold rounded-xl border border-gray-600 transition-colors flex items-center justify-center gap-2 cursor-pointer">
                         <svg class="w-4 h-4 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1"></path></svg>
-                        <span>Sign In with Puter</span>
+                        <span>Sign In</span>
                     </button>
                 </div>
             </div>
@@ -672,17 +683,18 @@ export function renderDownloadsView(pushHash = true) {
 
         const gotoHistoryBtn = document.getElementById('downloads-goto-history-btn');
         if (gotoHistoryBtn) {
-            gotoHistoryBtn.onclick = () => {
+            gotoHistoryBtn.addEventListener('click', (e) => {
+                e.preventDefault();
                 showView('history-fullscreen');
-            };
+            });
         }
 
         const signinPuterBtn = document.getElementById('downloads-signin-puter-btn');
         if (signinPuterBtn) {
-            signinPuterBtn.onclick = async () => {
-                const { loginToPuter } = await import('../helpers.js');
-                loginToPuter();
-            };
+            signinPuterBtn.addEventListener('click', (e) => {
+                e.preventDefault();
+                openAccountAsModal(true);
+            });
         }
 
         setupScrollReactiveHeader('downloads');

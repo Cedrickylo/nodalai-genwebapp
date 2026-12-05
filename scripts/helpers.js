@@ -1,5 +1,13 @@
-import { elements, state, constants } from './state.js';
+import { elements, state, constants, TRANSITION_CONFIG } from './state.js';
 import { isUsingPuterAI } from './aiService.js';
+import {
+    getActiveAuthProvider,
+    syncActiveProviderState,
+    isAnyCloudAccountSignedIn,
+    signOutActiveProvider
+} from './authProvider.js';
+import { firebaseAdapter, formatFirebaseAuthError } from './adapters/firebaseAdapter.js';
+import { isFirebaseConfigured, loadFirebaseConfig } from './firebaseConfig.js';
 import {
     encryptQuizData,
     decryptQuizData,
@@ -13,7 +21,7 @@ import {
 import { isQuizAvailableOffline, isPuterSignedIn, getOfflineDownloads } from './quiz/quizOffline.js';
 import { attachBottomSheetGestures } from './bottomSheet.js';
 import { initializeAudio as initNativeAudio } from './quizAudio.js';
-import { isAppOnline, withTimeout, reportNetworkFailure } from './networkStatus.js';
+import { isAppOnline, withTimeout, reportNetworkFailure, checkServerReachability } from './networkStatus.js';
 import { onViewChanged, initTutorialSystem } from './tutorial.js';
 
 export function resetFileNameDisplay() {
@@ -403,46 +411,51 @@ export async function handleLogout() {
     const isConfirmed = await customConfirm('Are you sure you want to log out?', 'Sign Out', 'Sign Out', 'Cancel', true);
     if (isConfirmed) {
         if (elements.accountModalOverlay) elements.accountModalOverlay.classList.add('hidden');
-        
-        // Ensure local quizzes are safely saved to Puter cloud before signing out
-        if (typeof puter !== 'undefined' && window.puter && puter.auth && puter.auth.isSignedIn() && isAppOnline()) {
+
+        if (isAnyCloudAccountSignedIn() && isAppOnline()) {
             try {
                 await syncHistoryWithCloud(false);
             } catch (syncErr) {
-                console.warn("Pre-logout sync warning:", syncErr);
+                console.warn('Pre-logout sync warning:', syncErr);
             }
         }
 
-        // 1. Sign out of Puter
-        await puter.auth.signOut();
-        
-        // 2. Wipe the saved data from the browser's Local Storage
-        localStorage.removeItem(constants.DB_NAME); 
-        localStorage.removeItem(constants.IN_PROGRESS_QUIZ_KEY);
-        
-        // 3. Clear the active history from the live state
-        state.quizHistory = {};
-        
-        // 4. Update the UI to reflect empty history and reset the view
-        refreshHistory();
-        clearInProgressQuiz(); // Hides any "Resume Quiz" buttons
-        showView('start');     // Kicks the user back to the main screen
+        await signOutActiveProvider();
 
-        // 5. Update Auth buttons and notify user
-        updateAuthUI();
+        // Wipe account-scoped local state so switching providers never mixes histories or settings
+        localStorage.removeItem(constants.DB_NAME);
+        localStorage.removeItem(`${constants.DB_NAME}_ts`);
+        localStorage.removeItem(constants.IN_PROGRESS_QUIZ_KEY);
+        localStorage.removeItem(constants.QUIZ_ATTEMPTS_DB_KEY || 'nodal_quiz_takes_v1');
+        localStorage.removeItem('nodal_deleted_quiz_keys');
+        localStorage.removeItem('nodal_cached_username');
+        localStorage.removeItem('nodal_cached_email');
+        localStorage.removeItem('nodal_age_consent_v1');
+
+        state.quizHistory = {};
+        state.deletedQuizKeys = {};
+        state.authProvider = 'guest';
+        state.currentUser = null;
+
+        refreshHistory();
+        clearInProgressQuiz();
+        showView('start');
+
+        await updateAuthUI();
         showToast('Logged out successfully');
     }
 }
 
 export async function handleDeleteProfile() {
-    const isSignedIn = typeof puter !== 'undefined' && window.puter && puter.auth?.isSignedIn();
+    const provider = getActiveAuthProvider();
+    const isSignedIn = provider !== 'guest';
 
     // 1. Warning confirmation dialog
     const warningMsg = isSignedIn
         ? 'This will <strong>permanently delete</strong> your entire Nodal AI profile and wipe all data:\n\n' +
           '• All quiz library history, scores, and retake records\n' +
           '• All offline downloaded quizzes and cached materials\n' +
-          '• All Puter cloud storage files and sync records for this site\n' +
+          '• All cloud storage files and synced records for this site\n' +
           '• All custom preferences, saved settings, and session data\n\n' +
           '<strong>This action is completely irreversible.</strong>'
         : 'This will <strong>permanently delete</strong> all local Nodal AI data on this device:\n\n' +
@@ -474,13 +487,32 @@ export async function handleDeleteProfile() {
     );
     if (!secondConfirm) return;
 
-    // Immediately close the account modal overlay
     if (elements.accountModalOverlay) elements.accountModalOverlay.classList.add('hidden');
 
+    let requiresRecentLogin = false;
+
     try {
-        // 3. Puter Cloud Cleanup (Filesystem and Key-Value records)
-        if (typeof puter !== 'undefined' && window.puter && puter.auth?.isSignedIn() && isAppOnline()) {
-            // Delete all app files in Puter FS
+        // 3. Remote cloud cleanup based on active provider
+        if (provider === 'firebase' && isAppOnline()) {
+            const uid = state.currentUser?.uid || (await firebaseAdapter.getCurrentUser())?.uid;
+            if (uid) {
+                try {
+                    await firebaseAdapter.deleteRemoteAccountData(uid);
+                } catch (fbDataErr) {
+                    console.warn('Firebase remote data deletion error:', fbDataErr);
+                }
+            }
+            try {
+                const delRes = await firebaseAdapter.deleteCurrentAuthUser();
+                if (!delRes?.deleted) {
+                    requiresRecentLogin = Boolean(delRes?.requiresRecentLogin);
+                    await firebaseAdapter.signOut().catch(() => {});
+                }
+            } catch (fbAuthErr) {
+                console.warn('Firebase user delete error:', fbAuthErr);
+                await firebaseAdapter.signOut().catch(() => {});
+            }
+        } else if (provider === 'puter' && typeof puter !== 'undefined' && window.puter && puter.auth?.isSignedIn() && isAppOnline()) {
             try {
                 if (puter.fs && typeof puter.fs.readdir === 'function') {
                     const items = await puter.fs.readdir('./').catch(() => []);
@@ -505,7 +537,6 @@ export async function handleDeleteProfile() {
                 console.warn('Puter FS directory cleanup error:', fsErr);
             }
 
-            // Explicitly delete known sync and backup files if any remain
             try {
                 if (puter.fs) {
                     const knownFiles = [PUTER_FS_SYNC_FILE, PUTER_FS_BACKUP_FILE];
@@ -521,7 +552,6 @@ export async function handleDeleteProfile() {
                 }
             } catch (e) {}
 
-            // Delete Puter KV keys
             try {
                 if (puter.kv) {
                     const kvKeys = [
@@ -549,7 +579,6 @@ export async function handleDeleteProfile() {
                 console.warn('Puter KV cleanup error:', kvErr);
             }
 
-            // Sign out of Puter
             try {
                 await puter.auth.signOut();
             } catch (signOutErr) {
@@ -592,6 +621,8 @@ export async function handleDeleteProfile() {
         }
 
         // 6. Reset in-memory application state
+        state.authProvider = 'guest';
+        state.currentUser = null;
         state.quizHistory = {};
         state.generationLog = [];
         state.savedProgress = null;
@@ -609,15 +640,19 @@ export async function handleDeleteProfile() {
         // 7. Update UI to fresh guest state
         refreshHistory();
         clearInProgressQuiz();
-        updateAuthUI();
+        await updateAuthUI();
         showView('start');
 
-        showToast('Your Nodal AI profile and all data have been permanently deleted.', 5000, 'neutral');
+        if (requiresRecentLogin) {
+            showToast('Cloud & local data erased. Sign in again soon if you want to remove the Auth login record.', 5500, 'warning');
+        } else {
+            showToast('Your Nodal AI profile and all data have been permanently deleted.', 5000, 'neutral');
+        }
 
     } catch (err) {
         console.error('Delete profile general error:', err);
         showToast('Profile deletion completed with warnings.', 4000, 'warning');
-        updateAuthUI();
+        await updateAuthUI();
         showView('start');
     }
 }
@@ -636,7 +671,7 @@ export async function clearHistory() {
 export function setSyncing(status) {
     // Determine if user is physically offline / servers unreachable vs. unauthenticated
     const isOffline = !isAppOnline();
-    const isLoggedOut = !window.puter || !puter.auth || !puter.auth.isSignedIn();
+    const isLoggedOut = !isAnyCloudAccountSignedIn();
     const isUnsynced = isOffline || isLoggedOut;
     const finalStatus = isUnsynced ? 'offline' : status;
 
@@ -748,10 +783,11 @@ async function writePuterCloudBackup(fileName, contentString) {
 }
 
 export async function syncHistoryWithCloud(manual = false) {
-    // 1. Authentication check
-    if (typeof puter === 'undefined' || !window.puter || !puter.auth.isSignedIn()) {
+    // 1. Authentication check across Firebase & transitional Puter providers
+    const provider = getActiveAuthProvider();
+    if (provider === 'guest') {
         setSyncing('offline');
-        if (manual) showToast('Sign in to Puter to sync history.', 4000, 'warning');
+        if (manual) showToast('Sign in to sync your quiz history.', 4000, 'warning');
         return;
     }
 
@@ -761,9 +797,9 @@ export async function syncHistoryWithCloud(manual = false) {
         if (manual) showToast('Cannot sync history while offline or when servers are unreachable.', 4000, 'warning');
         return;
     }
-    
+
     if (manual) showToast('Started syncing...');
-    setSyncing('syncing'); 
+    setSyncing('syncing');
 
     // If local history is empty, display skeleton placeholder during sync
     const skeleton = elements.historySkeleton || document.getElementById('history-skeleton');
@@ -775,6 +811,7 @@ export async function syncHistoryWithCloud(manual = false) {
     try {
         let combinedCloudItems = {};
         let combinedCloudTakes = {};
+        let firebaseUid = null;
 
         // Ensure state.deletedQuizKeys is populated
         state.deletedQuizKeys = state.deletedQuizKeys || JSON.parse(localStorage.getItem('nodal_deleted_quiz_keys') || '{}');
@@ -790,74 +827,100 @@ export async function syncHistoryWithCloud(manual = false) {
             }
         };
 
-        // 2. Read from Puter KV
-        try {
-            const cloudRaw = await withTimeout(puter.kv.get(CLOUD_SYNC_KEY), 4500, 'puter');
-            if (cloudRaw) {
-                let isPointer = false;
-                if (typeof cloudRaw === 'string' && cloudRaw.includes('_isFsPointer')) {
-                    try {
-                        const parsedPtr = JSON.parse(cloudRaw);
-                        if (parsedPtr && parsedPtr._isFsPointer) {
-                            isPointer = true;
-                        }
-                    } catch (e) {}
-                }
-                if (!isPointer) {
-                    const parsedKv = decryptQuizData(cloudRaw, NODAL_STORAGE_AES_KEY, null);
-                    if (parsedKv && parsedKv.items && typeof parsedKv.items === 'object') {
-                        Object.assign(combinedCloudItems, parsedKv.items);
+        if (provider === 'firebase') {
+            firebaseUid = state.currentUser?.uid || (await firebaseAdapter.getCurrentUser())?.uid;
+            if (!firebaseUid) throw new Error('Missing Firebase user ID during sync.');
+
+            const [fbItems, fbTakes, fbDeletedMeta] = await withTimeout(
+                Promise.all([
+                    firebaseAdapter.loadUserLibrary(firebaseUid),
+                    firebaseAdapter.loadTakes(firebaseUid),
+                    firebaseAdapter.loadMeta(firebaseUid, 'deletedKeys').catch(() => null)
+                ]),
+                6500,
+                'firebase'
+            );
+
+            if (fbItems && typeof fbItems === 'object') {
+                Object.assign(combinedCloudItems, fbItems);
+            }
+            ingestCloudTakes(fbTakes);
+            if (fbDeletedMeta?.map && typeof fbDeletedMeta.map === 'object') {
+                for (const [dk, dt] of Object.entries(fbDeletedMeta.map)) {
+                    if (!state.deletedQuizKeys[dk] || dt > state.deletedQuizKeys[dk]) {
+                        state.deletedQuizKeys[dk] = dt;
                     }
-                    if (parsedKv && parsedKv.deletedKeys && typeof parsedKv.deletedKeys === 'object') {
-                        Object.assign(state.deletedQuizKeys, parsedKv.deletedKeys);
-                    }
-                    ingestCloudTakes(parsedKv?.takes);
                 }
             }
-        } catch (kvReadErr) {
-            console.warn("Puter KV read warning:", kvReadErr);
-        }
-
-        // 3. Read from Puter FS primary & backup files
-        if (puter.fs && typeof puter.fs.read === 'function') {
+        } else {
+            // Legacy Puter KV + FS primary & backup sync
             try {
-                const fsItemPrimary = await withTimeout(puter.fs.read(PUTER_FS_SYNC_FILE), 4500, 'puter');
-                const parsedPrimary = await parsePuterFSFile(fsItemPrimary);
-                if (parsedPrimary && parsedPrimary.items) {
-                    for (const [k, v] of Object.entries(parsedPrimary.items)) {
-                        const vTime = Math.max(v.timestamp || 0, v.lastModified || 0, v.config?.lastModified || 0);
-                        const existingTime = Math.max(combinedCloudItems[k]?.timestamp || 0, combinedCloudItems[k]?.lastModified || 0, combinedCloudItems[k]?.config?.lastModified || 0);
-                        if (!combinedCloudItems[k] || vTime > existingTime) {
-                            combinedCloudItems[k] = v;
+                const cloudRaw = await withTimeout(puter.kv.get(CLOUD_SYNC_KEY), 4500, 'puter');
+                if (cloudRaw) {
+                    let isPointer = false;
+                    if (typeof cloudRaw === 'string' && cloudRaw.includes('_isFsPointer')) {
+                        try {
+                            const parsedPtr = JSON.parse(cloudRaw);
+                            if (parsedPtr && parsedPtr._isFsPointer) {
+                                isPointer = true;
+                            }
+                        } catch (e) {}
+                    }
+                    if (!isPointer) {
+                        const parsedKv = decryptQuizData(cloudRaw, NODAL_STORAGE_AES_KEY, null);
+                        if (parsedKv && parsedKv.items && typeof parsedKv.items === 'object') {
+                            Object.assign(combinedCloudItems, parsedKv.items);
                         }
+                        if (parsedKv && parsedKv.deletedKeys && typeof parsedKv.deletedKeys === 'object') {
+                            Object.assign(state.deletedQuizKeys, parsedKv.deletedKeys);
+                        }
+                        ingestCloudTakes(parsedKv?.takes);
                     }
                 }
-                if (parsedPrimary && parsedPrimary.deletedKeys && typeof parsedPrimary.deletedKeys === 'object') {
-                    Object.assign(state.deletedQuizKeys, parsedPrimary.deletedKeys);
-                }
-                ingestCloudTakes(parsedPrimary?.takes);
-            } catch (ePrimary) {
-                // Primary file not created yet or read issue
+            } catch (kvReadErr) {
+                console.warn("Puter KV read warning:", kvReadErr);
             }
 
-            try {
-                const fsItemBackup = await withTimeout(puter.fs.read(PUTER_FS_BACKUP_FILE), 4500, 'puter');
-                const parsedBackup = await parsePuterFSFile(fsItemBackup);
-                if (parsedBackup && parsedBackup.items) {
-                    for (const [k, v] of Object.entries(parsedBackup.items)) {
-                        const vTime = Math.max(v.timestamp || 0, v.lastModified || 0, v.config?.lastModified || 0);
-                        const existingTime = Math.max(combinedCloudItems[k]?.timestamp || 0, combinedCloudItems[k]?.lastModified || 0, combinedCloudItems[k]?.config?.lastModified || 0);
-                        if (!combinedCloudItems[k] || vTime > existingTime) {
-                            combinedCloudItems[k] = v;
+            if (puter.fs && typeof puter.fs.read === 'function') {
+                try {
+                    const fsItemPrimary = await withTimeout(puter.fs.read(PUTER_FS_SYNC_FILE), 4500, 'puter');
+                    const parsedPrimary = await parsePuterFSFile(fsItemPrimary);
+                    if (parsedPrimary && parsedPrimary.items) {
+                        for (const [k, v] of Object.entries(parsedPrimary.items)) {
+                            const vTime = Math.max(v.timestamp || 0, v.lastModified || 0, v.config?.lastModified || 0);
+                            const existingTime = Math.max(combinedCloudItems[k]?.timestamp || 0, combinedCloudItems[k]?.lastModified || 0, combinedCloudItems[k]?.config?.lastModified || 0);
+                            if (!combinedCloudItems[k] || vTime > existingTime) {
+                                combinedCloudItems[k] = v;
+                            }
                         }
                     }
+                    if (parsedPrimary && parsedPrimary.deletedKeys && typeof parsedPrimary.deletedKeys === 'object') {
+                        Object.assign(state.deletedQuizKeys, parsedPrimary.deletedKeys);
+                    }
+                    ingestCloudTakes(parsedPrimary?.takes);
+                } catch (ePrimary) {
+                    // Primary file not created yet or read issue
                 }
-                if (parsedBackup && parsedBackup.deletedKeys && typeof parsedBackup.deletedKeys === 'object') {
-                    Object.assign(state.deletedQuizKeys, parsedBackup.deletedKeys);
+
+                try {
+                    const fsItemBackup = await withTimeout(puter.fs.read(PUTER_FS_BACKUP_FILE), 4500, 'puter');
+                    const parsedBackup = await parsePuterFSFile(fsItemBackup);
+                    if (parsedBackup && parsedBackup.items) {
+                        for (const [k, v] of Object.entries(parsedBackup.items)) {
+                            const vTime = Math.max(v.timestamp || 0, v.lastModified || 0, v.config?.lastModified || 0);
+                            const existingTime = Math.max(combinedCloudItems[k]?.timestamp || 0, combinedCloudItems[k]?.lastModified || 0, combinedCloudItems[k]?.config?.lastModified || 0);
+                            if (!combinedCloudItems[k] || vTime > existingTime) {
+                                combinedCloudItems[k] = v;
+                            }
+                        }
+                    }
+                    if (parsedBackup && parsedBackup.deletedKeys && typeof parsedBackup.deletedKeys === 'object') {
+                        Object.assign(state.deletedQuizKeys, parsedBackup.deletedKeys);
+                    }
+                    ingestCloudTakes(parsedBackup?.takes);
+                } catch (eBackup) {
+                    // Backup file not created yet
                 }
-                ingestCloudTakes(parsedBackup?.takes);
-            } catch (eBackup) {
-                // Backup file not created yet
             }
         }
 
@@ -891,7 +954,7 @@ export async function syncHistoryWithCloud(manual = false) {
             }
             const cloudQuiz = combinedCloudItems[key];
             const localQuiz = localItems[key];
-            
+
             if (cloudQuiz && localQuiz) {
                 if (cTime >= lTime) {
                     mergedItems[key] = cloudQuiz;
@@ -917,7 +980,6 @@ export async function syncHistoryWithCloud(manual = false) {
             const cTakes = Array.isArray(combinedCloudTakes[qKey]) ? combinedCloudTakes[qKey] : [];
             const lTakes = Array.isArray(localTakesDb[qKey]) ? localTakesDb[qKey] : [];
 
-            // Deduplicate takes by take ID or fallback composite key
             const seenTakeIds = new Set();
             const uniqueTakes = [];
 
@@ -931,24 +993,17 @@ export async function syncHistoryWithCloud(manual = false) {
             }
 
             if (uniqueTakes.length > 0) {
-                // Sort chronologically ascending by completedAt
                 uniqueTakes.sort((a, b) => (a.completedAt || 0) - (b.completedAt || 0));
-
-                // Re-index sequentially so Take #1, Take #2, etc. are consistent across devices
                 uniqueTakes.forEach((t, idx) => {
                     t.takeNumber = idx + 1;
                 });
-
                 mergedTakesDb[qKey] = uniqueTakes;
             }
         }
 
-        // Persist merged takes to local storage
         setEncryptedStorageItem(constants.QUIZ_ATTEMPTS_DB_KEY || 'nodal_quiz_takes_v1', mergedTakesDb);
 
         const now = Date.now();
-
-        // Prepare cloud items payload stamped with confirmed syncedAt timestamp
         const payloadItems = {};
         for (const [k, item] of Object.entries(mergedItems)) {
             if (item && typeof item === 'object') {
@@ -958,68 +1013,73 @@ export async function syncHistoryWithCloud(manual = false) {
             }
         }
 
-        // 6. Push structural modifications back to core state pointers & localStorage
-        state.quizHistory = mergedItems; 
+        // 6. Push merged state locally before writing to cloud
+        state.quizHistory = mergedItems;
         setEncryptedStorageItem(DB_NAME, mergedItems);
         localStorage.setItem(DB_NAME + '_ts', now.toString());
 
-        const payloadObj = { 
-            items: payloadItems, 
-            deletedKeys: state.deletedQuizKeys,
-            takes: mergedTakesDb,
-            updatedAt: now 
-        };
-        const payloadString = encryptQuizData(payloadObj, NODAL_STORAGE_AES_KEY);
-
-        // 7. Write to cloud: Puter FS primary & backup + Puter KV
-        let writeSuccess = false;
-
-        const fsPrimarySuccess = await writePuterCloudBackup(PUTER_FS_SYNC_FILE, payloadString);
-        if (fsPrimarySuccess) writeSuccess = true;
-
-        const fsBackupSuccess = await writePuterCloudBackup(PUTER_FS_BACKUP_FILE, payloadString);
-        if (fsBackupSuccess) writeSuccess = true;
-
-        // Puter KV has a hard ceiling of 408,576 bytes per value.
-        // For larger sync payloads, Puter FS (primary and backup above) safely stores the full data.
-        const PUTER_KV_SIZE_LIMIT = 400000;
-        const payloadBytes = new Blob([payloadString]).size;
-
-        if (payloadBytes <= PUTER_KV_SIZE_LIMIT) {
-            try {
-                const kvRes = await puter.kv.set(CLOUD_SYNC_KEY, payloadString);
-                if (kvRes !== false && !(kvRes && kvRes.error)) {
-                    writeSuccess = true;
-                }
-            } catch (kvWriteErr) {
-                console.warn("Puter KV set skipped/failed (preserved in Puter FS):", kvWriteErr);
-            }
+        if (provider === 'firebase') {
+            await withTimeout(
+                firebaseAdapter.syncFullState(firebaseUid, {
+                    items: payloadItems,
+                    takes: mergedTakesDb,
+                    deletedKeys: state.deletedQuizKeys
+                }),
+                8000,
+                'firebase'
+            );
         } else {
-            // Payload exceeds Puter KV single-key quota; store lightweight pointer so KV does not retain stale history
-            try {
-                const pointerObj = {
-                    _isFsPointer: true,
-                    updatedAt: now,
-                    fsPrimary: PUTER_FS_SYNC_FILE,
-                    fsBackup: PUTER_FS_BACKUP_FILE,
-                    size: payloadBytes
-                };
-                await puter.kv.set(CLOUD_SYNC_KEY, JSON.stringify(pointerObj));
-            } catch (pointerErr) {
-                // Non-fatal: Puter FS is already authoritative and verified above
+            const payloadObj = {
+                items: payloadItems,
+                deletedKeys: state.deletedQuizKeys,
+                takes: mergedTakesDb,
+                updatedAt: now
+            };
+            const payloadString = encryptQuizData(payloadObj, NODAL_STORAGE_AES_KEY);
+
+            let writeSuccess = false;
+            const fsPrimarySuccess = await writePuterCloudBackup(PUTER_FS_SYNC_FILE, payloadString);
+            if (fsPrimarySuccess) writeSuccess = true;
+
+            const fsBackupSuccess = await writePuterCloudBackup(PUTER_FS_BACKUP_FILE, payloadString);
+            if (fsBackupSuccess) writeSuccess = true;
+
+            const PUTER_KV_SIZE_LIMIT = 400000;
+            const payloadBytes = new Blob([payloadString]).size;
+
+            if (payloadBytes <= PUTER_KV_SIZE_LIMIT) {
+                try {
+                    const kvRes = await puter.kv.set(CLOUD_SYNC_KEY, payloadString);
+                    if (kvRes !== false && !(kvRes && kvRes.error)) {
+                        writeSuccess = true;
+                    }
+                } catch (kvWriteErr) {
+                    console.warn("Puter KV set skipped/failed (preserved in Puter FS):", kvWriteErr);
+                }
+            } else {
+                try {
+                    const pointerObj = {
+                        _isFsPointer: true,
+                        updatedAt: now,
+                        fsPrimary: PUTER_FS_SYNC_FILE,
+                        fsBackup: PUTER_FS_BACKUP_FILE,
+                        size: payloadBytes
+                    };
+                    await puter.kv.set(CLOUD_SYNC_KEY, JSON.stringify(pointerObj));
+                } catch (pointerErr) {
+                    // Non-fatal: Puter FS is already authoritative and verified above
+                }
+            }
+
+            if (!writeSuccess) {
+                throw new Error("Unable to save sync payload to Puter cloud.");
             }
         }
 
-        if (!writeSuccess) {
-            throw new Error("Unable to save sync payload to Puter cloud.");
-        }
-
-        // Confirm syncedAt timestamps locally now that cloud write is verified
         state.quizHistory = payloadItems;
         setEncryptedStorageItem(DB_NAME, payloadItems);
         localStorage.setItem(DB_NAME + '_ts', now.toString());
 
-        // Redraw lists and resolve indicators
         refreshHistory();
         if (getActiveViewId() === 'history-fullscreen') {
             const { showAllHistoryFullScreen } = await import('./quiz/quizHistory.js');
@@ -1030,7 +1090,20 @@ export async function syncHistoryWithCloud(manual = false) {
 
     } catch (e) {
         console.error('Core Cloud Sync Stack Breakdown:', e);
-        reportNetworkFailure('puter', 'sync_failed');
+        const isPermissionOrAppErr = ['permission-denied', 'unauthenticated', 'failed-precondition', 'invalid-argument'].includes(e?.code) ||
+            String(e?.message || '').includes('Missing or insufficient permissions');
+
+        if (provider === 'firebase' && isPermissionOrAppErr) {
+            setSyncing('offline');
+            if (manual || !window.__nodalFirestoreRulesWarned) {
+                window.__nodalFirestoreRulesWarned = true;
+                showToast('Cloud sync blocked by Firestore security rules. Publish firestore.rules in Firebase Console.', 5500, 'warning');
+            }
+            refreshHistory();
+            return;
+        }
+
+        reportNetworkFailure(provider === 'firebase' ? 'firebase' : 'puter', 'sync_failed');
         setSyncing('offline');
         showToast('Sync failed. Servers unreachable — switched to Offline Mode.', 4000, 'warning');
         refreshHistory();
@@ -1092,7 +1165,7 @@ export async function deleteQuizPermanently(key) {
     state.deletedQuizKeys[key] = Date.now();
     localStorage.setItem('nodal_deleted_quiz_keys', JSON.stringify(state.deletedQuizKeys));
 
-    if (quiz && quiz.share && quiz.share.shareId && window.puter && window.puter.fs && typeof puter.fs.delete === 'function') {
+    if (quiz && quiz.share && quiz.share.shareId && getActiveAuthProvider() === 'puter' && window.puter && window.puter.fs && typeof puter.fs.delete === 'function') {
         try {
             await puter.fs.delete(quiz.share.shareId);
         } catch (e) {
@@ -1140,19 +1213,28 @@ export function saveLocalGenerationLog(log = []) {
 
 export async function loadGenerationCooldownState() {
     let log = getLocalGenerationLog();
-    if (typeof puter === 'undefined' || !puter.auth.isSignedIn()) {
+    const provider = getActiveAuthProvider();
+    if (provider === 'guest') {
         state.generationLog = log;
         return log;
     }
 
-    // CRITICAL FIX: Fall back immediately to local logs if offline / unreachable to avoid network rejections
     if (!isAppOnline()) {
         state.generationLog = log;
         return log;
     }
 
     try {
-        const cloudRaw = await withTimeout(puter.kv.get(GENERATION_LOG_CLOUD_KEY), 4000, 'puter');
+        let cloudRaw = null;
+        let firebaseUid = null;
+        if (provider === 'firebase') {
+            firebaseUid = state.currentUser?.uid || (await firebaseAdapter.getCurrentUser())?.uid;
+            if (firebaseUid) {
+                cloudRaw = await withTimeout(firebaseAdapter.loadMeta(firebaseUid, 'cooldown'), 4000, 'firebase');
+            }
+        } else {
+            cloudRaw = await withTimeout(puter.kv.get(GENERATION_LOG_CLOUD_KEY), 4000, 'puter');
+        }
         const cloudData = cloudRaw
             ? (typeof cloudRaw === 'string' ? JSON.parse(cloudRaw) : cloudRaw)
             : { timestamps: [], updatedAt: 0 };
@@ -1161,7 +1243,11 @@ export async function loadGenerationCooldownState() {
         const pruned = pruneGenerationLog(merged);
         state.generationLog = pruned;
         saveLocalGenerationLog(pruned);
-        await puter.kv.set(GENERATION_LOG_CLOUD_KEY, JSON.stringify({ timestamps: pruned, updatedAt: Date.now() }));
+        if (provider === 'firebase' && firebaseUid) {
+            await firebaseAdapter.saveMeta(firebaseUid, 'cooldown', { timestamps: pruned, updatedAt: Date.now() });
+        } else {
+            await puter.kv.set(GENERATION_LOG_CLOUD_KEY, JSON.stringify({ timestamps: pruned, updatedAt: Date.now() }));
+        }
         return pruned;
     } catch (e) {
         console.error('Cooldown sync fail', e);
@@ -1379,7 +1465,17 @@ export async function recordGenerationEvent() {
     const existingLog = getLocalGenerationLog();
     const log = pruneGenerationLog([...existingLog, now]);
     state.generationLog = saveLocalGenerationLog(log);
-    if (typeof puter !== 'undefined' && puter.auth?.isSignedIn?.()) {
+    const provider = getActiveAuthProvider();
+    if (provider === 'firebase' && isAppOnline()) {
+        try {
+            const uid = state.currentUser?.uid || (await firebaseAdapter.getCurrentUser())?.uid;
+            if (uid) {
+                await firebaseAdapter.saveMeta(uid, 'cooldown', { timestamps: state.generationLog, updatedAt: now });
+            }
+        } catch (err) {
+            console.error('Failed sync cooldown to Firestore', err);
+        }
+    } else if (provider === 'puter' && typeof puter !== 'undefined' && puter.auth?.isSignedIn?.()) {
         try {
             await puter.kv.set(GENERATION_LOG_CLOUD_KEY, JSON.stringify({ timestamps: state.generationLog, updatedAt: now }));
         } catch (err) {
@@ -1456,20 +1552,34 @@ export function getUniqueName(baseName) {
 }
 
 export async function updateAuthUI() {
-    // 1. Defensive Guard: Check if the Puter cloud script failed to load or is missing entirely
-    if (typeof puter === 'undefined') {
-        if (elements.authBtnText) elements.authBtnText.textContent = 'Offline';
-        setSyncing('offline');
-        return;
-    }
-
     try {
-        const signedIn = puter.auth.isSignedIn();
+        const { provider, user } = await syncActiveProviderState();
 
-        if (signedIn) {
+        if (provider === 'firebase') {
+            const label = user?.displayName || localStorage.getItem('nodal_cached_username') || 'Account';
+            if (elements.authBtnText) elements.authBtnText.textContent = label;
+            if (elements.authBtn) {
+                elements.authBtn.classList.remove('bg-blue-600');
+                elements.authBtn.classList.add('bg-green-600');
+            }
+
+            if (isAppOnline()) {
+                try {
+                    await syncHistoryWithCloud();
+                } catch (err) {
+                    console.warn("syncHistoryWithCloud failed inside updateAuthUI:", err);
+                }
+                try {
+                    await loadGenerationCooldownState();
+                } catch (err) {
+                    console.warn("loadGenerationCooldownState failed inside updateAuthUI:", err);
+                }
+            } else {
+                setSyncing('offline');
+            }
+        } else if (provider === 'puter') {
             let customName = null;
-            
-            // CRITICAL FIX: Only query the cloud KV store if online & servers reachable
+
             if (isAppOnline()) {
                 try {
                     customName = await withTimeout(puter.kv.get('custom_display_name'), 4000, 'puter');
@@ -1483,8 +1593,7 @@ export async function updateAuthUI() {
                 elements.authBtn.classList.remove('bg-blue-600');
                 elements.authBtn.classList.add('bg-green-600');
             }
-            
-            // CRITICAL FIX: Only trigger background sync tracks if actively online & reachable
+
             if (isAppOnline()) {
                 try {
                     await syncHistoryWithCloud();
@@ -1500,12 +1609,12 @@ export async function updateAuthUI() {
                 setSyncing('offline');
             }
         } else {
-            if (elements.authBtnText) elements.authBtnText.textContent = 'Puter Login';
+            if (elements.authBtnText) elements.authBtnText.textContent = 'Sign In';
             if (elements.authBtn) {
                 elements.authBtn.classList.remove('bg-green-600');
                 elements.authBtn.classList.add('bg-blue-600');
             }
-            setSyncing('offline'); 
+            setSyncing('offline');
         }
     } catch (err) {
         console.error("Error during auth UI check:", err);
@@ -1568,6 +1677,16 @@ export async function openAccountAsView() {
 export async function populateAccountData() {
     const loggedInContent = document.getElementById('account-logged-in-content');
     const loggedOutContent = document.getElementById('account-logged-out-content');
+    const legacySection = document.getElementById('legacy-puter-login-section');
+    const providerBadge = document.getElementById('modal-provider-badge');
+    const usernameLabel = document.getElementById('modal-username-label');
+    const puterEditLink = document.getElementById('puter-edit-username-link');
+    const storageTitle = document.getElementById('modal-storage-title');
+
+    if (legacySection) {
+        const showLegacy = TRANSITION_CONFIG.mode !== 'deprecated' && TRANSITION_CONFIG.allowLegacyPuterLogin;
+        legacySection.classList.toggle('hidden', !showLegacy);
+    }
 
     const rm = localStorage.getItem('nodal_reduce_motion') === 'true';
     const cb1 = document.getElementById('reduce-motion-toggle');
@@ -1576,8 +1695,9 @@ export async function populateAccountData() {
     if (cb2) cb2.checked = rm;
 
     const accountCard = document.getElementById('account-card') || (typeof elements !== 'undefined' ? elements.accountCard : null);
+    const { provider, user: activeUser } = await syncActiveProviderState();
 
-    if (typeof puter === 'undefined' || !window.puter || !puter.auth.isSignedIn()) {
+    if (provider === 'guest') {
         if (loggedInContent) loggedInContent.classList.add('hidden');
         if (loggedOutContent) loggedOutContent.classList.remove('hidden');
         if (accountCard) {
@@ -1594,13 +1714,90 @@ export async function populateAccountData() {
         accountCard.classList.add('account-card-wide');
     }
 
+    if (provider === 'firebase') {
+        try {
+            if (providerBadge) {
+                providerBadge.textContent = 'Nodal Account';
+                providerBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-500/20 text-blue-300 border border-blue-500/30';
+            }
+            if (usernameLabel) usernameLabel.textContent = 'Display Name';
+            if (puterEditLink) puterEditLink.classList.add('hidden');
+            if (storageTitle) storageTitle.textContent = 'Cloud Storage';
+
+            const displayName = activeUser?.displayName || localStorage.getItem('nodal_cached_username') || 'Nodal User';
+            const uid = activeUser?.uid || 'Unavailable';
+            const email = activeUser?.email || 'Unavailable';
+
+            if (elements.modalUsername) elements.modalUsername.textContent = displayName;
+            if (document.getElementById('modal-account-id')) document.getElementById('modal-account-id').textContent = uid;
+            const emailEl = document.getElementById('modal-email');
+            if (emailEl) {
+                emailEl.textContent = email;
+                emailEl.onclick = null;
+            }
+            if (document.getElementById('display-name-input')) document.getElementById('display-name-input').value = displayName;
+            if (elements.authBtnText) elements.authBtnText.textContent = displayName || (isAppOnline() ? 'Account' : 'Account (Offline)');
+
+            if (document.getElementById('modal-credit-panel')) {
+                document.getElementById('modal-credit-panel').classList.add('hidden');
+            }
+            if (document.getElementById('modal-storage-panel')) {
+                document.getElementById('modal-storage-panel').classList.remove('hidden');
+            }
+
+            const storageLabel = document.getElementById('modal-storage-label');
+            const storageDetail = document.getElementById('modal-storage-detail');
+            if (storageLabel) {
+                if (!isAppOnline()) {
+                    storageLabel.textContent = 'Offline';
+                    storageLabel.className = 'text-sm font-bold text-gray-400';
+                    if (storageDetail) storageDetail.textContent = 'Connect to the internet to sync cloud storage.';
+                } else {
+                    const info = firebaseAdapter.estimateStorageUsage(state.quizHistory, getQuizTakes());
+                    storageLabel.textContent = `${info.formatted} Used`;
+                    storageLabel.className = 'text-sm font-bold text-blue-400';
+                    if (storageDetail) {
+                        storageDetail.textContent = `Cloud Firestore • ${info.fileCount} synced quiz${info.fileCount === 1 ? '' : 'zes'}`;
+                    }
+                }
+            }
+
+            try {
+                let consentRecord = null;
+                const localRaw = localStorage.getItem('nodal_age_consent_v1');
+                if (localRaw) consentRecord = JSON.parse(localRaw);
+                if (!consentRecord && isAppOnline() && uid && uid !== 'Unavailable') {
+                    const cloudConsent = await withTimeout(firebaseAdapter.loadMeta(uid, 'consent'), 3500, 'firebase').catch(() => null);
+                    if (cloudConsent) {
+                        consentRecord = cloudConsent;
+                        localStorage.setItem('nodal_age_consent_v1', JSON.stringify(consentRecord));
+                    }
+                }
+                syncAgeConsentPanelVisibility(consentRecord);
+            } catch (e) {}
+
+            await refreshCooldownPanel();
+        } catch (fbPanelErr) {
+            console.error('Error populating Firebase account panel:', fbPanelErr);
+        }
+        return;
+    }
+
+    // Legacy Puter Account UI population
+    if (providerBadge) {
+        providerBadge.textContent = 'Legacy Puter Account';
+        providerBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30';
+    }
+    if (usernameLabel) usernameLabel.textContent = 'Puter Username';
+    if (puterEditLink) puterEditLink.classList.remove('hidden');
+    if (storageTitle) storageTitle.textContent = 'Puter Storage';
+
     try {
         let username = 'User';
         let uuid = 'Unavailable';
         let email = 'Unavailable';
         let user = null;
 
-        // CRITICAL FIX: Only poll profile parameters from cloud if online & reachable
         if (isAppOnline()) {
             try {
                 user = await withTimeout(puter.auth.getUser(), 4000, 'puter');
@@ -1653,7 +1850,6 @@ export async function populateAccountData() {
         let creditLabel = 'Balance unavailable';
         let progressWidth = 0;
 
-        // CRITICAL FIX: Only poll monthly usages if online & reachable
         if (isAppOnline()) {
             try {
                 const usage = await withTimeout(puter.auth.getMonthlyUsage(), 4000, 'puter');
@@ -1700,8 +1896,8 @@ export async function populateAccountData() {
                     storageLabel.className = 'text-sm font-bold text-blue-400';
                 }
                 if (storageDetail) {
-                    storageDetail.textContent = info.isOffline 
-                        ? 'Connect to the internet to view cloud storage.' 
+                    storageDetail.textContent = info.isOffline
+                        ? 'Connect to the internet to view cloud storage.'
                         : `Free Cloud Tier • ${info.fileCount} cloud file${info.fileCount === 1 ? '' : 's'} & sync data`;
                 }
             }).catch(err => {
@@ -1725,7 +1921,6 @@ export async function populateAccountData() {
         if (document.getElementById('display-name-input')) document.getElementById('display-name-input').value = customName || '';
         if (elements.authBtnText) elements.authBtnText.textContent = customName || (isAppOnline() ? 'Account' : 'Account (Offline)');
 
-        // Sync saved age/guardian consent state so panel hides automatically if already verified
         try {
             let consentRecord = null;
             const localRaw = localStorage.getItem('nodal_age_consent_v1');
@@ -1748,7 +1943,26 @@ export async function populateAccountData() {
 
 export async function saveDisplayName() {
     const newName = displayNameInput.value.trim();
-    if (newName) {
+    if (!newName) return;
+    const provider = getActiveAuthProvider();
+    if (provider === 'firebase') {
+        try {
+            setSyncing('syncing');
+            const updated = await firebaseAdapter.updateDisplayName(newName);
+            localStorage.setItem('nodal_cached_username', newName);
+            if (updated) state.currentUser = updated;
+            if (elements.modalUsername) elements.modalUsername.textContent = newName;
+            setSyncing('synced');
+            showToast(`Display name updated to: ${newName}`, 2500, 'success');
+            await updateAuthUI();
+        } catch (err) {
+            setSyncing('offline');
+            showToast(formatFirebaseAuthError(err), 3500, 'warning');
+        }
+        return;
+    }
+
+    if (provider === 'puter') {
         setSyncing(true);
         await puter.kv.set('custom_display_name', newName);
         setSyncing(false);
@@ -4753,8 +4967,9 @@ export async function loginToPuter() {
 }
 
 export async function cleanupExpiredSharedQuizzes() {
+    const isPuterSession = getActiveAuthProvider() === 'puter';
     // Proactively clean up any lingering legacy cloud files or duplicates in the background
-    if (typeof puter !== 'undefined' && window.puter?.auth?.isSignedIn() && isAppOnline()) {
+    if (isPuterSession && typeof puter !== 'undefined' && window.puter?.auth?.isSignedIn() && isAppOnline()) {
         cleanupLingeringLegacyCloudFiles().catch(() => {});
     }
 
@@ -4772,7 +4987,7 @@ export async function cleanupExpiredSharedQuizzes() {
             quiz.share = { isShared: false };
             quiz.timestamp = now;
 
-            if (shareIdToDelete && typeof puter !== 'undefined' && window.puter?.fs && puter.auth?.isSignedIn() && isAppOnline()) {
+            if (isPuterSession && shareIdToDelete && typeof puter !== 'undefined' && window.puter?.fs && puter.auth?.isSignedIn() && isAppOnline()) {
                 deletePromises.push(
                     puter.fs.delete(shareIdToDelete).catch((delErr) => {
                         console.warn(`[Cleanup] Failed to delete expired share file ${shareIdToDelete}:`, delErr);
@@ -4795,35 +5010,25 @@ export async function cleanupExpiredSharedQuizzes() {
         if (deletePromises.length > 0) {
             Promise.all(deletePromises).catch(() => {});
         }
-        if (typeof puter !== 'undefined' && window.puter?.auth?.isSignedIn() && isAppOnline()) {
+        if (getActiveAuthProvider() !== 'guest' && isAppOnline()) {
             syncHistoryWithCloud().catch(() => {});
         }
     }
 }
 
 export function attachAuthHandlers() {
-    // 1. Home Screen Auth Button (Shows as Popup)
+    // 1. Home Screen Auth Button (Opens unified Account modal)
     if (authBtn) {
         authBtn.onclick = async () => {
-            // Defensive Guard: Catch offline button clicks if script failed to mount
-            if (typeof puter === 'undefined') {
-                showToast('Authentication unavailable offline.', 4000, 'warning');
-                return;
-            }
             if (!await confirmLeaveCustomizeIfActive()) return;
-            if (!puter.auth.isSignedIn()) {
-                await loginToPuter();
-            } else {
-                // If they are already signed in, just open the popup dashboard
-                openAccountAsModal();
-            }
+            await openAccountAsModal();
         };
     }
 
     // 2. Nav Bar Account Buttons (Shows as Full Page)
     const desktopNavAccount = document.getElementById('desktop-nav-account-btn');
     const mobileNavAccount = document.getElementById('mobile-menu-account-btn');
-    
+
     if (desktopNavAccount) {
         desktopNavAccount.onclick = async () => {
             if (!await confirmLeaveCustomizeIfActive()) return;
@@ -4841,16 +5046,16 @@ export function attachAuthHandlers() {
         };
     }
 
-    // 3. Existing action buttons inside the card
+    // 3. Account action buttons inside signed-in card
     if (saveDisplayNameBtn) saveDisplayNameBtn.onclick = saveDisplayName;
-    
+
     if (buyCreditsBtn) {
         buyCreditsBtn.onclick = () => {
             window.open('https://puter.com/billing', '_blank');
             showToast('Opening the credits purchase page...', 2500);
         };
     }
-    
+
     if (logoutBtn) logoutBtn.onclick = handleLogout;
     if (deleteProfileBtn) deleteProfileBtn.onclick = handleDeleteProfile;
     if (deleteProfileLoggedOutBtn) deleteProfileLoggedOutBtn.onclick = handleDeleteProfile;
@@ -4860,18 +5065,176 @@ export function attachAuthHandlers() {
         closeAccountBtn.onclick = closeAccountHandler;
     }
 
-    // 5. NEW: Login Button inside the Logged-Out Account View
-    const accountLoginBtn = document.getElementById('account-login-btn');
-    if (accountLoginBtn) {
-        accountLoginBtn.onclick = async () => {
-            const success = await loginToPuter();
-            if (success) {
-                await populateAccountData(); // Refresh the account view immediately
+    // 5. Firebase Primary Sign In / Create Account / Google / Password Reset
+    const tabSignIn = document.getElementById('firebase-tab-signin');
+    const tabSignUp = document.getElementById('firebase-tab-signup');
+    const displayNameGroup = document.getElementById('firebase-display-name-group');
+    const displayNameRegInput = document.getElementById('firebase-display-name-input');
+    const emailInput = document.getElementById('firebase-email-input');
+    const passwordInput = document.getElementById('firebase-password-input');
+    const forgotBtn = document.getElementById('firebase-forgot-password-btn');
+    const submitBtn = document.getElementById('firebase-auth-submit-btn');
+    const googleBtn = document.getElementById('firebase-google-btn');
+    const feedbackEl = document.getElementById('firebase-auth-feedback');
+    const authForm = document.getElementById('firebase-auth-form');
+
+    let authMode = 'signin';
+
+    const showAuthFeedback = (msg, type = 'error') => {
+        if (!feedbackEl) return;
+        if (!msg) {
+            feedbackEl.classList.add('hidden');
+            feedbackEl.textContent = '';
+            return;
+        }
+        feedbackEl.className = type === 'success'
+            ? 'text-xs rounded-xl px-3 py-2.5 border leading-relaxed bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+            : 'text-xs rounded-xl px-3 py-2.5 border leading-relaxed bg-red-500/10 border-red-500/30 text-red-300';
+        feedbackEl.textContent = msg;
+        feedbackEl.classList.remove('hidden');
+    };
+
+    const setAuthMode = (mode) => {
+        authMode = mode === 'signup' ? 'signup' : 'signin';
+        const isSignUp = authMode === 'signup';
+        if (tabSignIn) {
+            tabSignIn.className = !isSignUp
+                ? 'py-2 px-3 rounded-lg text-xs sm:text-sm font-bold text-white bg-blue-600 transition cursor-pointer'
+                : 'py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold text-gray-300 hover:text-white transition cursor-pointer';
+            tabSignIn.setAttribute('aria-selected', String(!isSignUp));
+        }
+        if (tabSignUp) {
+            tabSignUp.className = isSignUp
+                ? 'py-2 px-3 rounded-lg text-xs sm:text-sm font-bold text-white bg-blue-600 transition cursor-pointer'
+                : 'py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold text-gray-300 hover:text-white transition cursor-pointer';
+            tabSignUp.setAttribute('aria-selected', String(isSignUp));
+        }
+        if (displayNameGroup) displayNameGroup.classList.toggle('hidden', !isSignUp);
+        if (forgotBtn) forgotBtn.classList.toggle('hidden', isSignUp);
+        if (submitBtn) submitBtn.textContent = isSignUp ? 'Create Account' : 'Sign In';
+        if (passwordInput) passwordInput.setAttribute('autocomplete', isSignUp ? 'new-password' : 'current-password');
+        showAuthFeedback('');
+    };
+
+    const completeFirebaseAuthFlow = async (message) => {
+        await syncActiveProviderState();
+        await checkServerReachability({ force: true, silent: true }).catch(() => {});
+        await updateAuthUI();
+        await populateAccountData();
+        showAuthFeedback('');
+        showToast(message, 3000, 'success');
+        if (elements.accountCard?.parentElement?.id === 'account-modal-overlay') {
+            closeAccountHandler();
+        }
+    };
+
+    const prepareSingleActiveFirebaseSession = async () => {
+        await loadFirebaseConfig();
+        if (!isFirebaseConfigured()) {
+            const err = new Error(formatFirebaseAuthError({ code: 'firebase/not-configured' }));
+            err.code = 'firebase/not-configured';
+            throw err;
+        }
+        if (typeof puter !== 'undefined' && window.puter?.auth?.isSignedIn?.()) {
+            await puter.auth.signOut().catch(() => {});
+        }
+    };
+
+    if (tabSignIn) tabSignIn.onclick = () => setAuthMode('signin');
+    if (tabSignUp) tabSignUp.onclick = () => setAuthMode('signup');
+
+    if (authForm) {
+        authForm.onsubmit = async (e) => {
+            e.preventDefault();
+            showAuthFeedback('');
+            const email = (emailInput?.value || '').trim();
+            const password = passwordInput?.value || '';
+            const displayName = (displayNameRegInput?.value || '').trim();
+
+            if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+                showAuthFeedback('Please enter a valid email address.');
+                return;
+            }
+            if (password.length < 6) {
+                showAuthFeedback('Password must be at least 6 characters long.');
+                return;
+            }
+
+            if (submitBtn) submitBtn.disabled = true;
+            try {
+                await prepareSingleActiveFirebaseSession();
+                if (authMode === 'signup') {
+                    await firebaseAdapter.signUpWithEmail(email, password, displayName);
+                    await completeFirebaseAuthFlow('Account created and signed in!');
+                } else {
+                    await firebaseAdapter.signInWithEmail(email, password);
+                    await completeFirebaseAuthFlow('Signed in successfully!');
+                }
+                if (passwordInput) passwordInput.value = '';
+            } catch (err) {
+                showAuthFeedback(formatFirebaseAuthError(err), 'error');
+            } finally {
+                if (submitBtn) submitBtn.disabled = false;
             }
         };
     }
 
-    // 6. Reduce Motion Toggles (Website-wide accessibility setting)
+    if (googleBtn) {
+        googleBtn.onclick = async () => {
+            showAuthFeedback('');
+            googleBtn.disabled = true;
+            try {
+                await prepareSingleActiveFirebaseSession();
+                await firebaseAdapter.signInWithGoogle();
+                await completeFirebaseAuthFlow('Signed in with Google!');
+            } catch (err) {
+                showAuthFeedback(formatFirebaseAuthError(err), 'error');
+            } finally {
+                googleBtn.disabled = false;
+            }
+        };
+    }
+
+    if (forgotBtn) {
+        forgotBtn.onclick = async () => {
+            showAuthFeedback('');
+            const email = (emailInput?.value || '').trim();
+            if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+                showAuthFeedback('Enter your email address above first, then click Forgot Password.');
+                return;
+            }
+            forgotBtn.disabled = true;
+            try {
+                await loadFirebaseConfig();
+                if (!isFirebaseConfigured()) {
+                    throw Object.assign(new Error(), { code: 'firebase/not-configured' });
+                }
+                await firebaseAdapter.sendPasswordReset(email);
+                showAuthFeedback(`Password reset email sent to ${email}. Check your inbox.`, 'success');
+            } catch (err) {
+                showAuthFeedback(formatFirebaseAuthError(err), 'error');
+            } finally {
+                forgotBtn.disabled = false;
+            }
+        };
+    }
+
+    // 6. Legacy Puter Login Button (Transitional)
+    const accountLoginBtn = document.getElementById('account-login-btn');
+    if (accountLoginBtn) {
+        accountLoginBtn.onclick = async () => {
+            if (firebaseAdapter.isSignedIn()) {
+                await firebaseAdapter.signOut().catch(() => {});
+            }
+            const success = await loginToPuter();
+            if (success) {
+                await syncActiveProviderState();
+                await populateAccountData();
+            }
+        };
+    }
+
+    // 7. Reduce Motion Toggles (Website-wide accessibility setting)
     const reduceMotionToggle = document.getElementById('reduce-motion-toggle');
     if (reduceMotionToggle) {
         reduceMotionToggle.onchange = (e) => {
@@ -5869,6 +6232,16 @@ export function initComplianceAndGovernance() {
         }
     }
 
+    const persistAgeConsentToCloud = (record) => {
+        const provider = getActiveAuthProvider();
+        if (provider === 'firebase' && isAppOnline()) {
+            const uid = state.currentUser?.uid;
+            if (uid) firebaseAdapter.saveMeta(uid, 'consent', record).catch(() => {});
+        } else if (provider === 'puter' && typeof puter !== 'undefined' && window.puter?.auth?.isSignedIn?.() && puter.kv) {
+            puter.kv.set(AGE_CONSENT_KEY, JSON.stringify(record)).catch(() => {});
+        }
+    };
+
     if (saveAgeConsentBtn) {
         saveAgeConsentBtn.onclick = async () => {
             const bracket = ageBracketSelect ? ageBracketSelect.value : '';
@@ -5899,9 +6272,7 @@ export function initComplianceAndGovernance() {
                     timestamp: Date.now()
                 };
                 localStorage.setItem(AGE_CONSENT_KEY, JSON.stringify(record));
-                if (typeof puter !== 'undefined' && window.puter?.auth?.isSignedIn?.() && puter.kv) {
-                    puter.kv.set(AGE_CONSENT_KEY, JSON.stringify(record)).catch(() => {});
-                }
+                persistAgeConsentToCloud(record);
                 updateAgeConsentUI(record);
                 showToast('Parental consent recorded successfully. Cloud features activated.', 4000, 'success');
             } else if (bracket === 'minor') {
@@ -5916,9 +6287,7 @@ export function initComplianceAndGovernance() {
                     timestamp: Date.now()
                 };
                 localStorage.setItem(AGE_CONSENT_KEY, JSON.stringify(record));
-                if (typeof puter !== 'undefined' && window.puter?.auth?.isSignedIn?.() && puter.kv) {
-                    puter.kv.set(AGE_CONSENT_KEY, JSON.stringify(record)).catch(() => {});
-                }
+                persistAgeConsentToCloud(record);
                 updateAgeConsentUI(record);
                 showToast('Minor consent recorded successfully.', 3500, 'success');
             } else {
@@ -5927,9 +6296,7 @@ export function initComplianceAndGovernance() {
                     timestamp: Date.now()
                 };
                 localStorage.setItem(AGE_CONSENT_KEY, JSON.stringify(record));
-                if (typeof puter !== 'undefined' && window.puter?.auth?.isSignedIn?.() && puter.kv) {
-                    puter.kv.set(AGE_CONSENT_KEY, JSON.stringify(record)).catch(() => {});
-                }
+                persistAgeConsentToCloud(record);
                 updateAgeConsentUI(record);
                 showToast('Age verification recorded.', 3000, 'success');
             }

@@ -1,4 +1,5 @@
 import { state } from './state.js';
+import { isFirebaseConfigured } from './firebaseConfig.js';
 
 const PROBE_TIMEOUT_MS = 4000;
 const PROBE_RETRY_DELAY_MS = 350;
@@ -8,6 +9,10 @@ const ONLINE_HEARTBEAT_INTERVAL_MS = 60000;
 
 function isPuterSignedIn() {
     return typeof puter !== 'undefined' && !!window.puter?.auth?.isSignedIn?.();
+}
+
+function isFirebaseSignedIn() {
+    return state.authProvider === 'firebase' && Boolean(state.currentUser?.uid);
 }
 
 const connectivityListeners = new Set();
@@ -45,6 +50,15 @@ export function isPuterReachable() {
 }
 
 /**
+ * Returns true when Firebase services are reachable.
+ * @returns {boolean}
+ */
+export function isFirebaseReachable() {
+    const browserOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+    return Boolean(browserOnline && state.networkStatus?.firebaseReachable);
+}
+
+/**
  * Subscribes a callback to connectivity transitions:
  * cb({ online, previousOnline, browserOnline, reason, status, silent })
  * @param {(info: object) => void} callback
@@ -75,16 +89,30 @@ function emitConnectivityChange({ online, previousOnline, reason, silent = false
     });
 }
 
-function applyReachabilityState({ apiReachable, puterReachable, reason = '', silent = false }) {
+function applyReachabilityState({
+    apiReachable,
+    puterReachable,
+    firebaseReachable = state.networkStatus?.firebaseReachable ?? true,
+    reason = '',
+    silent = false
+}) {
     const browserOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
     const previousOnline = Boolean(state.isServerReachable);
-    const nextOnline = !browserOnline
-        ? false
-        : (isPuterSignedIn() ? Boolean(puterReachable) : Boolean(puterReachable || apiReachable));
+    let nextOnline = false;
+    if (browserOnline) {
+        if (isFirebaseSignedIn()) {
+            nextOnline = Boolean(firebaseReachable);
+        } else if (isPuterSignedIn()) {
+            nextOnline = Boolean(puterReachable);
+        } else {
+            nextOnline = Boolean(apiReachable || firebaseReachable || puterReachable);
+        }
+    }
 
     state.networkStatus = {
         apiReachable: Boolean(browserOnline && apiReachable),
         puterReachable: Boolean(browserOnline && puterReachable),
+        firebaseReachable: Boolean(browserOnline && firebaseReachable),
         lastCheckedAt: Date.now(),
         reason
     };
@@ -156,14 +184,36 @@ async function probeApiServer(timeoutMs = PROBE_TIMEOUT_MS) {
 }
 
 async function probePuterServer(timeoutMs = PROBE_TIMEOUT_MS) {
-    if (typeof puter === 'undefined') {
+    if (typeof puter === 'undefined' || isFirebaseSignedIn()) {
         return false;
     }
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-        await fetch('https://api.puter.com/', {
+        await fetch('https://puter.com/', {
+            method: 'GET',
+            mode: 'no-cors',
+            cache: 'no-store',
+            signal: controller.signal
+        });
+        return true;
+    } catch (err) {
+        return false;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+async function probeFirebaseServer(timeoutMs = PROBE_TIMEOUT_MS) {
+    if (!isFirebaseConfigured() || isPuterSignedIn()) {
+        return !isPuterSignedIn();
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        await fetch('https://www.gstatic.com/generate_204', {
             method: 'GET',
             mode: 'no-cors',
             cache: 'no-store',
@@ -216,6 +266,7 @@ export async function checkServerReachability({ force = false, silent = false } 
         return applyReachabilityState({
             apiReachable: false,
             puterReachable: false,
+            firebaseReachable: false,
             reason: 'browser_offline',
             silent
         });
@@ -232,37 +283,70 @@ export async function checkServerReachability({ force = false, silent = false } 
 
     inFlightProbe = (async () => {
         try {
-            let [apiOk, puterOk] = await Promise.all([
-                probeApiServer(PROBE_TIMEOUT_MS),
-                probePuterServer(PROBE_TIMEOUT_MS)
-            ]);
+            const firebaseActive = isFirebaseSignedIn();
+            const puterActive = !firebaseActive && isPuterSignedIn();
 
-            const wouldBeOffline = isPuterSignedIn() ? !puterOk : (!puterOk && !apiOk);
+            let apiOk = false;
+            let puterOk = false;
+            let firebaseOk = false;
 
-            // Retry failing probe(s) once after a short delay only when they would put the app offline
-            if (wouldBeOffline && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
-                await new Promise((resolve) => setTimeout(resolve, PROBE_RETRY_DELAY_MS));
-                if (typeof navigator === 'undefined' || navigator.onLine !== false) {
-                    const [retryApiOk, retryPuterOk] = await Promise.all([
-                        apiOk ? Promise.resolve(true) : probeApiServer(PROBE_TIMEOUT_MS),
-                        puterOk ? Promise.resolve(true) : probePuterServer(PROBE_TIMEOUT_MS)
+            if (firebaseActive) {
+                // Firebase session: strictly isolate from Puter connections
+                [apiOk, firebaseOk] = await Promise.all([
+                    probeApiServer(PROBE_TIMEOUT_MS),
+                    probeFirebaseServer(PROBE_TIMEOUT_MS)
+                ]);
+                if (!firebaseOk && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+                    await new Promise((resolve) => setTimeout(resolve, PROBE_RETRY_DELAY_MS));
+                    firebaseOk = await probeFirebaseServer(PROBE_TIMEOUT_MS);
+                }
+            } else if (puterActive) {
+                // Puter session: strictly isolate from Google/Firebase connections
+                [apiOk, puterOk] = await Promise.all([
+                    probeApiServer(PROBE_TIMEOUT_MS),
+                    probePuterServer(PROBE_TIMEOUT_MS)
+                ]);
+                if (!puterOk && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+                    await new Promise((resolve) => setTimeout(resolve, PROBE_RETRY_DELAY_MS));
+                    puterOk = await probePuterServer(PROBE_TIMEOUT_MS);
+                }
+            } else {
+                // Signed-out guest: probe own API first; only probe Firebase/Puter if API failed
+                apiOk = await probeApiServer(PROBE_TIMEOUT_MS);
+                if (!apiOk) {
+                    const [fbRes, ptRes] = await Promise.all([
+                        isFirebaseConfigured() ? probeFirebaseServer(PROBE_TIMEOUT_MS) : Promise.resolve(false),
+                        probePuterServer(PROBE_TIMEOUT_MS)
                     ]);
-                    apiOk = retryApiOk;
-                    puterOk = retryPuterOk;
-                } else {
-                    apiOk = false;
-                    puterOk = false;
+                    firebaseOk = fbRes;
+                    puterOk = ptRes;
+
+                    if (!firebaseOk && !puterOk && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+                        await new Promise((resolve) => setTimeout(resolve, PROBE_RETRY_DELAY_MS));
+                        [apiOk, firebaseOk, puterOk] = await Promise.all([
+                            probeApiServer(PROBE_TIMEOUT_MS),
+                            isFirebaseConfigured() ? probeFirebaseServer(PROBE_TIMEOUT_MS) : Promise.resolve(false),
+                            probePuterServer(PROBE_TIMEOUT_MS)
+                        ]);
+                    }
                 }
             }
 
             let reason = 'ok';
-            if (!apiOk && !puterOk) reason = 'servers_unreachable';
-            else if (!apiOk) reason = 'api_unreachable';
-            else if (!puterOk) reason = 'puter_unreachable';
+            if (firebaseActive) {
+                reason = firebaseOk ? (apiOk ? 'ok' : 'api_unreachable') : 'firebase_unreachable';
+            } else if (puterActive) {
+                reason = puterOk ? (apiOk ? 'ok' : 'api_unreachable') : 'puter_unreachable';
+            } else if (!apiOk && !puterOk && !firebaseOk) {
+                reason = 'servers_unreachable';
+            } else if (!apiOk) {
+                reason = 'api_unreachable';
+            }
 
             return applyReachabilityState({
                 apiReachable: apiOk,
                 puterReachable: puterOk,
+                firebaseReachable: firebaseOk,
                 reason,
                 silent
             });
@@ -275,9 +359,9 @@ export async function checkServerReachability({ force = false, silent = false } 
 }
 
 /**
- * Passive tripwire called when an API/Puter request fails due to network block or timeout.
+ * Passive tripwire called when an API/Puter/Firebase request fails due to network block or timeout.
  * API failures only mark the generation endpoint unavailable without switching to Offline Mode.
- * @param {'api'|'puter'|'network'} [source='network']
+ * @param {'api'|'puter'|'firebase'|'network'} [source='network']
  * @param {string} [detail='request_failed']
  */
 export function reportNetworkFailure(source = 'network', detail = 'request_failed') {
@@ -291,15 +375,25 @@ export function reportNetworkFailure(source = 'network', detail = 'request_faile
         return;
     }
 
+    if (source === 'puter' && isFirebaseSignedIn()) {
+        return;
+    }
+    if (source === 'firebase' && isPuterSignedIn()) {
+        return;
+    }
+
     const currentApi = Boolean(state.networkStatus?.apiReachable);
     const currentPuter = Boolean(state.networkStatus?.puterReachable);
+    const currentFirebase = Boolean(state.networkStatus?.firebaseReachable);
 
     const nextApi = source === 'network' ? false : currentApi;
     const nextPuter = source === 'puter' || source === 'network' ? false : currentPuter;
+    const nextFirebase = source === 'firebase' || source === 'network' ? false : currentFirebase;
 
     applyReachabilityState({
         apiReachable: browserOnline ? nextApi : false,
         puterReachable: browserOnline ? nextPuter : false,
+        firebaseReachable: browserOnline ? nextFirebase : false,
         reason: `${source}_${detail}`,
         silent: false
     });
@@ -334,6 +428,7 @@ export function initNetworkMonitor() {
         applyReachabilityState({
             apiReachable: false,
             puterReachable: false,
+            firebaseReachable: false,
             reason: 'browser_offline',
             silent: false
         });

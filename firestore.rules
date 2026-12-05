@@ -1,0 +1,70 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && 'role' in request.auth.token && request.auth.token.role == 'admin';
+    }
+
+    // Root user profile: users can read/manage safe profile fields only.
+    // Privileged fields (`role`, `status`, `subscription`) are server-managed.
+    match /users/{uid} {
+      allow get: if isOwner(uid) || isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isOwner(uid)
+        && request.resource.data.role == 'user'
+        && request.resource.data.status == 'active'
+        && request.resource.data.subscription.plan == 'free'
+        && request.resource.data.subscription.status == 'none';
+
+      allow update: if isOwner(uid)
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'status', 'subscription']);
+
+      allow delete: if isOwner(uid);
+
+      match /quizzes/{docId} {
+        allow read, write: if isOwner(uid);
+      }
+
+      match /takes/{docId} {
+        allow read, write: if isOwner(uid);
+      }
+
+      match /meta/{docId} {
+        allow read, write: if isOwner(uid);
+      }
+
+      match /liveReports/{docId} {
+        allow read, write: if isOwner(uid);
+      }
+    }
+
+    // Public shared quiz links readable by exact document ID (cannot list all shares)
+    match /sharedQuizzes/{shareId} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isSignedIn() && request.resource.data.ownerUid == request.auth.uid;
+      allow update, delete: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+    }
+
+    // Immutable admin audit log: admins may inspect, only backend Admin APIs may write
+    match /adminAuditLogs/{logId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // Default deny fallback
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
