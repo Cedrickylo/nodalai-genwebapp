@@ -169,7 +169,8 @@
             var isUpdating = false;
             try { isUpdating = sessionStorage.getItem('nodal_is_updating') === 'true'; } catch(e) {}
             var isSupportedSWProtocol = window.location.protocol === 'http:' || window.location.protocol === 'https:';
-            var isFirstLoad = (isSupportedSWProtocol && 'serviceWorker' in navigator && !navigator.serviceWorker.controller);
+            var isInAppBrowser = /FBAN|FBAV|FBIOS|FB_IAB|FB4A|Messenger|Instagram|Line\/|MicroMessenger|BytedanceWebview|Musical_ly|TikTok|Snapchat|LinkedInApp|Twitter|; wv\)/i.test(navigator.userAgent || '');
+            var isFirstLoad = (!isInAppBrowser && isSupportedSWProtocol && 'serviceWorker' in navigator && !navigator.serviceWorker.controller);
 
             if (isUpdating || isFirstLoad) {
                 var initLoader = document.getElementById('app-init-loader');
@@ -189,8 +190,8 @@
                 }
             }
 
-            // Early check for waiting service worker (supported secure protocols only)
-            if (isSupportedSWProtocol && 'serviceWorker' in navigator) {
+            // Early check for waiting service worker (supported secure protocols & non-in-app browsers only)
+            if (!isInAppBrowser && isSupportedSWProtocol && 'serviceWorker' in navigator) {
                 navigator.serviceWorker.getRegistration().then(function(reg) {
                     if (reg && (reg.waiting || (reg.installing && navigator.serviceWorker.controller))) {
                         var initLoader = document.getElementById('app-init-loader');
@@ -1398,7 +1399,7 @@
                                         </li>
                                         <li class="flex items-start gap-2.5">
                                             <span class="text-blue-400 font-bold">•</span>
-                                            <span><strong>Two-Endpoint Cross-Fade Sticky Header Titles:</strong> Replaced the continuous font-size scaling and motion-blur title animation on sticky page headers with a clean two-endpoint opacity cross-fade between expanded and compact title states, eliminating heavy row-to-row text jumping while scrolling across desktop and mobile views.</span>
+                                            <span><strong>Measured 0.3s Header Transitions, Fade-Out/In Titles &amp; Auto-Performance Cross-Fade:</strong> Upgraded default sticky header transitions to a smooth 0.3s cadence with a true fade-out &rarr; fade-in transition between expanded and compact title endpoints (zero text jumping). Low-performance or reduced-motion browsers automatically default to Reduce Motion and switch the sticky header to a lightweight whole-header opacity cross-fade.</span>
                                         </li>
                                         <li class="flex items-start gap-2.5">
                                             <span class="text-blue-400 font-bold">•</span>
@@ -1410,7 +1411,7 @@
                                         </li>
                                         <li class="flex items-start gap-2.5">
                                             <span class="text-blue-400 font-bold">•</span>
-                                            <span><strong>What's New UI &amp; Service Worker Cache Upgrade:</strong> Standardized dropdown chevron and release badge icon sizing across all changelog cards, paired each release entry with a feature-matched icon, and upgraded the Service Worker cache to v65 (<code>nodal-ai-cache-v65</code>).</span>
+                                            <span><strong>In-App Browser Cache Bypass &amp; What's New UI Upgrade:</strong> Embedded browsers like Facebook Messenger now automatically bypass website Service Worker caching and clear stale shell caches—always loading the latest site directly from the server while preserving 100% of your local quizzes, stats, and preferences. Standardized changelog chevrons/icons and upgraded Service Worker cache to v67 (<code>nodal-ai-cache-v67</code>).</span>
                                         </li>
                                     </ul>
                                 </div>

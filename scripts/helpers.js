@@ -1772,6 +1772,130 @@ export function closeAccountHandler(fromPopState = false) {
     }
 }
 
+export function isReduceMotionActive() {
+    return document.documentElement.classList.contains('reduce-motion') ||
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function applyAutoReduceMotionRuntime() {
+    state.isReduceMotion = true;
+    document.documentElement.classList.add('reduce-motion');
+    const cb1 = document.getElementById('reduce-motion-toggle');
+    const cb2 = document.getElementById('reduce-motion-toggle-logged-out');
+    if (cb1) cb1.checked = true;
+    if (cb2) cb2.checked = true;
+}
+
+/**
+ * Automatically enables Reduce Motion when no explicit user preference exists
+ * and the device/browser is constrained or rendering at low frame rates.
+ * Never overrides an explicit user preference stored in localStorage.
+ */
+export function initAutoReduceMotionCheck() {
+    try {
+        const storedPref = localStorage.getItem('nodal_reduce_motion');
+        if (storedPref === 'true' || storedPref === 'false') {
+            return;
+        }
+    } catch (e) {}
+
+    const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    const slowUpdate = window.matchMedia?.('(update: slow)')?.matches;
+    const lowCores = typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency <= 2;
+    const lowMemory = typeof navigator.deviceMemory === 'number' && navigator.deviceMemory <= 2;
+    const saveData = Boolean(navigator.connection?.saveData);
+
+    if (prefersReduced || slowUpdate || lowCores || lowMemory || saveData) {
+        applyAutoReduceMotionRuntime();
+        return;
+    }
+
+    // Lightweight non-blocking frame-rate probe after initial settle
+    if (typeof requestAnimationFrame !== 'function') return;
+    setTimeout(() => {
+        if (document.visibilityState === 'hidden') return;
+        try {
+            const prefNow = localStorage.getItem('nodal_reduce_motion');
+            if (prefNow === 'true' || prefNow === 'false') return;
+        } catch (e) {}
+
+        const deltas = [];
+        let lastTime = performance.now();
+        let count = 0;
+
+        const sampleFrame = (now) => {
+            if (document.visibilityState === 'hidden') return;
+            const delta = now - lastTime;
+            lastTime = now;
+            if (count > 0 && delta > 0 && delta < 250) {
+                deltas.push(delta);
+            }
+            count++;
+
+            if (count < 15) {
+                requestAnimationFrame(sampleFrame);
+                return;
+            }
+
+            if (deltas.length < 6) return;
+            const sorted = [...deltas].sort((a, b) => a - b);
+            const median = sorted[Math.floor(sorted.length / 2)];
+            const dropped = deltas.filter((d) => d > 50).length;
+
+            if (median > 26 || dropped >= 4) {
+                applyAutoReduceMotionRuntime();
+            }
+        };
+
+        requestAnimationFrame(sampleFrame);
+    }, 450);
+}
+
+const IN_APP_SW_BYPASS_REGEX = /FBAN|FBAV|FBIOS|FB_IAB|FB4A|Messenger|Instagram|Line\/|MicroMessenger|BytedanceWebview|Musical_ly|TikTok|Snapchat|LinkedInApp|Twitter|; wv\)/i;
+
+/**
+ * Returns true when running inside embedded in-app WebViews (e.g. Facebook Messenger)
+ * that aggressively trap stale Service Worker website caches.
+ */
+export function shouldBypassServiceWorker() {
+    const ua = typeof navigator !== 'undefined' ? (navigator.userAgent || '') : '';
+    return IN_APP_SW_BYPASS_REGEX.test(ua);
+}
+
+/**
+ * Unregisters Service Workers and deletes ONLY website shell caches (nodal-ai-cache-*),
+ * strictly preserving all user data (localStorage, IndexedDB, cookies, and nodal-offline-quizzes-v1).
+ */
+export async function cleanupWebsiteServiceWorkerCacheOnly() {
+    let unregisteredCount = 0;
+    let clearedWebsiteCaches = 0;
+    const hadController = Boolean(typeof navigator !== 'undefined' && navigator.serviceWorker?.controller);
+
+    try {
+        if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+            const regs = await navigator.serviceWorker.getRegistrations();
+            for (const reg of regs) {
+                const ok = await reg.unregister().catch(() => false);
+                if (ok) unregisteredCount++;
+            }
+        }
+    } catch (e) {}
+
+    try {
+        if (typeof caches !== 'undefined' && typeof caches.keys === 'function') {
+            const cacheNames = await caches.keys();
+            for (const name of cacheNames) {
+                if (name.startsWith('nodal-ai-cache-')) {
+                    const deleted = await caches.delete(name).catch(() => false);
+                    if (deleted) clearedWebsiteCaches++;
+                }
+            }
+        }
+    } catch (e) {}
+
+    return { unregisteredCount, clearedWebsiteCaches, hadController };
+}
+
 export function setReduceMotion(enabled) {
     state.isReduceMotion = !!enabled;
     localStorage.setItem('nodal_reduce_motion', state.isReduceMotion ? 'true' : 'false');
@@ -2008,6 +2132,25 @@ export function updateNavHighlights(activeKey) {
 
 const scrollReactiveHeaderObservers = new Map();
 
+function measureStickyTitleStack(header) {
+    if (!header) return;
+    const stack = header.querySelector('.sticky-title-stack');
+    const expandedEl = stack?.querySelector('.sticky-title-expanded');
+    const compactEl = stack?.querySelector('.sticky-title-compact');
+    if (!stack || !expandedEl || !compactEl) return;
+
+    const expRect = expandedEl.getBoundingClientRect();
+    const compRect = compactEl.getBoundingClientRect();
+    if (expRect.height > 0 && expRect.width > 0) {
+        stack.style.setProperty('--title-h-expanded', `${Math.ceil(expRect.height)}px`);
+        stack.style.setProperty('--title-w-expanded', `${Math.ceil(expRect.width)}px`);
+    }
+    if (compRect.height > 0 && compRect.width > 0) {
+        stack.style.setProperty('--title-h-compact', `${Math.ceil(compRect.height)}px`);
+        stack.style.setProperty('--title-w-compact', `${Math.ceil(compRect.width)}px`);
+    }
+}
+
 function ensureStickyTitleCrossfade(header) {
     if (!header) return;
     let stack = header.querySelector('.sticky-title-stack');
@@ -2034,11 +2177,15 @@ function ensureStickyTitleCrossfade(header) {
         compactEl.textContent = expandedEl.textContent;
     }
 
+    measureStickyTitleStack(header);
+    requestAnimationFrame(() => measureStickyTitleStack(header));
+
     if (!header._titleObserver) {
         const titleObserver = new MutationObserver(() => {
             if (compactEl.textContent !== expandedEl.textContent) {
                 compactEl.textContent = expandedEl.textContent;
             }
+            measureStickyTitleStack(header);
         });
         titleObserver.observe(expandedEl, { childList: true, characterData: true, subtree: true });
         header._titleObserver = titleObserver;
@@ -2109,13 +2256,59 @@ export function setupScrollReactiveHeader(viewId) {
         return scrollTop > 5 && (scrollTop + clientHeight >= scrollHeight - 20);
     };
 
+    header.classList.remove('header-crossfade-out');
+
     // Set initial state based on current scroll position
     if (isAtTop()) {
         header.classList.remove('is-stuck');
     }
 
+    let targetStuck = header.classList.contains('is-stuck');
+    let crossfadeTimer = null;
+    let remeasureTimer = null;
+
     const setStuck = (stuck) => {
-        header.classList.toggle('is-stuck', Boolean(stuck));
+        const nextStuck = Boolean(stuck);
+        if (nextStuck === targetStuck && !crossfadeTimer) return;
+        targetStuck = nextStuck;
+
+        if (remeasureTimer) {
+            clearTimeout(remeasureTimer);
+            remeasureTimer = null;
+        }
+
+        if (isReduceMotionActive()) {
+            if (crossfadeTimer) {
+                clearTimeout(crossfadeTimer);
+                crossfadeTimer = null;
+            }
+            header.classList.add('header-crossfade-out');
+            crossfadeTimer = setTimeout(() => {
+                header.classList.toggle('is-stuck', targetStuck);
+                measureStickyTitleStack(header);
+                requestAnimationFrame(() => {
+                    header.classList.remove('header-crossfade-out');
+                });
+                crossfadeTimer = null;
+            }, 140);
+            return;
+        }
+
+        if (crossfadeTimer) {
+            clearTimeout(crossfadeTimer);
+            crossfadeTimer = null;
+        }
+        if (remeasureTimer) {
+            clearTimeout(remeasureTimer);
+            remeasureTimer = null;
+        }
+        header.classList.remove('header-crossfade-out');
+        header.classList.toggle('is-stuck', nextStuck);
+        requestAnimationFrame(() => measureStickyTitleStack(header));
+        remeasureTimer = setTimeout(() => {
+            measureStickyTitleStack(header);
+            remeasureTimer = null;
+        }, 320);
     };
 
     // Hysteresis Observer:
@@ -2152,12 +2345,25 @@ export function setupScrollReactiveHeader(viewId) {
         });
     };
 
+    const onResize = () => measureStickyTitleStack(header);
+
     window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onResize, { passive: true });
 
     const cleanup = () => {
         observer.disconnect();
         window.removeEventListener('scroll', onScroll);
+        window.removeEventListener('resize', onResize);
         if (rafId) cancelAnimationFrame(rafId);
+        if (crossfadeTimer) {
+            clearTimeout(crossfadeTimer);
+            crossfadeTimer = null;
+        }
+        if (remeasureTimer) {
+            clearTimeout(remeasureTimer);
+            remeasureTimer = null;
+        }
+        header.classList.remove('header-crossfade-out');
     };
 
     scrollReactiveHeaderObservers.set(viewId, cleanup);

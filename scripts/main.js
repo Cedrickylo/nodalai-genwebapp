@@ -1,4 +1,4 @@
-import { initializeAudio, initializeAppState, attachAuthHandlers, updateAuthUI, prepareSavedProgress, initWelcomeModal, initRouter, isCustomizingQuizGeneration, initComplianceAndGovernance, refreshHistory, populateAccountData, getActiveViewId } from './helpers.js';
+import { initializeAudio, initializeAppState, attachAuthHandlers, updateAuthUI, prepareSavedProgress, initWelcomeModal, initRouter, isCustomizingQuizGeneration, initComplianceAndGovernance, refreshHistory, populateAccountData, getActiveViewId, initAutoReduceMotionCheck, shouldBypassServiceWorker, cleanupWebsiteServiceWorkerCacheOnly } from './helpers.js';
 import { attachQuizEventListeners, loadSharedQuiz } from './quiz.js';
 import { showToast, syncHistoryWithCloud, validateAllInputs, setSyncing, cleanupExpiredSharedQuizzes } from './helpers.js';
 import { initNetlifyMigrationBannerAndNotice } from './quiz/quizMigration.js';
@@ -154,6 +154,7 @@ async function initApp() {
         initNetworkMonitor();
 
         initializeAppState();
+        initAutoReduceMotionCheck();
         attachAuthHandlers();
         attachQuizEventListeners();
 
@@ -188,71 +189,84 @@ async function initApp() {
         }
 
         // ==================================================================
-        // SERVICE WORKER REGISTRATION & PWA LIFECYCLE (v61)
+        // SERVICE WORKER REGISTRATION & IN-APP BROWSER BYPASS (v66)
         // ==================================================================
         const isSupportedSWProtocol = window.location.protocol === 'http:' || window.location.protocol === 'https:';
         if ('serviceWorker' in navigator && isSupportedSWProtocol) {
-            const initServiceWorker = async () => {
-                try {
-                    const reg = await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
-                    console.log('[SW v61] ServiceWorker registered with scope:', reg.scope);
-
-                    // Proactively check for updates immediately
-                    reg.update().catch(() => {});
-
-                    // Check if an update is already waiting to activate
-                    if (reg.waiting && navigator.serviceWorker.controller) {
-                        console.log('[SW v61] Existing waiting worker found, activating...');
-                        sessionStorage.setItem('nodal_is_updating', 'true');
-                        showAppLoader('Updating Nodal AI', 'Applying the latest updates...');
-                        reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+            if (shouldBypassServiceWorker()) {
+                console.log('[SW v66] In-app WebView detected: bypassing website SW cache while preserving all local user data.');
+                cleanupWebsiteServiceWorkerCacheOnly().then(({ hadController }) => {
+                    sessionStorage.removeItem('nodal_is_updating');
+                    hideAppLoader();
+                    if (hadController && sessionStorage.getItem('nodal_sw_bypass_reloaded') !== 'true') {
+                        sessionStorage.setItem('nodal_sw_bypass_reloaded', 'true');
+                        window.location.reload();
                     }
+                }).catch(() => {});
+            } else {
+                const initServiceWorker = async () => {
+                    try {
+                        const reg = await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
+                        console.log('[SW v66] ServiceWorker registered with scope:', reg.scope);
 
-                    // Listen for newly discovered updates
-                    reg.addEventListener('updatefound', () => {
-                        const newWorker = reg.installing;
-                        if (newWorker && navigator.serviceWorker.controller) {
-                            console.log('[SW v61] Service worker update found, displaying update loader...');
+                        // Proactively check for updates immediately
+                        reg.update().catch(() => {});
+
+                        // Check if an update is already waiting to activate
+                        if (reg.waiting && navigator.serviceWorker.controller) {
+                            console.log('[SW v66] Existing waiting worker found, activating...');
                             sessionStorage.setItem('nodal_is_updating', 'true');
                             showAppLoader('Updating Nodal AI', 'Applying the latest updates...');
-
-                            newWorker.addEventListener('statechange', () => {
-                                if (newWorker.state === 'installed') {
-                                    console.log('[SW v61] New version installed, triggering skipWaiting...');
-                                    newWorker.postMessage({ type: 'SKIP_WAITING' });
-                                } else if (newWorker.state === 'redundant') {
-                                    sessionStorage.removeItem('nodal_is_updating');
-                                    hideAppLoader();
-                                }
-                            });
+                            reg.waiting.postMessage({ type: 'SKIP_WAITING' });
                         }
-                    });
-                } catch (swErr) {
-                    console.warn('[SW v61] ServiceWorker registration failed:', swErr);
-                    sessionStorage.removeItem('nodal_is_updating');
-                    hideAppLoader();
-                }
-            };
 
-            initServiceWorker();
+                        // Listen for newly discovered updates
+                        reg.addEventListener('updatefound', () => {
+                            const newWorker = reg.installing;
+                            if (newWorker && navigator.serviceWorker.controller) {
+                                console.log('[SW v66] Service worker update found, displaying update loader...');
+                                sessionStorage.setItem('nodal_is_updating', 'true');
+                                showAppLoader('Updating Nodal AI', 'Applying the latest updates...');
 
-            // When new SW takes controller claim, cleanly reload to ensure new code & headers are active
-            let hasReloaded = false;
-            navigator.serviceWorker.addEventListener('controllerchange', () => {
-                console.log('[SW v61] Controller changed - reloading to apply latest version');
-                if (!hasReloaded) {
-                    hasReloaded = true;
-                    window.location.reload();
-                }
-            });
+                                newWorker.addEventListener('statechange', () => {
+                                    if (newWorker.state === 'installed') {
+                                        console.log('[SW v66] New version installed, triggering skipWaiting...');
+                                        newWorker.postMessage({ type: 'SKIP_WAITING' });
+                                    } else if (newWorker.state === 'redundant') {
+                                        sessionStorage.removeItem('nodal_is_updating');
+                                        hideAppLoader();
+                                    }
+                                });
+                            }
+                        });
+                    } catch (swErr) {
+                        console.warn('[SW v66] ServiceWorker registration failed; falling back to server fetch (user data preserved):', swErr);
+                        sessionStorage.removeItem('nodal_is_updating');
+                        hideAppLoader();
+                        cleanupWebsiteServiceWorkerCacheOnly().catch(() => {});
+                    }
+                };
 
-            navigator.serviceWorker.addEventListener('message', (event) => {
-                if (event.data && event.data.type === 'SW_ACTIVATED') {
-                    console.log('[SW v61] Active version:', event.data.version);
-                    sessionStorage.removeItem('nodal_is_updating');
-                    hideAppLoader();
-                }
-            });
+                initServiceWorker();
+
+                // When new SW takes controller claim, cleanly reload to ensure new code & headers are active
+                let hasReloaded = false;
+                navigator.serviceWorker.addEventListener('controllerchange', () => {
+                    console.log('[SW v66] Controller changed - reloading to apply latest version');
+                    if (!hasReloaded) {
+                        hasReloaded = true;
+                        window.location.reload();
+                    }
+                });
+
+                navigator.serviceWorker.addEventListener('message', (event) => {
+                    if (event.data && event.data.type === 'SW_ACTIVATED') {
+                        console.log('[SW v66] Active version:', event.data.version);
+                        sessionStorage.removeItem('nodal_is_updating');
+                        hideAppLoader();
+                    }
+                });
+            }
         }
 
         // ==================================================================

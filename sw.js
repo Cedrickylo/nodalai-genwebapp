@@ -1,5 +1,5 @@
-// Incremented to v65 to deliver Help/What's New updates and cross-fade sticky headers
-const CACHE_NAME = 'nodal-ai-cache-v65';
+// Incremented to v67 to deliver mobile sticky header grid fix and fade-out/in title sizing
+const CACHE_NAME = 'nodal-ai-cache-v67';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode
