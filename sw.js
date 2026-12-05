@@ -1,5 +1,5 @@
-// Incremented to v69 so Reduce Motion snaps sticky headers instantly without crossfade-out hiding
-const CACHE_NAME = 'nodal-ai-cache-v69';
+// Incremented to v70 to center mobile sticky header titles with symmetric side columns
+const CACHE_NAME = 'nodal-ai-cache-v70';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode

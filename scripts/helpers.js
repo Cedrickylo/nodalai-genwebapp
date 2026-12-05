@@ -2132,22 +2132,60 @@ export function updateNavHighlights(activeKey) {
 
 const scrollReactiveHeaderObservers = new Map();
 
-function measureStickyTitleStack(header) {
+function measureStickyTitleStack(header, options = {}) {
     if (!header) return;
     const stack = header.querySelector('.sticky-title-stack');
     const expandedEl = stack?.querySelector('.sticky-title-expanded');
     const compactEl = stack?.querySelector('.sticky-title-compact');
     if (!stack || !expandedEl || !compactEl) return;
 
+    const isMobile = window.innerWidth <= 640;
+    const isStuck = header.classList.contains('is-stuck');
+
+    if (isMobile) {
+        if (!options.skipSideMeasure) {
+            const leftEl = header.querySelector(':scope > :first-child:not(h2):not(.sticky-title-stack)');
+            const rightEl = header.querySelector(':scope > :last-child:not(h2):not(.sticky-title-stack)');
+            const getSideWidth = (el) => {
+                if (!el || el.classList.contains('header-spacer') || el.getAttribute('aria-hidden') === 'true') return 0;
+                const cs = window.getComputedStyle(el);
+                if (cs.display === 'none' || cs.visibility === 'hidden') return 0;
+                return el.getBoundingClientRect().width;
+            };
+            const headerRect = header.getBoundingClientRect();
+            const headerStyle = window.getComputedStyle(header);
+            const padX = (parseFloat(headerStyle.paddingLeft) || 0) + (parseFloat(headerStyle.paddingRight) || 0);
+            const colGap = parseFloat(headerStyle.columnGap || headerStyle.gap) || 8;
+            const innerWidth = headerRect.width - padX;
+            if (innerWidth > 0) {
+                const rawSide = Math.ceil(Math.max(getSideWidth(leftEl), getSideWidth(rightEl)));
+                const maxSafeSide = Math.max(0, Math.floor((innerWidth - 2 * colGap - 80) / 2));
+                const sideCol = Math.min(rawSide, maxSafeSide);
+                if (isStuck) {
+                    header.style.setProperty('--header-side-compact', `${sideCol}px`);
+                } else {
+                    header.style.setProperty('--header-side-expanded', `${sideCol}px`);
+                }
+            }
+        }
+    } else {
+        header.style.removeProperty('--header-side-expanded');
+        header.style.removeProperty('--header-side-compact');
+    }
+
     const expRect = expandedEl.getBoundingClientRect();
     const compRect = compactEl.getBoundingClientRect();
     if (expRect.height > 0 && expRect.width > 0) {
-        stack.style.setProperty('--title-h-expanded', `${Math.ceil(expRect.height)}px`);
-        stack.style.setProperty('--title-w-expanded', `${Math.ceil(expRect.width)}px`);
+        if (!isMobile || !isStuck || !stack.style.getPropertyValue('--title-h-expanded')) {
+            stack.style.setProperty('--title-h-expanded', `${Math.ceil(expRect.height)}px`);
+            stack.style.setProperty('--title-w-expanded', `${Math.ceil(expRect.width)}px`);
+        }
     }
     if (compRect.height > 0 && compRect.width > 0) {
-        stack.style.setProperty('--title-h-compact', `${Math.ceil(compRect.height)}px`);
-        stack.style.setProperty('--title-w-compact', `${Math.ceil(compRect.width)}px`);
+        if (!isMobile || isStuck || !stack.style.getPropertyValue('--title-h-compact')) {
+            stack.style.setProperty('--title-h-compact', `${Math.ceil(compRect.height)}px`);
+            stack.style.setProperty('--title-w-compact', `${Math.ceil(compRect.width)}px`);
+        }
     }
 }
 
@@ -2189,6 +2227,22 @@ function ensureStickyTitleCrossfade(header) {
         });
         titleObserver.observe(expandedEl, { childList: true, characterData: true, subtree: true });
         header._titleObserver = titleObserver;
+    }
+
+    if (!header._sideResizeObserver && typeof ResizeObserver !== 'undefined') {
+        const sideResizeObserver = new ResizeObserver(() => {
+            if (!header._isTransitioningStuck) {
+                measureStickyTitleStack(header);
+            }
+        });
+        const leftEl = header.querySelector(':scope > :first-child:not(h2):not(.sticky-title-stack)');
+        const rightEl = header.querySelector(':scope > :last-child:not(h2):not(.sticky-title-stack)');
+        [leftEl, rightEl].forEach((el) => {
+            if (el && !el.classList.contains('header-spacer') && el.getAttribute('aria-hidden') !== 'true') {
+                sideResizeObserver.observe(el);
+            }
+        });
+        header._sideResizeObserver = sideResizeObserver;
     }
 }
 
@@ -2277,12 +2331,15 @@ export function setupScrollReactiveHeader(viewId) {
         header.classList.toggle('is-stuck', nextStuck);
 
         if (isReduceMotionActive()) {
+            header._isTransitioningStuck = false;
             measureStickyTitleStack(header);
             return;
         }
 
-        requestAnimationFrame(() => measureStickyTitleStack(header));
+        header._isTransitioningStuck = true;
+        requestAnimationFrame(() => measureStickyTitleStack(header, { skipSideMeasure: true }));
         remeasureTimer = setTimeout(() => {
+            header._isTransitioningStuck = false;
             measureStickyTitleStack(header);
             remeasureTimer = null;
         }, 320);
@@ -2322,7 +2379,16 @@ export function setupScrollReactiveHeader(viewId) {
         });
     };
 
-    const onResize = () => measureStickyTitleStack(header);
+    const onResize = () => {
+        header.style.removeProperty('--header-side-expanded');
+        header.style.removeProperty('--header-side-compact');
+        const stackEl = header.querySelector('.sticky-title-stack');
+        if (stackEl) {
+            stackEl.style.removeProperty('--title-h-expanded');
+            stackEl.style.removeProperty('--title-h-compact');
+        }
+        measureStickyTitleStack(header);
+    };
 
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', onResize, { passive: true });
@@ -2331,6 +2397,7 @@ export function setupScrollReactiveHeader(viewId) {
         observer.disconnect();
         window.removeEventListener('scroll', onScroll);
         window.removeEventListener('resize', onResize);
+        header._isTransitioningStuck = false;
         if (rafId) cancelAnimationFrame(rafId);
         if (remeasureTimer) {
             clearTimeout(remeasureTimer);
