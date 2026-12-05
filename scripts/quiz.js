@@ -1280,7 +1280,7 @@ export function attachQuizEventListeners() {
             }
             if (key) {
                 state.lastHistoryMenuKey = key;
-                handleHistoryClick({ target: { closest: () => ({ dataset: { key, action: 'customize' } }) } });
+                handleHistoryClick({ target: { closest: (sel) => (sel === 'button' ? { dataset: { key, action: 'customize' } } : null) } });
             }
         });
     }
@@ -1289,7 +1289,7 @@ export function attachQuizEventListeners() {
             const key = state.activeHistoryMenuKey;
             closeHistoryActionsModal(false, false);
             if (key) {
-                handleHistoryClick({ target: { closest: () => ({ dataset: { key, action: 'delete' } }) } });
+                handleHistoryClick({ target: { closest: (sel) => (sel === 'button' ? { dataset: { key, action: 'delete' } } : null) } });
             }
         });
     }

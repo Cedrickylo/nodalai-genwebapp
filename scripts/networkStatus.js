@@ -138,13 +138,16 @@ function applyReachabilityState({
  * @param {Promise<T>} promise
  * @param {number} [ms=4500]
  * @param {string} [source='network']
+ * @param {{ reportFailure?: boolean }} [options]
  * @returns {Promise<T>}
  */
-export function withTimeout(promise, ms = 4500, source = 'network') {
+export function withTimeout(promise, ms = 4500, source = 'network', { reportFailure = true } = {}) {
     let timerId = null;
     const timeoutPromise = new Promise((_, reject) => {
         timerId = setTimeout(() => {
-            reportNetworkFailure(source, 'timeout');
+            if (reportFailure) {
+                reportNetworkFailure(source, 'timeout');
+            }
             const err = new Error(`Network request timed out after ${ms}ms (${source})`);
             err.isTimeout = true;
             reject(err);

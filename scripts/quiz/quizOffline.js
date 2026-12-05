@@ -16,7 +16,8 @@ import {
     formatQuizMetadata,
     initMetadataAutoScroll,
     getActiveViewId,
-    openAccountAsModal
+    openAccountAsModal,
+    refreshHistory
 } from '../helpers.js';
 import { handleHistoryClick } from './quizHistory.js';
 
@@ -916,6 +917,17 @@ function setupDownloadsResizeObserver(container) {
     }
 }
 
+async function refreshOfflineIndicatorViews() {
+    refreshHistory();
+    if (getActiveViewId() === 'history-fullscreen') {
+        const { showAllHistoryFullScreen } = await import('./quizHistory.js');
+        showAllHistoryFullScreen(false);
+    }
+    if (elements.views.downloads && elements.views.downloads.classList.contains('active')) {
+        renderDownloadsView(false);
+    }
+}
+
 /**
  * Initializes all event listeners for offline modal buttons and manage triggers.
  */
@@ -949,10 +961,7 @@ export function initQuizOfflineListeners() {
                 refreshOfflineModalContent(key);
                 updateHistorySubmenuOfflineButton(key);
                 updateStatisticsOfflineBar(key);
-
-                if (elements.views.downloads && elements.views.downloads.classList.contains('active')) {
-                    renderDownloadsView(false);
-                }
+                await refreshOfflineIndicatorViews();
                 return;
             }
 
@@ -967,10 +976,7 @@ export function initQuizOfflineListeners() {
                 refreshOfflineModalContent(key);
                 updateHistorySubmenuOfflineButton(key);
                 updateStatisticsOfflineBar(key);
-
-                if (elements.views.downloads && elements.views.downloads.classList.contains('active')) {
-                    renderDownloadsView(false);
-                }
+                await refreshOfflineIndicatorViews();
             } catch (err) {
                 console.error('[QuizOffline] Download failed:', err);
                 showToast('Failed to save quiz offline.', 3000, 'error');
@@ -999,10 +1005,7 @@ export function initQuizOfflineListeners() {
                 refreshOfflineModalContent(key);
                 updateHistorySubmenuOfflineButton(key);
                 updateStatisticsOfflineBar(key);
-
-                if (elements.views.downloads && elements.views.downloads.classList.contains('active')) {
-                    renderDownloadsView(false);
-                }
+                await refreshOfflineIndicatorViews();
             } catch (err) {
                 console.error('[QuizOffline] Renew failed:', err);
                 showToast('Failed to renew offline access.', 3000, 'error');
@@ -1035,10 +1038,7 @@ export function initQuizOfflineListeners() {
             refreshOfflineModalContent(key);
             updateHistorySubmenuOfflineButton(key);
             updateStatisticsOfflineBar(key);
-
-            if (elements.views.downloads && elements.views.downloads.classList.contains('active')) {
-                renderDownloadsView(false);
-            }
+            await refreshOfflineIndicatorViews();
         });
     }
 

@@ -96,6 +96,94 @@ export function chunkArray(arr, size = 400) {
     return chunks;
 }
 
+const SYNC_VOLATILE_KEYS = new Set(['syncedAt', 'updatedAt', '_quizKey']);
+
+function normalizeForSyncSignature(value) {
+    if (value === null || typeof value !== 'object') {
+        return value;
+    }
+    if (Array.isArray(value)) {
+        return value.map((item) => (item === undefined ? null : normalizeForSyncSignature(item)));
+    }
+    const sorted = {};
+    const keys = Object.keys(value).sort();
+    for (const key of keys) {
+        if (SYNC_VOLATILE_KEYS.has(key)) continue;
+        const val = value[key];
+        if (val === undefined) continue;
+        sorted[key] = normalizeForSyncSignature(val);
+    }
+    return sorted;
+}
+
+export function canonicalSyncSignature(value) {
+    if (value === undefined) return '';
+    try {
+        return JSON.stringify(normalizeForSyncSignature(value));
+    } catch {
+        return '';
+    }
+}
+
+export function computeFirebaseSyncDiff({
+    cloudItems = {},
+    cloudTakes = {},
+    cloudDeletedMap = {},
+    mergedItems = {},
+    mergedTakes = {},
+    localDeletedMap = {}
+} = {}) {
+    const safeCloudItems = cloudItems && typeof cloudItems === 'object' ? cloudItems : {};
+    const safeCloudTakes = cloudTakes && typeof cloudTakes === 'object' ? cloudTakes : {};
+    const safeCloudDeleted = cloudDeletedMap && typeof cloudDeletedMap === 'object' ? cloudDeletedMap : {};
+    const safeMergedItems = mergedItems && typeof mergedItems === 'object' ? mergedItems : {};
+    const safeMergedTakes = mergedTakes && typeof mergedTakes === 'object' ? mergedTakes : {};
+    const safeLocalDeleted = localDeletedMap && typeof localDeletedMap === 'object' ? localDeletedMap : {};
+
+    const dirtyItems = {};
+    for (const [key, item] of Object.entries(safeMergedItems)) {
+        if (!item || typeof item !== 'object') continue;
+        const cloudEntry = safeCloudItems[key];
+        if (!cloudEntry || canonicalSyncSignature(item) !== canonicalSyncSignature(cloudEntry)) {
+            dirtyItems[key] = item;
+        }
+    }
+
+    const dirtyTakes = {};
+    for (const [key, takesArr] of Object.entries(safeMergedTakes)) {
+        if (!Array.isArray(takesArr) || takesArr.length === 0) continue;
+        const cloudArr = Array.isArray(safeCloudTakes[key]) ? safeCloudTakes[key] : null;
+        if (!cloudArr || canonicalSyncSignature(takesArr) !== canonicalSyncSignature(cloudArr)) {
+            dirtyTakes[key] = takesArr;
+        }
+    }
+
+    const deletedKeysChanged = canonicalSyncSignature(safeLocalDeleted) !== canonicalSyncSignature(safeCloudDeleted);
+
+    const deleteKeys = [];
+    for (const delKey of Object.keys(safeLocalDeleted)) {
+        if (delKey in safeMergedItems) continue;
+        if ((delKey in safeCloudItems) || (delKey in safeCloudTakes)) {
+            deleteKeys.push(delKey);
+        }
+    }
+
+    const hasChanges = (
+        Object.keys(dirtyItems).length > 0 ||
+        Object.keys(dirtyTakes).length > 0 ||
+        deletedKeysChanged ||
+        deleteKeys.length > 0
+    );
+
+    return {
+        dirtyItems,
+        dirtyTakes,
+        deletedKeysChanged,
+        deleteKeys,
+        hasChanges
+    };
+}
+
 export function mergeTakeArraysIdempotent(existingTakes = [], incomingTakes = []) {
     const byKey = new Map();
     const ingest = (list) => {
@@ -696,18 +784,32 @@ export const firebaseAdapter = {
         return true;
     },
 
-    async syncFullState(uid, { items = {}, takes = {}, deletedKeys = {} } = {}) {
+    async syncFullState(uid, {
+        items = {},
+        takes = {},
+        deletedKeys = {},
+        writeDeletedMeta = true,
+        deleteKeys = null
+    } = {}) {
         const targetUid = uid || currentFirebaseUser?.uid;
         if (!targetUid) throw new Error('No Firebase UID available');
         const [db, { doc, writeBatch, serverTimestamp }] = await Promise.all([getFirebaseFirestore(), fsMod()]);
 
         const ops = [];
+        const estimateBytes = (obj) => {
+            try {
+                return JSON.stringify(obj).length * 2;
+            } catch {
+                return 1024;
+            }
+        };
 
         for (const [key, quiz] of Object.entries(items || {})) {
             const cleanQuiz = sanitizeForFirestore(quiz);
             if (!cleanQuiz || typeof cleanQuiz !== 'object') continue;
             ops.push({
                 type: 'set',
+                approxBytes: estimateBytes(cleanQuiz),
                 ref: doc(db, 'users', targetUid, 'quizzes', encodeFirestoreDocId(key)),
                 data: { ...cleanQuiz, _quizKey: key, updatedAt: serverTimestamp() }
             });
@@ -718,28 +820,42 @@ export const firebaseAdapter = {
             const cleanTakes = sanitizeForFirestore(takesArr) || [];
             ops.push({
                 type: 'set',
+                approxBytes: estimateBytes(cleanTakes),
                 ref: doc(db, 'users', targetUid, 'takes', encodeFirestoreDocId(key)),
                 data: { items: cleanTakes, _quizKey: key, updatedAt: serverTimestamp() }
             });
         }
 
         const cleanDeleted = sanitizeForFirestore(deletedKeys || {}) || {};
-        ops.push({
-            type: 'set',
-            ref: doc(db, 'users', targetUid, 'meta', 'deletedKeys'),
-            data: { map: cleanDeleted, updatedAt: serverTimestamp() }
-        });
+        if (writeDeletedMeta !== false) {
+            ops.push({
+                type: 'set',
+                approxBytes: estimateBytes(cleanDeleted),
+                ref: doc(db, 'users', targetUid, 'meta', 'deletedKeys'),
+                data: { map: cleanDeleted, updatedAt: serverTimestamp() }
+            });
+        }
 
-        for (const delKey of Object.keys(cleanDeleted)) {
+        const keysToDelete = Array.isArray(deleteKeys) ? deleteKeys : Object.keys(cleanDeleted);
+        for (const delKey of keysToDelete) {
             if (!(delKey in (items || {}))) {
                 const delDocId = encodeFirestoreDocId(delKey);
-                ops.push({ type: 'delete', ref: doc(db, 'users', targetUid, 'quizzes', delDocId) });
-                ops.push({ type: 'delete', ref: doc(db, 'users', targetUid, 'takes', delDocId) });
+                ops.push({ type: 'delete', approxBytes: 128, ref: doc(db, 'users', targetUid, 'quizzes', delDocId) });
+                ops.push({ type: 'delete', approxBytes: 128, ref: doc(db, 'users', targetUid, 'takes', delDocId) });
             }
         }
 
-        for (let i = 0; i < ops.length; i += 400) {
-            const chunk = ops.slice(i, i + 400);
+        if (ops.length === 0) {
+            return true;
+        }
+
+        const MAX_OPS_PER_BATCH = 50;
+        const MAX_BYTES_PER_BATCH = 2000000;
+        let currentChunk = [];
+        let currentBytes = 0;
+
+        const commitChunk = async (chunk) => {
+            if (chunk.length === 0) return;
             const batch = writeBatch(db);
             for (const op of chunk) {
                 if (op.type === 'delete') {
@@ -749,7 +865,23 @@ export const firebaseAdapter = {
                 }
             }
             await batch.commit();
+        };
+
+        for (const op of ops) {
+            const opBytes = op.approxBytes || 256;
+            if (
+                currentChunk.length >= MAX_OPS_PER_BATCH ||
+                (currentChunk.length > 0 && currentBytes + opBytes > MAX_BYTES_PER_BATCH)
+            ) {
+                await commitChunk(currentChunk);
+                currentChunk = [];
+                currentBytes = 0;
+            }
+            currentChunk.push(op);
+            currentBytes += opBytes;
         }
+
+        await commitChunk(currentChunk);
         return true;
     },
 

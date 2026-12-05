@@ -22,8 +22,8 @@
     },
     "liveSessionKeys": {
       "$roomCode": {
-        ".read": "auth != null && root.child('liveSessions').child($roomCode).child('hostUid').val() === auth.uid",
-        ".write": "auth != null && root.child('liveSessions').child($roomCode).child('hostUid').val() === auth.uid"
+        ".read": "auth != null && (root.child('liveSessions').child($roomCode).child('hostUid').val() === auth.uid || (data.exists() && data.child('hostUid').val() === auth.uid))",
+        ".write": "auth != null && (root.child('liveSessions').child($roomCode).child('hostUid').val() === auth.uid || (data.exists() && data.child('hostUid').val() === auth.uid))"
       }
     }
   }

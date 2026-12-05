@@ -149,10 +149,17 @@ export async function getFirebaseFirestore() {
     } = await import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-firestore.js`);
     try {
         cachedDb = initializeFirestore(app, {
+            experimentalAutoDetectLongPolling: true,
             localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
         });
     } catch {
-        cachedDb = getFirestore(app);
+        try {
+            cachedDb = initializeFirestore(app, {
+                experimentalAutoDetectLongPolling: true
+            });
+        } catch {
+            cachedDb = getFirestore(app);
+        }
     }
     return cachedDb;
 }

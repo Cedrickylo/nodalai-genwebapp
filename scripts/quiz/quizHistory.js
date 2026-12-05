@@ -33,7 +33,7 @@ import {
 } from '../helpers.js';
 import { isQuizAvailableOffline, isPuterSignedIn, getOfflineDownloads } from './quizOffline.js';
 import { isAppOnline, withTimeout, reportNetworkFailure } from '../networkStatus.js';
-import { getActiveAuthProvider } from '../authProvider.js';
+import { getActiveAuthProvider, isAnyCloudAccountSignedIn } from '../authProvider.js';
 import { firebaseAdapter } from '../adapters/firebaseAdapter.js';
 
 function generateFirebaseShareCode(length = 10) {
@@ -98,7 +98,7 @@ export async function generateShareableLink(quizKey) {
                 expiryTimestamp
             };
 
-            await withTimeout(firebaseAdapter.createSharedQuiz(shareId, sharePayload), 6000, 'firebase');
+            await withTimeout(firebaseAdapter.createSharedQuiz(shareId, sharePayload), 15000, 'firebase');
 
             const firebaseShareUrl = `${window.location.origin}${window.location.pathname}?s=${encodeURIComponent(shareId)}`;
 
@@ -202,10 +202,10 @@ export async function generateShareableLink(quizKey) {
 export async function handleHistoryClick(e) {
     const unsyncedBadge = e.target.closest('.unsynced-cloud-indicator');
     if (unsyncedBadge) {
-        if (isPuterSignedIn()) {
-            showToast('This quiz has local changes that are not synced to Puter cloud yet.', 3500, 'warning');
+        if (isAnyCloudAccountSignedIn()) {
+            showToast("This quiz has local changes that haven't synced to Nodal Cloud yet.", 3500, 'warning');
         } else {
-            showToast('This quiz is stored locally on this device. Sign in to Puter to enable cloud sync.', 3500, 'info');
+            showToast('This quiz is stored locally on this device. Sign in with a Nodal Account to enable cloud sync.', 3500, 'info');
         }
         return;
     }
@@ -220,8 +220,7 @@ export async function handleHistoryClick(e) {
     if (!quizData) return;
 
     // Guard: For cloud-synced accounts, block history operations for non-downloaded quizzes while offline / unreachable
-    const { isQuizAvailableOffline, isPuterSignedIn } = await import('./quizOffline.js');
-    if (!isAppOnline() && isPuterSignedIn() && !isQuizAvailableOffline(key).available) {
+    if (!isAppOnline() && isAnyCloudAccountSignedIn() && !isQuizAvailableOffline(key).available) {
         showToast('This quiz is not available offline. Please connect to the internet or download it for offline use.', 4000, 'error');
         return;
     }

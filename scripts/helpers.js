@@ -6,7 +6,13 @@ import {
     isAnyCloudAccountSignedIn,
     signOutActiveProvider
 } from './authProvider.js';
-import { firebaseAdapter, formatFirebaseAuthError, validateUsername, normalizeUsername } from './adapters/firebaseAdapter.js';
+import {
+    firebaseAdapter,
+    formatFirebaseAuthError,
+    validateUsername,
+    normalizeUsername,
+    computeFirebaseSyncDiff
+} from './adapters/firebaseAdapter.js';
 import { puterAdapter } from './adapters/puterAdapter.js';
 import { isFirebaseConfigured, loadFirebaseConfig } from './firebaseConfig.js';
 import {
@@ -26,6 +32,9 @@ import { isAppOnline, withTimeout, reportNetworkFailure, checkServerReachability
 import { onViewChanged, initTutorialSystem } from './tutorial.js';
 
 let isAuthActionInFlight = false;
+let inFlightCloudSync = null;
+let lastFirebaseSyncTimeoutAt = 0;
+const FIREBASE_SYNC_TIMEOUT_BACKOFF_MS = 45000;
 const buttonCooldownTimers = new WeakMap();
 
 function setButtonLoading(btn, isLoading, loadingText = 'Processing...') {
@@ -923,61 +932,82 @@ export async function syncHistoryWithCloud(manual = false) {
         return;
     }
 
-    if (manual) showToast('Started syncing...');
-    setSyncing('syncing');
-
-    // If local history is empty, display skeleton placeholder during sync
-    const skeleton = elements.historySkeleton || document.getElementById('history-skeleton');
-    if (skeleton && (!state.quizHistory || Object.keys(state.quizHistory).length === 0)) {
-        skeleton.classList.remove('hidden');
-        elements.historyList?.classList.add('hidden');
+    if (
+        !manual &&
+        provider === 'firebase' &&
+        lastFirebaseSyncTimeoutAt &&
+        (Date.now() - lastFirebaseSyncTimeoutAt < FIREBASE_SYNC_TIMEOUT_BACKOFF_MS)
+    ) {
+        return;
     }
 
-    try {
-        let combinedCloudItems = {};
-        let combinedCloudTakes = {};
-        let firebaseUid = null;
+    if (inFlightCloudSync) {
+        if (!manual) return inFlightCloudSync;
+        await inFlightCloudSync.catch(() => {});
+    }
 
-        // Ensure state.deletedQuizKeys is populated
-        state.deletedQuizKeys = state.deletedQuizKeys || JSON.parse(localStorage.getItem('nodal_deleted_quiz_keys') || '{}');
+    const runSync = (async () => {
+        if (manual) showToast('Started syncing...');
+        setSyncing('syncing');
 
-        // Helper to ingest remote takes from parsed payload
-        const ingestCloudTakes = (takesObj) => {
-            if (takesObj && typeof takesObj === 'object') {
-                for (const [qKey, takesArr] of Object.entries(takesObj)) {
-                    if (Array.isArray(takesArr)) {
-                        combinedCloudTakes[qKey] = (combinedCloudTakes[qKey] || []).concat(takesArr);
+        // If local history is empty, display skeleton placeholder during sync
+        const skeleton = elements.historySkeleton || document.getElementById('history-skeleton');
+        if (skeleton && (!state.quizHistory || Object.keys(state.quizHistory).length === 0)) {
+            skeleton.classList.remove('hidden');
+            elements.historyList?.classList.add('hidden');
+        }
+
+        try {
+            let combinedCloudItems = {};
+            let combinedCloudTakes = {};
+            let rawFirebaseItems = {};
+            let rawFirebaseTakes = {};
+            let rawFirebaseDeletedMap = {};
+            let firebaseUid = null;
+
+            // Ensure state.deletedQuizKeys is populated
+            state.deletedQuizKeys = state.deletedQuizKeys || JSON.parse(localStorage.getItem('nodal_deleted_quiz_keys') || '{}');
+
+            // Helper to ingest remote takes from parsed payload
+            const ingestCloudTakes = (takesObj) => {
+                if (takesObj && typeof takesObj === 'object') {
+                    for (const [qKey, takesArr] of Object.entries(takesObj)) {
+                        if (Array.isArray(takesArr)) {
+                            combinedCloudTakes[qKey] = (combinedCloudTakes[qKey] || []).concat(takesArr);
+                        }
                     }
                 }
-            }
-        };
+            };
 
-        if (provider === 'firebase') {
-            firebaseUid = state.currentUser?.uid || (await firebaseAdapter.getCurrentUser())?.uid;
-            if (!firebaseUid) throw new Error('Missing Firebase user ID during sync.');
+            if (provider === 'firebase') {
+                firebaseUid = state.currentUser?.uid || (await firebaseAdapter.getCurrentUser())?.uid;
+                if (!firebaseUid) throw new Error('Missing Firebase user ID during sync.');
 
-            const [fbItems, fbTakes, fbDeletedMeta] = await withTimeout(
-                Promise.all([
-                    firebaseAdapter.loadUserLibrary(firebaseUid),
-                    firebaseAdapter.loadTakes(firebaseUid),
-                    firebaseAdapter.loadMeta(firebaseUid, 'deletedKeys').catch(() => null)
-                ]),
-                6500,
-                'firebase'
-            );
+                const [fbItems, fbTakes, fbDeletedMeta] = await withTimeout(
+                    Promise.all([
+                        firebaseAdapter.loadUserLibrary(firebaseUid),
+                        firebaseAdapter.loadTakes(firebaseUid),
+                        firebaseAdapter.loadMeta(firebaseUid, 'deletedKeys').catch(() => null)
+                    ]),
+                    12000,
+                    'firebase',
+                    { reportFailure: false }
+                );
 
-            if (fbItems && typeof fbItems === 'object') {
-                Object.assign(combinedCloudItems, fbItems);
-            }
-            ingestCloudTakes(fbTakes);
-            if (fbDeletedMeta?.map && typeof fbDeletedMeta.map === 'object') {
-                for (const [dk, dt] of Object.entries(fbDeletedMeta.map)) {
+                rawFirebaseItems = fbItems && typeof fbItems === 'object' ? fbItems : {};
+                rawFirebaseTakes = fbTakes && typeof fbTakes === 'object' ? fbTakes : {};
+                rawFirebaseDeletedMap = fbDeletedMeta?.map && typeof fbDeletedMeta.map === 'object'
+                    ? { ...fbDeletedMeta.map }
+                    : {};
+
+                Object.assign(combinedCloudItems, rawFirebaseItems);
+                ingestCloudTakes(rawFirebaseTakes);
+                for (const [dk, dt] of Object.entries(rawFirebaseDeletedMap)) {
                     if (!state.deletedQuizKeys[dk] || dt > state.deletedQuizKeys[dk]) {
                         state.deletedQuizKeys[dk] = dt;
                     }
                 }
-            }
-        } else {
+            } else {
             // Legacy Puter KV + FS primary & backup sync
             try {
                 const cloudRaw = await withTimeout(puter.kv.get(CLOUD_SYNC_KEY), 4500, 'puter');
@@ -1130,9 +1160,31 @@ export async function syncHistoryWithCloud(manual = false) {
 
         const now = Date.now();
         const payloadItems = {};
+        const dirtyPayloadItems = {};
+        const firebaseDiff = provider === 'firebase'
+            ? computeFirebaseSyncDiff({
+                cloudItems: rawFirebaseItems,
+                cloudTakes: rawFirebaseTakes,
+                cloudDeletedMap: rawFirebaseDeletedMap,
+                mergedItems,
+                mergedTakes: mergedTakesDb,
+                localDeletedMap: state.deletedQuizKeys
+            })
+            : null;
+
         for (const [k, item] of Object.entries(mergedItems)) {
             if (item && typeof item === 'object') {
-                payloadItems[k] = { ...item, syncedAt: now };
+                if (firebaseDiff) {
+                    if (k in firebaseDiff.dirtyItems) {
+                        const updatedItem = { ...item, syncedAt: now };
+                        payloadItems[k] = updatedItem;
+                        dirtyPayloadItems[k] = updatedItem;
+                    } else {
+                        payloadItems[k] = { ...item, syncedAt: item.syncedAt || now };
+                    }
+                } else {
+                    payloadItems[k] = { ...item, syncedAt: now };
+                }
             } else {
                 payloadItems[k] = item;
             }
@@ -1144,15 +1196,21 @@ export async function syncHistoryWithCloud(manual = false) {
         localStorage.setItem(DB_NAME + '_ts', now.toString());
 
         if (provider === 'firebase') {
-            await withTimeout(
-                firebaseAdapter.syncFullState(firebaseUid, {
-                    items: payloadItems,
-                    takes: mergedTakesDb,
-                    deletedKeys: state.deletedQuizKeys
-                }),
-                8000,
-                'firebase'
-            );
+            if (firebaseDiff?.hasChanges) {
+                await withTimeout(
+                    firebaseAdapter.syncFullState(firebaseUid, {
+                        items: dirtyPayloadItems,
+                        takes: firebaseDiff.dirtyTakes,
+                        deletedKeys: state.deletedQuizKeys,
+                        writeDeletedMeta: firebaseDiff.deletedKeysChanged,
+                        deleteKeys: firebaseDiff.deleteKeys
+                    }),
+                    20000,
+                    'firebase',
+                    { reportFailure: false }
+                );
+            }
+            lastFirebaseSyncTimeoutAt = 0;
         } else {
             const payloadObj = {
                 items: payloadItems,
@@ -1213,26 +1271,52 @@ export async function syncHistoryWithCloud(manual = false) {
         setSyncing('synced');
         if (manual) showToast('Done syncing!', 2000, 'success');
 
-    } catch (e) {
-        console.error('Core Cloud Sync Stack Breakdown:', e);
-        const isPermissionOrAppErr = ['permission-denied', 'unauthenticated', 'failed-precondition', 'invalid-argument'].includes(e?.code) ||
-            String(e?.message || '').includes('Missing or insufficient permissions');
+        } catch (e) {
+            console.error('Core Cloud Sync Stack Breakdown:', e);
+            const isPermissionOrAppErr = ['permission-denied', 'unauthenticated', 'failed-precondition', 'invalid-argument'].includes(e?.code) ||
+                String(e?.message || '').includes('Missing or insufficient permissions');
 
-        if (provider === 'firebase' && isPermissionOrAppErr) {
-            setSyncing('offline');
-            if (manual || !window.__nodalFirestoreRulesWarned) {
-                window.__nodalFirestoreRulesWarned = true;
-                console.warn('Cloud sync blocked by Firestore security rules. Publish firestore.rules in Firebase Console.');
-                showToast('Cloud sync permission blocked. Please try again later.', 5000, 'warning');
+            if (provider === 'firebase' && isPermissionOrAppErr) {
+                setSyncing('offline');
+                if (manual || !window.__nodalFirestoreRulesWarned) {
+                    window.__nodalFirestoreRulesWarned = true;
+                    console.warn('Cloud sync blocked by Firestore security rules. Publish firestore.rules in Firebase Console.');
+                    showToast('Cloud sync permission blocked. Please try again later.', 5000, 'warning');
+                }
+                refreshHistory();
+                return;
             }
-            refreshHistory();
-            return;
-        }
 
-        reportNetworkFailure(provider === 'firebase' ? 'firebase' : 'puter', 'sync_failed');
-        setSyncing('offline');
-        showToast('Sync failed. Servers unreachable — switched to Offline Mode.', 4000, 'warning');
-        refreshHistory();
+            if (provider === 'firebase' && e?.isTimeout) {
+                const stillReachable = (typeof navigator === 'undefined' || navigator.onLine !== false) &&
+                    await checkServerReachability({ force: true, silent: true }).catch(() => false);
+                if (stillReachable) {
+                    lastFirebaseSyncTimeoutAt = Date.now();
+                    setSyncing('offline');
+                    console.warn('Cloud sync timed out while network remained reachable; pausing automatic retries briefly.', e);
+                    if (manual || !window.__nodalCloudSyncTimeoutWarned) {
+                        window.__nodalCloudSyncTimeoutWarned = true;
+                        showToast('Cloud sync timed out. Your data is safely saved locally and will retry automatically.', 4500, 'warning');
+                    }
+                    refreshHistory();
+                    return;
+                }
+            }
+
+            reportNetworkFailure(provider === 'firebase' ? 'firebase' : 'puter', 'sync_failed');
+            setSyncing('offline');
+            showToast('Sync failed. Servers unreachable — switched to Offline Mode.', 4000, 'warning');
+            refreshHistory();
+        }
+    })();
+
+    inFlightCloudSync = runSync;
+    try {
+        return await runSync;
+    } finally {
+        if (inFlightCloudSync === runSync) {
+            inFlightCloudSync = null;
+        }
     }
 }
 
@@ -3849,13 +3933,13 @@ export function saveQuizToDB(key, data) {
 }
 
 /**
- * Checks whether a quiz is confirmed synced to the Puter cloud.
+ * Checks whether a quiz is confirmed synced to Nodal Cloud.
  * @param {object} data - Quiz entity
- * @returns {boolean} True if confirmed synced to Puter cloud, false otherwise
+ * @returns {boolean} True if confirmed synced to cloud, false otherwise
  */
 export function isQuizSyncedToCloud(data) {
     if (!data || typeof data !== 'object') return false;
-    if (typeof puter === 'undefined' || !window.puter || !puter.auth || !puter.auth.isSignedIn()) {
+    if (!isAnyCloudAccountSignedIn()) {
         return false;
     }
     const modTime = Math.max(data.timestamp || 0, data.lastModified || 0, data.config?.lastModified || 0);

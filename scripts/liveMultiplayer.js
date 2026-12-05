@@ -310,8 +310,8 @@ export async function cleanupActiveLiveSession({ cancelHostRoom = false } = {}) 
         try {
             const [db, { ref, update, remove }] = await Promise.all([getFirebaseRealtimeDb(), rtdbMod()]);
             if (cancelHostRoom && prevMode === 'host') {
-                await remove(ref(db, `liveSessions/${prevCode}`)).catch(() => {});
                 await remove(ref(db, `liveSessionKeys/${prevCode}`)).catch(() => {});
+                await remove(ref(db, `liveSessions/${prevCode}`)).catch(() => {});
             } else if (prevMode === 'player' && prevUid) {
                 await update(ref(db, `liveSessions/${prevCode}/players/${prevUid}`), {
                     connected: false
