@@ -1,5 +1,5 @@
-// Incremented to v101 for hiding Account ID row on Account page
-const CACHE_NAME = 'nodal-ai-cache-v101';
+// Incremented to v102 for GitHub & Microsoft OAuth sign-in, provider linking/unlinking, and CSP updates
+const CACHE_NAME = 'nodal-ai-cache-v102';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode

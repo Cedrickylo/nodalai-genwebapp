@@ -37,6 +37,7 @@
   - [12. Fluid 60fps GPU Transitions & Accessibility](#12-fluid-60fps-gpu-transitions--accessibility)
 - [System Architecture & Data Handling](#system-architecture--data-handling)
 - [Privacy Policy](#privacy-policy)
+- [User Data Deletion](#user-data-deletion)
 - [Frequently Asked Questions (FAQ)](#frequently-asked-questions-faq)
 - [Contributing Guide](#contributing-guide)
 - [Code of Conduct](#code-of-conduct)
@@ -197,6 +198,33 @@ At Nodal AI, we believe your educational materials and study habits are strictly
 3. **Guest Mode Sovereignty**: You can use Nodal AI completely anonymously without an account. All your quizzes, scores, and offline downloads remain safely contained within your local browser storage.
 4. **Cloud Sync Transparency & Right to Erasure**: If you choose to log in using Puter, your synced quizzes and take histories are stored inside your own sandboxed Puter cloud filesystem (`puter.com`). You can delete individual quizzes, export your entire library, or use the "Delete Nodal Profile" button to permanently erase all cloud and local records simultaneously.
 5. **Encrypted Portability**: The proprietary `.nodal` backup file format uses AES-256 encryption, allowing you to transport your personal data between devices without exposing plaintext content.
+
+---
+
+## User Data Deletion
+
+Nodal AI supports both **instant self-service deletion** directly from the website and **manual deletion requests** by email under GDPR Article 17 / CCPA.
+
+### Method 1: Instant Self-Service Deletion on the Website (`Delete Nodal Profile` / `Request Data Deletion`)
+1. Open [Nodal AI](https://nodal-gamma.vercel.app/) and go to **Account** (either from the top-right **Sign In / Account** button or the **Account** navigation item).
+2. Scroll to **Advanced Options** (available both when signed in and when signed out) and click to expand it.
+3. Choose either:
+   - **Delete Nodal Profile** for direct permanent erasure, or
+   - **Request Data Deletion (GDPR / CCPA)** to generate a `REQ-DEL-...` deletion receipt reference first and then click **Execute Instant Cascading Data Purge**.
+4. Confirm the two-step prompt by typing `CONFIRM`.
+
+**What is permanently erased:**
+- Your Nodal Account authentication profile and reserved `@username` (when signed in)
+- All cloud-synced quizzes, attempt/retake histories, consent metadata, and live quiz statistics/reports
+- All local browser data (`localStorage`, `sessionStorage`), Service Worker caches, and offline downloaded quizzes on that device
+- Legacy Puter cloud files and key-value records (if deleting while signed into a Legacy Puter session)
+
+### Method 2: Manual Data Deletion Request (Via Email)
+If you cannot access your account or prefer to request deletion manually:
+1. Send an email to **[jc.siason08@gmail.com](mailto:jc.siason08@gmail.com)** with the subject line: **`Nodal AI Data Deletion Request`**.
+2. Include the **email address** or **`@username`** associated with your account (and your `REQ-DEL-...` deletion receipt reference, if you generated one in the app).
+3. To protect your account from unauthorized deletion, we will verify account ownership before removing your records.
+4. Once verified, your Nodal Account profile and all associated cloud quizzes, retake history, and metadata will be permanently erased within **7–30 days**, and you will receive a confirmation reply.
 
 ---
 

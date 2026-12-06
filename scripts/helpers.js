@@ -68,6 +68,8 @@ function setAllAuthActionButtonsDisabled(disabled) {
     const ids = [
         'firebase-auth-submit-btn',
         'firebase-google-btn',
+        'firebase-github-btn',
+        'firebase-microsoft-btn',
         'firebase-forgot-password-btn',
         'account-login-btn',
         'logout-btn',
@@ -85,6 +87,10 @@ function setAllAuthActionButtonsDisabled(disabled) {
         'add-password-submit-btn',
         'link-google-btn',
         'unlink-google-btn',
+        'link-github-btn',
+        'unlink-github-btn',
+        'link-microsoft-btn',
+        'unlink-microsoft-btn',
         'firebase-edit-username-btn',
         'change-username-submit-btn'
     ];
@@ -1918,37 +1924,101 @@ export function canShowChangePasswordForAccount(provider, activeUser) {
 }
 
 export function canShowAddPasswordForAccount(provider, activeUser) {
+    const hasOAuth = Boolean(
+        activeUser?.hasAnyOAuthProvider ||
+        activeUser?.hasGoogleProvider ||
+        activeUser?.hasGithubProvider ||
+        activeUser?.hasMicrosoftProvider
+    );
     return Boolean(
         provider === 'firebase' &&
         activeUser &&
         activeUser.provider === 'firebase' &&
         !activeUser.isAnonymous &&
         activeUser.hasPasswordProvider !== true &&
-        activeUser.hasGoogleProvider === true &&
+        hasOAuth &&
         Boolean(activeUser.email)
     );
 }
 
-export function canLinkGoogleForAccount(provider, activeUser) {
+const OAUTH_UI_PROVIDERS = [
+    {
+        key: 'google',
+        label: 'Google',
+        hasFlag: 'hasGoogleProvider',
+        emailField: 'googleEmail',
+        rowId: 'account-google-row',
+        statusId: 'account-google-status',
+        linkBtnId: 'link-google-btn',
+        unlinkBtnId: 'unlink-google-btn'
+    },
+    {
+        key: 'github',
+        label: 'GitHub',
+        hasFlag: 'hasGithubProvider',
+        emailField: 'githubEmail',
+        rowId: 'account-github-row',
+        statusId: 'account-github-status',
+        linkBtnId: 'link-github-btn',
+        unlinkBtnId: 'unlink-github-btn'
+    },
+    {
+        key: 'microsoft',
+        label: 'Microsoft',
+        hasFlag: 'hasMicrosoftProvider',
+        emailField: 'microsoftEmail',
+        rowId: 'account-microsoft-row',
+        statusId: 'account-microsoft-status',
+        linkBtnId: 'link-microsoft-btn',
+        unlinkBtnId: 'unlink-microsoft-btn'
+    }
+];
+
+function getOAuthUiMeta(providerKey) {
+    return OAUTH_UI_PROVIDERS.find((p) => p.key === String(providerKey || '').toLowerCase()) || null;
+}
+
+export function getLinkedProviderCount(activeUser) {
+    if (!activeUser) return 0;
+    let count = 0;
+    if (activeUser.hasPasswordProvider) count++;
+    if (activeUser.hasGoogleProvider) count++;
+    if (activeUser.hasGithubProvider) count++;
+    if (activeUser.hasMicrosoftProvider) count++;
+    return count;
+}
+
+export function canLinkOAuthProviderForAccount(provider, activeUser, providerKey) {
+    const meta = getOAuthUiMeta(providerKey);
+    if (!meta) return false;
     return Boolean(
         provider === 'firebase' &&
         activeUser &&
         activeUser.provider === 'firebase' &&
         !activeUser.isAnonymous &&
-        activeUser.hasPasswordProvider === true &&
-        activeUser.hasGoogleProvider !== true
+        !activeUser[meta.hasFlag]
     );
 }
 
-export function canUnlinkGoogleForAccount(provider, activeUser) {
+export function canUnlinkOAuthProviderForAccount(provider, activeUser, providerKey) {
+    const meta = getOAuthUiMeta(providerKey);
+    if (!meta) return false;
     return Boolean(
         provider === 'firebase' &&
         activeUser &&
         activeUser.provider === 'firebase' &&
         !activeUser.isAnonymous &&
-        activeUser.hasPasswordProvider === true &&
-        activeUser.hasGoogleProvider === true
+        Boolean(activeUser[meta.hasFlag]) &&
+        getLinkedProviderCount(activeUser) >= 2
     );
+}
+
+export function canLinkGoogleForAccount(provider, activeUser) {
+    return canLinkOAuthProviderForAccount(provider, activeUser, 'google');
+}
+
+export function canUnlinkGoogleForAccount(provider, activeUser) {
+    return canUnlinkOAuthProviderForAccount(provider, activeUser, 'google');
 }
 
 export function canShowGoogleLinkRowForAccount(provider, activeUser) {
@@ -1957,58 +2027,72 @@ export function canShowGoogleLinkRowForAccount(provider, activeUser) {
         activeUser &&
         activeUser.provider === 'firebase' &&
         !activeUser.isAnonymous &&
-        (activeUser.hasPasswordProvider === true || activeUser.hasGoogleProvider === true)
+        (activeUser.hasPasswordProvider === true ||
+         activeUser.hasGoogleProvider === true ||
+         activeUser.hasGithubProvider === true ||
+         activeUser.hasMicrosoftProvider === true)
     );
 }
 
 function setAccountGoogleLinkUiState(provider, activeUser = null) {
-    const showRow = canShowGoogleLinkRowForAccount(provider, activeUser);
-    const canLink = canLinkGoogleForAccount(provider, activeUser);
-    const canUnlink = canUnlinkGoogleForAccount(provider, activeUser);
-
-    const row = document.getElementById('account-google-row');
-    const statusEl = document.getElementById('account-google-status');
-    const linkBtn = document.getElementById('link-google-btn');
-    const unlinkBtn = document.getElementById('unlink-google-btn');
+    const showSection = canShowGoogleLinkRowForAccount(provider, activeUser);
+    const section = document.getElementById('account-connected-providers-section');
     const hintEl = document.getElementById('account-google-hint');
 
-    if (row) {
-        row.hidden = !showRow;
-        row.classList.toggle('hidden', !showRow);
-        row.style.display = showRow ? '' : 'none';
+    if (section) {
+        section.hidden = !showSection;
+        section.classList.toggle('hidden', !showSection);
+        section.style.display = showSection ? '' : 'none';
     }
-    if (statusEl) {
-        if (!showRow || canLink) {
-            statusEl.textContent = 'Not connected';
-            statusEl.classList.remove('text-emerald-300', 'font-mono');
-            statusEl.classList.add('text-gray-400', 'italic');
-        } else {
-            statusEl.textContent = activeUser?.googleEmail || activeUser?.email || 'Connected';
-            statusEl.classList.remove('text-gray-400', 'italic');
-            statusEl.classList.add('text-emerald-300', 'font-mono');
+
+    for (const meta of OAUTH_UI_PROVIDERS) {
+        const isLinked = Boolean(showSection && activeUser?.[meta.hasFlag]);
+        const canLink = canLinkOAuthProviderForAccount(provider, activeUser, meta.key);
+        const canUnlink = canUnlinkOAuthProviderForAccount(provider, activeUser, meta.key);
+
+        const row = document.getElementById(meta.rowId);
+        const statusEl = document.getElementById(meta.statusId);
+        const linkBtn = document.getElementById(meta.linkBtnId);
+        const unlinkBtn = document.getElementById(meta.unlinkBtnId);
+
+        if (row) {
+            row.hidden = !showSection;
+            row.classList.toggle('hidden', !showSection);
+            row.style.display = showSection ? '' : 'none';
+        }
+        if (statusEl) {
+            if (!showSection || !isLinked) {
+                statusEl.textContent = 'Not connected';
+                statusEl.classList.remove('text-emerald-300', 'font-mono');
+                statusEl.classList.add('text-gray-400', 'italic');
+            } else {
+                statusEl.textContent = activeUser?.[meta.emailField] || activeUser?.email || 'Connected';
+                statusEl.classList.remove('text-gray-400', 'italic');
+                statusEl.classList.add('text-emerald-300', 'font-mono');
+            }
+        }
+        if (linkBtn) {
+            linkBtn.hidden = !canLink;
+            linkBtn.classList.toggle('hidden', !canLink);
+            linkBtn.classList.toggle('inline-flex', canLink);
+            linkBtn.style.display = canLink ? '' : 'none';
+        }
+        if (unlinkBtn) {
+            unlinkBtn.hidden = !canUnlink;
+            unlinkBtn.classList.toggle('hidden', !canUnlink);
+            unlinkBtn.classList.toggle('inline-flex', canUnlink);
+            unlinkBtn.style.display = canUnlink ? '' : 'none';
         }
     }
-    if (linkBtn) {
-        linkBtn.hidden = !canLink;
-        linkBtn.classList.toggle('hidden', !canLink);
-        linkBtn.classList.toggle('inline-flex', canLink);
-        linkBtn.style.display = canLink ? '' : 'none';
-    }
-    if (unlinkBtn) {
-        unlinkBtn.hidden = !canUnlink;
-        unlinkBtn.classList.toggle('hidden', !canUnlink);
-        unlinkBtn.classList.toggle('inline-flex', canUnlink);
-        unlinkBtn.style.display = canUnlink ? '' : 'none';
-    }
+
     if (hintEl) {
         let hintText = '';
-        if (showRow) {
-            if (canLink) {
-                hintText = 'Link your Google account to also sign in with one click.';
-            } else if (canUnlink) {
-                hintText = 'Unlinking Google removes one-click Google sign-in. You will continue signing in with your email & password.';
-            } else if (activeUser?.hasGoogleProvider && !activeUser?.hasPasswordProvider) {
-                hintText = 'Add a password above first if you want to unlink your Google account.';
+        if (showSection) {
+            const linkedCount = getLinkedProviderCount(activeUser);
+            if (linkedCount < 2 && !activeUser?.hasPasswordProvider) {
+                hintText = 'Add a password above or link another provider before unlinking your only sign-in method.';
+            } else {
+                hintText = 'Link or unlink sign-in providers anytime. At least one sign-in method must stay active.';
             }
         }
         const showHint = Boolean(hintText);
@@ -2038,7 +2122,7 @@ function setAccountPasswordUiState(mode, activeUser = null) {
     }
     if (passwordStatus) {
         if (showAdd) {
-            passwordStatus.textContent = 'Not set (Google sign-in)';
+            passwordStatus.textContent = 'Not set (connected sign-in)';
             passwordStatus.classList.remove('text-gray-300', 'font-mono');
             passwordStatus.classList.add('text-gray-400', 'italic');
         } else {
@@ -2061,10 +2145,16 @@ function setAccountPasswordUiState(mode, activeUser = null) {
     }
     if (passwordHint) {
         let hintText = '';
+        const hasAnyOAuth = Boolean(
+            activeUser?.hasAnyOAuthProvider ||
+            activeUser?.hasGoogleProvider ||
+            activeUser?.hasGithubProvider ||
+            activeUser?.hasMicrosoftProvider
+        );
         if (showAdd) {
-            hintText = 'Add a password so you can sign in with either Google or your email & password.';
-        } else if (showChange && activeUser?.hasGoogleProvider) {
-            hintText = 'You can sign in with Google or with your email & password.';
+            hintText = 'Add a password so you can also sign in with your email & password.';
+        } else if (showChange && hasAnyOAuth) {
+            hintText = 'You can sign in with your connected account(s) or with your email & password.';
         }
         const showHint = Boolean(hintText);
         passwordHint.textContent = hintText;
@@ -2174,7 +2264,17 @@ export async function populateAccountData() {
         if (changeEmailBtn) changeEmailBtn.classList.toggle('hidden', !hasPassword);
         setAccountPasswordUiState(passwordUiMode, activeUser);
         setAccountGoogleLinkUiState(provider, activeUser);
-        if (googleEmailNote) googleEmailNote.classList.toggle('hidden', hasPassword);
+        if (googleEmailNote) {
+            googleEmailNote.classList.toggle('hidden', hasPassword);
+            if (!hasPassword) {
+                const connectedLabels = OAUTH_UI_PROVIDERS
+                    .filter((p) => Boolean(activeUser?.[p.hasFlag]))
+                    .map((p) => p.label);
+                googleEmailNote.textContent = connectedLabels.length === 1
+                    ? `Managed by ${connectedLabels[0]}`
+                    : 'Managed by provider';
+            }
+        }
         if (unverifiedBanner) {
             unverifiedBanner.classList.toggle('hidden', Boolean(activeUser?.emailVerified) || !hasPassword);
         }
@@ -5699,6 +5799,8 @@ export function attachAuthHandlers() {
     const forgotBtn = document.getElementById('firebase-forgot-password-btn');
     const submitBtn = document.getElementById('firebase-auth-submit-btn');
     const googleBtn = document.getElementById('firebase-google-btn');
+    const githubBtn = document.getElementById('firebase-github-btn');
+    const microsoftBtn = document.getElementById('firebase-microsoft-btn');
     const feedbackEl = document.getElementById('firebase-auth-feedback');
     const authForm = document.getElementById('firebase-auth-form');
 
@@ -5983,31 +6085,32 @@ export function attachAuthHandlers() {
         };
     }
 
-    if (googleBtn) {
-        googleBtn.onclick = async () => {
+    const attachOAuthSignInButton = (btn, providerKey, label) => {
+        if (!btn) return;
+        btn.onclick = async () => {
             if (isAuthActionInFlight) return;
             showAuthFeedback('');
             state.pendingEmailVerification = null;
             isAuthActionInFlight = true;
             setAllAuthActionButtonsDisabled(true);
-            setButtonLoading(googleBtn, true, 'Connecting Google...');
+            setButtonLoading(btn, true, `Connecting ${label}...`);
             let pendingPopup = null;
             try {
                 await prepareSingleActiveFirebaseSession();
-                await firebaseAdapter.signInWithGoogle();
-                showLoadingOverlay('Signing In...', 'Connecting your Google account and loading your data.');
-                await completeFirebaseAuthFlow('Signed in with Google!');
+                await firebaseAdapter.signInWithOAuthProvider(providerKey);
+                showLoadingOverlay('Signing In...', `Connecting your ${label} account and loading your data.`);
+                await completeFirebaseAuthFlow(`Signed in with ${label}!`);
             } catch (err) {
                 pendingPopup = err?.code === 'auth/admin-only-portal'
                     ? { isAdminOnly: true }
                     : {
                         msg: formatFirebaseAuthError(err),
                         type: 'error',
-                        title: 'Google Sign In'
+                        title: `${label} Sign In`
                     };
             } finally {
                 hideLoadingOverlay();
-                setButtonLoading(googleBtn, false);
+                setButtonLoading(btn, false);
                 isAuthActionInFlight = false;
                 setAllAuthActionButtonsDisabled(false);
             }
@@ -6017,7 +6120,11 @@ export function attachAuthHandlers() {
                 await showAuthFeedback(pendingPopup.msg, pendingPopup.type, pendingPopup.title);
             }
         };
-    }
+    };
+
+    attachOAuthSignInButton(googleBtn, 'google', 'Google');
+    attachOAuthSignInButton(githubBtn, 'github', 'GitHub');
+    attachOAuthSignInButton(microsoftBtn, 'microsoft', 'Microsoft');
 
     if (forgotBtn) {
         forgotBtn.onclick = async () => {
@@ -6702,115 +6809,129 @@ export function attachAuthHandlers() {
         };
     }
 
-    // 5b-4. Link / Unlink Google Account (Nodal Accounts Only)
-    const linkGoogleBtn = document.getElementById('link-google-btn');
-    const unlinkGoogleBtn = document.getElementById('unlink-google-btn');
+    // 5b-4. Link / Unlink OAuth Providers (Google, GitHub, Microsoft — Nodal Accounts Only)
+    for (const meta of OAUTH_UI_PROVIDERS) {
+        const linkBtn = document.getElementById(meta.linkBtnId);
+        const unlinkBtn = document.getElementById(meta.unlinkBtnId);
 
-    if (linkGoogleBtn) {
-        linkGoogleBtn.onclick = async () => {
-            if (isAuthActionInFlight) return;
-            const user = firebaseAdapter.getCurrentUserSync();
-            if (!canLinkGoogleForAccount(getActiveAuthProvider(), user)) return;
+        if (linkBtn) {
+            linkBtn.onclick = async () => {
+                if (isAuthActionInFlight) return;
+                const user = firebaseAdapter.getCurrentUserSync();
+                if (!canLinkOAuthProviderForAccount(getActiveAuthProvider(), user, meta.key)) return;
 
-            if (!isAppOnline()) {
-                await showAuthPopup('Linking Google requires an internet connection. Please reconnect and try again.', 'error', 'Offline Mode');
-                return;
-            }
+                if (!isAppOnline()) {
+                    await showAuthPopup(`Linking ${meta.label} requires an internet connection. Please reconnect and try again.`, 'error', 'Offline Mode');
+                    return;
+                }
 
-            isAuthActionInFlight = true;
-            setAllAuthActionButtonsDisabled(true);
-            setButtonLoading(linkGoogleBtn, true, 'Linking...');
-            let pendingPopup = null;
-            let didLink = false;
-            try {
-                await firebaseAdapter.linkGoogleAccount();
-                await syncActiveProviderState();
-                await populateAccountData();
-                didLink = true;
-                pendingPopup = {
-                    msg: 'Google account linked! You can now sign in with either Google or your email & password.',
-                    type: 'success',
-                    title: 'Google Linked'
-                };
-            } catch (err) {
-                const msg = err?.code === 'auth/popup-closed-by-user'
-                    ? 'Google linking window was closed before completing.'
-                    : formatFirebaseAuthError(err);
-                pendingPopup = {
-                    msg,
-                    type: 'error',
-                    title: 'Link Google Failed'
-                };
-            } finally {
-                setButtonLoading(linkGoogleBtn, false);
-                isAuthActionInFlight = false;
-                setAllAuthActionButtonsDisabled(false);
-            }
+                isAuthActionInFlight = true;
+                setAllAuthActionButtonsDisabled(true);
+                setButtonLoading(linkBtn, true, 'Linking...');
+                let pendingPopup = null;
+                let didLink = false;
+                try {
+                    await firebaseAdapter.linkOAuthProvider(meta.key);
+                    await syncActiveProviderState();
+                    await populateAccountData();
+                    didLink = true;
+                    pendingPopup = {
+                        msg: `${meta.label} account linked! You can now sign in with ${meta.label} on this Nodal Account.`,
+                        type: 'success',
+                        title: `${meta.label} Linked`
+                    };
+                } catch (err) {
+                    const msg = err?.code === 'auth/popup-closed-by-user'
+                        ? `${meta.label} linking window was closed before completing.`
+                        : formatFirebaseAuthError(err);
+                    pendingPopup = {
+                        msg,
+                        type: 'error',
+                        title: `Link ${meta.label} Failed`
+                    };
+                } finally {
+                    setButtonLoading(linkBtn, false);
+                    isAuthActionInFlight = false;
+                    setAllAuthActionButtonsDisabled(false);
+                }
 
-            if (didLink) {
-                showToast('Google account linked!', 3500, 'success');
-            }
-            if (pendingPopup) {
-                await showAuthPopup(pendingPopup.msg, pendingPopup.type, pendingPopup.title);
-            }
-        };
-    }
+                if (didLink) {
+                    showToast(`${meta.label} account linked!`, 3500, 'success');
+                }
+                if (pendingPopup) {
+                    await showAuthPopup(pendingPopup.msg, pendingPopup.type, pendingPopup.title);
+                }
+            };
+        }
 
-    if (unlinkGoogleBtn) {
-        unlinkGoogleBtn.onclick = async () => {
-            if (isAuthActionInFlight) return;
-            const user = firebaseAdapter.getCurrentUserSync();
-            if (!canUnlinkGoogleForAccount(getActiveAuthProvider(), user)) return;
+        if (unlinkBtn) {
+            unlinkBtn.onclick = async () => {
+                if (isAuthActionInFlight) return;
+                const user = firebaseAdapter.getCurrentUserSync();
+                if (!canUnlinkOAuthProviderForAccount(getActiveAuthProvider(), user, meta.key)) return;
 
-            if (!isAppOnline()) {
-                await showAuthPopup('Unlinking Google requires an internet connection. Please reconnect and try again.', 'error', 'Offline Mode');
-                return;
-            }
+                if (!isAppOnline()) {
+                    await showAuthPopup(`Unlinking ${meta.label} requires an internet connection. Please reconnect and try again.`, 'error', 'Offline Mode');
+                    return;
+                }
 
-            const emailLabel = user?.email ? ` (${user.email})` : '';
-            const confirmed = await customConfirm(
-                `Unlinking your Google account removes one-click Google sign-in. You will still be able to sign in with your email${emailLabel} and password.`,
-                'Unlink Google Account?',
-                'Unlink Google',
-                'Cancel',
-                true
-            );
-            if (!confirmed) return;
+                const remainingMethods = [];
+                if (user?.hasPasswordProvider) {
+                    remainingMethods.push(user?.email ? `your email (${user.email}) & password` : 'email & password');
+                }
+                for (const other of OAUTH_UI_PROVIDERS) {
+                    if (other.key !== meta.key && user?.[other.hasFlag]) {
+                        remainingMethods.push(other.label);
+                    }
+                }
+                const remainingText = remainingMethods.length > 0
+                    ? `You will still be able to sign in with ${remainingMethods.join(' or ')}.`
+                    : 'Your other linked sign-in method remains active.';
 
-            isAuthActionInFlight = true;
-            setAllAuthActionButtonsDisabled(true);
-            setButtonLoading(unlinkGoogleBtn, true, 'Unlinking...');
-            let pendingPopup = null;
-            let didUnlink = false;
-            try {
-                await firebaseAdapter.unlinkGoogleAccount();
-                await syncActiveProviderState();
-                await populateAccountData();
-                didUnlink = true;
-                pendingPopup = {
-                    msg: 'Google account unlinked. You can continue signing in with your email & password.',
-                    type: 'success',
-                    title: 'Google Unlinked'
-                };
-            } catch (err) {
-                pendingPopup = {
-                    msg: formatFirebaseAuthError(err),
-                    type: 'error',
-                    title: 'Unlink Google Failed'
-                };
-            } finally {
-                setButtonLoading(unlinkGoogleBtn, false);
-                isAuthActionInFlight = false;
-                setAllAuthActionButtonsDisabled(false);
-            }
+                const confirmed = await customConfirm(
+                    `Unlinking your ${meta.label} account removes one-click ${meta.label} sign-in. ${remainingText}`,
+                    `Unlink ${meta.label} Account?`,
+                    `Unlink ${meta.label}`,
+                    'Cancel',
+                    true
+                );
+                if (!confirmed) return;
 
-            if (didUnlink) {
-                showToast('Google account unlinked.', 3500, 'success');
-            }
-            if (pendingPopup) {
-                await showAuthPopup(pendingPopup.msg, pendingPopup.type, pendingPopup.title);
-            }
-        };
+                isAuthActionInFlight = true;
+                setAllAuthActionButtonsDisabled(true);
+                setButtonLoading(unlinkBtn, true, 'Unlinking...');
+                let pendingPopup = null;
+                let didUnlink = false;
+                try {
+                    await firebaseAdapter.unlinkOAuthProvider(meta.key);
+                    await syncActiveProviderState();
+                    await populateAccountData();
+                    didUnlink = true;
+                    pendingPopup = {
+                        msg: `${meta.label} account unlinked. ${remainingText}`,
+                        type: 'success',
+                        title: `${meta.label} Unlinked`
+                    };
+                } catch (err) {
+                    pendingPopup = {
+                        msg: formatFirebaseAuthError(err),
+                        type: 'error',
+                        title: `Unlink ${meta.label} Failed`
+                    };
+                } finally {
+                    setButtonLoading(unlinkBtn, false);
+                    isAuthActionInFlight = false;
+                    setAllAuthActionButtonsDisabled(false);
+                }
+
+                if (didUnlink) {
+                    showToast(`${meta.label} account unlinked.`, 3500, 'success');
+                }
+                if (pendingPopup) {
+                    await showAuthPopup(pendingPopup.msg, pendingPopup.type, pendingPopup.title);
+                }
+            };
+        }
     }
 
     // 5c. Change Username Modal (Firebase Unique Usernames)
