@@ -59,8 +59,13 @@ window.addEventListener('beforeunload', (event) => {
 // Only displayed on first-time setup or during active service worker updates.
 // ==================================================================
 let updateLoaderTimeout = null;
+let hideLoaderTimeout = null;
 
-export function showAppLoader(title = 'Nodal AI', desc = 'Loading...') {
+export function showAppLoader(title = 'Nodal AI', desc = 'Loading...', maxDurationMs = 5000) {
+    if (hideLoaderTimeout) {
+        clearTimeout(hideLoaderTimeout);
+        hideLoaderTimeout = null;
+    }
     const loader = document.getElementById('app-init-loader');
     if (!loader) return;
     const titleEl = document.getElementById('app-init-loader-title');
@@ -69,11 +74,12 @@ export function showAppLoader(title = 'Nodal AI', desc = 'Loading...') {
     if (descEl) descEl.textContent = desc;
     loader.classList.remove('hidden', 'opacity-0', 'pointer-events-none');
 
-    // Never trap the user: auto-dismiss after 5s max under any condition
+    // Never trap the user: auto-dismiss after maxDurationMs under any condition
     if (updateLoaderTimeout) clearTimeout(updateLoaderTimeout);
     updateLoaderTimeout = setTimeout(() => {
+        window.__nodalStartupUpdateActive = false;
         hideAppLoader();
-    }, 5000);
+    }, maxDurationMs);
 }
 
 export function hideAppLoader() {
@@ -81,10 +87,15 @@ export function hideAppLoader() {
         clearTimeout(updateLoaderTimeout);
         updateLoaderTimeout = null;
     }
+    if (hideLoaderTimeout) {
+        clearTimeout(hideLoaderTimeout);
+        hideLoaderTimeout = null;
+    }
     const loader = document.getElementById('app-init-loader');
     if (!loader || loader.classList.contains('hidden')) return;
     loader.classList.add('opacity-0', 'pointer-events-none');
-    setTimeout(() => {
+    hideLoaderTimeout = setTimeout(() => {
+        hideLoaderTimeout = null;
         loader.classList.add('hidden');
     }, 300);
 }
@@ -166,13 +177,25 @@ async function initApp() {
         initPuterToFirebaseWizard();
         liveMultiplayerModule.initLiveMultiplayer?.();
 
-        // Dismiss setup loader overlay immediately if an SW update is not currently in progress
+        // Wait for early SW update check (online returning visitors only) BEFORE revealing homescreen
+        window.__nodalAppBootHandledLoader = true;
+        let earlyCheckResult = { updateFound: false, checked: false };
+        if (window.__nodalEarlyUpdateCheckPromise) {
+            try {
+                earlyCheckResult = await Promise.race([
+                    window.__nodalEarlyUpdateCheckPromise,
+                    new Promise((resolve) => setTimeout(() => resolve({ updateFound: Boolean(window.__nodalStartupUpdateActive), timedOut: true }), 1400))
+                ]) || { updateFound: false };
+            } catch {
+                earlyCheckResult = { updateFound: Boolean(window.__nodalStartupUpdateActive) };
+            }
+        }
+
         const isCurrentlyUpdating = (sessionStorage.getItem('nodal_is_updating') === 'true');
-        if (!isCurrentlyUpdating) {
+        if (earlyCheckResult?.updateFound || window.__nodalStartupUpdateActive) {
+            showAppLoader('Updating Nodal AI', 'Downloading the latest updates...', 15000);
+        } else if (!isCurrentlyUpdating) {
             hideAppLoader();
-            setTimeout(() => {
-                hideAppLoader();
-            }, 3500);
         }
 
         // Background Auth & Cloud Hydration (non-blocking: navbar remains responsive while skeletons load data)
@@ -317,61 +340,100 @@ async function initApp() {
                     lastReloadAt: Number(sessionStorage.getItem('nodal_sw_last_reload_at') || 0)
                 });
 
-                const initServiceWorker = async () => {
+                const initServiceWorker = async (alreadyChecked = false) => {
                     try {
                         const reg = await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
                         try { localStorage.setItem('nodal_sw_initialized_v1', 'true'); } catch {}
                         console.log('[SW v99] ServiceWorker registered with scope:', reg.scope);
 
-                        // Proactively check for updates immediately
-                        reg.update().catch(() => {});
+                        // Trigger SW update check only if early boot check did not already complete one
+                        if (!alreadyChecked && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+                            reg.update().catch(() => {});
+                        }
+
+                        const attachedWorkers = new WeakSet();
+                        const attachInstallingWorker = (worker) => {
+                            if (!worker || attachedWorkers.has(worker) || !hadControllerAtBoot) return;
+                            attachedWorkers.add(worker);
+
+                            const activateIfReady = () => {
+                                if (worker.state === 'installed') {
+                                    if (canTriggerSwUpdateReload()) {
+                                        console.log('[SW v99] New version installed, triggering skipWaiting...');
+                                        swUpdateRequested = true;
+                                        window.__nodalStartupUpdateActive = true;
+                                        sessionStorage.setItem('nodal_is_updating', 'true');
+                                        showAppLoader('Updating Nodal AI', 'Applying the latest updates...', 15000);
+                                        worker.postMessage({ type: 'SKIP_WAITING' });
+                                    } else {
+                                        window.__nodalStartupUpdateActive = false;
+                                        sessionStorage.removeItem('nodal_is_updating');
+                                        hideAppLoader();
+                                    }
+                                    return true;
+                                }
+                                if (worker.state === 'redundant') {
+                                    window.__nodalStartupUpdateActive = false;
+                                    sessionStorage.removeItem('nodal_is_updating');
+                                    hideAppLoader();
+                                    return true;
+                                }
+                                return false;
+                            };
+
+                            if (canTriggerSwUpdateReload()) {
+                                window.__nodalStartupUpdateActive = true;
+                                showAppLoader('Updating Nodal AI', 'Downloading the latest updates...', 15000);
+                            }
+
+                            if (activateIfReady()) return;
+
+                            worker.addEventListener('statechange', () => {
+                                activateIfReady();
+                            });
+                        };
 
                         // Check if an update is already waiting to activate
                         if (reg.waiting && hadControllerAtBoot) {
                             if (canTriggerSwUpdateReload()) {
                                 console.log('[SW v99] Existing waiting worker found, activating...');
                                 swUpdateRequested = true;
+                                window.__nodalStartupUpdateActive = true;
                                 sessionStorage.setItem('nodal_is_updating', 'true');
-                                showAppLoader('Updating Nodal AI', 'Applying the latest updates...');
+                                showAppLoader('Updating Nodal AI', 'Applying the latest updates...', 15000);
                                 reg.waiting.postMessage({ type: 'SKIP_WAITING' });
                             } else {
+                                window.__nodalStartupUpdateActive = false;
                                 sessionStorage.removeItem('nodal_is_updating');
                                 hideAppLoader();
                             }
+                        } else if (reg.installing && hadControllerAtBoot) {
+                            attachInstallingWorker(reg.installing);
                         }
 
                         // Listen for newly discovered updates
                         reg.addEventListener('updatefound', () => {
-                            const newWorker = reg.installing;
-                            if (newWorker && hadControllerAtBoot) {
-                                newWorker.addEventListener('statechange', () => {
-                                    if (newWorker.state === 'installed') {
-                                        if (canTriggerSwUpdateReload()) {
-                                            console.log('[SW v99] New version installed, triggering skipWaiting...');
-                                            swUpdateRequested = true;
-                                            sessionStorage.setItem('nodal_is_updating', 'true');
-                                            showAppLoader('Updating Nodal AI', 'Applying the latest updates...');
-                                            newWorker.postMessage({ type: 'SKIP_WAITING' });
-                                        } else {
-                                            sessionStorage.removeItem('nodal_is_updating');
-                                            hideAppLoader();
-                                        }
-                                    } else if (newWorker.state === 'redundant') {
-                                        sessionStorage.removeItem('nodal_is_updating');
-                                        hideAppLoader();
-                                    }
-                                });
+                            if (reg.installing && hadControllerAtBoot) {
+                                attachInstallingWorker(reg.installing);
                             }
                         });
+
+                        // No waiting/installing update found -> clear overlay immediately
+                        if (!reg.waiting && !reg.installing && !swUpdateRequested) {
+                            window.__nodalStartupUpdateActive = false;
+                            sessionStorage.removeItem('nodal_is_updating');
+                            hideAppLoader();
+                        }
                     } catch (swErr) {
                         console.warn('[SW v99] ServiceWorker registration failed; falling back to server fetch (user data preserved):', swErr);
+                        window.__nodalStartupUpdateActive = false;
                         sessionStorage.removeItem('nodal_is_updating');
                         hideAppLoader();
                         cleanupWebsiteServiceWorkerCacheOnly().catch(() => {});
                     }
                 };
 
-                initServiceWorker();
+                initServiceWorker(Boolean(earlyCheckResult?.checked));
 
                 // When new SW takes controller claim, reload ONLY if we explicitly requested an update and cooldown allows
                 navigator.serviceWorker.addEventListener('controllerchange', () => {

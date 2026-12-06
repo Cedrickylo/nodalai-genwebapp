@@ -1,5 +1,5 @@
-// Incremented to v116 for admin-configurable per-user quota overrides & live quota reflection
-const CACHE_NAME = 'nodal-ai-cache-v116';
+// Incremented to v118 for startup pre-dismiss SW update check gate
+const CACHE_NAME = 'nodal-ai-cache-v118';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode

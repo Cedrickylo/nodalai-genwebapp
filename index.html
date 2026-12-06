@@ -164,51 +164,119 @@
         </div>
     </div>
     <script>
-        // Startup & Update Screen: Display immediately at 0ms on first load or when a website update is in progress
+        // Startup & Update Gate: Check for updates before dismissing splash (online + active SW only)
         (function() {
             var isUpdating = false;
-            var hasInitializedSW = false;
+            var lastReloadAt = 0;
             try { isUpdating = sessionStorage.getItem('nodal_is_updating') === 'true'; } catch(e) {}
-            try { hasInitializedSW = localStorage.getItem('nodal_sw_initialized_v1') === 'true'; } catch(e) {}
+            try { lastReloadAt = Number(sessionStorage.getItem('nodal_sw_last_reload_at') || 0); } catch(e) {}
+
+            var recentlyReloaded = lastReloadAt > 0 && (Date.now() - lastReloadAt) < 15000;
+            if (recentlyReloaded) {
+                try { sessionStorage.removeItem('nodal_is_updating'); } catch(e) {}
+                isUpdating = false;
+            }
+
             var isSupportedSWProtocol = window.location.protocol === 'http:' || window.location.protocol === 'https:';
             var isInAppBrowser = /FBAN|FBAV|FBIOS|FB_IAB|FB4A|Messenger|Instagram|Line\/|MicroMessenger|BytedanceWebview|Musical_ly|TikTok|Snapchat|LinkedInApp|Twitter|; wv\)/i.test(navigator.userAgent || '');
-            if (isSupportedSWProtocol && 'serviceWorker' in navigator && navigator.serviceWorker.controller) {
-                try { localStorage.setItem('nodal_sw_initialized_v1', 'true'); } catch(e) {}
-                hasInitializedSW = true;
-            }
-            var isFirstLoad = (!hasInitializedSW && !isInAppBrowser && isSupportedSWProtocol && 'serviceWorker' in navigator && !navigator.serviceWorker.controller);
+            var hasSwSupport = !isInAppBrowser && isSupportedSWProtocol && 'serviceWorker' in navigator;
+            var hasController = Boolean(hasSwSupport && navigator.serviceWorker.controller);
+            var isBrowserOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
 
-            if (isUpdating) {
+            if (hasController) {
+                try { localStorage.setItem('nodal_sw_initialized_v1', 'true'); } catch(e) {}
+            }
+
+            function showStartupOverlay(title, desc) {
                 var initLoader = document.getElementById('app-init-loader');
                 var titleEl = document.getElementById('app-init-loader-title');
                 var descEl = document.getElementById('app-init-loader-desc');
-                if (initLoader) {
-                    if (titleEl) titleEl.textContent = 'Updating Nodal AI';
-                    if (descEl) descEl.textContent = 'Applying the latest updates...';
-                    initLoader.classList.remove('hidden');
-                    // Defensive safety net: guarantee the loader fades out after max 4.5s
-                    setTimeout(function() {
-                        initLoader.classList.add('opacity-0', 'pointer-events-none');
-                        setTimeout(function() { initLoader.classList.add('hidden'); }, 300);
-                    }, 4500);
-                }
+                if (!initLoader) return;
+                if (titleEl) titleEl.textContent = title;
+                if (descEl) descEl.textContent = desc;
+                initLoader.classList.remove('hidden', 'opacity-0', 'pointer-events-none');
             }
 
-            // Early check for waiting service worker (supported secure protocols & non-in-app browsers only)
-            if (!isInAppBrowser && isSupportedSWProtocol && 'serviceWorker' in navigator) {
-                navigator.serviceWorker.getRegistration().then(function(reg) {
-                    if (reg && (reg.waiting || (reg.installing && navigator.serviceWorker.controller))) {
-                        var initLoader = document.getElementById('app-init-loader');
-                        var titleEl = document.getElementById('app-init-loader-title');
-                        var descEl = document.getElementById('app-init-loader-desc');
-                        if (initLoader) {
-                            if (titleEl) titleEl.textContent = 'Updating Nodal AI';
-                            if (descEl) descEl.textContent = 'Applying the latest updates...';
-                            initLoader.classList.remove('hidden', 'opacity-0', 'pointer-events-none');
-                        }
-                    }
-                }).catch(function() {});
+            function hideStartupOverlay() {
+                var initLoader = document.getElementById('app-init-loader');
+                if (!initLoader || initLoader.classList.contains('hidden')) return;
+                initLoader.classList.add('opacity-0', 'pointer-events-none');
+                setTimeout(function() { initLoader.classList.add('hidden'); }, 300);
             }
+
+            if (recentlyReloaded) {
+                window.__nodalEarlyUpdateCheckPromise = Promise.resolve({ updateFound: false, skipped: 'recent-reload' });
+                return;
+            }
+
+            if (isUpdating) {
+                window.__nodalStartupUpdateActive = true;
+                showStartupOverlay('Updating Nodal AI', 'Applying the latest updates...');
+                setTimeout(function() {
+                    if (!window.__nodalAppBootHandledLoader) {
+                        hideStartupOverlay();
+                    }
+                }, 4500);
+                window.__nodalEarlyUpdateCheckPromise = Promise.resolve({ updateFound: true, isUpdating: true });
+                return;
+            }
+
+            if (!hasSwSupport || !hasController || !isBrowserOnline) {
+                window.__nodalEarlyUpdateCheckPromise = Promise.resolve({ updateFound: false, skipped: true });
+                return;
+            }
+
+            // Online returning visitor with active SW controller: hold splash briefly & check for SW update first
+            showStartupOverlay('Nodal AI', 'Checking for updates...');
+
+            window.__nodalEarlyUpdateCheckPromise = (async function() {
+                try {
+                    var reg = await navigator.serviceWorker.getRegistration();
+                    if (!reg) {
+                        return { updateFound: false, reg: null, checked: false };
+                    }
+                    if (reg.waiting || reg.installing) {
+                        window.__nodalStartupUpdateActive = true;
+                        showStartupOverlay('Updating Nodal AI', 'Downloading the latest updates...');
+                        return { updateFound: true, reg: reg, checked: true };
+                    }
+
+                    var updateDetected = false;
+                    var onUpdateFound = function() {
+                        updateDetected = true;
+                        window.__nodalStartupUpdateActive = true;
+                        showStartupOverlay('Updating Nodal AI', 'Downloading the latest updates...');
+                    };
+                    reg.addEventListener('updatefound', onUpdateFound, { once: true });
+
+                    var timedOut = false;
+                    await Promise.race([
+                        Promise.resolve(reg.update()).catch(function() { return null; }),
+                        new Promise(function(resolve) {
+                            setTimeout(function() {
+                                timedOut = true;
+                                resolve(null);
+                            }, 1200);
+                        })
+                    ]);
+
+                    var found = Boolean(updateDetected || reg.waiting || reg.installing);
+                    if (found) {
+                        window.__nodalStartupUpdateActive = true;
+                        showStartupOverlay('Updating Nodal AI', 'Downloading the latest updates...');
+                    }
+                    return { updateFound: found, reg: reg, checked: !timedOut, timedOut: timedOut };
+                } catch (err) {
+                    return { updateFound: false, checked: false };
+                }
+            })();
+
+            // Defensive safety net if ES module boot fails before initApp takes over
+            setTimeout(function() {
+                if (!window.__nodalStartupUpdateActive && !window.__nodalAppBootHandledLoader) {
+                    hideStartupOverlay();
+                }
+            }, 2500);
         })();
     </script>
 
@@ -755,15 +823,19 @@
 
                     <!-- Cloud Storage Quota Bar (Signed-in Users Only) -->
                     <div id="history-cloud-storage-bar" class="hidden mb-4 bg-gray-900/55 border border-gray-700/70 rounded-xl p-3 sm:px-4 sm:py-3 shadow-inner">
-                        <div class="flex items-center justify-between gap-2 mb-1.5">
-                            <div class="flex items-center gap-2 min-w-0">
-                                <span class="text-[11px] font-semibold text-gray-300 uppercase tracking-wider">Cloud Storage Quota</span>
-                                <span id="history-cloud-storage-plan" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-300 border border-blue-500/30">Free Plan</span>
+                        <div class="flex items-center justify-between gap-2 mb-2">
+                            <span class="text-[11px] font-semibold text-gray-300 uppercase tracking-wider truncate">Cloud Storage Quota</span>
+                            <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                                <span id="history-cloud-storage-percent" class="text-[11px] font-bold text-blue-300 tabular-nums whitespace-nowrap">(0%)</span>
+                                <span id="history-cloud-storage-plan" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-300 border border-blue-500/30 whitespace-nowrap">Free Plan</span>
                             </div>
-                            <span id="history-cloud-storage-label" class="text-xs font-bold text-blue-300">0 KB / 50 MB (0%)</span>
                         </div>
-                        <div class="w-full bg-gray-700/80 h-1.5 rounded-full overflow-hidden">
-                            <div id="history-cloud-storage-progress" class="bg-blue-500 h-full transition-all duration-500" style="width: 0%"></div>
+                        <div class="flex items-center gap-2.5">
+                            <span id="history-cloud-storage-used" class="text-[11px] sm:text-xs font-bold text-blue-300 whitespace-nowrap tabular-nums shrink-0">0 KB</span>
+                            <div class="flex-1 min-w-0 bg-gray-700/80 h-2 rounded-full overflow-hidden">
+                                <div id="history-cloud-storage-progress" class="bg-blue-500 h-full transition-all duration-500" style="width: 0%"></div>
+                            </div>
+                            <span id="history-cloud-storage-limit" class="text-[11px] sm:text-xs font-semibold text-gray-400 whitespace-nowrap tabular-nums shrink-0">50 MB</span>
                         </div>
                     </div>
 
@@ -1478,7 +1550,7 @@
                             <ul class="list-disc list-inside mb-0 space-y-1">
                                 <li>Quality of questions depends on the clarity and structure of the source document.</li>
                                 <li>Processing large or scanned PDFs may be slower and may not extract text perfectly.</li>
-                                <li>There is a rate limit on quiz generation to prevent abuse (visible in your Account tab).</li>
+                                <li>Quiz generation and cloud storage quotas are enforced server-side: unauthenticated <strong>Guest</strong> sessions store data locally on-device only (no cloud storage quota) with <strong>1 generation every 3 hours</strong>; signed-in <strong>Free Nodal Accounts</strong> receive <strong>50 MB</strong> of Nodal Cloud Storage and <strong>5 generations every 3 hours</strong> (max <strong>1 per 3 minutes</strong>), and Administrators may assign custom limits.</li>
                                 <li>Active <strong>Live Quiz rooms</strong> stay open for up to <strong>7 days of inactivity</strong> before automatically closing; completed session statistics stay saved in your Live Quizzes history.</li>
                                 <li>Offline mode lets you take and review any downloaded or recent quiz without network connectivity; generating new quizzes requires an active internet connection.</li>
                             </ul>
@@ -1504,7 +1576,7 @@
 
                         <section class="info-card lg:col-span-2">
                             <h3>Privacy &amp; Data Transparency</h3>
-                            <p class="text-xs text-gray-300 leading-relaxed">Uploaded documents are processed ephemerally in-browser and transmitted over encrypted TLS to Google Gemini via our Vercel serverless proxy strictly to generate questions. We do not permanently store source documents on remote servers or use your study notes to train AI models. Cloud sync is isolated to your private Nodal Account storage, with self-service profile deletion and GDPR/CCPA data deletion requests available anytime.</p>
+                            <p class="text-xs text-gray-300 leading-relaxed">Uploaded documents are extracted in-browser and transmitted ephemerally over TLS to Google Gemini via our serverless proxy without permanent document storage or AI model training. Cloud-synced quizzes and Live histories are protected by server-enforced private Nodal Cloud Storage (50 MB Free / 250 MB Pro, or admin-configured quotas; local-only with no cloud quota for Guests). Disabling cache saving in Cookie Consent restricts saving quizzes and account sign-in until re-enabled, and you can export data, trigger instant profile erasure, or submit an Admin-tracked GDPR/CCPA Data Deletion Request anytime.</p>
                             <div class="flex flex-wrap gap-2 pt-2">
                                 <button type="button" class="open-privacy-btn px-3 py-1.5 bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 hover:text-white border border-blue-500/40 rounded-lg text-xs font-semibold transition cursor-pointer flex items-center gap-1.5">
                                     <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
@@ -1523,7 +1595,7 @@
 
                         <section class="info-card lg:col-span-2">
                             <h3>Terms of Service &amp; Fair Use</h3>
-                            <p class="text-xs text-gray-300 leading-relaxed">Generated quizzes and study cards are provided for formative assessment and educational practice. Users agree not to attempt prompt injection, automated API flooding, or upload copyright-infringing materials without necessary fair-use permissions.</p>
+                            <p class="text-xs text-gray-300 leading-relaxed">Generated quizzes and study cards are provided for educational practice. Use is governed by server-enforced generation and cloud storage quotas, Live Quiz classroom rules and 7-day room auto-expiry, and administrative fair-use controls. Prompt injection, automated API flooding, copyright abuse, or attempts to bypass server quotas or access controls are strictly prohibited.</p>
                             <div class="pt-2">
                                 <button type="button" class="open-terms-btn px-3 py-1.5 bg-gray-700/60 hover:bg-gray-700 text-gray-200 border border-gray-600 rounded-lg text-xs font-semibold transition cursor-pointer flex items-center gap-1.5">
                                     <svg class="w-3.5 h-3.5 text-blue-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
@@ -3337,33 +3409,53 @@
         
         <div class="space-y-4 w-full">
             <div id="modal-credit-panel" class="bg-gray-900/50 p-4 rounded-xl border border-gray-700 shadow-inner">
-                <div class="flex justify-between items-end mb-2">
-                    <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Available Credits</label>
-                    <span id="modal-credits" class="text-sm font-bold text-green-400">Loading...</span>
+                <div id="modal-credit-skeleton" class="hidden space-y-2.5 animate-pulse" aria-hidden="true">
+                    <div class="flex justify-between items-center"><div class="h-3 w-28 nodal-skeleton rounded"></div><div class="h-4 w-24 nodal-skeleton rounded"></div></div>
+                    <div class="h-2 w-full nodal-skeleton rounded-full"></div>
+                    <div class="h-8 w-full nodal-skeleton rounded-lg"></div>
                 </div>
-                <div class="w-full bg-gray-700 h-2 rounded-full overflow-hidden">
-                    <div id="credit-progress" class="bg-blue-500 h-full transition-all duration-500" style="width: 0%"></div>
+                <div id="modal-credit-body">
+                    <div class="flex justify-between items-end mb-2">
+                        <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Available Credits</label>
+                        <span id="modal-credits" class="text-sm font-bold text-green-400">Loading...</span>
+                    </div>
+                    <div class="w-full bg-gray-700 h-2 rounded-full overflow-hidden">
+                        <div id="credit-progress" class="bg-blue-500 h-full transition-all duration-500" style="width: 0%"></div>
+                    </div>
+                    <button id="buy-credits-btn" class="mt-4 w-full bg-yellow-500 hover:bg-yellow-400 text-gray-900 font-semibold py-2 px-4 rounded-lg transition-colors text-sm">Buy More Credits</button>
                 </div>
-                <button id="buy-credits-btn" class="mt-4 w-full bg-yellow-500 hover:bg-yellow-400 text-gray-900 font-semibold py-2 px-4 rounded-lg transition-colors text-sm">Buy More Credits</button>
             </div>
             
             <div id="modal-storage-panel" class="bg-gray-900/50 p-4 rounded-xl border border-gray-700 shadow-inner">
-                <div class="flex justify-between items-end mb-2">
-                    <label id="modal-storage-title" class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Cloud Storage Quota</label>
-                    <span id="modal-storage-label" class="text-sm font-bold text-blue-400">0 KB / 50 MB</span>
+                <div id="modal-storage-skeleton" class="hidden space-y-2 animate-pulse" aria-hidden="true">
+                    <div class="flex justify-between items-center"><div class="h-3 w-32 nodal-skeleton rounded"></div><div class="h-4 w-24 nodal-skeleton rounded"></div></div>
+                    <div class="h-2 w-full nodal-skeleton rounded-full"></div>
+                    <div class="h-3 w-44 nodal-skeleton rounded"></div>
                 </div>
-                <div class="w-full bg-gray-700 h-2 rounded-full overflow-hidden">
-                    <div id="storage-progress" class="bg-blue-500 h-full transition-all duration-500" style="width: 0%"></div>
+                <div id="modal-storage-body">
+                    <div class="flex justify-between items-end mb-2">
+                        <label id="modal-storage-title" class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Cloud Storage Quota</label>
+                        <span id="modal-storage-label" class="text-sm font-bold text-blue-400">0 KB / 50 MB</span>
+                    </div>
+                    <div class="w-full bg-gray-700 h-2 rounded-full overflow-hidden">
+                        <div id="storage-progress" class="bg-blue-500 h-full transition-all duration-500" style="width: 0%"></div>
+                    </div>
+                    <p id="modal-storage-detail" class="text-[10px] text-gray-400 mt-1.5 italic leading-relaxed">Calculating cloud storage...</p>
                 </div>
-                <p id="modal-storage-detail" class="text-[10px] text-gray-400 mt-1.5 italic leading-relaxed">Calculating cloud storage...</p>
             </div>
             
             <div id="modal-cooldown-panel" class="hidden bg-gray-900/50 p-4 rounded-xl border border-gray-700 shadow-inner">
-                <div class="flex justify-between items-end mb-2">
-                    <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Generation Cooldown</label>
-                    <span id="modal-cooldown-status" class="text-sm font-bold text-green-400">Loading...</span>
+                <div id="modal-cooldown-skeleton" class="hidden space-y-2 animate-pulse" aria-hidden="true">
+                    <div class="flex justify-between items-center"><div class="h-3 w-32 nodal-skeleton rounded"></div><div class="h-4 w-28 nodal-skeleton rounded"></div></div>
+                    <div class="h-3 w-52 nodal-skeleton rounded"></div>
                 </div>
-                <p id="modal-cooldown-detail" class="text-[10px] text-gray-500 mt-2 italic leading-relaxed"></p>
+                <div id="modal-cooldown-body">
+                    <div class="flex justify-between items-end mb-2">
+                        <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Generation Cooldown</label>
+                        <span id="modal-cooldown-status" class="text-sm font-bold text-green-400">Loading...</span>
+                    </div>
+                    <p id="modal-cooldown-detail" class="text-[10px] text-gray-500 mt-2 italic leading-relaxed"></p>
+                </div>
             </div>
 
             <div id="custom-display-name-card" class="space-y-2.5 bg-gray-900/50 p-4 rounded-xl border border-gray-700 shadow-inner">
@@ -5479,7 +5571,7 @@
             <div>
                 <h4 class="text-sm font-bold text-white tracking-tight">Cookie &amp; Storage Preferences</h4>
                 <p class="text-xs text-gray-300 mt-1 leading-relaxed">
-                    We use strictly essential storage for security, age verification, and active quiz integrity. Allowing <strong>Preferences &amp; Quiz Library Cache</strong> lets you sign in to Nodal Accounts (Email, Google, GitHub, Microsoft), sync Live Quizzes, and save quizzes locally. If turned off, account sign-in and quiz saving are restricted until re-enabled.
+                    We use strictly essential storage for session security, server-enforced rate-limit integrity, age verification, and active quiz state. Allowing <strong>Preferences &amp; Quiz Library Cache</strong> lets you save quizzes locally, keep offline downloads, and sign into Nodal Accounts (Email, Google, GitHub, Microsoft) with server-enforced Cloud Storage sync. Turning cache saving off restricts saving quizzes and account sign-in until re-enabled.
                 </p>
             </div>
         </div>
@@ -5514,7 +5606,7 @@
                             <span class="text-[10px] bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded-full font-bold uppercase">Always Active</span>
                         </div>
                         <p class="text-gray-300 leading-relaxed">
-                            Required for core app security, service worker offline caching, active quiz state, and encryption keys. Cannot be disabled.
+                            Required for core app security, CSRF protection, service worker offline caching, active quiz state, age/guardian consent verification, and encryption keys. Cannot be disabled.
                         </p>
                     </div>
                 </div>
@@ -5524,7 +5616,7 @@
                     <div class="space-y-1 pr-2">
                         <span class="font-bold text-white text-sm">Preferences &amp; Quiz Library Cache</span>
                         <p class="text-gray-300 leading-relaxed">
-                            Required to save quizzes, retake history, offline downloads, display settings, and sign in to Nodal, Google, GitHub, Microsoft, or Legacy Puter accounts. Turning this off restricts saving data and signing in.
+                            Required to save quizzes locally, store retake history and 1-week offline packs, remember display preferences, and sign in to Nodal, Google, GitHub, Microsoft, or Legacy Puter accounts with server-enforced Cloud Storage sync. Turning this off restricts saving data and signing into any account until re-enabled.
                         </p>
                     </div>
                     <label class="relative inline-flex items-center cursor-pointer mt-1 flex-shrink-0">
@@ -5534,7 +5626,7 @@
                 </div>
 
                 <div class="p-3 bg-blue-950/20 border border-blue-900/30 rounded-xl text-blue-300 text-xs">
-                    Read our full disclosure in our <button type="button" class="underline font-bold text-blue-400 open-privacy-btn">Privacy Policy</button>.
+                    Read our full disclosures in the <button type="button" class="underline font-bold text-blue-400 open-privacy-btn cursor-pointer">Privacy Policy</button> and <button type="button" class="underline font-bold text-blue-400 open-terms-btn cursor-pointer">Terms &amp; Conditions</button>.
                 </div>
             </div>
             <div class="p-4 border-t border-gray-700 bg-gray-800/90 flex justify-end gap-2 shrink-0">
@@ -5559,36 +5651,37 @@
             </div>
             <div class="p-5 sm:p-7 overflow-y-auto space-y-5 text-xs text-gray-300 leading-relaxed flex-1">
                 <div class="border-b border-gray-700/60 pb-3">
-                    <p class="text-gray-400">Effective Date: December 2026 &bull; Version 3.0</p>
-                    <p class="mt-1">Nodal AI is built on <strong>Zero Unnecessary Data Collection</strong> and strong client-first protections across solo study, Live Multiplayer classrooms, and Nodal Cloud Accounts.</p>
+                    <p class="text-gray-400">Effective Date: December 2026 &bull; Version 3.1</p>
+                    <p class="mt-1">Nodal AI is built on <strong>Zero Unnecessary Data Collection</strong> and strong client-first, server-enforced protections across solo study, Live Multiplayer classrooms, and Nodal Cloud Accounts.</p>
                 </div>
 
                 <section class="space-y-1.5">
                     <h4 class="text-sm font-bold text-white">1. Information We Collect &amp; How It Is Handled</h4>
-                    <p><strong>Uploaded Study Documents:</strong> Files you upload (PDF, DOCX, PPTX, TXT) are parsed in-browser using client-side JavaScript. Only the extracted text necessary to generate questions is transmitted ephemerally via encrypted TLS to Google Gemini through our Vercel serverless proxy. <strong>Source documents are never stored permanently on remote database servers</strong>, and Google developer API terms confirm prompts are not used to train generative AI models.</p>
-                    <p><strong>Nodal Accounts &amp; Connected Providers:</strong> If you sign in or link via Email &amp; Password, <strong>Google</strong>, <strong>GitHub</strong>, or <strong>Microsoft</strong>, your email address, chosen username, display name, and connected provider IDs are used strictly to authenticate and isolate your private Nodal Cloud account. Unauthenticated Guest sessions store data locally on your device only (no cloud storage quota) with 1 generation per 3 hours; Free signed-in accounts unlock 50 MB of Nodal Cloud Storage quota and up to 5 generations per 3 hours (1 per 3 minutes).</p>
-                    <p><strong>Quiz History, Live Rooms &amp; Multi-Take Privacy:</strong> Local quizzes and takes are encrypted on your device (AES). In Live Multiplayer quizzes, active rooms are ephemeral and close automatically after 7 days of inactivity, while your personal Live Quiz statistics are strictly filtered to takes you personally joined.</p>
+                    <p><strong>Uploaded Study Documents:</strong> Files you supply (PDF, DOCX, PPTX, TXT) are extracted in-browser using client-side JavaScript. Only the extracted text needed to build questions is transmitted ephemerally over encrypted TLS to Google Gemini via our Vercel serverless proxy. <strong>Source documents are never stored permanently on remote servers</strong>, and API prompts are not used to train generative models.</p>
+                    <p><strong>Nodal Accounts, Connected Providers &amp; Server Quotas:</strong> When you sign in or link via Email &amp; Password, <strong>Google</strong>, <strong>GitHub</strong>, or <strong>Microsoft</strong>, your email address, username, display name, and provider IDs authenticate and isolate your private Nodal Cloud library. All cloud sync writes and quiz generations pass through server-side quota enforcement: Free accounts unlock <strong>50 MB</strong> of Nodal Cloud Storage and <strong>5 generations per 3 hours</strong> (max <strong>1 per 3 minutes</strong>), Pro tiers unlock <strong>250 MB</strong> and <strong>25 generations per 3 hours</strong>, and Administrators may assign custom per-account quota overrides. Unauthenticated Guest sessions save quizzes strictly locally on-device only (no cloud storage quota) with <strong>1 generation per 3 hours</strong> persisted server-side using a one-way SHA-256 hash of the network IP (raw IPs are not stored in quota records).</p>
+                    <p><strong>Cookie &amp; Cache Controls:</strong> Local cache and authentication persistence are governed by your Cookie &amp; Storage Preferences. Disabling Preferences &amp; Quiz Library Cache restricts saving quizzes locally and signing into any account until re-enabled.</p>
+                    <p><strong>Quiz History, Live Rooms &amp; Multi-Take Privacy:</strong> Local quizzes and retake logs are encrypted on your device (AES). In Live Multiplayer classrooms, active rooms automatically expire after <strong>7 days of inactivity</strong>, and personal Live Quiz statistics are filtered to takes you joined.</p>
                     <p><strong>Zero Ad Trackers:</strong> We do not maintain advertising identifiers, sell personal data, or run cross-site tracking pixels.</p>
                 </section>
 
                 <section class="space-y-1.5">
                     <h4 class="text-sm font-bold text-white">2. Third-Party Service Providers</h4>
                     <ul class="list-disc list-inside space-y-1 pl-1">
-                        <li><strong>Google Gemini AI:</strong> Processes generation prompts ephemerally via Vercel serverless endpoints without model training retention.</li>
+                        <li><strong>Google Gemini AI:</strong> Processes quiz generation prompts ephemerally via Vercel serverless endpoints without model training retention.</li>
                         <li><strong>Google, GitHub &amp; Microsoft OAuth:</strong> Optional identity providers linked strictly at your request for sign-in and Connected Accounts management.</li>
-                        <li><strong>Nodal Cloud Infrastructure &amp; Legacy Puter Sandbox:</strong> Stores encrypted quiz libraries, retake logs, Live Multiplayer session state, and optional Legacy Puter migration data isolated to your account.</li>
-                        <li><strong>Vercel Edge Network:</strong> Hosts static assets and API routes under HSTS, CSP, CSRF checks, and fair-use rate limits.</li>
+                        <li><strong>Nodal Cloud Infrastructure &amp; Legacy Puter Sandbox:</strong> Stores server-validated encrypted quiz libraries, retake logs, quota ledgers, Live Multiplayer session state, and optional Legacy Puter migration data isolated to your account.</li>
+                        <li><strong>Vercel Edge Network:</strong> Hosts application assets and serverless endpoints under HSTS, CSP, CSRF validation, and server-side rate limiting.</li>
                     </ul>
                 </section>
 
                 <section class="space-y-1.5">
                     <h4 class="text-sm font-bold text-white">3. Children's Privacy (COPPA &amp; Minor Protection)</h4>
-                    <p>Nodal AI is an educational tool. For users under 13 years of age, we require verified parental or legal guardian consent before enabling cloud features. Users between 13 and 17 must acknowledge minor guidance consent.</p>
+                    <p>Nodal AI is an educational tool. For users under 13 years of age, verified parental or legal guardian consent is required before enabling cloud sync features. Users aged 13–17 must acknowledge minor guidance consent.</p>
                 </section>
 
                 <section class="space-y-1.5">
                     <h4 class="text-sm font-bold text-white">4. Your Rights: Instant Erasure, Admin Requests &amp; Portability</h4>
-                    <p>Under GDPR (Art. 17) and CCPA, you retain full rights over your data. You may export your library anytime via encrypted <code>.nodal</code> or JSON files, trigger immediate cascading self-service deletion using <strong>Delete Nodal Profile</strong>, or submit a tracked <strong>Data Deletion Request</strong> straight to the Nodal AI Admin queue (or email <a href="mailto:jc.siason08@gmail.com" class="text-blue-400 hover:underline">jc.siason08@gmail.com</a>).</p>
+                    <p>Under GDPR (Art. 17) and CCPA, you retain full control over your data. You can export quizzes anytime via encrypted <code>.nodal</code> or JSON files, run an immediate cascading wipe using <strong>Delete Nodal Profile</strong>, or submit a tracked <strong>Data Deletion Request</strong> to the Nodal AI Admin queue (or contact <a href="mailto:jc.siason08@gmail.com" class="text-blue-400 hover:underline">jc.siason08@gmail.com</a>).</p>
                 </section>
 
                 <section class="space-y-1.5">
@@ -5617,9 +5710,14 @@
                 </button>
             </div>
             <div class="p-5 sm:p-7 overflow-y-auto space-y-5 text-xs text-gray-300 leading-relaxed flex-1">
+                <div class="border-b border-gray-700/60 pb-3">
+                    <p class="text-gray-400">Effective Date: December 2026 &bull; Version 3.1</p>
+                    <p class="mt-1">By using Nodal AI, you agree to these Terms &amp; Conditions governing solo study, Nodal Cloud Accounts, and Live Multiplayer quizzes.</p>
+                </div>
+
                 <section class="space-y-1.5">
                     <h4 class="text-sm font-bold text-white">1. Educational Use Disclaimer</h4>
-                    <p>Nodal AI is provided solely for educational study and formative assessment practice. The platform uses artificial intelligence to generate questions and explanations from user-uploaded materials. While we implement automatic validation, AI-generated content may occasionally contain inaccuracies. Users should verify critical study facts against authoritative source materials.</p>
+                    <p>Nodal AI is provided solely for educational study and formative assessment practice. Artificial intelligence is used to generate questions and explanations from uploaded materials; while automated validation is applied, outputs may occasionally contain inaccuracies and should be verified against authoritative sources.</p>
                 </section>
 
                 <section class="space-y-1.5">
@@ -5627,20 +5725,25 @@
                     <p>Users agree not to:</p>
                     <ul class="list-disc list-inside space-y-1 pl-1">
                         <li>Attempt prompt injection attacks, jailbreaks, or instruction overrides against AI endpoints.</li>
-                        <li>Script, scrape, flood, or programmatically exploit the generation APIs with automated bots.</li>
+                        <li>Script, scrape, flood, or programmatically abuse generation or cloud-sync endpoints.</li>
                         <li>Upload copyrighted materials, confidential records, or defamatory content without necessary rights.</li>
-                        <li>Attempt to bypass security headers, rate limits, or access controls.</li>
+                        <li>Attempt to bypass security headers, server-enforced generation/storage quotas, or access controls.</li>
                     </ul>
                 </section>
 
                 <section class="space-y-1.5">
                     <h4 class="text-sm font-bold text-white">3. Intellectual Property</h4>
-                    <p>You retain ownership of documents you upload. Quizzes generated through your documents are licensed for your personal educational use. All application code, styling, and graphics are licensed under open-source and permissive terms as documented in our repository.</p>
+                    <p>You retain ownership of documents you supply. Generated quizzes are licensed for your personal educational use. Application source code and assets are governed by repository license terms.</p>
                 </section>
 
                 <section class="space-y-1.5">
-                    <h4 class="text-sm font-bold text-white">4. Fair Use Limits &amp; Service Availability</h4>
-                    <p>To ensure high availability for all learners, fair-use rate limits are applied to AI generation. The maintainers reserve the right to limit access or update backend models to maintain service stability.</p>
+                    <h4 class="text-sm font-bold text-white">4. Server-Enforced Quotas, Cloud Storage &amp; Fair Use</h4>
+                    <p>Generation cooldowns and Nodal Cloud Storage quotas are validated server-side: unauthenticated Guest sessions save locally only (no cloud quota) with <strong>1 generation per 3 hours</strong>; Free signed-in accounts include <strong>50 MB</strong> Cloud Storage and <strong>5 generations per 3 hours</strong> (max <strong>1 per 3 minutes</strong>); Pro and Admin-assigned custom tiers expand these limits. Over-quota cloud uploads are rejected until older quizzes are deleted or an upgraded quota applies.</p>
+                </section>
+
+                <section class="space-y-1.5">
+                    <h4 class="text-sm font-bold text-white">5. Live Multiplayer Classrooms &amp; Account Administration</h4>
+                    <p>Active Live Quiz rooms expire automatically after <strong>7 days of inactivity</strong>. Hosts and platform Administrators may moderate, pause, end, or remove abusive rooms, adjust per-account plans or quotas, disable accounts violating Acceptable Use, and process formal GDPR/CCPA data deletion requests.</p>
                 </section>
             </div>
             <div class="p-4 border-t border-gray-700 bg-gray-800/90 flex justify-end shrink-0">

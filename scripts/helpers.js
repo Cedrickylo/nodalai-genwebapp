@@ -2083,16 +2083,27 @@ export function refreshCloudStorageQuotaUI(options = {}) {
         } else {
             historyBar.classList.remove('hidden');
             const planEl = document.getElementById('history-cloud-storage-plan');
-            const labelEl = document.getElementById('history-cloud-storage-label');
+            const percentEl = document.getElementById('history-cloud-storage-percent');
+            const usedEl = document.getElementById('history-cloud-storage-used');
+            const limitEl = document.getElementById('history-cloud-storage-limit');
             const progressEl = document.getElementById('history-cloud-storage-progress');
+            const statusTextClass = !online
+                ? 'text-gray-400'
+                : (percentUsed >= 95
+                    ? 'text-red-400'
+                    : (percentUsed >= 80 ? 'text-amber-300' : 'text-blue-300'));
+
             if (planEl) planEl.textContent = `${quota.label} Plan`;
-            if (labelEl) {
-                labelEl.textContent = online
-                    ? `${formatBytes(usedBytes)} / ${quota.maxStorageLabel} (${percentUsed}%)`
-                    : `Offline (${quota.maxStorageLabel} quota)`;
-                labelEl.className = percentUsed >= 95
-                    ? 'text-xs font-bold text-red-400'
-                    : (percentUsed >= 80 ? 'text-xs font-bold text-amber-300' : 'text-xs font-bold text-blue-300');
+            if (percentEl) {
+                percentEl.textContent = online ? `(${percentUsed}%)` : '(Offline)';
+                percentEl.className = `text-[11px] font-bold ${statusTextClass} tabular-nums whitespace-nowrap`;
+            }
+            if (usedEl) {
+                usedEl.textContent = online ? formatBytes(usedBytes) : 'Offline';
+                usedEl.className = `text-[11px] sm:text-xs font-bold ${statusTextClass} whitespace-nowrap tabular-nums shrink-0`;
+            }
+            if (limitEl) {
+                limitEl.textContent = quota.maxStorageLabel || '50 MB';
             }
             if (progressEl) {
                 progressEl.style.width = `${online ? barWidth : 0}%`;
@@ -2309,9 +2320,9 @@ export async function recordGenerationEvent() {
     return state.generationLog;
 }
 
-export async function refreshCooldownPanel() {
+export async function refreshCooldownPanel({ skipFetch = false } = {}) {
     if (!modalCooldownPanel) return;
-    const log = await loadGenerationCooldownState();
+    const log = skipFetch ? (state.generationLog || getLocalGenerationLog()) : await loadGenerationCooldownState();
     const info = getGenerationCooldownInfo(log);
     const maxWindow = info.maxGenerationsPerWindow || 5;
     const shortMax = info.shortTermMax || getActiveUserQuotaTier().shortTermMax || 1;
@@ -2507,7 +2518,7 @@ export async function openAccountAsModal(pushHash = true) {
         state.authorizedSubStates = state.authorizedSubStates || new Set();
         state.authorizedSubStates.add('#account-modal');
     }
-    await populateAccountData();
+    await populateAccountData({ progressive: true });
 }
 
 // Function for Nav Bar buttons (Shows as Full Page Dashboard)
@@ -2520,7 +2531,7 @@ export async function openAccountAsView() {
 
     elements.accountViewContainer.appendChild(elements.accountCard);
     showView('account');
-    await populateAccountData();
+    await populateAccountData({ progressive: true });
 }
 
 export function canShowChangePasswordForAccount(provider, activeUser) {
@@ -2780,7 +2791,73 @@ function setAccountPasswordUiState(mode, activeUser = null) {
     }
 }
 
-export async function populateAccountData() {
+function setAccountCardSkeleton(cardKey, isLoading) {
+    const skel = document.getElementById(`modal-${cardKey}-skeleton`);
+    const body = document.getElementById(`modal-${cardKey}-body`);
+    if (skel) skel.classList.toggle('hidden', !isLoading);
+    if (body) body.classList.toggle('hidden', Boolean(isLoading));
+}
+
+function applyFirebaseImmediateProfileUI(activeUser) {
+    const changeEmailBtn = document.getElementById('change-email-btn');
+    const googleEmailNote = document.getElementById('firebase-google-email-note');
+    const unverifiedBanner = document.getElementById('firebase-unverified-banner');
+    const providerBadge = document.getElementById('modal-provider-badge');
+    const usernameLabel = document.getElementById('modal-username-label');
+    const firebaseEditUsernameBtn = document.getElementById('firebase-edit-username-btn');
+    const puterEditLink = document.getElementById('puter-edit-username-link');
+    const storageTitle = document.getElementById('modal-storage-title');
+
+    const hasPassword = Boolean(activeUser?.hasPasswordProvider);
+    const canChangePassword = canShowChangePasswordForAccount('firebase', activeUser);
+    const canAddPassword = canShowAddPasswordForAccount('firebase', activeUser);
+    const passwordUiMode = canChangePassword ? 'change' : (canAddPassword ? 'add' : 'none');
+    if (changeEmailBtn) changeEmailBtn.classList.toggle('hidden', !hasPassword);
+    setAccountPasswordUiState(passwordUiMode, activeUser);
+    setAccountGoogleLinkUiState('firebase', activeUser);
+    if (googleEmailNote) {
+        googleEmailNote.classList.toggle('hidden', hasPassword);
+        if (!hasPassword) {
+            const connectedLabels = OAUTH_UI_PROVIDERS
+                .filter((p) => Boolean(activeUser?.[p.hasFlag]))
+                .map((p) => p.label);
+            googleEmailNote.textContent = connectedLabels.length === 1
+                ? `Managed by ${connectedLabels[0]}`
+                : 'Managed by provider';
+        }
+    }
+    if (unverifiedBanner) {
+        unverifiedBanner.classList.toggle('hidden', Boolean(activeUser?.emailVerified) || !hasPassword);
+    }
+    if (providerBadge) {
+        providerBadge.textContent = 'Nodal Account';
+        providerBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-500/20 text-blue-300 border border-blue-500/30';
+    }
+    if (usernameLabel) usernameLabel.textContent = 'Username';
+    if (firebaseEditUsernameBtn) firebaseEditUsernameBtn.classList.remove('hidden');
+    if (puterEditLink) puterEditLink.classList.add('hidden');
+    if (storageTitle) storageTitle.textContent = 'Cloud Storage Quota';
+
+    const displayName = activeUser?.displayName || localStorage.getItem('nodal_cached_username') || 'Nodal User';
+    const usernameDisplay = activeUser?.username ? `@${activeUser.username}` : 'Not set';
+    const uid = activeUser?.uid || 'Unavailable';
+    const email = activeUser?.email || 'Unavailable';
+
+    if (elements.modalUsername) elements.modalUsername.textContent = usernameDisplay;
+    if (document.getElementById('modal-account-id')) document.getElementById('modal-account-id').textContent = uid;
+    const emailEl = document.getElementById('modal-email');
+    if (emailEl) {
+        emailEl.textContent = email;
+        emailEl.onclick = null;
+    }
+    if (document.getElementById('display-name-input')) document.getElementById('display-name-input').value = displayName;
+    if (elements.authBtnText) elements.authBtnText.textContent = displayName || activeUser?.username || (isAppOnline() ? 'Account' : 'Account (Offline)');
+    if (document.getElementById('modal-credit-panel')) {
+        document.getElementById('modal-credit-panel').classList.add('hidden');
+    }
+}
+
+export async function populateAccountData({ progressive = false } = {}) {
     const reqId = ++accountPopulateSeq;
     const accountSkeleton = document.getElementById('account-loading-skeleton');
     const loggedInContent = document.getElementById('account-logged-in-content');
@@ -2800,15 +2877,21 @@ export async function populateAccountData() {
 
     const accountCard = document.getElementById('account-card') || (typeof elements !== 'undefined' ? elements.accountCard : null);
 
-    // Atomic lazy loading: keep account panels hidden behind skeleton until all account info is fetched
-    if (accountSkeleton) {
-        accountSkeleton.classList.remove('hidden');
-    }
-    if (loggedInContent) loggedInContent.classList.add('hidden');
-    if (loggedOutContent) loggedOutContent.classList.add('hidden');
-    if (accountCard) {
-        accountCard.classList.remove('account-card-compact');
-        accountCard.classList.add('account-card-wide');
+    setAccountCardSkeleton('storage', false);
+    setAccountCardSkeleton('cooldown', false);
+    setAccountCardSkeleton('credit', false);
+
+    // Non-progressive loads (login/signup/OAuth/logout) use atomic full-card skeleton until auth+cloud complete
+    if (!progressive) {
+        if (accountSkeleton) {
+            accountSkeleton.classList.remove('hidden');
+        }
+        if (loggedInContent) loggedInContent.classList.add('hidden');
+        if (loggedOutContent) loggedOutContent.classList.add('hidden');
+        if (accountCard) {
+            accountCard.classList.remove('account-card-compact');
+            accountCard.classList.add('account-card-wide');
+        }
     }
 
     const revealPanelAtomically = (mode) => {
@@ -2847,6 +2930,11 @@ export async function populateAccountData() {
     };
 
     if (state.initialAuthBootstrapPromise && !state.isInitialAuthHydrated) {
+        if (progressive) {
+            if (accountSkeleton) accountSkeleton.classList.remove('hidden');
+            if (loggedInContent) loggedInContent.classList.add('hidden');
+            if (loggedOutContent) loggedOutContent.classList.add('hidden');
+        }
         await withTimeout(state.initialAuthBootstrapPromise, 3500, 'firebase', { reportFailure: false }).catch(() => null);
         if (reqId !== accountPopulateSeq) return;
     }
@@ -2865,6 +2953,86 @@ export async function populateAccountData() {
     const cb2 = document.getElementById('reduce-motion-toggle-logged-out');
     if (cb1) cb1.checked = rm;
     if (cb2) cb2.checked = rm;
+
+    // Progressive Navigation Mode: show known local profile immediately while async quota/cloud cards show per-card skeletons
+    if (progressive) {
+        const quickProvider = getActiveAuthProvider();
+        const quickUser = state.currentUser;
+
+        if (quickProvider === 'firebase' && quickUser && !(state.pendingEmailVerification && !quickUser.emailVerified)) {
+            applyFirebaseImmediateProfileUI(quickUser);
+            try {
+                const localRaw = localStorage.getItem('nodal_age_consent_v1');
+                if (localRaw) syncAgeConsentPanelVisibility(JSON.parse(localRaw));
+            } catch {}
+            if (document.getElementById('modal-storage-panel')) {
+                document.getElementById('modal-storage-panel').classList.remove('hidden');
+            }
+            if (modalCooldownPanel) {
+                modalCooldownPanel.classList.remove('hidden');
+            }
+            if (!revealPanelAtomically('logged-in')) return;
+
+            if (isAppOnline()) {
+                setAccountCardSkeleton('storage', true);
+                setAccountCardSkeleton('cooldown', true);
+                try {
+                    const syncProfilePromise = syncActiveProviderState().then(({ provider: freshProv, user: freshUser }) => {
+                        if (reqId !== accountPopulateSeq) return null;
+                        if (freshProv === 'guest') {
+                            state.pendingEmailVerification = null;
+                            setAccountPasswordUiState('none');
+                            setAccountGoogleLinkUiState('guest', null);
+                            revealPanelAtomically('logged-out');
+                            return null;
+                        }
+                        if (freshProv === 'firebase' && freshUser) {
+                            applyFirebaseImmediateProfileUI(freshUser);
+                        }
+                        return freshUser;
+                    }).catch(() => quickUser);
+
+                    const quotaPromise = fetchServerQuotaStatus({ reconcile: false })
+                        .catch(() => null)
+                        .finally(async () => {
+                            if (reqId !== accountPopulateSeq) return;
+                            refreshCloudStorageQuotaUI({ providerLabel: 'Nodal Cloud' });
+                            setAccountCardSkeleton('storage', false);
+                            await refreshCooldownPanel({ skipFetch: true }).catch(() => {});
+                            if (reqId === accountPopulateSeq) {
+                                setAccountCardSkeleton('cooldown', false);
+                            }
+                        });
+
+                    const consentPromise = (async () => {
+                        try {
+                            const uid = quickUser.uid;
+                            if (!localStorage.getItem('nodal_age_consent_v1') && uid) {
+                                const cloudConsent = await withTimeout(firebaseAdapter.loadMeta(uid, 'consent'), 3500, 'firebase').catch(() => null);
+                                if (cloudConsent && reqId === accountPopulateSeq) {
+                                    localStorage.setItem('nodal_age_consent_v1', JSON.stringify(cloudConsent));
+                                    syncAgeConsentPanelVisibility(cloudConsent);
+                                }
+                            }
+                        } catch {}
+                    })();
+
+                    await Promise.all([syncProfilePromise, quotaPromise, consentPromise]);
+                } finally {
+                    if (reqId === accountPopulateSeq) {
+                        setAccountCardSkeleton('storage', false);
+                        setAccountCardSkeleton('cooldown', false);
+                    }
+                }
+            } else {
+                refreshCloudStorageQuotaUI({ providerLabel: 'Nodal Cloud', isOffline: true });
+                await refreshCooldownPanel({ skipFetch: true }).catch(() => {});
+            }
+            if (reqId !== accountPopulateSeq) return;
+            try { window.dispatchEvent(new CustomEvent('nodal:auth-changed')); } catch {}
+            return;
+        }
+    }
 
     const { provider, user: activeUser } = await syncActiveProviderState();
     if (reqId !== accountPopulateSeq) return;
@@ -2898,55 +3066,8 @@ export async function populateAccountData() {
         if (activeUser?.emailVerified) {
             state.pendingEmailVerification = null;
         }
-        const hasPassword = Boolean(activeUser?.hasPasswordProvider);
-        const canChangePassword = canShowChangePasswordForAccount(provider, activeUser);
-        const canAddPassword = canShowAddPasswordForAccount(provider, activeUser);
-        const passwordUiMode = canChangePassword ? 'change' : (canAddPassword ? 'add' : 'none');
-        if (changeEmailBtn) changeEmailBtn.classList.toggle('hidden', !hasPassword);
-        setAccountPasswordUiState(passwordUiMode, activeUser);
-        setAccountGoogleLinkUiState(provider, activeUser);
-        if (googleEmailNote) {
-            googleEmailNote.classList.toggle('hidden', hasPassword);
-            if (!hasPassword) {
-                const connectedLabels = OAUTH_UI_PROVIDERS
-                    .filter((p) => Boolean(activeUser?.[p.hasFlag]))
-                    .map((p) => p.label);
-                googleEmailNote.textContent = connectedLabels.length === 1
-                    ? `Managed by ${connectedLabels[0]}`
-                    : 'Managed by provider';
-            }
-        }
-        if (unverifiedBanner) {
-            unverifiedBanner.classList.toggle('hidden', Boolean(activeUser?.emailVerified) || !hasPassword);
-        }
+        applyFirebaseImmediateProfileUI(activeUser);
         try {
-            if (providerBadge) {
-                providerBadge.textContent = 'Nodal Account';
-                providerBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-500/20 text-blue-300 border border-blue-500/30';
-            }
-            if (usernameLabel) usernameLabel.textContent = 'Username';
-            if (firebaseEditUsernameBtn) firebaseEditUsernameBtn.classList.remove('hidden');
-            if (puterEditLink) puterEditLink.classList.add('hidden');
-            if (storageTitle) storageTitle.textContent = 'Cloud Storage';
-
-            const displayName = activeUser?.displayName || localStorage.getItem('nodal_cached_username') || 'Nodal User';
-            const usernameDisplay = activeUser?.username ? `@${activeUser.username}` : 'Not set';
-            const uid = activeUser?.uid || 'Unavailable';
-            const email = activeUser?.email || 'Unavailable';
-
-            if (elements.modalUsername) elements.modalUsername.textContent = usernameDisplay;
-            if (document.getElementById('modal-account-id')) document.getElementById('modal-account-id').textContent = uid;
-            const emailEl = document.getElementById('modal-email');
-            if (emailEl) {
-                emailEl.textContent = email;
-                emailEl.onclick = null;
-            }
-            if (document.getElementById('display-name-input')) document.getElementById('display-name-input').value = displayName;
-            if (elements.authBtnText) elements.authBtnText.textContent = displayName || activeUser?.username || (isAppOnline() ? 'Account' : 'Account (Offline)');
-
-            if (document.getElementById('modal-credit-panel')) {
-                document.getElementById('modal-credit-panel').classList.add('hidden');
-            }
             if (isAppOnline()) {
                 await fetchServerQuotaStatus({ reconcile: false });
             }
@@ -2956,8 +3077,8 @@ export async function populateAccountData() {
                 let consentRecord = null;
                 const localRaw = localStorage.getItem('nodal_age_consent_v1');
                 if (localRaw) consentRecord = JSON.parse(localRaw);
-                if (!consentRecord && isAppOnline() && uid && uid !== 'Unavailable') {
-                    const cloudConsent = await withTimeout(firebaseAdapter.loadMeta(uid, 'consent'), 3500, 'firebase').catch(() => null);
+                if (!consentRecord && isAppOnline() && activeUser?.uid) {
+                    const cloudConsent = await withTimeout(firebaseAdapter.loadMeta(activeUser.uid, 'consent'), 3500, 'firebase').catch(() => null);
                     if (cloudConsent) {
                         consentRecord = cloudConsent;
                         localStorage.setItem('nodal_age_consent_v1', JSON.stringify(consentRecord));
@@ -2966,7 +3087,7 @@ export async function populateAccountData() {
                 syncAgeConsentPanelVisibility(consentRecord);
             } catch (e) {}
 
-            await refreshCooldownPanel();
+            await refreshCooldownPanel({ skipFetch: true });
         } catch (fbPanelErr) {
             console.error('Error populating Firebase account panel:', fbPanelErr);
         }
@@ -2988,7 +3109,26 @@ export async function populateAccountData() {
     }
     if (usernameLabel) usernameLabel.textContent = 'Puter Username';
     if (puterEditLink) puterEditLink.classList.remove('hidden');
-    if (storageTitle) storageTitle.textContent = 'Puter Storage';
+    if (storageTitle) storageTitle.textContent = 'Puter Cloud Storage Quota';
+
+    if (progressive) {
+        const cachedU = localStorage.getItem('nodal_cached_username') || activeUser?.username || 'Account User';
+        const cachedE = localStorage.getItem('nodal_cached_email') || 'Checking...';
+        if (elements.modalUsername) elements.modalUsername.textContent = cachedU;
+        if (document.getElementById('modal-email')) document.getElementById('modal-email').textContent = cachedE;
+        if (document.getElementById('display-name-input')) document.getElementById('display-name-input').value = cachedU;
+        if (document.getElementById('modal-storage-panel')) document.getElementById('modal-storage-panel').classList.remove('hidden');
+        if (modalCooldownPanel) modalCooldownPanel.classList.remove('hidden');
+        if (isUsingPuterAI() && isAppOnline() && document.getElementById('modal-credit-panel')) {
+            document.getElementById('modal-credit-panel').classList.remove('hidden');
+            setAccountCardSkeleton('credit', true);
+        }
+        if (isAppOnline()) {
+            setAccountCardSkeleton('storage', true);
+            setAccountCardSkeleton('cooldown', true);
+        }
+        if (!revealPanelAtomically('logged-in')) return;
+    }
 
     try {
         let username = 'User';
@@ -3076,8 +3216,10 @@ export async function populateAccountData() {
         if (document.getElementById('modal-credit-panel')) {
             document.getElementById('modal-credit-panel').classList.toggle('hidden', !showCredits || !isAppOnline());
         }
+        setAccountCardSkeleton('credit', false);
         if (!isAppOnline()) {
             refreshCloudStorageQuotaUI({ isOffline: true, providerLabel: 'Legacy Puter Cloud' });
+            setAccountCardSkeleton('storage', false);
         } else {
             try {
                 const info = await withTimeout(calculatePuterStorageUsage(), 2500, 'puter');
@@ -3091,6 +3233,10 @@ export async function populateAccountData() {
             } catch (err) {
                 console.warn('Storage calculation error in modal:', err);
                 refreshCloudStorageQuotaUI({ providerLabel: 'Legacy Puter Cloud' });
+            } finally {
+                if (reqId === accountPopulateSeq) {
+                    setAccountCardSkeleton('storage', false);
+                }
             }
         }
 
@@ -3124,8 +3270,17 @@ export async function populateAccountData() {
         } catch (e) {}
 
         await refreshCooldownPanel();
+        if (reqId === accountPopulateSeq) {
+            setAccountCardSkeleton('cooldown', false);
+        }
     } catch (globalPanelErr) {
         console.error("Error populating layout panel values:", globalPanelErr);
+    } finally {
+        if (reqId === accountPopulateSeq) {
+            setAccountCardSkeleton('storage', false);
+            setAccountCardSkeleton('cooldown', false);
+            setAccountCardSkeleton('credit', false);
+        }
     }
     if (!revealPanelAtomically('logged-in')) return;
     try { window.dispatchEvent(new CustomEvent('nodal:auth-changed')); } catch {}
@@ -4677,7 +4832,7 @@ export async function handlePopState(event) {
             if (!wasAccount) {
                 await openAccountAsView();
             } else {
-                await populateAccountData();
+                await populateAccountData({ progressive: true });
             }
             if (state.preModalScrollY !== null && state.preModalScrollY !== undefined) {
                 const targetY = state.preModalScrollY;
