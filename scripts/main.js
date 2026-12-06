@@ -176,47 +176,69 @@ async function initApp() {
 
         // Hydrate Firebase Web config (0ms from localStorage cache) & restore persisted Nodal Account session
         // before rendering auth UI or running first-time tutorial prompts.
-        await withTimeout(loadFirebaseConfig(), 2500, 'firebase').catch(() => null);
-        if (isFirebaseConfigured()) {
-            await withTimeout(firebaseAdapter.waitForAuthReady(), 2500, 'firebase').catch(() => null);
-            let initialAuthResolved = false;
-            await firebaseAdapter.onAuthStateChange(async (user) => {
-                if (state.isPuterMigrationInProgress) return;
-                if (user?.role === 'admin') {
-                    await firebaseAdapter.signOut().catch(() => {});
+        let firebaseAuthBootstrapStarted = false;
+        const initFirebaseAuthSession = async () => {
+            if (firebaseAuthBootstrapStarted || !isFirebaseConfigured()) return;
+            firebaseAuthBootstrapStarted = true;
+            try {
+                await withTimeout(firebaseAdapter.waitForAuthReady(), 5000, 'firebase', { reportFailure: false }).catch(() => null);
+                let initialAuthResolved = false;
+                await firebaseAdapter.onAuthStateChange(async (user) => {
+                    if (state.isPuterMigrationInProgress) return;
+                    if (user?.role === 'admin') {
+                        await firebaseAdapter.signOut().catch(() => {});
+                        await syncActiveProviderState();
+                        await updateAuthUI().catch(() => {});
+                        showToast('Administrator accounts can only be used on the dedicated Admin Console (/admin).', 5000, 'warning');
+                        return;
+                    }
                     await syncActiveProviderState();
+                    if (user?.uid) {
+                        syncTutorialStateFromCloud(user.uid).catch(() => {});
+                    }
+                    if (!initialAuthResolved) {
+                        initialAuthResolved = true;
+                        if (!user) return;
+                    }
+                    if (user) {
+                        await checkServerReachability({ force: true, silent: true }).catch(() => {});
+                    }
+                    if (state.pendingEmailVerification && user && !user.emailVerified) {
+                        await populateAccountData().catch(() => {});
+                        return;
+                    }
                     await updateAuthUI().catch(() => {});
-                    showToast('Administrator accounts can only be used on the dedicated Admin Console (/admin).', 5000, 'warning');
-                    return;
+                    const activeView = getActiveViewId();
+                    if (activeView === 'account' || (elements.accountModalOverlay && !elements.accountModalOverlay.classList.contains('hidden'))) {
+                        populateAccountData().catch(() => {});
+                    }
+                });
+                if (firebaseAdapter.isSignedIn()) {
+                    await syncActiveProviderState();
+                    const bootUid = firebaseAdapter.getCurrentUserSync()?.uid;
+                    if (bootUid) {
+                        await withTimeout(syncTutorialStateFromCloud(bootUid), 600, 'firebase', { reportFailure: false }).catch(() => {});
+                    }
+                    await updateAuthUI().catch(() => {});
                 }
-                await syncActiveProviderState();
-                if (user?.uid) {
-                    syncTutorialStateFromCloud(user.uid).catch(() => {});
-                }
-                if (!initialAuthResolved) {
-                    initialAuthResolved = true;
-                    if (!user) return;
-                }
-                if (state.pendingEmailVerification && user && !user.emailVerified) {
-                    await populateAccountData().catch(() => {});
-                    return;
-                }
-                if (user) {
-                    await checkServerReachability({ force: true, silent: true }).catch(() => {});
-                }
-                await updateAuthUI().catch(() => {});
-                const activeView = getActiveViewId();
-                if (activeView === 'account' || (elements.accountModalOverlay && !elements.accountModalOverlay.classList.contains('hidden'))) {
-                    populateAccountData().catch(() => {});
-                }
-            });
-            if (firebaseAdapter.isSignedIn()) {
-                await syncActiveProviderState();
-                const bootUid = firebaseAdapter.getCurrentUserSync()?.uid;
-                if (bootUid) {
-                    await withTimeout(syncTutorialStateFromCloud(bootUid), 600, 'firebase').catch(() => {});
-                }
+            } catch (authBootErr) {
+                firebaseAuthBootstrapStarted = false;
+                console.warn('[Startup] Deferred Firebase auth bootstrap error:', authBootErr);
             }
+        };
+
+        const configLoadPromise = loadFirebaseConfig();
+        await withTimeout(configLoadPromise, 4000, 'firebase', { reportFailure: false }).catch(() => null);
+        if (isFirebaseConfigured()) {
+            await withTimeout(initFirebaseAuthSession(), 5000, 'firebase', { reportFailure: false }).catch(() => null);
+        } else {
+            configLoadPromise
+                .then(() => {
+                    if (isFirebaseConfigured()) {
+                        initFirebaseAuthSession().catch(() => {});
+                    }
+                })
+                .catch(() => {});
         }
         initNetworkMonitor();
 

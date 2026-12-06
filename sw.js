@@ -1,5 +1,5 @@
-// Incremented to v99 for persistent Nodal login/tutorial state and elimination of SW startup reload loops
-const CACHE_NAME = 'nodal-ai-cache-v99';
+// Incremented to v100 for Google link/unlink UI, Display Name card placement, and browserLocalPersistence session stability
+const CACHE_NAME = 'nodal-ai-cache-v100';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode

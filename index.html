@@ -2866,14 +2866,32 @@
                 </div>
                 <p id="account-password-hint" hidden class="hidden text-[11px] text-gray-400 leading-relaxed"></p>
             </div>
-            <div class="space-y-2.5 bg-gray-900/30 p-4 rounded-xl border border-gray-700/50 mt-2">
-                <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Custom Display Name</label>
-                
-                <div class="flex flex-col sm:flex-row gap-2">
-                    <input type="text" id="display-name-input" class="w-full bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-white outline-none focus:border-blue-500 text-sm transition" placeholder="Enter preferred name">
-                    <button id="save-display-name-btn" class="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded-lg font-bold text-sm transition-colors text-center whitespace-nowrap">Save</button>
+            <div id="account-google-row" class="hidden space-y-1.5" hidden>
+                <label class="text-xs font-semibold text-gray-500 uppercase tracking-wider">Google Sign-In</label>
+                <div class="flex items-center gap-2">
+                    <p id="account-google-status" class="flex-1 min-w-0 text-sm text-gray-400 italic truncate bg-gray-900/20 p-2 rounded border border-gray-700/30">Not connected</p>
+                    <button id="link-google-btn" type="button" hidden class="hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold p-2 sm:px-3 sm:py-2 rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Link Google Account" title="Link Google Account">
+                        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                            <path fill="#EA4335" d="M12 5c1.6 0 3.1.6 4.2 1.7l3.1-3.1C17.4 1.8 14.9 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/>
+                            <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.7-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/>
+                            <path fill="#FBBC05" d="M5.3 14.8c-.2-.7-.4-1.5-.4-2.3s.1-1.6.4-2.3L1.6 7.4C.6 9.4 0 11.6 0 14c0 2.4.6 4.6 1.6 6.6l3.7-2.8z"/>
+                            <path fill="#34A853" d="M12 23c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.8C3.5 20.4 7.4 23 12 23z"/>
+                        </svg>
+                        <span class="hidden sm:inline">Link Google</span>
+                    </button>
+                    <button id="unlink-google-btn" type="button" hidden class="hidden shrink-0 bg-red-600/15 hover:bg-red-600/30 text-red-300 hover:text-white border border-red-500/30 font-semibold p-2 sm:px-3 sm:py-2 rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Unlink Google Account" title="Unlink Google Account">
+                        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M18.84 12.25l1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71"></path>
+                            <path d="M5.17 11.75l-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71"></path>
+                            <line x1="8" y1="2" x2="8" y2="5"></line>
+                            <line x1="2" y1="8" x2="5" y2="8"></line>
+                            <line x1="16" y1="19" x2="16" y2="22"></line>
+                            <line x1="19" y1="16" x2="22" y2="16"></line>
+                        </svg>
+                        <span class="hidden sm:inline">Unlink Google</span>
+                    </button>
                 </div>
-                <p id="display-name-hint" class="text-[11px] text-gray-400 leading-relaxed">Shown to other users. Display names do not need to be unique.</p>
+                <p id="account-google-hint" hidden class="hidden text-[11px] text-gray-400 leading-relaxed"></p>
             </div>
         </div>
         
@@ -2903,6 +2921,16 @@
                     <span id="modal-cooldown-status" class="text-sm font-bold text-green-400">Loading...</span>
                 </div>
                 <p id="modal-cooldown-detail" class="text-[10px] text-gray-500 mt-2 italic leading-relaxed"></p>
+            </div>
+
+            <div id="custom-display-name-card" class="space-y-2.5 bg-gray-900/50 p-4 rounded-xl border border-gray-700 shadow-inner">
+                <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Custom Display Name</label>
+                
+                <div class="flex flex-col sm:flex-row gap-2">
+                    <input type="text" id="display-name-input" class="w-full bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-white outline-none focus:border-blue-500 text-sm transition" placeholder="Enter preferred name">
+                    <button id="save-display-name-btn" class="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded-lg font-bold text-sm transition-colors text-center whitespace-nowrap">Save</button>
+                </div>
+                <p id="display-name-hint" class="text-[11px] text-gray-400 leading-relaxed">Shown to other users. Display names do not need to be unique.</p>
             </div>
         </div>
 

@@ -329,9 +329,15 @@ export function formatFirebaseAuthError(err) {
         case 'auth/requires-recent-login':
             return 'For security, please verify your identity or sign in again before completing this change.';
         case 'auth/provider-already-linked':
-            return 'A password is already linked to this account.';
+            return 'This sign-in method is already linked to your account.';
         case 'auth/credential-already-in-use':
-            return 'This email credential is already linked to another account.';
+            return 'That Google account or email credential is already linked to another Nodal Account.';
+        case 'auth/cannot-unlink-only-provider':
+            return 'Add a password first before unlinking Google so you keep access to your account.';
+        case 'auth/no-such-provider':
+            return 'Google is not currently linked to this account.';
+        case 'auth/account-exists-with-different-credential':
+            return 'This Google account is already associated with another Nodal Account.';
         case 'auth/user-token-expired':
             return 'Your session expired after an account update. Please sign in again with your new email.';
         case 'auth/operation-not-allowed':
@@ -370,9 +376,9 @@ async function fsMod() {
 
 function normalizeFirebaseUser(user, claims = cachedClaims, profile = cachedProfile) {
     if (!user) return null;
-    const providerIds = Array.isArray(user.providerData)
-        ? user.providerData.map((p) => p?.providerId).filter(Boolean)
-        : [];
+    const providerList = Array.isArray(user.providerData) ? user.providerData : [];
+    const providerIds = providerList.map((p) => p?.providerId).filter(Boolean);
+    const googleProviderData = providerList.find((p) => p?.providerId === 'google.com') || null;
     const fallbackName = user.email ? user.email.split('@')[0] : 'Nodal User';
     return {
         uid: user.uid,
@@ -384,7 +390,8 @@ function normalizeFirebaseUser(user, claims = cachedClaims, profile = cachedProf
         isAnonymous: Boolean(user.isAnonymous),
         providerIds,
         hasPasswordProvider: providerIds.includes('password'),
-        hasGoogleProvider: providerIds.includes('google.com'),
+        hasGoogleProvider: Boolean(googleProviderData),
+        googleEmail: googleProviderData?.email || null,
         role: claims?.role || 'user',
         plan: claims?.plan || 'free',
         raw: user
@@ -681,7 +688,11 @@ export const firebaseAdapter = {
     },
 
     async signInWithEmail(email, password) {
-        const [auth, { signInWithEmailAndPassword }] = await Promise.all([getFirebaseAuth(), authMod()]);
+        const [auth, { signInWithEmailAndPassword, setPersistence, browserLocalPersistence }] = await Promise.all([
+            getFirebaseAuth(),
+            authMod()
+        ]);
+        await setPersistence(auth, browserLocalPersistence).catch(() => {});
         const cred = await signInWithEmailAndPassword(auth, email, password);
         currentFirebaseUser = cred.user;
         await this.ensureUserProfileDoc(cred.user);
@@ -689,10 +700,11 @@ export const firebaseAdapter = {
     },
 
     async signUpWithEmail(email, password, displayName = '', username = '') {
-        const [auth, { createUserWithEmailAndPassword, updateProfile, sendEmailVerification }] = await Promise.all([
+        const [auth, { createUserWithEmailAndPassword, updateProfile, sendEmailVerification, setPersistence, browserLocalPersistence }] = await Promise.all([
             getFirebaseAuth(),
             authMod()
         ]);
+        await setPersistence(auth, browserLocalPersistence).catch(() => {});
         const cred = await createUserWithEmailAndPassword(auth, email, password);
         if (displayName && displayName.trim()) {
             await updateProfile(cred.user, { displayName: displayName.trim() });
@@ -802,6 +814,53 @@ export const firebaseAdapter = {
         return this.getCurrentUser();
     },
 
+    async linkGoogleAccount() {
+        const [auth, { GoogleAuthProvider, linkWithPopup }] = await Promise.all([
+            getFirebaseAuth(),
+            authMod()
+        ]);
+        if (!auth.currentUser || auth.currentUser.isAnonymous) {
+            throw Object.assign(new Error('No active user session found.'), { code: 'auth/user-not-found' });
+        }
+        const alreadyLinked = Array.isArray(auth.currentUser.providerData) &&
+            auth.currentUser.providerData.some((p) => p?.providerId === 'google.com');
+        if (alreadyLinked) {
+            throw Object.assign(new Error('Google is already linked to this account.'), { code: 'auth/provider-already-linked' });
+        }
+        const provider = new GoogleAuthProvider();
+        provider.setCustomParameters({
+            prompt: 'select_account',
+            ...(auth.currentUser.email ? { login_hint: auth.currentUser.email } : {})
+        });
+        await linkWithPopup(auth.currentUser, provider);
+        await auth.currentUser.reload();
+        currentFirebaseUser = auth.currentUser;
+        return this.getCurrentUser();
+    },
+
+    async unlinkGoogleAccount() {
+        const [auth, { unlink }] = await Promise.all([
+            getFirebaseAuth(),
+            authMod()
+        ]);
+        if (!auth.currentUser || auth.currentUser.isAnonymous) {
+            throw Object.assign(new Error('No active user session found.'), { code: 'auth/user-not-found' });
+        }
+        const providerIds = Array.isArray(auth.currentUser.providerData)
+            ? auth.currentUser.providerData.map((p) => p?.providerId).filter(Boolean)
+            : [];
+        if (!providerIds.includes('google.com')) {
+            throw Object.assign(new Error('Google is not linked to this account.'), { code: 'auth/no-such-provider' });
+        }
+        if (!providerIds.includes('password')) {
+            throw Object.assign(new Error('Add a password first before unlinking Google.'), { code: 'auth/cannot-unlink-only-provider' });
+        }
+        await unlink(auth.currentUser, 'google.com');
+        await auth.currentUser.reload();
+        currentFirebaseUser = auth.currentUser;
+        return this.getCurrentUser();
+    },
+
     async requestEmailChange(newEmail) {
         const [auth, { verifyBeforeUpdateEmail }] = await Promise.all([
             getFirebaseAuth(),
@@ -817,7 +876,11 @@ export const firebaseAdapter = {
     },
 
     async signInWithGoogle() {
-        const [auth, { GoogleAuthProvider, signInWithPopup }] = await Promise.all([getFirebaseAuth(), authMod()]);
+        const [auth, { GoogleAuthProvider, signInWithPopup, setPersistence, browserLocalPersistence }] = await Promise.all([
+            getFirebaseAuth(),
+            authMod()
+        ]);
+        await setPersistence(auth, browserLocalPersistence).catch(() => {});
         const provider = new GoogleAuthProvider();
         const cred = await signInWithPopup(auth, provider);
         currentFirebaseUser = cred.user;

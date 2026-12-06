@@ -48,6 +48,8 @@ function writeCachedFirebaseConfig(cfg) {
 let loadedRemoteConfig = readCachedFirebaseConfig();
 let hasRefreshedRemoteConfig = false;
 let inFlightConfigLoad = null;
+let inFlightAppInit = null;
+let inFlightAuthInit = null;
 let cachedApp = null;
 let cachedAuth = null;
 let cachedDb = null;
@@ -173,35 +175,53 @@ export async function getFirebaseApp() {
     await loadFirebaseConfig();
     assertConfigured();
     if (cachedApp) return cachedApp;
-    const { initializeApp, getApps, getApp } = await import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-app.js`);
-    const cfg = getFirebaseConfig();
-    cachedApp = getApps().length ? getApp() : initializeApp(cfg);
-    return cachedApp;
+    if (inFlightAppInit) return inFlightAppInit;
+
+    inFlightAppInit = (async () => {
+        const { initializeApp, getApps, getApp } = await import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-app.js`);
+        const cfg = getFirebaseConfig();
+        cachedApp = getApps().length ? getApp() : initializeApp(cfg);
+        return cachedApp;
+    })().finally(() => {
+        inFlightAppInit = null;
+    });
+
+    return inFlightAppInit;
 }
 
 export async function getFirebaseAuth() {
     if (cachedAuth) return cachedAuth;
-    const app = await getFirebaseApp();
-    const {
-        initializeAuth,
-        getAuth,
-        indexedDBLocalPersistence,
-        browserLocalPersistence,
-        browserPopupRedirectResolver,
-        setPersistence
-    } = await import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-auth.js`);
-    try {
-        cachedAuth = initializeAuth(app, {
-            persistence: [indexedDBLocalPersistence, browserLocalPersistence],
-            popupRedirectResolver: browserPopupRedirectResolver
-        });
-    } catch {
-        cachedAuth = getAuth(app);
-        await setPersistence(cachedAuth, indexedDBLocalPersistence)
-            .catch(() => setPersistence(cachedAuth, browserLocalPersistence))
-            .catch(() => {});
-    }
-    return cachedAuth;
+    if (inFlightAuthInit) return inFlightAuthInit;
+
+    inFlightAuthInit = (async () => {
+        const app = await getFirebaseApp();
+        const {
+            initializeAuth,
+            getAuth,
+            indexedDBLocalPersistence,
+            browserLocalPersistence,
+            browserPopupRedirectResolver,
+            setPersistence
+        } = await import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-auth.js`);
+        try {
+            // Prioritize synchronous localStorage (browserLocalPersistence) so sessions flush immediately
+            // and survive abrupt browser/PWA closes on production hosts.
+            cachedAuth = initializeAuth(app, {
+                persistence: [browserLocalPersistence, indexedDBLocalPersistence],
+                popupRedirectResolver: browserPopupRedirectResolver
+            });
+        } catch {
+            cachedAuth = getAuth(app);
+            await setPersistence(cachedAuth, browserLocalPersistence)
+                .catch(() => setPersistence(cachedAuth, indexedDBLocalPersistence))
+                .catch(() => {});
+        }
+        return cachedAuth;
+    })().finally(() => {
+        inFlightAuthInit = null;
+    });
+
+    return inFlightAuthInit;
 }
 
 export async function getFirebaseFirestore() {
