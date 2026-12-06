@@ -86,7 +86,13 @@ export async function handleAdminMetrics(req, res, deps = {}) {
             if (fs.migration?.from === 'puter') completedMigrations++;
         }
 
-        const activeMultiplayerRooms = await countRtdbChildrenFn('liveSessions').catch(() => 0);
+        const [activeMultiplayerRooms, deletionPage] = await Promise.all([
+            countRtdbChildrenFn('liveSessions').catch(() => 0),
+            listFirestoreCollectionFn('dataDeletionRequests', { pageSize: 100 }).catch(() => ({ docs: [] }))
+        ]);
+        const pendingDeletionRequests = Array.isArray(deletionPage?.docs)
+            ? deletionPage.docs.filter((d) => d?.status === 'pending').length
+            : 0;
 
         res.status(200).json({
             totalUsers: allAuthUsers.length,
@@ -96,6 +102,7 @@ export async function handleAdminMetrics(req, res, deps = {}) {
             proSubscribers,
             completedMigrations,
             activeMultiplayerRooms: Number(activeMultiplayerRooms) || 0,
+            pendingDeletionRequests,
             adminCount,
             generatedAt: new Date().toISOString()
         });

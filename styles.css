@@ -229,9 +229,17 @@
             width: 100%;
         }
 
+        .view {
+            min-width: 0;
+            max-width: 100%;
+        }
+
         .page-shell {
             position: relative;
             isolation: isolate;
+            min-width: 0;
+            max-width: 100%;
+            overflow-x: clip;
             box-shadow: 0 24px 70px rgba(0, 0, 0, 0.38);
         }
 
@@ -490,8 +498,8 @@
         }
 
         /* ==================================================================
-           QUIZ METADATA ROW INFINITE AUTO-SCROLL (MARQUEE WITH GRADIENT MASKS)
-           Applies to clipped metadata rows on History and Downloads cards
+           QUIZ CARD TRUNCATION AT REST & HOVER-TO-MARQUEE (TITLES + METADATA)
+           Shows clean "..." ellipsis by default and marquees smoothly on card hover
            ================================================================== */
         @keyframes quizMetadataMarquee {
             0% {
@@ -502,59 +510,123 @@
             }
         }
 
+        .quiz-marquee-wrapper,
         .quiz-metadata-scroll-wrapper {
             position: relative;
             overflow: hidden;
-            width: 100%;
+            max-width: 100%;
             min-width: 0;
         }
 
-        .quiz-metadata-scroll-wrapper.has-marquee {
-            mask-image: linear-gradient(to right, transparent 0%, black 14px, black calc(100% - 14px), transparent 100%);
-            -webkit-mask-image: linear-gradient(to right, transparent 0%, black 14px, black calc(100% - 14px), transparent 100%);
+        .quiz-marquee-track,
+        .quiz-metadata-track {
+            display: block;
+            width: 100%;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
         }
 
-        .quiz-metadata-scroll-wrapper.has-marquee .quiz-metadata-track {
+        .quiz-marquee-text,
+        .quiz-metadata-content {
+            display: inline;
+            white-space: nowrap;
+        }
+
+        .quiz-marquee-duplicate,
+        .quiz-metadata-duplicate {
+            display: none;
+        }
+
+        .quiz-marquee-card:hover .quiz-marquee-wrapper.has-marquee,
+        .quiz-marquee-card:focus-within .quiz-marquee-wrapper.has-marquee,
+        .quiz-marquee-card:hover .quiz-metadata-scroll-wrapper.has-marquee,
+        .quiz-marquee-card:focus-within .quiz-metadata-scroll-wrapper.has-marquee {
+            mask-image: linear-gradient(to right, transparent 0%, black 10px, black calc(100% - 10px), transparent 100%);
+            -webkit-mask-image: linear-gradient(to right, transparent 0%, black 10px, black calc(100% - 10px), transparent 100%);
+        }
+
+        .quiz-marquee-card:hover .quiz-marquee-wrapper.has-marquee .quiz-marquee-track,
+        .quiz-marquee-card:focus-within .quiz-marquee-wrapper.has-marquee .quiz-marquee-track,
+        .quiz-marquee-card:hover .quiz-metadata-scroll-wrapper.has-marquee .quiz-metadata-track,
+        .quiz-marquee-card:focus-within .quiz-metadata-scroll-wrapper.has-marquee .quiz-metadata-track {
             display: flex;
             width: max-content;
+            overflow: visible;
+            text-overflow: clip;
             will-change: transform;
+            animation: quizMetadataMarquee var(--marquee-duration, 10s) linear infinite;
         }
 
-        .quiz-metadata-scroll-wrapper.has-marquee .quiz-metadata-track.is-scrolling {
-            animation: quizMetadataMarquee var(--marquee-duration, 14s) linear forwards;
-        }
-
-        .quiz-metadata-scroll-wrapper.has-marquee:hover .quiz-metadata-track,
-        .quiz-metadata-scroll-wrapper.has-marquee:active .quiz-metadata-track {
-            animation-play-state: paused;
-        }
-
-        .quiz-metadata-scroll-wrapper.has-marquee .quiz-metadata-content {
+        .quiz-marquee-card:hover .quiz-marquee-wrapper.has-marquee .quiz-marquee-text,
+        .quiz-marquee-card:focus-within .quiz-marquee-wrapper.has-marquee .quiz-marquee-text,
+        .quiz-marquee-card:hover .quiz-marquee-wrapper.has-marquee .quiz-marquee-duplicate,
+        .quiz-marquee-card:focus-within .quiz-marquee-wrapper.has-marquee .quiz-marquee-duplicate,
+        .quiz-marquee-card:hover .quiz-metadata-scroll-wrapper.has-marquee .quiz-metadata-content,
+        .quiz-marquee-card:focus-within .quiz-metadata-scroll-wrapper.has-marquee .quiz-metadata-content,
+        .quiz-marquee-card:hover .quiz-metadata-scroll-wrapper.has-marquee .quiz-metadata-duplicate,
+        .quiz-marquee-card:focus-within .quiz-metadata-scroll-wrapper.has-marquee .quiz-metadata-duplicate {
             display: inline-block;
             white-space: nowrap;
-            padding-right: 2rem;
+            padding-right: 2.5rem;
             flex-shrink: 0;
         }
 
         @media (prefers-reduced-motion: reduce) {
-            .quiz-metadata-scroll-wrapper.has-marquee .quiz-metadata-track,
-            .quiz-metadata-scroll-wrapper.has-marquee .quiz-metadata-track.is-scrolling {
+            .quiz-marquee-card:hover .quiz-marquee-wrapper.has-marquee .quiz-marquee-track,
+            .quiz-marquee-card:focus-within .quiz-marquee-wrapper.has-marquee .quiz-marquee-track,
+            .quiz-marquee-card:hover .quiz-metadata-scroll-wrapper.has-marquee .quiz-metadata-track,
+            .quiz-marquee-card:focus-within .quiz-metadata-scroll-wrapper.has-marquee .quiz-metadata-track {
+                display: block !important;
+                width: 100% !important;
+                overflow: hidden !important;
+                text-overflow: ellipsis !important;
                 animation: none !important;
             }
-            .quiz-metadata-scroll-wrapper.has-marquee {
-                overflow-x: auto !important;
+            .quiz-marquee-card:hover .quiz-marquee-wrapper.has-marquee,
+            .quiz-marquee-card:focus-within .quiz-marquee-wrapper.has-marquee,
+            .quiz-marquee-card:hover .quiz-metadata-scroll-wrapper.has-marquee,
+            .quiz-marquee-card:focus-within .quiz-metadata-scroll-wrapper.has-marquee {
                 mask-image: none !important;
                 -webkit-mask-image: none !important;
             }
+            .quiz-marquee-card:hover .quiz-marquee-duplicate,
+            .quiz-marquee-card:hover .quiz-metadata-duplicate {
+                display: none !important;
+            }
         }
-        .reduce-motion .quiz-metadata-scroll-wrapper.has-marquee .quiz-metadata-track,
-        .reduce-motion .quiz-metadata-scroll-wrapper.has-marquee .quiz-metadata-track.is-scrolling {
+        .reduce-motion .quiz-marquee-card:hover .quiz-marquee-wrapper.has-marquee .quiz-marquee-track,
+        .reduce-motion .quiz-marquee-card:focus-within .quiz-marquee-wrapper.has-marquee .quiz-marquee-track,
+        .reduce-motion .quiz-marquee-card:hover .quiz-metadata-scroll-wrapper.has-marquee .quiz-metadata-track,
+        .reduce-motion .quiz-marquee-card:focus-within .quiz-metadata-scroll-wrapper.has-marquee .quiz-metadata-track {
+            display: block !important;
+            width: 100% !important;
+            overflow: hidden !important;
+            text-overflow: ellipsis !important;
             animation: none !important;
         }
-        .reduce-motion .quiz-metadata-scroll-wrapper.has-marquee {
-            overflow-x: auto !important;
+        .reduce-motion .quiz-marquee-card:hover .quiz-marquee-wrapper.has-marquee,
+        .reduce-motion .quiz-marquee-card:focus-within .quiz-marquee-wrapper.has-marquee,
+        .reduce-motion .quiz-marquee-card:hover .quiz-metadata-scroll-wrapper.has-marquee,
+        .reduce-motion .quiz-marquee-card:focus-within .quiz-metadata-scroll-wrapper.has-marquee {
             mask-image: none !important;
             -webkit-mask-image: none !important;
+        }
+        .reduce-motion .quiz-marquee-card:hover .quiz-marquee-duplicate,
+        .reduce-motion .quiz-marquee-card:hover .quiz-metadata-duplicate {
+            display: none !important;
+        }
+
+        /* Compact Option & Edit buttons to icon-only when action buttons exceed 45% of card width (<55% for text) */
+        .quiz-marquee-card.compact-card-actions .quiz-card-desktop-actions .quiz-action-label {
+            display: none;
+        }
+        .quiz-marquee-card.compact-card-actions .quiz-card-desktop-actions button[data-action="history-submenu"],
+        .quiz-marquee-card.compact-card-actions .quiz-card-desktop-actions button[data-action="customize"] {
+            padding-left: 0.45rem;
+            padding-right: 0.45rem;
+            gap: 0;
         }
 
         .page-sticky-header.is-stuck button[id*="back-btn"] {
@@ -1726,15 +1798,36 @@ dialog.tutorial-prompt-dialog::backdrop {
 
 .live-header-row-1 {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem;
     align-items: center;
     gap: 0.5rem;
     width: 100%;
 }
 
+.live-header-row-1 #live-leave-btn {
+    justify-self: start;
+}
+
+.live-header-spacer {
+    width: 2.75rem;
+    height: 1px;
+    justify-self: end;
+}
+
+@media (min-width: 768px) {
+    .live-header-row-1 {
+        grid-template-columns: 6rem minmax(0, 1fr) 6rem;
+    }
+
+    .live-header-spacer {
+        width: 6rem;
+    }
+}
+
 .page-sticky-header.live-sticky-header .live-header-row-1 h2,
 .page-sticky-header.live-sticky-header.is-stuck .live-header-row-1 h2 {
     text-align: center;
+    width: 100%;
     font-size: 1rem;
     line-height: 1.5rem;
     transition: none;
@@ -1824,6 +1917,64 @@ dialog.tutorial-prompt-dialog::backdrop {
         bottom: 84px;
     }
 }
+
+/* Website-Wide Shimmer Skeleton Utility */
+@keyframes nodalSkeletonShimmer {
+    0% {
+        background-position: -200% 0;
+    }
+    100% {
+        background-position: 200% 0;
+    }
+}
+
+.nodal-skeleton {
+    background: linear-gradient(
+        90deg,
+        rgba(55, 65, 81, 0.42) 25%,
+        rgba(75, 85, 99, 0.65) 50%,
+        rgba(55, 65, 81, 0.42) 75%
+    );
+    background-size: 200% 100%;
+    animation: nodalSkeletonShimmer 1.55s ease-in-out infinite;
+}
+
+.reduce-motion .nodal-skeleton {
+    animation: none;
+    background: rgba(55, 65, 81, 0.5);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .nodal-skeleton {
+        animation: none;
+        background: rgba(55, 65, 81, 0.5);
+    }
+}
+
+/* Prevent browser scroll anchoring from pulling the viewport down on Load More */
+#history-full-list,
+#history-load-more-wrap,
+#live-taken-list,
+#live-taken-load-more-wrap,
+#live-hosted-list,
+#live-hosted-load-more-wrap {
+    overflow-anchor: none;
+}
+
+/* Stack Live Quiz card action buttons vertically on narrow desktop widths (sidebar visible) */
+@media (min-width: 768px) and (max-width: 1180px) {
+    .live-session-card-actions {
+        flex-direction: column !important;
+        align-items: stretch !important;
+        min-width: 132px;
+    }
+    .live-session-card-actions > button {
+        width: 100%;
+        justify-content: center;
+        text-align: center;
+    }
+}
+
 
 
 

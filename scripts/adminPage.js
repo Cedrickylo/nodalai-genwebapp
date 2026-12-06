@@ -11,11 +11,14 @@ let activeAdminTab = 'users';
 let nextPageToken = null;
 let loadedUsers = [];
 let loadedLiveSessions = [];
+let loadedDeletionRequests = [];
 let loadedLogs = [];
 let busyUserUids = new Set();
 let busyRoomCodes = new Set();
+let busyDeletionIds = new Set();
 let livePollInterval = null;
 let activeLiveFilter = 'all'; // 'all' | 'running' | 'finished'
+let activeDeletionFilter = 'all'; // 'all' | 'pending' | 'completed' | 'rejected'
 let toastTimer = null;
 
 function escapeHtml(str) {
@@ -46,6 +49,7 @@ export function formatAdminActionMeta(action) {
         enable_user: { label: 'Account Enabled', badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' },
         revoke_sessions: { label: 'Sessions Revoked', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
         set_plan: { label: 'Plan Updated', badgeClass: 'bg-purple-500/20 text-purple-300 border-purple-500/30' },
+        set_quota: { label: 'Quota Updated', badgeClass: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30' },
         set_role: { label: 'Role Updated', badgeClass: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30' },
         cli_set_role: { label: 'CLI Role Update', badgeClass: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30' },
         cli_create_admin: { label: 'CLI Admin Created', badgeClass: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30' },
@@ -59,7 +63,10 @@ export function formatAdminActionMeta(action) {
         broadcast_notice: { label: 'Notice Broadcast', badgeClass: 'bg-blue-500/20 text-blue-300 border-blue-500/30' },
         kick_player: { label: 'Player Removed', badgeClass: 'bg-orange-500/20 text-orange-300 border-orange-500/30' },
         end_session: { label: 'Live Session Ended', badgeClass: 'bg-red-500/20 text-red-300 border-red-500/30' },
-        delete_room: { label: 'Room Deleted', badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/30' }
+        delete_room: { label: 'Room Deleted', badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/30' },
+        approve_deletion_request: { label: 'Deletion Approved', badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/30' },
+        complete_deletion_request: { label: 'Deletion Completed', badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' },
+        reject_deletion_request: { label: 'Deletion Rejected', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30' }
     };
     return map[action] || {
         label: String(action || 'Admin Action').replace(/_/g, ' '),
@@ -276,6 +283,10 @@ function renderMetrics(data) {
         const el = document.getElementById(id);
         if (el) el.textContent = String(val);
     }
+    const delBadge = document.getElementById('admin-deletions-count-badge');
+    if (delBadge && typeof data?.pendingDeletionRequests === 'number') {
+        delBadge.textContent = String(data.pendingDeletionRequests);
+    }
 }
 
 function renderUsersList() {
@@ -319,6 +330,16 @@ function renderUsersList() {
         const migBadge = user.migratedFromPuter
             ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-cyan-500/15 text-cyan-300 border border-cyan-500/25">Migrated (${Number(user.importedQuizCount) || 0})</span>`
             : '';
+        const effQuota = user.effectiveQuota || {
+            maxStorageLabel: user.plan === 'pro' ? '250 MB' : '50 MB',
+            maxGenerationsPerWindow: user.plan === 'pro' ? 25 : 5,
+            shortTermMax: 1,
+            isCustom: false
+        };
+        const customQuotaBadge = effQuota.isCustom
+            ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/35">Custom Quota</span>'
+            : '';
+        const quotaSummaryText = `${escapeHtml(effQuota.maxStorageLabel)} Cloud • ${effQuota.maxGenerationsPerWindow}/3h • ${effQuota.shortTermMax}/3m`;
 
         const disabledAttr = isBusy ? 'disabled' : '';
         const busyOpacity = isBusy ? 'opacity-60 pointer-events-none' : '';
@@ -339,11 +360,13 @@ function renderUsersList() {
                         ${planBadge}
                         ${verifiedBadge}
                         ${migBadge}
+                        ${customQuotaBadge}
                     </div>
                     <p class="text-xs text-gray-300 break-all">${emailText} <span class="text-gray-500 mx-1">•</span> <span class="text-blue-300 font-mono">${usernameText}</span></p>
                     <div class="flex items-center gap-2 flex-wrap text-[11px] text-gray-400">
                         <span class="font-mono bg-gray-900/80 border border-gray-700/70 px-2 py-0.5 rounded">UID: ${uidSafe}</span>
                         <button type="button" class="admin-copy-uid-btn text-purple-300 hover:text-purple-200 underline bg-transparent border-0 p-0 cursor-pointer" data-uid="${uidSafe}">Copy UID</button>
+                        <span class="px-2 py-0.5 rounded bg-gray-900/70 border border-gray-700/60 text-cyan-200 font-medium">Quota: ${quotaSummaryText}</span>
                         <span>Joined: ${escapeHtml(formatDateTime(user.createdAt))}</span>
                         <span>Last Sign-In: ${escapeHtml(formatDateTime(user.lastSignInAt))}</span>
                     </div>
@@ -358,6 +381,11 @@ function renderUsersList() {
                         class="admin-user-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-purple-600/20 hover:bg-purple-600/30 text-purple-200 border border-purple-500/40 transition cursor-pointer"
                         data-action="set_plan" data-plan="${togglePlanTarget}" data-uid="${uidSafe}" data-email="${emailText}">
                         ${togglePlanLabel}
+                    </button>
+                    <button type="button" ${disabledAttr}
+                        class="admin-edit-quota-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-200 border border-cyan-500/40 transition cursor-pointer"
+                        data-uid="${uidSafe}">
+                        Edit Quota
                     </button>
                     <button type="button" ${disabledAttr}
                         class="admin-user-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600/20 hover:bg-blue-600/30 text-blue-200 border border-blue-500/40 transition cursor-pointer"
@@ -631,6 +659,132 @@ async function executeLiveRoomAction(action, roomCode, extra = {}) {
     }
 }
 
+function renderDeletionRequestsList() {
+    const listEl = document.getElementById('admin-deletions-list');
+    const emptyEl = document.getElementById('admin-deletions-empty');
+    const badgeEl = document.getElementById('admin-deletions-count-badge');
+    if (badgeEl) {
+        const pendingCount = loadedDeletionRequests.filter((r) => r.status === 'pending').length;
+        badgeEl.textContent = String(pendingCount);
+    }
+    if (!listEl) return;
+
+    const filtered = loadedDeletionRequests.filter((r) => {
+        if (activeDeletionFilter === 'all') return true;
+        return (r.status || 'pending') === activeDeletionFilter;
+    });
+
+    if (!filtered.length) {
+        listEl.innerHTML = '';
+        if (emptyEl) emptyEl.classList.remove('hidden');
+        return;
+    }
+    if (emptyEl) emptyEl.classList.add('hidden');
+
+    listEl.innerHTML = filtered.map((reqItem) => {
+        const id = reqItem.requestId || reqItem._id || '';
+        const safeId = escapeHtml(id);
+        const status = String(reqItem.status || 'pending').toLowerCase();
+        const isPending = status === 'pending';
+        const isBusy = busyDeletionIds.has(id);
+        const statusCls = status === 'completed'
+            ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+            : (status === 'rejected'
+                ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                : 'bg-rose-500/20 text-rose-300 border-rose-500/30');
+        const emailText = escapeHtml(reqItem.email || 'No email');
+        const usernameText = reqItem.username ? `@${escapeHtml(reqItem.username)}` : 'Guest / Unlinked';
+        const uidText = reqItem.uid ? escapeHtml(reqItem.uid) : 'Unauthenticated lookup';
+
+        return `
+            <div class="bg-gray-800/80 border border-gray-700/70 rounded-2xl p-4 space-y-2.5 ${isBusy ? 'opacity-60 pointer-events-none' : ''}">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-2 min-w-0">
+                        <span class="font-mono text-xs font-bold px-2.5 py-0.5 rounded-lg bg-blue-500/15 text-blue-300 border border-blue-500/30">${safeId}</span>
+                        <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold uppercase border ${statusCls}">${escapeHtml(status)}</span>
+                        <span class="text-xs sm:text-sm font-bold text-white truncate">${emailText}</span>
+                        <span class="text-xs text-gray-400">${usernameText}</span>
+                    </div>
+                    <span class="text-[11px] text-gray-400">${escapeHtml(formatDateTime(reqItem.createdAt))}</span>
+                </div>
+                <p class="text-[11px] text-gray-400 font-mono">UID: ${uidText}</p>
+                ${reqItem.reason ? `<p class="text-xs text-gray-200 bg-gray-900/60 border border-gray-700/60 rounded-xl px-3 py-2">${escapeHtml(reqItem.reason)}</p>` : ''}
+                ${reqItem.resolutionNote ? `<p class="text-[11px] text-amber-200/90">Admin note: ${escapeHtml(reqItem.resolutionNote)}</p>` : ''}
+                ${isPending ? `
+                <div class="flex flex-wrap gap-2 pt-2 border-t border-gray-700/50">
+                    <button type="button" ${isBusy ? 'disabled' : ''} class="admin-del-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600/25 hover:bg-rose-600/40 text-rose-200 border border-rose-500/40 transition cursor-pointer" data-action="approve_and_delete" data-request-id="${safeId}" data-email="${emailText}">Approve &amp; Purge Account</button>
+                    <button type="button" ${isBusy ? 'disabled' : ''} class="admin-del-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-200 border border-emerald-500/40 transition cursor-pointer" data-action="mark_completed" data-request-id="${safeId}" data-email="${emailText}">Mark Completed</button>
+                    <button type="button" ${isBusy ? 'disabled' : ''} class="admin-del-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-600/20 hover:bg-amber-600/35 text-amber-200 border border-amber-500/40 transition cursor-pointer" data-action="reject_request" data-request-id="${safeId}" data-email="${emailText}">Reject</button>
+                </div>
+                ` : ''}
+            </div>
+        `;
+    }).join('');
+}
+
+async function loadAdminDeletionRequests({ silent = false } = {}) {
+    const skel = document.getElementById('admin-deletions-skeleton');
+    const listEl = document.getElementById('admin-deletions-list');
+    if (!silent) {
+        if (skel) skel.classList.remove('hidden');
+        if (listEl) listEl.classList.add('hidden');
+    }
+    try {
+        const data = await fetchAdminJson('/api/admin/deletion-requests');
+        loadedDeletionRequests = Array.isArray(data?.requests) ? data.requests : [];
+        renderDeletionRequestsList();
+    } finally {
+        if (skel) skel.classList.add('hidden');
+        if (listEl) listEl.classList.remove('hidden');
+    }
+}
+
+async function executeDeletionRequestAction(action, requestId, email = '') {
+    if (!requestId || busyDeletionIds.has(requestId)) return;
+    let note = '';
+
+    if (action === 'approve_and_delete') {
+        const ok = await showModal({
+            title: 'Approve & Purge Account',
+            messageHtml: `Approve deletion request <strong>${escapeHtml(requestId)}</strong> for <strong>${escapeHtml(email)}</strong> and permanently delete matching cloud account and quiz data?`,
+            confirmText: 'Approve & Purge',
+            isDestructive: true
+        });
+        if (!ok) return;
+    } else if (action === 'reject_request') {
+        const reason = await showModal({
+            title: 'Reject Deletion Request',
+            messageHtml: `Optional note for rejecting <strong>${escapeHtml(requestId)}</strong>:`,
+            confirmText: 'Reject Request',
+            isDestructive: true,
+            inputPlaceholder: 'Reason (optional)...'
+        });
+        if (reason === null || reason === false) return;
+        note = typeof reason === 'string' ? reason.trim() : '';
+    }
+
+    busyDeletionIds.add(requestId);
+    renderDeletionRequestsList();
+    try {
+        await fetchAdminJson('/api/admin/deletion-requests', {
+            method: 'POST',
+            body: JSON.stringify({ action, requestId, ...(note ? { note } : {}) })
+        });
+        showToast('Deletion request updated.', 'success');
+        await loadAllDashboardData();
+    } catch (err) {
+        await showModal({
+            title: 'Request Update Failed',
+            messageHtml: escapeHtml(err?.message || 'Unable to process deletion request.'),
+            confirmText: 'OK',
+            showCancel: false
+        });
+    } finally {
+        busyDeletionIds.delete(requestId);
+        renderDeletionRequestsList();
+    }
+}
+
 async function loadAdminAuditLogs() {
     const skel = document.getElementById('admin-audit-skeleton');
     const listEl = document.getElementById('admin-audit-list');
@@ -654,6 +808,7 @@ async function loadAllDashboardData() {
             fetchAdminJson('/api/admin/metrics'),
             loadAdminUsers({ append: false }),
             loadAdminLiveSessions({ silent: true }),
+            loadAdminDeletionRequests({ silent: true }),
             activeAdminTab === 'audit' ? loadAdminAuditLogs() : Promise.resolve()
         ]);
         renderMetrics(metrics);
@@ -719,6 +874,46 @@ async function executeAdminAction(action, uid, email, extra = {}) {
     }
 }
 
+let activeQuotaTargetUser = null;
+
+function closeQuotaModal() {
+    const modal = document.getElementById('admin-quota-modal');
+    if (modal) modal.classList.add('hidden');
+    activeQuotaTargetUser = null;
+}
+
+function openQuotaModal(user) {
+    if (!user?.uid) return;
+    const modal = document.getElementById('admin-quota-modal');
+    const userLabelEl = document.getElementById('admin-quota-user-label');
+    const storageInput = document.getElementById('admin-quota-storage-mb');
+    const genWindowInput = document.getElementById('admin-quota-gen-window');
+    const shortTermInput = document.getElementById('admin-quota-short-term');
+    if (!modal || !storageInput || !genWindowInput || !shortTermInput) return;
+
+    activeQuotaTargetUser = user;
+    const isPro = user.plan === 'pro';
+    const defStorage = isPro ? 250 : 50;
+    const defWindow = isPro ? 25 : 5;
+    const defShort = 1;
+
+    if (userLabelEl) {
+        const identity = user.email || user.displayName || user.uid;
+        userLabelEl.textContent = `${identity} • ${isPro ? 'Pro' : 'Free'} Plan (defaults: ${defStorage} MB, ${defWindow}/3h, ${defShort}/3m)`;
+    }
+
+    const overrides = user.quotaOverrides || {};
+    storageInput.placeholder = `Plan default (${defStorage} MB)`;
+    genWindowInput.placeholder = `Plan default (${defWindow})`;
+    shortTermInput.placeholder = `Plan default (${defShort})`;
+    storageInput.value = overrides.maxStorageMb != null ? String(overrides.maxStorageMb) : '';
+    genWindowInput.value = overrides.maxGenerationsPerWindow != null ? String(overrides.maxGenerationsPerWindow) : '';
+    shortTermInput.value = overrides.shortTermMax != null ? String(overrides.shortTermMax) : '';
+
+    modal.classList.remove('hidden');
+    storageInput.focus();
+}
+
 function updateLivePollingTimer() {
     if (livePollInterval) {
         clearInterval(livePollInterval);
@@ -735,19 +930,21 @@ function updateLivePollingTimer() {
 }
 
 function setAdminTab(tabName) {
-    activeAdminTab = (tabName === 'audit' || tabName === 'live') ? tabName : 'users';
+    activeAdminTab = (tabName === 'audit' || tabName === 'live' || tabName === 'deletions') ? tabName : 'users';
     const tabMap = {
         users: { tab: document.getElementById('admin-tab-users'), panel: document.getElementById('admin-users-panel') },
         live: { tab: document.getElementById('admin-tab-live'), panel: document.getElementById('admin-live-panel') },
+        deletions: { tab: document.getElementById('admin-tab-deletions'), panel: document.getElementById('admin-deletions-panel') },
         audit: { tab: document.getElementById('admin-tab-audit'), panel: document.getElementById('admin-audit-panel') }
     };
 
     for (const [key, { tab, panel }] of Object.entries(tabMap)) {
         const isActive = key === activeAdminTab;
+        const badgeFlex = (key === 'live' || key === 'deletions') ? ' inline-flex items-center justify-center gap-1.5' : '';
         if (tab) {
             tab.className = isActive
-                ? `py-2 px-3 sm:px-4 rounded-lg text-xs sm:text-sm font-bold text-white bg-purple-600 transition cursor-pointer${key === 'live' ? ' inline-flex items-center justify-center gap-1.5' : ''}`
-                : `py-2 px-3 sm:px-4 rounded-lg text-xs sm:text-sm font-semibold text-gray-300 hover:text-white transition cursor-pointer${key === 'live' ? ' inline-flex items-center justify-center gap-1.5' : ''}`;
+                ? `py-2 px-3 sm:px-4 rounded-lg text-xs sm:text-sm font-bold text-white bg-purple-600 transition cursor-pointer${badgeFlex}`
+                : `py-2 px-3 sm:px-4 rounded-lg text-xs sm:text-sm font-semibold text-gray-300 hover:text-white transition cursor-pointer${badgeFlex}`;
             tab.setAttribute('aria-selected', String(isActive));
         }
         if (panel) panel.classList.toggle('hidden', !isActive);
@@ -758,6 +955,10 @@ function setAdminTab(tabName) {
     if (activeAdminTab === 'live' && currentAdminUser) {
         loadAdminLiveSessions({ silent: false }).catch((err) => {
             showStatusBanner(err?.message || 'Unable to load live sessions.');
+        });
+    } else if (activeAdminTab === 'deletions' && currentAdminUser) {
+        loadAdminDeletionRequests({ silent: false }).catch((err) => {
+            showStatusBanner(err?.message || 'Unable to load deletion requests.');
         });
     } else if (activeAdminTab === 'audit' && currentAdminUser) {
         loadAdminAuditLogs().catch((err) => {
@@ -777,6 +978,7 @@ async function bootstrapAdminPage() {
     const signOutBtn = document.getElementById('admin-signout-btn');
     const tabUsers = document.getElementById('admin-tab-users');
     const tabLive = document.getElementById('admin-tab-live');
+    const tabDeletions = document.getElementById('admin-tab-deletions');
     const tabAudit = document.getElementById('admin-tab-audit');
     const searchBtn = document.getElementById('admin-search-btn');
     const searchInput = document.getElementById('admin-user-search');
@@ -787,6 +989,8 @@ async function bootstrapAdminPage() {
     const liveRefreshBtn = document.getElementById('admin-live-refresh-btn');
     const liveAutoRefresh = document.getElementById('admin-live-autorefresh');
     const liveList = document.getElementById('admin-live-list');
+    const deletionsRefreshBtn = document.getElementById('admin-deletions-refresh-btn');
+    const deletionsList = document.getElementById('admin-deletions-list');
     const auditRefreshBtn = document.getElementById('admin-audit-refresh-btn');
     const usersList = document.getElementById('admin-users-list');
 
@@ -803,7 +1007,39 @@ async function bootstrapAdminPage() {
 
     if (tabUsers) tabUsers.onclick = () => setAdminTab('users');
     if (tabLive) tabLive.onclick = () => setAdminTab('live');
+    if (tabDeletions) tabDeletions.onclick = () => setAdminTab('deletions');
     if (tabAudit) tabAudit.onclick = () => setAdminTab('audit');
+
+    document.querySelectorAll('.admin-deletion-filter-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            activeDeletionFilter = btn.dataset.delFilter || 'all';
+            document.querySelectorAll('.admin-deletion-filter-btn').forEach((b) => {
+                const active = (b.dataset.delFilter || 'all') === activeDeletionFilter;
+                b.classList.toggle('bg-purple-600', active);
+                b.classList.toggle('text-white', active);
+                b.classList.toggle('text-gray-300', !active);
+            });
+            renderDeletionRequestsList();
+        });
+    });
+
+    if (deletionsRefreshBtn) {
+        deletionsRefreshBtn.onclick = () => {
+            if (currentAdminUser) {
+                loadAdminDeletionRequests({ silent: false }).catch((err) => {
+                    showStatusBanner(err?.message || 'Unable to load deletion requests.');
+                });
+            }
+        };
+    }
+
+    if (deletionsList) {
+        deletionsList.onclick = async (e) => {
+            const btn = e.target.closest('.admin-del-action-btn');
+            if (!btn || btn.disabled) return;
+            await executeDeletionRequestAction(btn.dataset.action, btn.dataset.requestId, btn.dataset.email || '');
+        };
+    }
 
     document.querySelectorAll('.admin-live-filter-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -903,6 +1139,13 @@ async function bootstrapAdminPage() {
                 }
                 return;
             }
+            const editQuotaBtn = e.target.closest('.admin-edit-quota-btn');
+            if (editQuotaBtn && !editQuotaBtn.disabled) {
+                const targetUid = editQuotaBtn.dataset.uid || '';
+                const targetUser = loadedUsers.find((u) => u.uid === targetUid);
+                if (targetUser) openQuotaModal(targetUser);
+                return;
+            }
             const actionBtn = e.target.closest('.admin-user-action-btn');
             if (!actionBtn || actionBtn.disabled) return;
             const action = actionBtn.dataset.action;
@@ -912,6 +1155,42 @@ async function bootstrapAdminPage() {
             if (actionBtn.dataset.plan) extra.plan = actionBtn.dataset.plan;
             if (actionBtn.dataset.role) extra.role = actionBtn.dataset.role;
             await executeAdminAction(action, uid, email, extra);
+        };
+    }
+
+    const quotaModal = document.getElementById('admin-quota-modal');
+    const quotaForm = document.getElementById('admin-quota-form');
+    const quotaCancelBtn = document.getElementById('admin-quota-cancel-btn');
+    const quotaResetBtn = document.getElementById('admin-quota-reset-btn');
+    if (quotaCancelBtn) quotaCancelBtn.onclick = closeQuotaModal;
+    if (quotaModal) {
+        quotaModal.addEventListener('click', (e) => {
+            if (e.target === quotaModal) closeQuotaModal();
+        });
+    }
+    if (quotaResetBtn) {
+        quotaResetBtn.onclick = async () => {
+            const target = activeQuotaTargetUser;
+            if (!target?.uid) return;
+            closeQuotaModal();
+            await executeAdminAction('set_quota', target.uid, target.email || '', { resetToDefault: true });
+        };
+    }
+    if (quotaForm) {
+        quotaForm.onsubmit = async (e) => {
+            e.preventDefault();
+            const target = activeQuotaTargetUser;
+            if (!target?.uid) return;
+            const storageRaw = document.getElementById('admin-quota-storage-mb')?.value?.trim() || '';
+            const genWinRaw = document.getElementById('admin-quota-gen-window')?.value?.trim() || '';
+            const shortRaw = document.getElementById('admin-quota-short-term')?.value?.trim() || '';
+            const payload = {
+                maxStorageMb: storageRaw === '' ? null : Number(storageRaw),
+                maxGenerationsPerWindow: genWinRaw === '' ? null : Number(genWinRaw),
+                shortTermMax: shortRaw === '' ? null : Number(shortRaw)
+            };
+            closeQuotaModal();
+            await executeAdminAction('set_quota', target.uid, target.email || '', payload);
         };
     }
 
@@ -957,6 +1236,7 @@ async function bootstrapAdminPage() {
                 currentAdminUser = null;
                 loadedUsers = [];
                 loadedLiveSessions = [];
+                loadedDeletionRequests = [];
                 loadedLogs = [];
                 updateLivePollingTimer();
                 switchPortalScreen(false);

@@ -36,6 +36,7 @@ import { onViewChanged, initTutorialSystem } from './tutorial.js';
 let isAuthActionInFlight = false;
 let inFlightCloudSync = null;
 let lastFirebaseSyncTimeoutAt = 0;
+let accountPopulateSeq = 0;
 const FIREBASE_SYNC_TIMEOUT_BACKOFF_MS = 45000;
 const buttonCooldownTimers = new WeakMap();
 
@@ -334,7 +335,12 @@ export function customConfirm(message, title = 'Confirm', acceptText = 'OK', can
         confirmMessage.innerHTML = message.replace(/\n/g, '<br>'); 
         
         acceptConfirmBtn.textContent = acceptText;
-        cancelConfirmBtn.textContent = cancelText;
+        if (!cancelText) {
+            cancelConfirmBtn.classList.add('hidden');
+        } else {
+            cancelConfirmBtn.classList.remove('hidden');
+            cancelConfirmBtn.textContent = cancelText;
+        }
 
         // Apply destructive styling (red) if requested, else default blue
         if (isDestructive) {
@@ -370,7 +376,12 @@ export function customTypingConfirm(message, title = 'Confirm Action', expectedT
         confirmMessage.innerHTML = message.replace(/\n/g, '<br>');
 
         acceptConfirmBtn.textContent = acceptText;
-        cancelConfirmBtn.textContent = cancelText;
+        if (!cancelText) {
+            cancelConfirmBtn.classList.add('hidden');
+        } else {
+            cancelConfirmBtn.classList.remove('hidden');
+            cancelConfirmBtn.textContent = cancelText;
+        }
 
         // Apply destructive styling (red)
         acceptConfirmBtn.classList.replace('bg-blue-600', 'bg-red-600');
@@ -934,10 +945,11 @@ async function writePuterCloudBackup(fileName, contentString) {
     }
 }
 
-export async function syncHistoryWithCloud(manual = false) {
+export async function syncHistoryWithCloud(manual = false, options = {}) {
     // 1. Authentication check across Firebase & transitional Puter providers
     const provider = getActiveAuthProvider();
     if (provider === 'guest') {
+        state.cloudHistoryPaging = { cursor: null, hasMore: false, loadedCount: 0, loadingMore: false, fullLoaded: false };
         setSyncing('offline');
         if (manual) showToast('Sign in to sync your quiz history.', 4000, 'warning');
         return;
@@ -967,12 +979,22 @@ export async function syncHistoryWithCloud(manual = false) {
     const runSync = (async () => {
         if (manual) showToast('Started syncing...');
         setSyncing('syncing');
+        state.isCloudHistorySyncing = true;
 
         // If local history is empty, display skeleton placeholder during sync
         const skeleton = elements.historySkeleton || document.getElementById('history-skeleton');
-        if (skeleton && (!state.quizHistory || Object.keys(state.quizHistory).length === 0)) {
-            skeleton.classList.remove('hidden');
-            elements.historyList?.classList.add('hidden');
+        const fullSkeleton = elements.historyFullSkeleton || document.getElementById('history-full-skeleton');
+        const fullList = elements.historyFullList || document.getElementById('history-full-list');
+        const hasNoLocalQuizzes = !state.quizHistory || Object.keys(state.quizHistory).length === 0;
+        if (hasNoLocalQuizzes) {
+            if (skeleton) {
+                skeleton.classList.remove('hidden');
+                elements.historyList?.classList.add('hidden');
+            }
+            if (fullSkeleton && getActiveViewId() === 'history-fullscreen') {
+                fullSkeleton.classList.remove('hidden');
+                fullList?.classList.add('hidden');
+            }
         }
 
         try {
@@ -997,14 +1019,32 @@ export async function syncHistoryWithCloud(manual = false) {
                 }
             };
 
+            let isPartialFirebaseSync = false;
+
             if (provider === 'firebase') {
                 firebaseUid = state.currentUser?.uid || (await firebaseAdapter.getCurrentUser())?.uid;
                 if (!firebaseUid) throw new Error('Missing Firebase user ID during sync.');
 
-                const [fbItems, fbTakes, fbDeletedMeta] = await withTimeout(
+                const activeView = getActiveViewId();
+                const isDesktopViewport = typeof window !== 'undefined' ? window.innerWidth >= 768 : true;
+                const defaultLimit = activeView === 'history-fullscreen'
+                    ? 10
+                    : (isDesktopViewport ? 3 : 10);
+                const targetLimit = (typeof options?.limit === 'number' && options.limit > 0)
+                    ? Math.min(50, Math.floor(options.limit))
+                    : defaultLimit;
+
+                const pageRes = await withTimeout(
+                    firebaseAdapter.loadUserLibraryPage(firebaseUid, { pageSize: targetLimit, cursor: null }),
+                    12000,
+                    'firebase',
+                    { reportFailure: false }
+                );
+
+                const pageKeys = Array.isArray(pageRes?.orderedKeys) ? pageRes.orderedKeys : [];
+                const [fbTakes, fbDeletedMeta] = await withTimeout(
                     Promise.all([
-                        firebaseAdapter.loadUserLibrary(firebaseUid),
-                        firebaseAdapter.loadTakes(firebaseUid),
+                        firebaseAdapter.loadTakesForKeys(firebaseUid, pageKeys),
                         firebaseAdapter.loadMeta(firebaseUid, 'deletedKeys').catch(() => null)
                     ]),
                     12000,
@@ -1012,11 +1052,20 @@ export async function syncHistoryWithCloud(manual = false) {
                     { reportFailure: false }
                 );
 
-                rawFirebaseItems = fbItems && typeof fbItems === 'object' ? fbItems : {};
+                rawFirebaseItems = pageRes?.items && typeof pageRes.items === 'object' ? pageRes.items : {};
                 rawFirebaseTakes = fbTakes && typeof fbTakes === 'object' ? fbTakes : {};
                 rawFirebaseDeletedMap = fbDeletedMeta?.map && typeof fbDeletedMeta.map === 'object'
                     ? { ...fbDeletedMeta.map }
                     : {};
+
+                isPartialFirebaseSync = Boolean(pageRes?.hasMore);
+                state.cloudHistoryPaging = {
+                    cursor: pageRes?.nextCursor || null,
+                    hasMore: Boolean(pageRes?.hasMore),
+                    loadedCount: pageKeys.length,
+                    loadingMore: false,
+                    fullLoaded: !pageRes?.hasMore
+                };
 
                 Object.assign(combinedCloudItems, rawFirebaseItems);
                 ingestCloudTakes(rawFirebaseTakes);
@@ -1179,13 +1228,32 @@ export async function syncHistoryWithCloud(manual = false) {
         const now = Date.now();
         const payloadItems = {};
         const dirtyPayloadItems = {};
+        let diffMergedItems = mergedItems;
+        let diffMergedTakes = mergedTakesDb;
+        if (provider === 'firebase' && isPartialFirebaseSync) {
+            diffMergedItems = {};
+            diffMergedTakes = {};
+            for (const [k, item] of Object.entries(mergedItems)) {
+                if (!item || typeof item !== 'object') continue;
+                const itemChangedTs = Math.max(item.timestamp || 0, item.lastModified || 0, item.config?.lastModified || 0);
+                const needsUpload = (k in rawFirebaseItems) || !item.syncedAt || itemChangedTs > item.syncedAt;
+                if (needsUpload) {
+                    diffMergedItems[k] = item;
+                }
+            }
+            for (const [k, tArr] of Object.entries(mergedTakesDb)) {
+                if ((k in rawFirebaseItems) || (k in diffMergedItems)) {
+                    diffMergedTakes[k] = tArr;
+                }
+            }
+        }
         const firebaseDiff = provider === 'firebase'
             ? computeFirebaseSyncDiff({
                 cloudItems: rawFirebaseItems,
                 cloudTakes: rawFirebaseTakes,
                 cloudDeletedMap: rawFirebaseDeletedMap,
-                mergedItems,
-                mergedTakes: mergedTakesDb,
+                mergedItems: diffMergedItems,
+                mergedTakes: diffMergedTakes,
                 localDeletedMap: state.deletedQuizKeys
             })
             : null;
@@ -1214,6 +1282,22 @@ export async function syncHistoryWithCloud(manual = false) {
         localStorage.setItem(DB_NAME + '_ts', now.toString());
 
         if (provider === 'firebase') {
+            const dirtyTakesObj = firebaseDiff?.dirtyTakes || {};
+            const hasUploadChanges = Boolean(
+                firebaseDiff?.hasChanges &&
+                (Object.keys(dirtyPayloadItems).length > 0 || Object.keys(dirtyTakesObj).length > 0)
+            );
+            if (hasUploadChanges) {
+                const cloudQuota = checkStorageQuota();
+                if (!cloudQuota.allowed) {
+                    setSyncing('offline');
+                    refreshHistory();
+                    if (manual) {
+                        await showQuotaReachedModal('storage', cloudQuota);
+                    }
+                    return;
+                }
+            }
             if (firebaseDiff?.hasChanges) {
                 await withTimeout(
                     firebaseAdapter.syncFullState(firebaseUid, {
@@ -1230,6 +1314,17 @@ export async function syncHistoryWithCloud(manual = false) {
             }
             lastFirebaseSyncTimeoutAt = 0;
         } else {
+            if (Object.keys(payloadItems).length > 0) {
+                const cloudQuota = checkStorageQuota();
+                if (!cloudQuota.allowed) {
+                    setSyncing('offline');
+                    refreshHistory();
+                    if (manual) {
+                        await showQuotaReachedModal('storage', cloudQuota);
+                    }
+                    return;
+                }
+            }
             const payloadObj = {
                 items: payloadItems,
                 deletedKeys: state.deletedQuizKeys,
@@ -1284,13 +1379,23 @@ export async function syncHistoryWithCloud(manual = false) {
         refreshHistory();
         if (getActiveViewId() === 'history-fullscreen') {
             const { showAllHistoryFullScreen } = await import('./quiz/quizHistory.js');
-            showAllHistoryFullScreen(false);
+            showAllHistoryFullScreen(false, { resetPagination: false });
         }
         setSyncing('synced');
+        refreshCloudStorageQuotaUI();
         if (manual) showToast('Done syncing!', 2000, 'success');
 
         } catch (e) {
             console.error('Core Cloud Sync Stack Breakdown:', e);
+            if (e?.code === 'STORAGE_QUOTA_EXCEEDED' || e?.status === 413) {
+                setSyncing('offline');
+                refreshHistory();
+                refreshCloudStorageQuotaUI();
+                if (manual) {
+                    await showQuotaReachedModal('storage', e);
+                }
+                return;
+            }
             const isPermissionOrAppErr = ['permission-denied', 'unauthenticated', 'failed-precondition', 'invalid-argument'].includes(e?.code) ||
                 String(e?.message || '').includes('Missing or insufficient permissions');
 
@@ -1332,9 +1437,111 @@ export async function syncHistoryWithCloud(manual = false) {
     try {
         return await runSync;
     } finally {
+        state.isCloudHistorySyncing = false;
+        const fullSkeleton = elements.historyFullSkeleton || document.getElementById('history-full-skeleton');
+        const fullList = elements.historyFullList || document.getElementById('history-full-list');
+        if (fullSkeleton) fullSkeleton.classList.add('hidden');
+        if (fullList) fullList.classList.remove('hidden');
         if (inFlightCloudSync === runSync) {
             inFlightCloudSync = null;
         }
+    }
+}
+
+export async function loadMoreCloudQuizHistory(pageSize = 10) {
+    const provider = getActiveAuthProvider();
+    if (provider !== 'firebase' || !isAppOnline()) {
+        return { addedCount: 0, hasMore: Boolean(state.cloudHistoryPaging?.hasMore) };
+    }
+    const paging = state.cloudHistoryPaging || {};
+    if (!paging.hasMore || paging.loadingMore) {
+        return { addedCount: 0, hasMore: Boolean(paging.hasMore) };
+    }
+
+    const uid = state.currentUser?.uid || (await firebaseAdapter.getCurrentUser())?.uid;
+    if (!uid) {
+        return { addedCount: 0, hasMore: false };
+    }
+
+    state.cloudHistoryPaging = { ...paging, loadingMore: true };
+    try {
+        const pageRes = await withTimeout(
+            firebaseAdapter.loadUserLibraryPage(uid, { pageSize, cursor: paging.cursor ?? null }),
+            12000,
+            'firebase',
+            { reportFailure: false }
+        );
+        const pageItems = pageRes?.items && typeof pageRes.items === 'object' ? pageRes.items : {};
+        const pageKeys = Array.isArray(pageRes?.orderedKeys) ? pageRes.orderedKeys : Object.keys(pageItems);
+        const pageTakes = pageKeys.length > 0
+            ? await withTimeout(
+                firebaseAdapter.loadTakesForKeys(uid, pageKeys),
+                12000,
+                'firebase',
+                { reportFailure: false }
+            ).catch(() => ({}))
+            : {};
+
+        state.deletedQuizKeys = state.deletedQuizKeys || JSON.parse(localStorage.getItem('nodal_deleted_quiz_keys') || '{}');
+        const currentHistory = { ...(state.quizHistory || {}) };
+        let addedCount = 0;
+
+        for (const [k, item] of Object.entries(pageItems)) {
+            if (!item || typeof item !== 'object') continue;
+            const cTime = Math.max(item.timestamp || 0, item.lastModified || 0, item.config?.lastModified || 0);
+            if (state.deletedQuizKeys[k] && cTime <= state.deletedQuizKeys[k]) continue;
+
+            const existing = currentHistory[k];
+            const eTime = existing ? Math.max(existing.timestamp || 0, existing.lastModified || 0, existing.config?.lastModified || 0) : -1;
+            if (!existing) addedCount++;
+            if (!existing || cTime >= eTime) {
+                currentHistory[k] = { ...item, syncedAt: item.syncedAt || Date.now() };
+            }
+        }
+
+        if (Object.keys(pageTakes).length > 0) {
+            const dbKey = constants.QUIZ_ATTEMPTS_DB_KEY || 'nodal_quiz_takes_v1';
+            const localTakesDb = getQuizTakes() || {};
+            const mergedTakesDb = { ...localTakesDb };
+            for (const [qKey, cTakes] of Object.entries(pageTakes)) {
+                if (state.deletedQuizKeys[qKey]) continue;
+                const lTakes = Array.isArray(mergedTakesDb[qKey]) ? mergedTakesDb[qKey] : [];
+                const seen = new Set();
+                const unique = [];
+                for (const t of [...lTakes, ...(Array.isArray(cTakes) ? cTakes : [])]) {
+                    if (!t || typeof t !== 'object') continue;
+                    const tid = t.id || `take_${t.completedAt || 0}_${t.score || 0}_${t.totalQuestions || 0}`;
+                    if (!seen.has(tid)) {
+                        seen.add(tid);
+                        unique.push(t);
+                    }
+                }
+                if (unique.length > 0) {
+                    unique.sort((a, b) => (a.completedAt || 0) - (b.completedAt || 0));
+                    unique.forEach((t, idx) => { t.takeNumber = idx + 1; });
+                    mergedTakesDb[qKey] = unique;
+                }
+            }
+            setEncryptedStorageItem(dbKey, mergedTakesDb);
+        }
+
+        state.quizHistory = currentHistory;
+        setEncryptedStorageItem(DB_NAME, currentHistory);
+        localStorage.setItem(DB_NAME + '_ts', Date.now().toString());
+
+        const hasMore = Boolean(pageRes?.hasMore);
+        state.cloudHistoryPaging = {
+            cursor: pageRes?.nextCursor || null,
+            hasMore,
+            loadedCount: (Number(paging.loadedCount) || 0) + pageKeys.length,
+            loadingMore: false,
+            fullLoaded: !hasMore
+        };
+        return { addedCount, hasMore };
+    } catch (err) {
+        console.warn('[HistoryPaging] loadMoreCloudQuizHistory warning:', err);
+        state.cloudHistoryPaging = { ...paging, loadingMore: false };
+        return { addedCount: 0, hasMore: Boolean(paging.hasMore) };
     }
 }
 
@@ -1447,44 +1654,70 @@ export function saveLocalGenerationLog(log = []) {
     }
 }
 
+export async function fetchServerQuotaStatus({ reconcile = false } = {}) {
+    if (!isAppOnline()) return null;
+    try {
+        const data = await withTimeout(firebaseAdapter.fetchServerQuota(reconcile), 4500, 'firebase', { reportFailure: false });
+        if (data && typeof data === 'object') {
+            state.serverQuota = { ...data, updatedAt: Date.now() };
+            if (data.serverAuthoritative && Array.isArray(data?.generation?.timestamps)) {
+                const serverTs = pruneGenerationLog(data.generation.timestamps);
+                state.generationLog = serverTs;
+                saveLocalGenerationLog(serverTs);
+            }
+            refreshCloudStorageQuotaUI();
+            return data;
+        }
+    } catch {}
+    return null;
+}
+
 export async function loadGenerationCooldownState() {
     let log = getLocalGenerationLog();
     const provider = getActiveAuthProvider();
-    if (provider === 'guest') {
-        state.generationLog = log;
-        return log;
-    }
 
     if (!isAppOnline()) {
         state.generationLog = log;
         return log;
     }
 
+    if (provider === 'guest') {
+        const serverData = await fetchServerQuotaStatus();
+        if (serverData?.serverAuthoritative && Array.isArray(serverData?.generation?.timestamps)) {
+            return state.generationLog;
+        }
+        state.generationLog = log;
+        return log;
+    }
+
     try {
-        let cloudRaw = null;
-        let firebaseUid = null;
         if (provider === 'firebase') {
-            firebaseUid = state.currentUser?.uid || (await firebaseAdapter.getCurrentUser())?.uid;
-            if (firebaseUid) {
-                cloudRaw = await withTimeout(firebaseAdapter.loadMeta(firebaseUid, 'cooldown'), 4000, 'firebase');
+            const serverData = await fetchServerQuotaStatus();
+            if (serverData?.serverAuthoritative && Array.isArray(serverData?.generation?.timestamps)) {
+                return state.generationLog;
             }
+            const firebaseUid = state.currentUser?.uid || (await firebaseAdapter.getCurrentUser())?.uid;
+            const cloudRaw = firebaseUid
+                ? await withTimeout(firebaseAdapter.loadMeta(firebaseUid, 'cooldown'), 4000, 'firebase')
+                : null;
+            const cloudData = cloudRaw || { timestamps: [], updatedAt: 0 };
+            const pruned = pruneGenerationLog([...(log || []), ...pruneGenerationLog(cloudData.timestamps || [])].sort((a, b) => a - b));
+            state.generationLog = pruned;
+            saveLocalGenerationLog(pruned);
+            return pruned;
         } else {
-            cloudRaw = await withTimeout(puter.kv.get(GENERATION_LOG_CLOUD_KEY), 4000, 'puter');
-        }
-        const cloudData = cloudRaw
-            ? (typeof cloudRaw === 'string' ? JSON.parse(cloudRaw) : cloudRaw)
-            : { timestamps: [], updatedAt: 0 };
-        const cloudLog = pruneGenerationLog(cloudData.timestamps || []);
-        const merged = [...new Set([...(log || []), ...cloudLog])].sort((a, b) => a - b);
-        const pruned = pruneGenerationLog(merged);
-        state.generationLog = pruned;
-        saveLocalGenerationLog(pruned);
-        if (provider === 'firebase' && firebaseUid) {
-            await firebaseAdapter.saveMeta(firebaseUid, 'cooldown', { timestamps: pruned, updatedAt: Date.now() });
-        } else {
+            const cloudRaw = await withTimeout(puter.kv.get(GENERATION_LOG_CLOUD_KEY), 4000, 'puter');
+            const cloudData = cloudRaw
+                ? (typeof cloudRaw === 'string' ? JSON.parse(cloudRaw) : cloudRaw)
+                : { timestamps: [], updatedAt: 0 };
+            const cloudLog = pruneGenerationLog(cloudData.timestamps || []);
+            const merged = [...new Set([...(log || []), ...cloudLog])].sort((a, b) => a - b);
+            const pruned = pruneGenerationLog(merged);
+            state.generationLog = pruned;
+            saveLocalGenerationLog(pruned);
             await puter.kv.set(GENERATION_LOG_CLOUD_KEY, JSON.stringify({ timestamps: pruned, updatedAt: Date.now() }));
+            return pruned;
         }
-        return pruned;
     } catch (e) {
         console.error('Cooldown sync fail', e);
         state.generationLog = log;
@@ -1643,25 +1876,380 @@ export async function resolvePuterUserEmail(user) {
     return null;
 }
 
-export function getGenerationCooldownInfo(log = state.generationLog || []) {
-    const pruned = pruneGenerationLog(log);
-    const now = Date.now();
-    const maxLongTerm = constants.MAX_GENERATIONS_PER_WINDOW || 10;
+export function getActiveUserQuotaTier(userOverride = null, providerOverride = null) {
+    const provider = providerOverride || getActiveAuthProvider();
+    const user = userOverride || state.currentUser;
+    const isGuest = provider === 'guest' || !user || Boolean(user.isAnonymous);
     const windowMs = constants.GENERATION_WINDOW_MS || (3 * 60 * 60 * 1000);
     const shortTermMs = constants.SHORT_TERM_COOLDOWN_MS || (3 * 60 * 1000);
-    const maxShortTerm = constants.SHORT_TERM_MAX_GENERATIONS || 2;
+    const shortTermMax = constants.SHORT_TERM_MAX_GENERATIONS || 1;
+
+    if (isGuest) {
+        return {
+            tier: 'guest',
+            label: 'Guest',
+            maxGenerationsPerWindow: constants.GUEST_MAX_GENERATIONS_PER_WINDOW || 1,
+            windowMs,
+            shortTermMax: 1,
+            shortTermMs,
+            hasCloudStorage: false,
+            maxStorageBytes: null,
+            maxStorageLabel: null
+        };
+    }
+
+    const plan = String(user?.plan || '').trim().toLowerCase();
+    const base = plan === 'pro'
+        ? {
+            tier: 'pro',
+            label: 'Pro',
+            maxGenerationsPerWindow: constants.PRO_MAX_GENERATIONS_PER_WINDOW || 25,
+            windowMs,
+            shortTermMax,
+            shortTermMs,
+            hasCloudStorage: true,
+            maxStorageBytes: constants.PRO_STORAGE_LIMIT_BYTES || (250 * 1024 * 1024),
+            maxStorageLabel: '250 MB'
+        }
+        : {
+            tier: 'free',
+            label: 'Free',
+            maxGenerationsPerWindow: constants.FREE_MAX_GENERATIONS_PER_WINDOW || 5,
+            windowMs,
+            shortTermMax,
+            shortTermMs,
+            hasCloudStorage: true,
+            maxStorageBytes: constants.FREE_STORAGE_LIMIT_BYTES || (50 * 1024 * 1024),
+            maxStorageLabel: '50 MB'
+        };
+
+    // Reflect authoritative admin-configured quota overrides from /api/cloud-sync & /api/generate-quiz
+    if (!userOverride && !providerOverride && provider === 'firebase' && state.serverQuota && typeof state.serverQuota === 'object') {
+        const sStorage = state.serverQuota.storage;
+        const sGen = state.serverQuota.generation;
+        if (sStorage && typeof sStorage === 'object' && sStorage.hasCloudStorage) {
+            if (typeof sStorage.maxBytes === 'number' && sStorage.maxBytes > 0) {
+                base.maxStorageBytes = sStorage.maxBytes;
+            }
+            if (sStorage.maxStorageLabel) {
+                base.maxStorageLabel = sStorage.maxStorageLabel;
+            }
+        }
+        if (sGen && typeof sGen === 'object') {
+            if (typeof sGen.maxGenerationsPerWindow === 'number' && sGen.maxGenerationsPerWindow >= 1) {
+                base.maxGenerationsPerWindow = sGen.maxGenerationsPerWindow;
+            }
+            if (typeof sGen.shortTermMax === 'number' && sGen.shortTermMax >= 1) {
+                base.shortTermMax = sGen.shortTermMax;
+            }
+        }
+    }
+
+    return base;
+}
+
+function measureUtf8Bytes(str) {
+    if (!str) return 0;
+    try {
+        return new TextEncoder().encode(String(str)).length;
+    } catch {
+        return String(str).length;
+    }
+}
+
+export function calculateCloudStorageUsageBytes(extraQuizData = null, replaceQuizKey = null) {
+    const historyObj = { ...(state.quizHistory || {}) };
+    if (extraQuizData && typeof extraQuizData === 'object') {
+        const keyToUse = replaceQuizKey || '__pending_quiz__';
+        historyObj[keyToUse] = extraQuizData;
+    }
+
+    let totalBytes = 0;
+    try {
+        totalBytes += measureUtf8Bytes(JSON.stringify(historyObj));
+    } catch {}
+
+    // Measure only cloud-synced auxiliary records (exclude device-only offline downloads)
+    const cloudSyncedKeys = [
+        constants.QUIZ_ATTEMPTS_DB_KEY || 'nodal_quiz_takes_v1',
+        constants.LIVE_HOSTED_HISTORY_KEY || 'nodal_live_hosted_history_v1',
+        constants.LIVE_JOINED_HISTORY_KEY || 'nodal_live_joined_history_v1'
+    ];
+    cloudSyncedKeys.forEach((storageKey) => {
+        try {
+            const raw = localStorage.getItem(storageKey);
+            if (raw) totalBytes += measureUtf8Bytes(raw);
+        } catch {}
+    });
+
+    if (!extraQuizData && getActiveAuthProvider() === 'puter' && Number(state.lastPuterCloudBytes) > 0) {
+        totalBytes = Math.max(totalBytes, Number(state.lastPuterCloudBytes));
+    }
+    return totalBytes;
+}
+
+export const calculateUsableStorageUsageBytes = calculateCloudStorageUsageBytes;
+
+export function checkStorageQuota(extraQuizData = null, replaceQuizKey = null, tierOverride = null) {
+    const tierInfo = tierOverride || getActiveUserQuotaTier();
+    if (!tierInfo.hasCloudStorage || !tierInfo.maxStorageBytes) {
+        return {
+            allowed: true,
+            applies: false,
+            hasCloudStorage: false,
+            tier: tierInfo.tier,
+            label: tierInfo.label,
+            usedBytes: 0,
+            projectedBytes: 0,
+            maxBytes: null,
+            maxStorageLabel: null,
+            remainingBytes: null,
+            percentUsed: 0
+        };
+    }
+
+    const provider = getActiveAuthProvider();
+    const serverStorage = (!tierOverride && provider === 'firebase' && state.serverQuota?.storage?.hasCloudStorage)
+        ? state.serverQuota.storage
+        : null;
+
+    let usedBytes;
+    let projectedBytes;
+    if (serverStorage && typeof serverStorage.usedBytes === 'number') {
+        usedBytes = Math.max(0, Number(serverStorage.usedBytes) || 0);
+        if (extraQuizData && typeof extraQuizData === 'object') {
+            let extraBytes = 0;
+            try { extraBytes = measureUtf8Bytes(JSON.stringify(extraQuizData)); } catch {}
+            let prevBytes = 0;
+            if (replaceQuizKey && state.quizHistory?.[replaceQuizKey]) {
+                try { prevBytes = measureUtf8Bytes(JSON.stringify(state.quizHistory[replaceQuizKey])); } catch {}
+            }
+            projectedBytes = Math.max(0, usedBytes + extraBytes - prevBytes);
+        } else {
+            projectedBytes = usedBytes;
+        }
+    } else {
+        usedBytes = calculateCloudStorageUsageBytes(null, null);
+        projectedBytes = extraQuizData ? calculateCloudStorageUsageBytes(extraQuizData, replaceQuizKey) : usedBytes;
+    }
+    const maxBytes = serverStorage?.maxBytes || tierInfo.maxStorageBytes;
+    const maxStorageLabel = serverStorage?.maxStorageLabel || tierInfo.maxStorageLabel;
+    const allowed = extraQuizData
+        ? (projectedBytes <= maxBytes || Boolean(replaceQuizKey && projectedBytes < usedBytes))
+        : usedBytes < maxBytes;
+    return {
+        allowed,
+        applies: true,
+        hasCloudStorage: true,
+        serverAuthoritative: Boolean(serverStorage),
+        tier: tierInfo.tier,
+        label: tierInfo.label,
+        usedBytes,
+        projectedBytes,
+        maxBytes,
+        maxStorageLabel,
+        remainingBytes: Math.max(0, maxBytes - usedBytes),
+        percentUsed: maxBytes > 0 ? Math.min(100, Math.round((usedBytes / maxBytes) * 100)) : 100
+    };
+}
+
+export function refreshCloudStorageQuotaUI(options = {}) {
+    const quota = checkStorageQuota();
+    const provider = getActiveAuthProvider();
+    const serverQuizCount = (provider === 'firebase' && typeof state.serverQuota?.storage?.quizCount === 'number')
+        ? state.serverQuota.storage.quizCount
+        : null;
+    const usedBytesOverride = typeof options.usedBytes === 'number' ? options.usedBytes : null;
+    const usedBytes = usedBytesOverride !== null ? usedBytesOverride : quota.usedBytes;
+    const fileCount = typeof options.fileCount === 'number'
+        ? options.fileCount
+        : (serverQuizCount !== null ? serverQuizCount : Object.keys(state.quizHistory || {}).length);
+    const maxBytes = quota.maxBytes || 1;
+    const percentUsed = quota.hasCloudStorage
+        ? Math.min(100, Math.round((usedBytes / maxBytes) * 100))
+        : 0;
+    const barWidth = quota.hasCloudStorage && usedBytes > 0 ? Math.max(2, percentUsed) : 0;
+    const barColorClass = percentUsed >= 95
+        ? 'bg-red-500'
+        : (percentUsed >= 80 ? 'bg-amber-500' : 'bg-blue-500');
+    const online = typeof options.isOffline === 'boolean' ? !options.isOffline : isAppOnline();
+    const providerLabel = options.providerLabel || (getActiveAuthProvider() === 'puter' ? 'Legacy Puter Cloud' : 'Nodal Cloud');
+
+    // 1. Update History Fullscreen Cloud Storage Quota strip (signed-in users only)
+    const historyBar = document.getElementById('history-cloud-storage-bar');
+    if (historyBar) {
+        if (!quota.hasCloudStorage) {
+            historyBar.classList.add('hidden');
+        } else {
+            historyBar.classList.remove('hidden');
+            const planEl = document.getElementById('history-cloud-storage-plan');
+            const labelEl = document.getElementById('history-cloud-storage-label');
+            const progressEl = document.getElementById('history-cloud-storage-progress');
+            if (planEl) planEl.textContent = `${quota.label} Plan`;
+            if (labelEl) {
+                labelEl.textContent = online
+                    ? `${formatBytes(usedBytes)} / ${quota.maxStorageLabel} (${percentUsed}%)`
+                    : `Offline (${quota.maxStorageLabel} quota)`;
+                labelEl.className = percentUsed >= 95
+                    ? 'text-xs font-bold text-red-400'
+                    : (percentUsed >= 80 ? 'text-xs font-bold text-amber-300' : 'text-xs font-bold text-blue-300');
+            }
+            if (progressEl) {
+                progressEl.style.width = `${online ? barWidth : 0}%`;
+                progressEl.className = `${barColorClass} h-full transition-all duration-500`;
+            }
+        }
+    }
+
+    // 2. Update Account Cloud Storage Quota panel
+    const storagePanel = document.getElementById('modal-storage-panel');
+    const storageLabel = document.getElementById('modal-storage-label');
+    const storageDetail = document.getElementById('modal-storage-detail');
+    const storageProgress = document.getElementById('storage-progress');
+    const storageTitle = document.getElementById('modal-storage-title');
+
+    if (storagePanel) {
+        if (!quota.hasCloudStorage) {
+            storagePanel.classList.add('hidden');
+        } else {
+            storagePanel.classList.remove('hidden');
+            if (storageTitle) {
+                storageTitle.textContent = getActiveAuthProvider() === 'puter'
+                    ? 'Puter Cloud Storage Quota'
+                    : 'Cloud Storage Quota';
+            }
+            if (storageLabel) {
+                if (!online) {
+                    storageLabel.textContent = 'Offline';
+                    storageLabel.className = 'text-sm font-bold text-gray-400';
+                } else {
+                    storageLabel.textContent = `${formatBytes(usedBytes)} / ${quota.maxStorageLabel}`;
+                    storageLabel.className = percentUsed >= 95
+                        ? 'text-sm font-bold text-red-400'
+                        : (percentUsed >= 80 ? 'text-sm font-bold text-amber-300' : 'text-sm font-bold text-blue-400');
+                }
+            }
+            if (storageProgress) {
+                storageProgress.style.width = `${online ? barWidth : 0}%`;
+                storageProgress.className = `${barColorClass} h-full transition-all duration-500`;
+            }
+            if (storageDetail) {
+                if (!online) {
+                    storageDetail.textContent = `Connect to the internet to sync & view cloud storage (${quota.maxStorageLabel} quota).`;
+                } else {
+                    const remainingBytes = Math.max(0, maxBytes - usedBytes);
+                    storageDetail.textContent = `${providerLabel} (${quota.label}) • ${percentUsed}% used • ${fileCount} synced quiz${fileCount === 1 ? '' : 'zes'} • ${formatBytes(remainingBytes)} free`;
+                }
+            }
+        }
+    }
+
+    return quota;
+}
+
+export async function showQuotaReachedModal(kind = 'generation', info = {}) {
+    const activeTier = getActiveUserQuotaTier();
+    const tier = info.tier || activeTier.tier;
+    const isGuest = tier === 'guest';
+    const maxStorageLabel = info.maxStorageLabel || activeTier.maxStorageLabel || '50 MB';
+
+    let title = 'Quota Limit Reached';
+    let message = '';
+
+    if (kind === 'storage') {
+        const usedText = formatBytes(Number(info.projectedBytes || info.usedBytes) || 0);
+        title = `Cloud Storage Full (${maxStorageLabel})`;
+        message = `Your <strong>${activeTier.label}</strong> account has reached its <strong>${maxStorageLabel}</strong> cloud storage quota (${usedText} / ${maxStorageLabel}).\n\nPlease delete older quizzes in History to free up cloud storage space. Expanded cloud storage plans will be available soon.`;
+    } else {
+        const waitMs = Number(info.nextAvailableInMs) || 0;
+        const waitText = waitMs > 0 ? formatMsDuration(waitMs) : (info.shortTermActive ? 'up to 3 minutes' : 'up to 3 hours');
+        if (isGuest) {
+            title = 'Guest Generation Quota Reached';
+            message = `Unauthenticated guest sessions can generate <strong>1 quiz every 3 hours</strong> (next generation available in ${waitText}).\n\nSign in to a free Nodal Account to unlock <strong>5 quiz generations every 3 hours</strong> (1 per 3 minutes) and <strong>50 MB</strong> of cloud storage!`;
+        } else if (info.shortTermActive) {
+            const shortMax = Number(info.shortTermMax || activeTier.shortTermMax) || 1;
+            title = 'Cooldown Active';
+            message = `Please wait <strong>${waitText}</strong> before generating another quiz (limit: <strong>${shortMax} quiz${shortMax === 1 ? '' : 'zes'} per 3 minutes</strong>).`;
+        } else {
+            title = 'Generation Quota Reached';
+            message = `You have reached your <strong>${activeTier.label}</strong> plan limit of <strong>${info.maxGenerationsPerWindow || activeTier.maxGenerationsPerWindow} quizzes every 3 hours</strong>. Next generation available in <strong>${waitText}</strong>.`;
+        }
+    }
+
+    if (isGuest) {
+        const goToSignIn = await customConfirm(
+            message,
+            title,
+            'Sign In to Upgrade',
+            'Close',
+            false
+        );
+        if (goToSignIn) {
+            await openAccountAsModal(true);
+        }
+    } else {
+        await customConfirm(message, title, 'Got It', '', false);
+    }
+}
+
+export function isStorageCacheAllowed() {
+    try {
+        const raw = localStorage.getItem('nodal_cookie_consent_v1');
+        if (!raw) return true;
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.preferences === false) return false;
+        return true;
+    } catch {
+        return true;
+    }
+}
+
+export function openCookiePreferencesModal() {
+    const cookiePrefsModal = document.getElementById('cookie-preferences-modal');
+    const prefStorageToggle = document.getElementById('pref-storage-toggle');
+    if (prefStorageToggle) {
+        prefStorageToggle.checked = isStorageCacheAllowed();
+    }
+    if (cookiePrefsModal) {
+        cookiePrefsModal.classList.remove('hidden');
+    }
+}
+
+export async function ensureStorageCacheAllowed(actionLabel = 'save data') {
+    if (isStorageCacheAllowed()) return true;
+    const openSettings = await customConfirm(
+        `Cache & local storage saving is turned off in your Cookie Settings. Please allow storage cookies to <strong>${actionLabel}</strong>.\n\nSigning into any account and saving quizzes or preferences are restricted while cache saving is disabled.`,
+        'Cookie Storage Required',
+        'Open Cookie Settings',
+        'Cancel',
+        false
+    );
+    if (openSettings) {
+        openCookiePreferencesModal();
+    }
+    return false;
+}
+
+export function getGenerationCooldownInfo(log = state.generationLog || [], tierOverride = null) {
+    const pruned = pruneGenerationLog(log);
+    const now = Date.now();
+    const tierInfo = tierOverride || getActiveUserQuotaTier();
+    const maxLongTerm = tierInfo.maxGenerationsPerWindow;
+    const windowMs = tierInfo.windowMs;
+    const shortTermMs = tierInfo.shortTermMs;
+    const maxShortTerm = tierInfo.shortTermMax;
 
     const used = pruned.length;
     const remaining = Math.max(0, maxLongTerm - used);
 
-    // Rule 1: Short-term window (2 quizzes per 3 minutes)
+    // Rule 1: Short-term burst window
     const recentInShortTerm = pruned.filter(ts => (now - ts) < shortTermMs);
-    const shortTermActive = recentInShortTerm.length >= maxShortTerm;
+    const shortTermActive = maxLongTerm > maxShortTerm && recentInShortTerm.length >= maxShortTerm;
     const shortTermNextMs = shortTermActive
         ? Math.max(0, (recentInShortTerm[0] + shortTermMs) - now)
         : 0;
 
-    // Rule 2: Long-term window (10 quizzes per 3 hours)
+    // Rule 2: Rolling 3-hour window (1 for Guest, 5 for Free, 25 for Pro)
     const longTermActive = used >= maxLongTerm;
     const longTermNextMs = longTermActive
         ? Math.max(0, (pruned[0] + windowMs) - now)
@@ -1671,6 +2259,10 @@ export function getGenerationCooldownInfo(log = state.generationLog || []) {
     const nextAvailableInMs = Math.max(shortTermNextMs, longTermNextMs);
 
     return {
+        tier: tierInfo.tier,
+        label: tierInfo.label,
+        maxGenerationsPerWindow: maxLongTerm,
+        shortTermMax: maxShortTerm,
         used,
         remaining,
         nextAvailableInMs,
@@ -1702,14 +2294,10 @@ export async function recordGenerationEvent() {
     const log = pruneGenerationLog([...existingLog, now]);
     state.generationLog = saveLocalGenerationLog(log);
     const provider = getActiveAuthProvider();
-    if (provider === 'firebase' && isAppOnline()) {
-        try {
-            const uid = state.currentUser?.uid || (await firebaseAdapter.getCurrentUser())?.uid;
-            if (uid) {
-                await firebaseAdapter.saveMeta(uid, 'cooldown', { timestamps: state.generationLog, updatedAt: now });
-            }
-        } catch (err) {
-            console.error('Failed sync cooldown to Firestore', err);
+    if (provider === 'firebase' || provider === 'guest') {
+        // Authoritative timestamps are persisted server-side by /api/generate-quiz; refresh snapshot when online
+        if (isAppOnline() && !state.serverQuota?.generation?.timestamps?.length) {
+            fetchServerQuotaStatus().catch(() => {});
         }
     } else if (provider === 'puter' && typeof puter !== 'undefined' && puter.auth?.isSignedIn?.()) {
         try {
@@ -1725,16 +2313,20 @@ export async function refreshCooldownPanel() {
     if (!modalCooldownPanel) return;
     const log = await loadGenerationCooldownState();
     const info = getGenerationCooldownInfo(log);
-    const maxWindow = constants.MAX_GENERATIONS_PER_WINDOW || 10;
+    const maxWindow = info.maxGenerationsPerWindow || 5;
+    const shortMax = info.shortTermMax || getActiveUserQuotaTier().shortTermMax || 1;
     modalCooldownPanel.classList.remove('hidden');
     if (info.isAllowed) {
-        modalCooldownStatus.textContent = `${info.remaining} / ${maxWindow} available`;
+        modalCooldownStatus.textContent = `${info.remaining} / ${maxWindow} available (${info.label})`;
         modalCooldownStatus.className = 'text-sm font-bold text-green-400';
-        modalCooldownDetail.textContent = `You can generate ${info.remaining} more quiz${info.remaining === 1 ? '' : 'zes'} in the next 3 hours (up to 2 per 3 minutes).`;
+        const note = info.tier === 'guest'
+            ? 'Sign in for 5 per 3h (1 per 3m) & 50 MB cloud storage'
+            : `${maxWindow} per 3h • ${shortMax} quiz${shortMax === 1 ? '' : 'zes'} per 3m cooldown`;
+        modalCooldownDetail.textContent = `${info.remaining} more quiz${info.remaining === 1 ? '' : 'zes'} in 3h • ${note}`;
     } else {
-        modalCooldownStatus.textContent = 'Cooldown active';
+        modalCooldownStatus.textContent = info.tier === 'guest' ? 'Guest quota reached' : 'Cooldown active';
         modalCooldownStatus.className = 'text-sm font-bold text-yellow-400';
-        modalCooldownDetail.textContent = `Next generation available in ${formatMsDuration(info.nextAvailableInMs)}.`;
+        modalCooldownDetail.textContent = `Next generation in ${formatMsDuration(info.nextAvailableInMs)} • Limit: ${info.tier === 'guest' ? '1 per 3h' : `${shortMax} per 3m (${maxWindow} per 3h)`}`;
     }
 }
 
@@ -1742,6 +2334,11 @@ export function getGenerationCooldownWarning() {
     const localLog = getLocalGenerationLog();
     if (localLog && localLog.length > 0) {
         state.generationLog = localLog;
+    }
+
+    const storageCheck = checkStorageQuota();
+    if (storageCheck.hasCloudStorage && !storageCheck.allowed) {
+        return `Cloud storage quota full (${formatBytes(storageCheck.usedBytes)} / ${storageCheck.maxStorageLabel}). Delete older quizzes in History to free up space.`;
     }
 
     if (!state.generationLog || state.generationLog.length === 0) {
@@ -1754,22 +2351,27 @@ export function getGenerationCooldownWarning() {
     }
 
     if (info.shortTermActive) {
+        const shortMax = info.shortTermMax || 1;
         const remainingMs = info.nextAvailableInMs;
         const remainingMinutes = Math.floor(remainingMs / 60000);
         const remainingSeconds = Math.ceil((remainingMs % 60000) / 1000);
+        const shortUnit = shortMax === 1 ? '1 quiz' : `${shortMax} quizzes`;
         if (remainingMinutes > 0) {
-            return `Cooldown active (limit: 2 quizzes per 3 mins). Please wait ${remainingMinutes}m ${remainingSeconds}s before generating another quiz.`;
+            return `Cooldown active (limit: ${shortUnit} per 3 mins). Please wait ${remainingMinutes}m ${remainingSeconds}s before generating another quiz.`;
         }
-        return `Cooldown active (limit: 2 quizzes per 3 mins). Please wait ${remainingSeconds} seconds before generating another quiz.`;
+        return `Cooldown active (limit: ${shortUnit} per 3 mins). Please wait ${remainingSeconds} seconds before generating another quiz.`;
     }
 
     if (info.longTermActive) {
-        const maxLongTerm = constants.MAX_GENERATIONS_PER_WINDOW || 10;
+        const maxLongTerm = info.maxGenerationsPerWindow || 5;
         const remainingMs = info.nextAvailableInMs;
         const hours = Math.floor(remainingMs / (60 * 60 * 1000));
         const mins = Math.ceil((remainingMs % (60 * 60 * 1000)) / (60 * 1000));
         const waitText = hours > 0 ? `${hours}h ${mins}m` : `${mins}m`;
-        return `Rate limit reached (${maxLongTerm} quizzes per 3 hours). Next generation available in ${waitText}.`;
+        if (info.tier === 'guest') {
+            return `Guest quota reached (1 quiz per 3 hours). Next in ${waitText} — sign in for 5 quizzes per 3 hours & 50 MB cloud storage.`;
+        }
+        return `Quota reached (${maxLongTerm} quizzes per 3 hours). Next generation available in ${waitText}.`;
     }
 
     return null;
@@ -1845,12 +2447,17 @@ export async function updateAuthUI() {
                 setSyncing('offline');
             }
         } else {
+            state.serverQuota = null;
+            state.cloudHistoryPaging = { cursor: null, hasMore: false, loadedCount: 0, loadingMore: false, fullLoaded: false };
             if (elements.authBtnText) elements.authBtnText.textContent = 'Sign In';
             if (elements.authBtn) {
                 elements.authBtn.classList.remove('bg-green-600');
                 elements.authBtn.classList.add('bg-blue-600');
             }
             setSyncing('offline');
+            if (isAppOnline()) {
+                loadGenerationCooldownState().catch(() => {});
+            }
         }
     } catch (err) {
         console.error("Error during auth UI check:", err);
@@ -1866,6 +2473,9 @@ export async function updateAuthUI() {
             renderDownloadsView(false);
         }
     } catch (e) {}
+    try {
+        refreshCloudStorageQuotaUI();
+    } catch {}
     try {
         window.dispatchEvent(new CustomEvent('nodal:auth-changed'));
     } catch {}
@@ -2171,6 +2781,8 @@ function setAccountPasswordUiState(mode, activeUser = null) {
 }
 
 export async function populateAccountData() {
+    const reqId = ++accountPopulateSeq;
+    const accountSkeleton = document.getElementById('account-loading-skeleton');
     const loggedInContent = document.getElementById('account-logged-in-content');
     const loggedOutContent = document.getElementById('account-logged-out-content');
     const legacySection = document.getElementById('legacy-puter-login-section');
@@ -2185,6 +2797,59 @@ export async function populateAccountData() {
     const firebaseEditUsernameBtn = document.getElementById('firebase-edit-username-btn');
     const puterEditLink = document.getElementById('puter-edit-username-link');
     const storageTitle = document.getElementById('modal-storage-title');
+
+    const accountCard = document.getElementById('account-card') || (typeof elements !== 'undefined' ? elements.accountCard : null);
+
+    // Atomic lazy loading: keep account panels hidden behind skeleton until all account info is fetched
+    if (accountSkeleton) {
+        accountSkeleton.classList.remove('hidden');
+    }
+    if (loggedInContent) loggedInContent.classList.add('hidden');
+    if (loggedOutContent) loggedOutContent.classList.add('hidden');
+    if (accountCard) {
+        accountCard.classList.remove('account-card-compact');
+        accountCard.classList.add('account-card-wide');
+    }
+
+    const revealPanelAtomically = (mode) => {
+        if (reqId !== accountPopulateSeq) return false;
+        if (accountSkeleton) accountSkeleton.classList.add('hidden');
+        if (mode === 'logged-in') {
+            if (loggedInContent) loggedInContent.classList.remove('hidden');
+            if (loggedOutContent) loggedOutContent.classList.add('hidden');
+            if (authCardBody) authCardBody.classList.remove('hidden');
+            if (verifyEmailSection) verifyEmailSection.classList.add('hidden');
+            if (accountCard) {
+                accountCard.classList.remove('account-card-compact');
+                accountCard.classList.add('account-card-wide');
+            }
+        } else if (mode === 'verify-email') {
+            if (loggedInContent) loggedInContent.classList.add('hidden');
+            if (loggedOutContent) loggedOutContent.classList.remove('hidden');
+            if (authCardBody) authCardBody.classList.add('hidden');
+            if (verifyEmailSection) verifyEmailSection.classList.remove('hidden');
+            if (legacySection) legacySection.classList.add('hidden');
+            if (accountCard) {
+                accountCard.classList.remove('account-card-wide');
+                accountCard.classList.add('account-card-compact');
+            }
+        } else {
+            if (loggedInContent) loggedInContent.classList.add('hidden');
+            if (loggedOutContent) loggedOutContent.classList.remove('hidden');
+            if (authCardBody) authCardBody.classList.remove('hidden');
+            if (verifyEmailSection) verifyEmailSection.classList.add('hidden');
+            if (accountCard) {
+                accountCard.classList.remove('account-card-wide');
+                accountCard.classList.add('account-card-compact');
+            }
+        }
+        return true;
+    };
+
+    if (state.initialAuthBootstrapPromise && !state.isInitialAuthHydrated) {
+        await withTimeout(state.initialAuthBootstrapPromise, 3500, 'firebase', { reportFailure: false }).catch(() => null);
+        if (reqId !== accountPopulateSeq) return;
+    }
 
     setAccountPasswordUiState('none');
     setAccountGoogleLinkUiState('guest', null);
@@ -2201,25 +2866,17 @@ export async function populateAccountData() {
     if (cb1) cb1.checked = rm;
     if (cb2) cb2.checked = rm;
 
-    const accountCard = document.getElementById('account-card') || (typeof elements !== 'undefined' ? elements.accountCard : null);
     const { provider, user: activeUser } = await syncActiveProviderState();
+    if (reqId !== accountPopulateSeq) return;
 
     // Post-signup verification step keeps user inside compact verification panel until verified or reset
     if (provider === 'firebase' && state.pendingEmailVerification && !activeUser?.emailVerified) {
         setAccountPasswordUiState('none');
         setAccountGoogleLinkUiState('guest', null);
-        if (loggedInContent) loggedInContent.classList.add('hidden');
-        if (loggedOutContent) loggedOutContent.classList.remove('hidden');
-        if (authCardBody) authCardBody.classList.add('hidden');
-        if (verifyEmailSection) verifyEmailSection.classList.remove('hidden');
-        if (legacySection) legacySection.classList.add('hidden');
         if (verifyEmailTarget) {
             verifyEmailTarget.textContent = activeUser?.email || state.pendingEmailVerification.email || '---';
         }
-        if (accountCard) {
-            accountCard.classList.remove('account-card-wide');
-            accountCard.classList.add('account-card-compact');
-        }
+        if (!revealPanelAtomically('verify-email')) return;
         try { window.dispatchEvent(new CustomEvent('nodal:auth-changed')); } catch {}
         return;
     }
@@ -2228,29 +2885,13 @@ export async function populateAccountData() {
         state.pendingEmailVerification = null;
         setAccountPasswordUiState('none');
         setAccountGoogleLinkUiState('guest', null);
-        if (loggedInContent) loggedInContent.classList.add('hidden');
-        if (loggedOutContent) loggedOutContent.classList.remove('hidden');
-        if (authCardBody) authCardBody.classList.remove('hidden');
-        if (verifyEmailSection) verifyEmailSection.classList.add('hidden');
         if (changeEmailBtn) changeEmailBtn.classList.add('hidden');
         if (firebaseEditUsernameBtn) firebaseEditUsernameBtn.classList.add('hidden');
         if (googleEmailNote) googleEmailNote.classList.add('hidden');
         if (unverifiedBanner) unverifiedBanner.classList.add('hidden');
-        if (accountCard) {
-            accountCard.classList.remove('account-card-wide');
-            accountCard.classList.add('account-card-compact');
-        }
+        if (!revealPanelAtomically('logged-out')) return;
         try { window.dispatchEvent(new CustomEvent('nodal:auth-changed')); } catch {}
         return;
-    }
-
-    if (loggedInContent) loggedInContent.classList.remove('hidden');
-    if (loggedOutContent) loggedOutContent.classList.add('hidden');
-    if (authCardBody) authCardBody.classList.remove('hidden');
-    if (verifyEmailSection) verifyEmailSection.classList.add('hidden');
-    if (accountCard) {
-        accountCard.classList.remove('account-card-compact');
-        accountCard.classList.add('account-card-wide');
     }
 
     if (provider === 'firebase') {
@@ -2306,26 +2947,10 @@ export async function populateAccountData() {
             if (document.getElementById('modal-credit-panel')) {
                 document.getElementById('modal-credit-panel').classList.add('hidden');
             }
-            if (document.getElementById('modal-storage-panel')) {
-                document.getElementById('modal-storage-panel').classList.remove('hidden');
+            if (isAppOnline()) {
+                await fetchServerQuotaStatus({ reconcile: false });
             }
-
-            const storageLabel = document.getElementById('modal-storage-label');
-            const storageDetail = document.getElementById('modal-storage-detail');
-            if (storageLabel) {
-                if (!isAppOnline()) {
-                    storageLabel.textContent = 'Offline';
-                    storageLabel.className = 'text-sm font-bold text-gray-400';
-                    if (storageDetail) storageDetail.textContent = 'Connect to the internet to sync cloud storage.';
-                } else {
-                    const info = firebaseAdapter.estimateStorageUsage(state.quizHistory, getQuizTakes());
-                    storageLabel.textContent = `${info.formatted} Used`;
-                    storageLabel.className = 'text-sm font-bold text-blue-400';
-                    if (storageDetail) {
-                        storageDetail.textContent = `Nodal Cloud • ${info.fileCount} synced quiz${info.fileCount === 1 ? '' : 'zes'}`;
-                    }
-                }
-            }
+            refreshCloudStorageQuotaUI({ providerLabel: 'Nodal Cloud' });
 
             try {
                 let consentRecord = null;
@@ -2345,6 +2970,7 @@ export async function populateAccountData() {
         } catch (fbPanelErr) {
             console.error('Error populating Firebase account panel:', fbPanelErr);
         }
+        if (!revealPanelAtomically('logged-in')) return;
         try { window.dispatchEvent(new CustomEvent('nodal:auth-changed')); } catch {}
         return;
     }
@@ -2450,32 +3076,22 @@ export async function populateAccountData() {
         if (document.getElementById('modal-credit-panel')) {
             document.getElementById('modal-credit-panel').classList.toggle('hidden', !showCredits || !isAppOnline());
         }
-        if (document.getElementById('modal-storage-panel')) {
-            document.getElementById('modal-storage-panel').classList.remove('hidden');
-        }
-
-        const storageLabel = document.getElementById('modal-storage-label');
-        const storageDetail = document.getElementById('modal-storage-detail');
-        if (storageLabel && !isAppOnline()) {
-            storageLabel.textContent = 'Offline';
-            storageLabel.className = 'text-sm font-bold text-gray-400';
-            if (storageDetail) storageDetail.textContent = 'Connect to the internet to view cloud storage.';
-        } else if (storageLabel) {
-            storageLabel.textContent = 'Calculating...';
-            calculatePuterStorageUsage().then(info => {
-                if (storageLabel) {
-                    storageLabel.textContent = info.isOffline ? 'Offline' : `${info.formatted} Used`;
-                    storageLabel.className = 'text-sm font-bold text-blue-400';
-                }
-                if (storageDetail) {
-                    storageDetail.textContent = info.isOffline
-                        ? 'Connect to the internet to view cloud storage.'
-                        : `Free Cloud Tier • ${info.fileCount} cloud file${info.fileCount === 1 ? '' : 's'} & sync data`;
-                }
-            }).catch(err => {
+        if (!isAppOnline()) {
+            refreshCloudStorageQuotaUI({ isOffline: true, providerLabel: 'Legacy Puter Cloud' });
+        } else {
+            try {
+                const info = await withTimeout(calculatePuterStorageUsage(), 2500, 'puter');
+                state.lastPuterCloudBytes = Number(info?.totalBytes) || 0;
+                refreshCloudStorageQuotaUI({
+                    usedBytes: info?.isOffline ? null : (Number(info?.totalBytes) || 0),
+                    fileCount: Number(info?.fileCount) || 0,
+                    isOffline: Boolean(info?.isOffline),
+                    providerLabel: 'Legacy Puter Cloud'
+                });
+            } catch (err) {
                 console.warn('Storage calculation error in modal:', err);
-                if (storageLabel) storageLabel.textContent = '0 KB Used';
-            });
+                refreshCloudStorageQuotaUI({ providerLabel: 'Legacy Puter Cloud' });
+            }
         }
 
         let customName = '';
@@ -2511,6 +3127,7 @@ export async function populateAccountData() {
     } catch (globalPanelErr) {
         console.error("Error populating layout panel values:", globalPanelErr);
     }
+    if (!revealPanelAtomically('logged-in')) return;
     try { window.dispatchEvent(new CustomEvent('nodal:auth-changed')); } catch {}
 }
 
@@ -3099,6 +3716,14 @@ export function setupScrollReactiveHeader(viewId) {
             headerSelector: '#live-hub-view .scroll-reactive-header',
             sentinelId: 'live-hub-header-sentinel'
         },
+        'live-taken': {
+            headerSelector: '#live-taken-view .scroll-reactive-header',
+            sentinelId: 'live-taken-header-sentinel'
+        },
+        'live-hosted': {
+            headerSelector: '#live-hosted-view .scroll-reactive-header',
+            sentinelId: 'live-hosted-header-sentinel'
+        },
         'whats-new': {
             headerSelector: '#whats-new-view .scroll-reactive-header',
             sentinelId: 'whats-new-header-sentinel'
@@ -3236,6 +3861,8 @@ export function viewToHash(viewId) {
         case 'history-fullscreen': return '#history';
         case 'downloads': return '#downloads';
         case 'live-hub': return '#live-quizzes';
+        case 'live-taken': return '#live-taken';
+        case 'live-hosted': return '#live-hosted';
         case 'help': return '#help';
         case 'about': return '#about';
         case 'account': return '#account';
@@ -3259,6 +3886,8 @@ export function hashToView(hash) {
         case 'downloads': return 'downloads';
         case 'live-quizzes':
         case 'live-hub': return 'live-hub';
+        case 'live-taken': return 'live-taken';
+        case 'live-hosted': return 'live-hosted';
         case 'help': return 'help';
         case 'about': return 'about';
         case 'account': return 'account';
@@ -3298,7 +3927,14 @@ export const SUB_STATE_HASHES = [
     '#migration-modal',
     '#migration-choice',
     '#migration-progress',
-    '#migration-error'
+    '#migration-error',
+    '#live-host-picker',
+    '#live-host-setup',
+    '#live-join',
+    '#live-host-stats',
+    '#live-my-stats',
+    '#live-leaderboard',
+    '#live-qr'
 ];
 
 export function pushSubState(hash, extraState = {}) {
@@ -3396,6 +4032,20 @@ export function isSubStateAuthorized(hash, eventState = null) {
     if (hash.startsWith('#migration')) {
         return true;
     }
+    if (
+        hash === '#live-host-picker' ||
+        hash === '#live-host-setup' ||
+        hash === '#live-join' ||
+        hash === '#live-host-stats' ||
+        hash === '#live-my-stats' ||
+        hash === '#live-leaderboard' ||
+        hash === '#live-qr'
+    ) {
+        return Boolean(
+            (eventState && (eventState.fromApp || eventState.subState === hash)) ||
+            (state.authorizedSubStates && state.authorizedSubStates.has(hash))
+        );
+    }
     return true;
 }
 
@@ -3486,6 +4136,7 @@ export function showView(id, pushHash = true) {
         updateResumeButtonVisibility();
     }
     if (id === 'history-fullscreen') navKey = 'history';
+    if (id === 'live-taken' || id === 'live-hosted') navKey = 'live-hub';
     if (id === 'whats-new') navKey = 'help';
     if (id === 'statistics' || id === 'review') {
         navKey = state.navRootOrigin || 'history';
@@ -3504,6 +4155,10 @@ export function showView(id, pushHash = true) {
 
     if (id === 'live-hub') {
         import('./liveMultiplayer.js').then((m) => m.renderLiveHubView?.()).catch(() => {});
+    } else if (id === 'live-taken') {
+        import('./liveMultiplayer.js').then((m) => m.renderLiveTakenView?.()).catch(() => {});
+    } else if (id === 'live-hosted') {
+        import('./liveMultiplayer.js').then((m) => m.renderLiveHostedView?.()).catch(() => {});
     }
 
     onViewChanged(id);
@@ -3539,6 +4194,53 @@ export async function handlePopState(event) {
             window.history.pushState(event.state || { view: currentViewId }, '', window.location.hash);
             elements.unansweredModal.classList.add('hidden');
             return;
+        }
+
+        // 1b. Live Quiz Popup Modals Dismiss
+        const openLiveModalIds = [
+            'live-host-picker-modal',
+            'live-host-setup-modal',
+            'live-join-modal',
+            'live-stats-modal',
+            'live-leaderboard-modal',
+            'live-qr-modal'
+        ];
+        const hasOpenLiveModal = openLiveModalIds.some((modalId) => {
+            const modalEl = document.getElementById(modalId);
+            return modalEl && !modalEl.classList.contains('hidden');
+        });
+        if (hasOpenLiveModal) {
+            const liveHashes = [
+                '#live-host-picker',
+                '#live-host-setup',
+                '#live-join',
+                '#live-host-stats',
+                '#live-my-stats',
+                '#live-leaderboard',
+                '#live-qr'
+            ];
+            const { closeLiveModalsOnPopState, syncLiveModalForHash } = await import('./liveMultiplayer.js');
+            if (liveHashes.includes(targetHash)) {
+                closeLiveModalsOnPopState?.(targetHash);
+                if (syncLiveModalForHash?.(targetHash)) {
+                    return;
+                }
+            } else {
+                closeLiveModalsOnPopState?.(targetHash);
+                const viewHash = viewToHash(currentViewId);
+                if (targetHash === viewHash || targetHash === '#live-taken' || targetHash === '#live-hosted' || targetHash === '#live-quizzes') {
+                    if (targetViewId !== currentViewId) {
+                        showView(targetViewId, false);
+                    }
+                    if (state.preModalScrollY !== null && state.preModalScrollY !== undefined) {
+                        window.scrollTo({ top: state.preModalScrollY, behavior: 'instant' });
+                        state.preModalScrollY = null;
+                    } else if (event.state?.preScrollY !== undefined) {
+                        window.scrollTo({ top: event.state.preScrollY, behavior: 'instant' });
+                    }
+                    return;
+                }
+            }
         }
 
         // 2. Share Modal Sub-Steps & Dismiss
@@ -4039,6 +4741,12 @@ export async function handlePopState(event) {
         } else if (targetViewId === 'live-hub') {
             showView('live-hub', false);
             updateNavHighlights('live-hub');
+        } else if (targetViewId === 'live-taken') {
+            showView('live-taken', false);
+            updateNavHighlights('live-hub');
+        } else if (targetViewId === 'live-hosted') {
+            showView('live-hosted', false);
+            updateNavHighlights('live-hub');
         } else if (targetViewId === 'help') {
             showView('help', false);
             updateNavHighlights('help');
@@ -4073,6 +4781,12 @@ export async function restoreRouteFromHash(hash) {
         updateNavHighlights('downloads');
     } else if (clean === 'live-quizzes' || clean === 'live-hub') {
         showView('live-hub', false);
+        updateNavHighlights('live-hub');
+    } else if (clean === 'live-taken') {
+        showView('live-taken', false);
+        updateNavHighlights('live-hub');
+    } else if (clean === 'live-hosted') {
+        showView('live-hosted', false);
         updateNavHighlights('live-hub');
     } else if (clean === 'help') {
         showView('help', false);
@@ -4242,6 +4956,11 @@ export function getQuizDB() {
 
 export function saveQuizToDB(key, data) {
     try {
+        if (!isStorageCacheAllowed()) {
+            ensureStorageCacheAllowed('save quizzes');
+            return false;
+        }
+
         const existingQuiz = state.quizHistory[key] || {};
         let finalName = (data.fileName && data.fileName.trim()) || existingQuiz.fileName || state.currentFileName || 'Untitled Quiz';
         const existingEntries = Object.entries(state.quizHistory);
@@ -4253,8 +4972,7 @@ export function saveQuizToDB(key, data) {
             counter++;
         }
 
-        // MERGE: Keep old 'share' data, source share info, and update the rest
-        state.quizHistory[key] = {
+        const candidateEntry = {
             ...existingQuiz,
             questions: data.questions, 
             fileName: finalName, 
@@ -4266,9 +4984,19 @@ export function saveQuizToDB(key, data) {
             ...(data.syncedAt ? { syncedAt: data.syncedAt } : (existingQuiz.syncedAt ? { syncedAt: existingQuiz.syncedAt } : {}))
         };
 
+        const storageQuota = checkStorageQuota(candidateEntry, key);
+        if (!storageQuota.allowed) {
+            showQuotaReachedModal('storage', storageQuota);
+            return false;
+        }
+
+        // MERGE: Keep old 'share' data, source share info, and update the rest
+        state.quizHistory[key] = candidateEntry;
+
         setEncryptedStorageItem(constants.DB_NAME, state.quizHistory);
         localStorage.setItem(constants.DB_NAME + '_ts', Date.now().toString());
         
+        refreshCloudStorageQuotaUI();
         syncHistoryWithCloud();
         return true;
     } catch (e) {
@@ -4380,80 +5108,70 @@ export function formatQuizMetadata(config = {}, questions = []) {
 export function initMetadataAutoScroll(container = document) {
     if (!container) return;
     const root = typeof container.querySelectorAll === 'function' ? container : document;
-    const wrappers = root.querySelectorAll('.quiz-metadata-scroll-wrapper');
-    if (!wrappers.length) return;
+    const cards = root.querySelectorAll('.quiz-marquee-card');
+    const wrappers = root.querySelectorAll('.quiz-marquee-wrapper, .quiz-metadata-scroll-wrapper');
+    if (!cards.length && !wrappers.length) return;
 
-    requestAnimationFrame(() => {
-        wrappers.forEach(wrapper => {
-            const track = wrapper.querySelector('.quiz-metadata-track');
-            const firstContent = wrapper.querySelector('.quiz-metadata-content');
+    const applyMeasure = () => {
+        // Measure desktop action buttons against 45% of card width (55% text / 45% actions threshold) first
+        cards.forEach((card) => {
+            if (!card.isConnected) return;
+            const actionsEl = card.querySelector('.quiz-card-desktop-actions');
+            if (!actionsEl || actionsEl.offsetWidth === 0) return;
+
+            let fullActionsWidth = Number(actionsEl.dataset?.fullActionsWidth) || 0;
+            if (!fullActionsWidth) {
+                const wasCompact = card.classList.contains('compact-card-actions');
+                if (wasCompact) card.classList.remove('compact-card-actions');
+                fullActionsWidth = actionsEl.getBoundingClientRect().width;
+                if (fullActionsWidth > 0 && actionsEl.dataset) {
+                    actionsEl.dataset.fullActionsWidth = String(Math.round(fullActionsWidth));
+                }
+            }
+            const cardWidth = card.clientWidth;
+            const shouldCompact = Boolean(cardWidth > 0 && fullActionsWidth > cardWidth * 0.45);
+            card.classList.toggle('compact-card-actions', shouldCompact);
+        });
+
+        wrappers.forEach((wrapper) => {
+            if (!wrapper.isConnected) return;
+            const track = wrapper.querySelector('.quiz-marquee-track, .quiz-metadata-track');
+            const firstContent = wrapper.querySelector('.quiz-marquee-text, .quiz-metadata-content');
             if (!track || !firstContent) return;
 
             if (wrapper._marqueeTimer) {
                 clearTimeout(wrapper._marqueeTimer);
                 wrapper._marqueeTimer = null;
             }
+            track.classList.remove('is-scrolling');
+            track.onanimationend = null;
 
-            const isOverflowing = firstContent.scrollWidth > wrapper.clientWidth + 2;
+            const isOverflowing = track.scrollWidth > track.clientWidth + 2;
             if (isOverflowing) {
                 wrapper.classList.add('has-marquee');
-                if (!wrapper.querySelector('.quiz-metadata-duplicate')) {
-                    const dup = document.createElement('span');
-                    dup.className = 'quiz-metadata-content quiz-metadata-duplicate';
+                let dup = wrapper.querySelector('.quiz-marquee-duplicate, .quiz-metadata-duplicate');
+                if (!dup) {
+                    dup = document.createElement('span');
+                    dup.className = 'quiz-marquee-duplicate quiz-metadata-content quiz-metadata-duplicate';
                     dup.setAttribute('aria-hidden', 'true');
-                    dup.textContent = firstContent.textContent;
                     track.appendChild(dup);
                 }
-                const scrollDistance = firstContent.scrollWidth + 32;
-                const duration = Math.max(9, Math.round(scrollDistance / 24));
+                dup.textContent = firstContent.textContent;
+                const scrollDistance = track.scrollWidth + 40;
+                const duration = Math.max(6, Math.round(scrollDistance / 36));
                 wrapper.style.setProperty('--marquee-duration', `${duration}s`);
-
-                const startScroll = () => {
-                    if (!wrapper.isConnected || !wrapper.classList.contains('has-marquee')) return;
-                    track.classList.add('is-scrolling');
-                };
-
-                track.onanimationend = () => {
-                    // Reset to front (translateX(0)) by removing animation class
-                    track.classList.remove('is-scrolling');
-
-                    if (wrapper._marqueeTimer) {
-                        clearTimeout(wrapper._marqueeTimer);
-                        wrapper._marqueeTimer = null;
-                    }
-
-                    // Stop for 3 seconds at the front before marqueeing again
-                    wrapper._marqueeTimer = setTimeout(() => {
-                        wrapper._marqueeTimer = null;
-                        if (!wrapper.isConnected || !wrapper.classList.contains('has-marquee')) return;
-
-                        if (wrapper.matches(':hover')) {
-                            const onLeave = () => {
-                                wrapper.removeEventListener('mouseleave', onLeave);
-                                startScroll();
-                            };
-                            wrapper.addEventListener('mouseleave', onLeave);
-                        } else {
-                            startScroll();
-                        }
-                    }, 3000);
-                };
-
-                if (!track.classList.contains('is-scrolling')) {
-                    startScroll();
-                }
             } else {
                 wrapper.classList.remove('has-marquee');
-                track.classList.remove('is-scrolling');
-                track.onanimationend = null;
-                if (wrapper._marqueeTimer) {
-                    clearTimeout(wrapper._marqueeTimer);
-                    wrapper._marqueeTimer = null;
-                }
-                wrapper.querySelector('.quiz-metadata-duplicate')?.remove();
+                wrapper.querySelectorAll('.quiz-marquee-duplicate, .quiz-metadata-duplicate').forEach((el) => el.remove());
             }
         });
-    });
+    };
+
+    if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(applyMeasure);
+    } else {
+        applyMeasure();
+    }
 }
 
 if (typeof window !== 'undefined') {
@@ -4475,15 +5193,18 @@ export function refreshHistory() {
         setHistoryVisibility(true);
     }
 
-    // Hide lazy skeleton and reveal history list
+    // Hide lazy skeletons and reveal history lists
     const skeleton = elements.historySkeleton || document.getElementById('history-skeleton');
     if (skeleton) skeleton.classList.add('hidden');
     if (elements.historyList) elements.historyList.classList.remove('hidden');
+    const fullSkeleton = elements.historyFullSkeleton || document.getElementById('history-full-skeleton');
+    if (fullSkeleton) fullSkeleton.classList.add('hidden');
 
     const db = state.quizHistory;
     const sorted = Object.entries(db).sort(([, a], [, b]) => b.timestamp - a.timestamp);
     
-    // 1. CLEAR BOTH CONTAINERS
+    // 1. CLEAR BOTH CONTAINERS & REFRESH CLOUD QUOTA BAR
+    refreshCloudStorageQuotaUI();
     if (elements.historyList) elements.historyList.innerHTML = '';
     
     const fullContainer = elements.historyFullList || document.getElementById('history-full-list');
@@ -4521,11 +5242,13 @@ export function refreshHistory() {
         return;
     }
 
-    // 2. MANAGE HOME SCREEN COMPACT LIST (Limit to 3 items on desktop)
+    // 2. MANAGE HOME SCREEN COMPACT LIST (Limit to 3 items on desktop, 10 on mobile)
     const isDesktop = window.innerWidth >= 768;
-    const compactDisplayItems = isDesktop ? sorted.slice(0, 3) : sorted;
+    const hasMoreCloudHistory = Boolean(state.cloudHistoryPaging?.hasMore);
+    const compactLimit = isDesktop ? 3 : 10;
+    const compactDisplayItems = sorted.slice(0, compactLimit);
 
-    if (isDesktop && sorted.length > 3) {
+    if ((isDesktop && (sorted.length > 3 || hasMoreCloudHistory)) || (!isDesktop && (sorted.length > 10 || hasMoreCloudHistory))) {
         elements.showAllHistoryBtn?.classList.remove('hidden');
     } else {
         elements.showAllHistoryBtn?.classList.add('hidden');
@@ -4576,9 +5299,11 @@ export function refreshHistory() {
         return `
             <div class="flex-grow min-w-0 mr-4 overflow-hidden">
                 <div class="flex items-center gap-2 min-w-0 mb-1 w-full">
-                    <p class="font-semibold text-sm truncate min-w-0" title="${data.fileName || 'Untitled'}">
-                        ${data.fileName || 'Untitled'}
-                    </p>
+                    <div class="quiz-marquee-wrapper font-semibold text-sm min-w-0" title="${data.fileName || 'Untitled'}">
+                        <div class="quiz-marquee-track">
+                            <span class="quiz-marquee-text">${data.fileName || 'Untitled'}</span>
+                        </div>
+                    </div>
                     ${notSyncedIconHTML}
                     ${downloadIconHTML}
                     ${offlineLockedBadgeHTML}
@@ -4605,18 +5330,18 @@ export function refreshHistory() {
                 </button>
             </div>
             <!-- Desktop buttons: Option, Edit, Load -->
-            <div class="hidden md:flex flex-shrink-0 gap-1 sm:gap-2"> 
+            <div class="quiz-card-desktop-actions hidden md:flex flex-shrink-0 gap-1 sm:gap-2"> 
                 <button class="bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs font-bold py-1 px-2.5 sm:px-3 rounded inline-flex items-center justify-center gap-1.5 border border-gray-600/60 transition-colors cursor-pointer ${lockedBtnCls}" data-key="${key}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
                         <circle cx="12" cy="5" r="2"/>
                         <circle cx="12" cy="12" r="2"/>
                         <circle cx="12" cy="19" r="2"/>
                     </svg>
-                    <span>Option</span>
+                    <span class="quiz-action-label">Option</span>
                 </button>
-                <button class="bg-yellow-600 hover:bg-yellow-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer ${lockedBtnCls}" data-key="${key}" data-action="customize" title="Edit">
+                <button class="bg-yellow-600 hover:bg-yellow-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer ${lockedBtnCls}" data-key="${key}" data-action="customize" title="Edit" aria-label="Edit">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19.5 3 21l1.5-4L16.5 3.5z"/></svg>
-                    <span>Edit</span>
+                    <span class="quiz-action-label">Edit</span>
                 </button>
                 <button class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer ${lockedBtnCls}" data-key="${key}" data-action="load" title="${isLockedOffline ? 'Unavailable offline (Not downloaded)' : 'Load'}">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
@@ -4633,28 +5358,15 @@ export function refreshHistory() {
             const isLockedOffline = !online && signedIn && !isAvailableOffline;
             const item = document.createElement('div');
             item.className = isLockedOffline
-                ? 'p-2 sm:p-3 bg-gray-800/50 border border-gray-700/70 rounded-lg flex justify-between items-center gap-2 opacity-75'
-                : 'p-2 sm:p-3 bg-gray-700/50 rounded-lg flex justify-between items-center gap-2';
+                ? 'quiz-marquee-card p-2 sm:p-3 bg-gray-800/50 border border-gray-700/70 rounded-lg flex justify-between items-center gap-2 opacity-75'
+                : 'quiz-marquee-card p-2 sm:p-3 bg-gray-700/50 rounded-lg flex justify-between items-center gap-2';
             item.innerHTML = generateQuizItemHTML(key, data, false);
             elements.historyList.appendChild(item);
         });
         initMetadataAutoScroll(elements.historyList);
     }
 
-    // 4. RENDER FULL SCREEN LIST (If container exists in DOM layout - desktop Delete button visible)
-    if (fullContainer) {
-        sorted.forEach(([key, data]) => {
-            const isAvailableOffline = signedIn && isQuizAvailableOffline(key, cachedDownloads).available;
-            const isLockedOffline = !online && signedIn && !isAvailableOffline;
-            const item = document.createElement('div');
-            item.className = isLockedOffline
-                ? 'p-2 sm:p-3 bg-gray-800/50 border border-gray-700/70 rounded-lg flex justify-between items-center gap-2 opacity-75'
-                : 'p-2 sm:p-3 bg-gray-700/50 rounded-lg flex justify-between items-center gap-2';
-            item.innerHTML = generateQuizItemHTML(key, data, true);
-            fullContainer.appendChild(item);
-        });
-        initMetadataAutoScroll(fullContainer);
-    }
+    // 4. FULL SCREEN LIST IS RENDERED ON DEMAND ONLY WHEN VIEWED (do not eagerly render entire history on Home)
 }
 
 export function getCustomizeState() {
@@ -4971,10 +5683,144 @@ export function handleCustomTypeChange() {
     validateAllInputs();
 }
 
+export function getGenerateQuizUnavailableReason(overrides = null) {
+    const hasDocFallback = (typeof state.fileContent === 'string' && state.fileContent.trim().length > 0);
+    const hasSource = overrides && typeof overrides.hasSource === 'boolean' ? overrides.hasSource : hasDocFallback;
+    const isCustomizingHistory = overrides && typeof overrides.isCustomizingHistory === 'boolean'
+        ? overrides.isCustomizingHistory
+        : Boolean(state.isCustomizingHistory);
+    const hasCustomize = overrides && typeof overrides.hasCustomize === 'boolean'
+        ? overrides.hasCustomize
+        : (Boolean(state.customizingQuizData) || isCustomizingHistory);
+    const online = overrides && typeof overrides.online === 'boolean' ? overrides.online : isAppOnline();
+    const totalCount = overrides && overrides.totalCount !== undefined
+        ? Number(overrides.totalCount) || 0
+        : (parseInt(questionCountInput?.value, 10) || 0);
+    const questionType = overrides && overrides.questionType !== undefined
+        ? overrides.questionType
+        : (customQuestionTypeSelect?.value || 'mixed');
+    const mc = overrides && overrides.mc !== undefined ? Number(overrides.mc) || 0 : (parseInt(document.getElementById('mc-count')?.value, 10) || 0);
+    const tf = overrides && overrides.tf !== undefined ? Number(overrides.tf) || 0 : (parseInt(document.getElementById('tf-count')?.value, 10) || 0);
+    const id = overrides && overrides.id !== undefined ? Number(overrides.id) || 0 : (parseInt(document.getElementById('id-count')?.value, 10) || 0);
+    const en = overrides && overrides.en !== undefined ? Number(overrides.en) || 0 : (parseInt(document.getElementById('en-count')?.value, 10) || 0);
+    const timeLimitEnabled = overrides && typeof overrides.timeLimitEnabled === 'boolean'
+        ? overrides.timeLimitEnabled
+        : Boolean(timeLimitToggle?.checked);
+    const timerMode = overrides && overrides.timerMode !== undefined
+        ? overrides.timerMode
+        : (elements.timerModeSelect?.value || 'quiz');
+    const questionTime = overrides && overrides.questionTime !== undefined
+        ? Number(overrides.questionTime) || 0
+        : (elements.questionTimeInput ? parseInt(elements.questionTimeInput.value, 10) || 0 : 0);
+    const timePreset = overrides && overrides.timePreset !== undefined
+        ? overrides.timePreset
+        : (document.querySelector('input[name="time_preset"]:checked')?.value || '10');
+    const customTime = overrides && overrides.customTime !== undefined
+        ? Number(overrides.customTime) || 0
+        : (parseInt(customTimeLimitInput?.value, 10) || 0);
+    const attemptLimitEnabled = overrides && typeof overrides.attemptLimitEnabled === 'boolean'
+        ? overrides.attemptLimitEnabled
+        : Boolean(attemptLimitToggle?.checked);
+    const maxAttempts = overrides && overrides.maxAttempts !== undefined
+        ? Number(overrides.maxAttempts) || 0
+        : (parseInt(attemptLimitInput?.value, 10) || 0);
+    const customInstructions = overrides && overrides.customInstructions !== undefined
+        ? overrides.customInstructions
+        : (elements.customInstructionsInput?.value || '');
+    const cooldownWarning = overrides && overrides.cooldownWarning !== undefined
+        ? overrides.cooldownWarning
+        : (isCustomizingHistory ? null : getGenerationCooldownWarning());
+
+    if (isCustomizingHistory) {
+        if (!hasCustomize) {
+            return {
+                available: false,
+                title: 'No Quiz Loaded',
+                reason: 'Select a saved quiz from History before saving or regenerating.'
+            };
+        }
+    } else {
+        if (!hasSource) {
+            return {
+                available: false,
+                title: 'No Document Uploaded',
+                reason: 'Please upload at least one study document before generating a quiz.'
+            };
+        }
+        if (!online) {
+            return {
+                available: false,
+                title: 'Offline Mode Active',
+                reason: 'Quiz generation requires an active internet connection. Connect to the internet to generate with Nodal AI, or study a saved quiz from History or Downloads.'
+            };
+        }
+        if (cooldownWarning) {
+            return {
+                available: false,
+                title: 'Generation Cooldown Active',
+                reason: cooldownWarning
+            };
+        }
+        if (!Number.isInteger(totalCount) || totalCount < constants.MIN_QUIZ_QUESTIONS || totalCount > constants.MAX_QUIZ_QUESTIONS) {
+            return {
+                available: false,
+                title: 'Invalid Question Count',
+                reason: `Please choose between ${constants.MIN_QUIZ_QUESTIONS} and ${constants.MAX_QUIZ_QUESTIONS} questions.`
+            };
+        }
+        if (questionType === 'mixed') {
+            const sum = mc + tf + id + en;
+            if (sum !== totalCount || totalCount <= 0) {
+                return {
+                    available: false,
+                    title: 'Question Type Counts Do Not Match',
+                    reason: `Your mixed question breakdown (${sum}) must equal the total question count (${totalCount}). Adjust Multiple Choice, True/False, Identification, or Enumeration counts so they add up to ${totalCount}.`
+                };
+            }
+        }
+        const customValidation = validateCustomInstruction(customInstructions);
+        if (!customValidation.isValid) {
+            return {
+                available: false,
+                title: 'Invalid Custom Instructions',
+                reason: customValidation.error || 'Please review your custom instructions before generating.'
+            };
+        }
+    }
+
+    if (timeLimitEnabled) {
+        if (timerMode === 'question') {
+            if (questionTime < 5) {
+                return {
+                    available: false,
+                    title: 'Invalid Per-Question Timer',
+                    reason: 'Per-question timer must be at least 5 seconds.'
+                };
+            }
+        } else if (timePreset === 'custom' && customTime <= 0) {
+            return {
+                available: false,
+                title: 'Invalid Time Limit',
+                reason: 'Please enter a custom quiz time limit greater than 0 minutes.'
+            };
+        }
+    }
+
+    if (attemptLimitEnabled && maxAttempts <= 0) {
+        return {
+            available: false,
+            title: 'Invalid Attempt Limit',
+            reason: 'Please enter an attempt limit of at least 1.'
+        };
+    }
+
+    return { available: true };
+}
+
 export function validateAllInputs() {
     const hasSource = typeof state.fileContent === 'string' && state.fileContent.trim().length > 0;
     const hasCustomize = !!state.customizingQuizData || state.isCustomizingHistory;
-    const totalCount = parseInt(questionCountInput.value, 10) || 0;
+    const totalCount = parseInt(questionCountInput?.value, 10) || 0;
 
     // Check configuration parameters
     let enabled = state.isCustomizingHistory 
@@ -5010,16 +5856,16 @@ export function validateAllInputs() {
         customFeedback.textContent = '';
     }
 
-    if (timeLimitToggle.checked) {
+    if (timeLimitToggle?.checked) {
         const selectedPreset = document.querySelector('input[name="time_preset"]:checked')?.value;
         if (selectedPreset === 'custom') {
-            const customTime = parseInt(customTimeLimitInput.value, 10) || 0;
+            const customTime = parseInt(customTimeLimitInput?.value, 10) || 0;
             enabled = enabled && customTime > 0;
         }
     }
 
-    if (attemptLimitToggle.checked) {
-        const maxAttempts = parseInt(attemptLimitInput.value, 10) || 0;
+    if (attemptLimitToggle?.checked) {
+        const maxAttempts = parseInt(attemptLimitInput?.value, 10) || 0;
         enabled = enabled && maxAttempts > 0;
     }
 
@@ -5065,20 +5911,29 @@ export function validateAllInputs() {
     }
 
     // 2. Evaluate Verification Bounds on Timed Quiz Variations
-    if (timeLimitToggle.checked && elements.timerModeSelect) {
+    if (timeLimitToggle?.checked && elements.timerModeSelect) {
         if (elements.timerModeSelect.value === 'question') {
             const qTime = elements.questionTimeInput ? parseInt(elements.questionTimeInput.value, 10) || 0 : 0;
             enabled = enabled && qTime >= 5;
         } else {
             const selectedPreset = document.querySelector('input[name="time_preset"]:checked')?.value;
             if (selectedPreset === 'custom') {
-                const cTime = parseInt(customTimeLimitInput.value, 10) || 0;
+                const cTime = parseInt(customTimeLimitInput?.value, 10) || 0;
                 enabled = enabled && cTime > 0;
             }
         }
     }
 
-    generateQuizBtn.disabled = !enabled;
+    const genBtn = generateQuizBtn || document.getElementById('generate-quiz-btn');
+    if (genBtn) {
+        const shouldShowGenerateBtn = Boolean(hasSource || state.isCustomizingHistory || state.isTutorialCustomizePreview);
+        genBtn.classList.toggle('hidden', !shouldShowGenerateBtn);
+        // Never disable clicking when visible; clicking while unavailable shows an explanatory popup modal
+        genBtn.disabled = false;
+        const readiness = getGenerateQuizUnavailableReason();
+        genBtn.classList.toggle('opacity-80', shouldShowGenerateBtn && (!enabled || !readiness.available));
+    }
+
     if (elements.saveCustomizeBtn) {
         if (state.isCustomizingHistory) {
             const hasChanges = hasUnsavedChanges();
@@ -5573,6 +6428,9 @@ export function initializeAudio() {
 
 export async function loginToPuter() {
     if (isAuthActionInFlight) return false;
+    if (!(await ensureStorageCacheAllowed('sign in to a Puter account'))) {
+        return false;
+    }
     if (typeof puter === 'undefined' || !window.puter || !puter.auth) {
         showToast('Authentication unavailable offline.', 4000, 'warning');
         return false;
@@ -6019,6 +6877,9 @@ export function attachAuthHandlers() {
             }
 
             const isSignUp = authMode === 'signup';
+            if (!(await ensureStorageCacheAllowed(isSignUp ? 'create an account' : 'sign in to an account'))) {
+                return;
+            }
             isAuthActionInFlight = true;
             setAllAuthActionButtonsDisabled(true);
             if (submitBtn) setButtonLoading(submitBtn, true, isSignUp ? 'Creating Account...' : 'Signing In...');
@@ -6089,6 +6950,9 @@ export function attachAuthHandlers() {
         if (!btn) return;
         btn.onclick = async () => {
             if (isAuthActionInFlight) return;
+            if (!(await ensureStorageCacheAllowed(`sign in with ${label}`))) {
+                return;
+            }
             showAuthFeedback('');
             state.pendingEmailVerification = null;
             isAuthActionInFlight = true;
@@ -7190,6 +8054,7 @@ export function initializeAppState() {
     handleDifficultyChange();
     handleTimeToggle();
     handleAttemptToggle();
+    validateAllInputs();
     setReduceMotion(localStorage.getItem('nodal_reduce_motion') === 'true');
     initDeviceOrientationLockCheck();
     updateResumeButtonVisibility();
@@ -7940,10 +8805,7 @@ export function initComplianceAndGovernance() {
 
     if (cookiePreferencesBtn && cookiePrefsModal) {
         cookiePreferencesBtn.onclick = () => {
-            if (prefStorageToggle) {
-                prefStorageToggle.checked = savedConsent ? savedConsent.preferences !== false : true;
-            }
-            cookiePrefsModal.classList.remove('hidden');
+            openCookiePreferencesModal();
         };
     }
 
@@ -8015,6 +8877,10 @@ export function initComplianceAndGovernance() {
     const dataDeletionRequestBtn = document.getElementById('data-deletion-request-btn');
     const dataDeletionRequestLoggedOutBtn = document.getElementById('data-deletion-request-logged-out-btn');
     const executeInstantWipeBtn = document.getElementById('execute-instant-wipe-btn');
+    const submitDeletionRequestBtn = document.getElementById('submit-data-deletion-request-btn');
+    const deletionEmailInput = document.getElementById('deletion-request-email');
+    const deletionReasonInput = document.getElementById('deletion-request-reason');
+    const deletionStatusMsg = document.getElementById('deletion-request-status');
     const deletionReceiptId = document.getElementById('deletion-receipt-id');
 
     const openDataDeletionModal = () => {
@@ -8022,6 +8888,17 @@ export function initComplianceAndGovernance() {
             const randomPart = Math.random().toString(36).substring(2, 8).toUpperCase();
             const datePart = Date.now().toString(36).toUpperCase();
             deletionReceiptId.textContent = `REQ-DEL-${datePart}-${randomPart}`;
+        }
+        if (deletionEmailInput && !deletionEmailInput.value && state.currentUser?.email) {
+            deletionEmailInput.value = state.currentUser.email;
+        }
+        if (deletionStatusMsg) {
+            deletionStatusMsg.classList.add('hidden');
+            deletionStatusMsg.textContent = '';
+        }
+        if (submitDeletionRequestBtn) {
+            submitDeletionRequestBtn.disabled = false;
+            submitDeletionRequestBtn.textContent = 'Submit Deletion Request to Admin';
         }
         if (dataDeletionModal) dataDeletionModal.classList.remove('hidden');
     };
@@ -8033,10 +8910,67 @@ export function initComplianceAndGovernance() {
     const aboutOpenCookiesBtn = document.getElementById('about-open-cookies-btn');
     if (aboutOpenCookiesBtn && cookiePrefsModal) {
         aboutOpenCookiesBtn.onclick = () => {
-            if (prefStorageToggle) {
-                prefStorageToggle.checked = savedConsent ? savedConsent.preferences !== false : true;
+            openCookiePreferencesModal();
+        };
+    }
+
+    if (submitDeletionRequestBtn) {
+        submitDeletionRequestBtn.onclick = async () => {
+            const email = (deletionEmailInput?.value || state.currentUser?.email || '').trim();
+            const reason = (deletionReasonInput?.value || '').trim();
+            const receiptId = (deletionReceiptId?.textContent || '').trim();
+
+            if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+                if (deletionStatusMsg) {
+                    deletionStatusMsg.className = 'rounded-xl border border-red-500/40 bg-red-950/40 text-red-200 px-3 py-2 text-xs';
+                    deletionStatusMsg.textContent = 'Please enter a valid account email address for verification.';
+                    deletionStatusMsg.classList.remove('hidden');
+                }
+                deletionEmailInput?.focus();
+                return;
             }
-            cookiePrefsModal.classList.remove('hidden');
+
+            submitDeletionRequestBtn.disabled = true;
+            submitDeletionRequestBtn.textContent = 'Submitting Request...';
+            try {
+                const headers = {
+                    'Content-Type': 'application/json',
+                    'x-csrf-token': 'nodal-deletion-request'
+                };
+                if (getActiveAuthProvider() === 'firebase') {
+                    const token = await firebaseAdapter.getIdToken().catch(() => null);
+                    if (token) headers.Authorization = `Bearer ${token}`;
+                }
+                const res = await fetch('/api/data-deletion-request', {
+                    method: 'POST',
+                    headers,
+                    body: JSON.stringify({
+                        receiptId,
+                        email,
+                        username: state.currentUser?.username || null,
+                        reason
+                    })
+                });
+                const payload = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    throw new Error(payload?.error || payload?.message || `Failed to submit request (${res.status})`);
+                }
+                if (deletionStatusMsg) {
+                    deletionStatusMsg.className = 'rounded-xl border border-emerald-500/40 bg-emerald-950/40 text-emerald-200 px-3 py-2 text-xs';
+                    deletionStatusMsg.textContent = `Request ${payload.receiptId || receiptId} submitted to Nodal Admin. Keep your reference ID for your records.`;
+                    deletionStatusMsg.classList.remove('hidden');
+                }
+                submitDeletionRequestBtn.textContent = 'Request Submitted';
+                showToast('Data deletion request sent to Admin Console.', 3500, 'success');
+            } catch (err) {
+                if (deletionStatusMsg) {
+                    deletionStatusMsg.className = 'rounded-xl border border-red-500/40 bg-red-950/40 text-red-200 px-3 py-2 text-xs';
+                    deletionStatusMsg.textContent = err?.message || 'Unable to submit request right now. Please try again.';
+                    deletionStatusMsg.classList.remove('hidden');
+                }
+                submitDeletionRequestBtn.disabled = false;
+                submitDeletionRequestBtn.textContent = 'Submit Deletion Request to Admin';
+            }
         };
     }
 

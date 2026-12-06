@@ -233,6 +233,11 @@ export async function downloadQuizForOffline(quizKey, onProgress) {
         throw new Error('Offline downloading is disabled for signed-out accounts.');
     }
 
+    const { ensureStorageCacheAllowed } = await import('../helpers.js');
+    if (!(await ensureStorageCacheAllowed('download quizzes for offline use'))) {
+        throw new Error('Storage caching is disabled in Cookie Settings.');
+    }
+
     const quiz = state.quizHistory && state.quizHistory[quizKey];
     if (!quiz) throw new Error('Quiz not found in history');
 
@@ -759,7 +764,7 @@ export function renderDownloadsView(pushHash = true) {
 
     offlineQuizzes.forEach(({ key, quiz, offlineInfo, storage }) => {
         const item = document.createElement('div');
-        item.className = 'offline-card-item p-3 sm:p-4 bg-gray-700/50 rounded-xl flex justify-between items-center gap-2 border border-gray-600/50';
+        item.className = 'quiz-marquee-card offline-card-item p-3 sm:p-4 bg-gray-700/50 rounded-xl flex justify-between items-center gap-2 border border-gray-600/50';
 
         const config = quiz.config || {};
 
@@ -781,9 +786,11 @@ export function renderDownloadsView(pushHash = true) {
 
         const titleHtml = `
             <div class="offline-header-row mb-1">
-                <p class="offline-quiz-title font-semibold text-sm truncate min-w-0 text-white flex-shrink" title="${quiz.fileName || 'Untitled'}">
-                    ${quiz.fileName || 'Untitled'}
-                </p>
+                <div class="quiz-marquee-wrapper offline-quiz-title font-semibold text-sm flex-shrink min-w-0 text-white" title="${quiz.fileName || 'Untitled'}">
+                    <div class="quiz-marquee-track">
+                        <span class="quiz-marquee-text">${quiz.fileName || 'Untitled'}</span>
+                    </div>
+                </div>
                 <div class="offline-chips-group">
                     ${expiryBadgeHTML}
                     <span class="offline-pill" title="Total offline storage: Quiz + statistics">
@@ -818,18 +825,18 @@ export function renderDownloadsView(pushHash = true) {
                 </button>
             </div>
             <!-- Desktop buttons: Option, Edit, Load -->
-            <div class="hidden md:flex flex-shrink-0 gap-1 sm:gap-2">
+            <div class="quiz-card-desktop-actions hidden md:flex flex-shrink-0 gap-1 sm:gap-2">
                 <button class="bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs font-bold py-1 px-2.5 sm:px-3 rounded inline-flex items-center justify-center gap-1.5 border border-gray-600/60 transition-colors cursor-pointer" data-key="${key}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
                         <circle cx="12" cy="5" r="2"/>
                         <circle cx="12" cy="12" r="2"/>
                         <circle cx="12" cy="19" r="2"/>
                     </svg>
-                    <span>Option</span>
+                    <span class="quiz-action-label">Option</span>
                 </button>
-                <button class="bg-yellow-600 hover:bg-yellow-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer" data-key="${key}" data-action="customize" title="Edit">
+                <button class="bg-yellow-600 hover:bg-yellow-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer" data-key="${key}" data-action="customize" title="Edit" aria-label="Edit">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19.5 3 21l1.5-4L16.5 3.5z"/></svg>
-                    <span>Edit</span>
+                    <span class="quiz-action-label">Edit</span>
                 </button>
                 <button class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer" data-key="${key}" data-action="load" title="Load">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>

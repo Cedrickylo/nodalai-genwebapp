@@ -13,6 +13,7 @@ import {
     deleteUserFirestoreTree as defaultDeleteUserFirestoreTree,
     writeAdminAuditLog as defaultWriteAdminAuditLog
 } from '../_firebaseServer.js';
+import { normalizeQuotaOverrides } from '../_quotas.js';
 
 const SUPPORTED_ACTIONS = new Set([
     'disable_user',
@@ -20,6 +21,7 @@ const SUPPORTED_ACTIONS = new Set([
     'revoke_sessions',
     'set_plan',
     'set_role',
+    'set_quota',
     'reset_cooldown',
     'delete_user'
 ]);
@@ -159,6 +161,56 @@ export async function handleAdminUserActions(req, res, deps = {}) {
                 updatedAt: nowIso
             }).catch(() => null);
             auditDetails.role = role;
+        } else if (action === 'set_quota') {
+            const authUser = await getAuthUserFn(targetUid);
+            if (!authUser) {
+                res.status(404).json({ error: 'Target account not found.' });
+                return;
+            }
+            if (body.resetToDefault === true) {
+                await patchFirestoreDocFn(`users/${targetUid}`, {
+                    quotaOverrides: null,
+                    updatedAt: nowIso
+                });
+                auditDetails.resetToDefault = true;
+            } else {
+                const validateOptionalRange = (rawVal, label, min, max, isInteger = true) => {
+                    if (rawVal === undefined || rawVal === null || rawVal === '') {
+                        return { ok: true, value: null };
+                    }
+                    const num = Number(rawVal);
+                    if (!Number.isFinite(num) || num < min || num > max) {
+                        return { ok: false, error: `${label} must be between ${min} and ${max}.` };
+                    }
+                    return {
+                        ok: true,
+                        value: isInteger ? Math.floor(num) : Math.round(num * 10) / 10
+                    };
+                };
+
+                const sCheck = validateOptionalRange(body.maxStorageMb, 'Cloud Storage Quota (MB)', 1, 10240, false);
+                const wCheck = validateOptionalRange(body.maxGenerationsPerWindow, 'Generations per 3 Hours', 1, 1000, true);
+                const mCheck = validateOptionalRange(body.shortTermMax, 'Generations per 3 Minutes', 1, 100, true);
+
+                if (!sCheck.ok || !wCheck.ok || !mCheck.ok) {
+                    res.status(400).json({ error: sCheck.error || wCheck.error || mCheck.error });
+                    return;
+                }
+
+                const overrides = normalizeQuotaOverrides({
+                    maxStorageMb: sCheck.value,
+                    maxGenerationsPerWindow: wCheck.value,
+                    shortTermMax: mCheck.value,
+                    updatedAt: nowIso,
+                    updatedBy: admin.email || admin.uid
+                });
+
+                await patchFirestoreDocFn(`users/${targetUid}`, {
+                    quotaOverrides: overrides,
+                    updatedAt: nowIso
+                });
+                auditDetails.quotaOverrides = overrides || 'default';
+            }
         } else if (action === 'reset_cooldown') {
             await deleteFirestoreDocFn(`users/${targetUid}/meta/cooldown`);
             auditDetails.cooldownReset = true;

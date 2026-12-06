@@ -263,29 +263,36 @@ function enterCustomizePreview() {
 }
 
 function exitCustomizePreview() {
-    if (!customizePreviewActive) return;
-    customizePreviewActive = false;
-    state.isTutorialCustomizePreview = false;
+    if (customizePreviewActive) {
+        customizePreviewActive = false;
+        state.isTutorialCustomizePreview = false;
 
-    const banner = document.getElementById('tutorial-customize-preview-banner');
-    if (banner) banner.remove();
+        const banner = document.getElementById('tutorial-customize-preview-banner');
+        if (banner) banner.remove();
 
-    const customizeSection = document.getElementById('customize-section');
-    const customizeContent = document.getElementById('customize-content');
-    const historySection = document.getElementById('history-section');
+        const customizeSection = document.getElementById('customize-section');
+        const customizeContent = document.getElementById('customize-content');
+        const historySection = document.getElementById('history-section');
 
-    if (customizePreviewSnapshot) {
-        if (customizeSection && customizePreviewSnapshot.sectionHidden) {
-            customizeSection.classList.add('hidden');
+        if (customizePreviewSnapshot) {
+            if (customizeSection && customizePreviewSnapshot.sectionHidden) {
+                customizeSection.classList.add('hidden');
+            }
+            if (customizeContent && customizePreviewSnapshot.contentHidden) {
+                customizeContent.classList.add('hidden');
+            }
+            if (historySection && !customizePreviewSnapshot.historyHidden) {
+                historySection.classList.remove('customize-hidden');
+            }
         }
-        if (customizeContent && customizePreviewSnapshot.contentHidden) {
-            customizeContent.classList.add('hidden');
-        }
-        if (historySection && !customizePreviewSnapshot.historyHidden) {
-            historySection.classList.remove('customize-hidden');
-        }
+        customizePreviewSnapshot = null;
     }
-    customizePreviewSnapshot = null;
+
+    const genBtn = document.getElementById('generate-quiz-btn');
+    const hasDoc = (typeof state.fileContent === 'string' && state.fileContent.trim().length > 0);
+    if (genBtn && !hasDoc && !state.isCustomizingHistory) {
+        genBtn.classList.add('hidden');
+    }
 }
 
 export function getStepsForView(viewId) {
@@ -343,7 +350,11 @@ export function getStepsForView(viewId) {
                     id: 'home-generate',
                     title: 'Generate Your Quiz',
                     body: 'Once your documents are loaded and your settings match your goal, press Generate Quiz to create your personalized assessment.',
-                    onEnter: () => exitCustomizePreview(),
+                    onEnter: () => {
+                        exitCustomizePreview();
+                        const genBtn = document.getElementById('generate-quiz-btn');
+                        if (genBtn) genBtn.classList.remove('hidden');
+                    },
                     getTarget: () => document.getElementById('generate-quiz-btn')
                 },
                 {

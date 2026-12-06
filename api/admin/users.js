@@ -7,6 +7,11 @@ import {
     listFirestoreCollection as defaultListFirestoreCollection,
     getFirestoreDoc as defaultGetFirestoreDoc
 } from '../_firebaseServer.js';
+import {
+    TIER_LIMITS,
+    applyQuotaOverrides,
+    normalizeQuotaOverrides
+} from '../_quotas.js';
 
 function normalizeTimestampMs(raw) {
     if (!raw) return null;
@@ -59,6 +64,16 @@ export function mergeAndFilterAdminUsers(authUsers = [], firestoreDocs = [], fil
         const providerIds = Array.isArray(au.providerUserInfo)
             ? au.providerUserInfo.map((p) => p?.providerId).filter(Boolean)
             : [];
+        const baseTier = TIER_LIMITS[plan === 'pro' ? 'pro' : 'free'];
+        const quotaOverrides = normalizeQuotaOverrides(fs.quotaOverrides);
+        const effTier = applyQuotaOverrides(baseTier, quotaOverrides);
+        const effectiveQuota = {
+            maxStorageMb: Math.round((effTier.maxStorageBytes / (1024 * 1024)) * 10) / 10,
+            maxStorageLabel: effTier.maxStorageLabel,
+            maxGenerationsPerWindow: effTier.maxGenerationsPerWindow,
+            shortTermMax: effTier.shortTermMax,
+            isCustom: Boolean(effTier.hasCustomQuota)
+        };
 
         const record = {
             uid,
@@ -71,6 +86,8 @@ export function mergeAndFilterAdminUsers(authUsers = [], firestoreDocs = [], fil
             emailVerified: Boolean(au.emailVerified),
             plan,
             subscriptionStatus: fs.subscription?.status || (plan === 'pro' ? 'active' : 'none'),
+            quotaOverrides,
+            effectiveQuota,
             migratedFromPuter,
             importedQuizCount: Number(fs.migration?.importedQuizCount) || 0,
             createdAt: normalizeTimestampMs(au.createdAt) || normalizeTimestampMs(fs.createdAt),

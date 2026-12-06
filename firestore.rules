@@ -24,31 +24,38 @@ service cloud.firestore {
         && request.resource.data.role == 'user'
         && request.resource.data.status == 'active'
         && request.resource.data.subscription.plan == 'free'
-        && request.resource.data.subscription.status == 'none';
+        && request.resource.data.subscription.status == 'none'
+        && !('quotaOverrides' in request.resource.data);
 
       allow update: if isOwner(uid)
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'status', 'subscription']);
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'status', 'subscription', 'quotaOverrides']);
 
       allow delete: if isOwner(uid);
 
       match /quizzes/{docId} {
-        allow read, write: if isOwner(uid) && !isAdmin();
+        allow read: if isOwner(uid) && !isAdmin();
+        allow write: if false; // Enforced server-side via /api/cloud-sync
       }
 
       match /takes/{docId} {
-        allow read, write: if isOwner(uid) && !isAdmin();
+        allow read: if isOwner(uid) && !isAdmin();
+        allow write: if false; // Enforced server-side via /api/cloud-sync
       }
 
       match /meta/{docId} {
-        allow read, write: if isOwner(uid) && !isAdmin();
+        allow read: if isOwner(uid) && !isAdmin();
+        allow write: if isOwner(uid) && !isAdmin()
+          && docId in ['consent', 'tutorial', 'liveActiveRooms']; // cooldown, storageQuota, deletedKeys are strictly server-managed
       }
 
       match /liveReports/{docId} {
-        allow read, write: if isOwner(uid) && !isAdmin();
+        allow read: if isOwner(uid) && !isAdmin();
+        allow write: if false; // Enforced server-side via /api/cloud-sync
       }
 
       match /liveJoinedHistory/{docId} {
-        allow read, write: if isOwner(uid) && !isAdmin();
+        allow read: if isOwner(uid) && !isAdmin();
+        allow write: if false; // Enforced server-side via /api/cloud-sync
       }
     }
 

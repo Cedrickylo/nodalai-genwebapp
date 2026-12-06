@@ -122,28 +122,6 @@ async function initApp() {
         }
         bindUserGestureToStartAudio();
 
-        // Reject empty/first-time Puter sessions before any migration or cloud writes occur
-        let puterSignedInOnBoot = typeof puter !== 'undefined' && Boolean(window.puter?.auth?.isSignedIn?.());
-        let blockedFreshPuterOnBoot = false;
-        if (puterSignedInOnBoot && navigator.onLine) {
-            const bootCheck = await puterAdapter.checkExistingNodalAccountData().catch(() => ({
-                hasNodalData: false,
-                checkedSuccessfully: false
-            }));
-            if (bootCheck.checkedSuccessfully && !bootCheck.hasNodalData) {
-                await puterAdapter.signOut().catch(() => {});
-                puterSignedInOnBoot = false;
-                blockedFreshPuterOnBoot = true;
-            }
-        }
-
-        // Check and migrate legacy unencrypted data with fullscreen loader if needed
-        try {
-            await executeDatabaseMigration();
-        } catch (migErr) {
-            console.warn('[Startup] Database migration error handled gracefully:', migErr);
-        }
-
         // Register connectivity listener before starting monitor
         onConnectivityChange(async ({ online, browserOnline, silent }) => {
             if (online) {
@@ -174,8 +152,30 @@ async function initApp() {
             }
         });
 
-        // Hydrate Firebase Web config (0ms from localStorage cache) & restore persisted Nodal Account session
-        // before rendering auth UI or running first-time tutorial prompts.
+        initNetworkMonitor();
+
+        // Initialize core interactive UI, navbar navigation, and routing immediately (0ms non-blocking boot)
+        initializeAppState();
+        initAutoReduceMotionCheck();
+        attachAuthHandlers();
+        attachQuizEventListeners();
+        prepareSavedProgress();
+        initComplianceAndGovernance();
+        await initRouter();
+        initNetlifyMigrationBannerAndNotice();
+        initPuterToFirebaseWizard();
+        liveMultiplayerModule.initLiveMultiplayer?.();
+
+        // Dismiss setup loader overlay immediately if an SW update is not currently in progress
+        const isCurrentlyUpdating = (sessionStorage.getItem('nodal_is_updating') === 'true');
+        if (!isCurrentlyUpdating) {
+            hideAppLoader();
+            setTimeout(() => {
+                hideAppLoader();
+            }, 3500);
+        }
+
+        // Background Auth & Cloud Hydration (non-blocking: navbar remains responsive while skeletons load data)
         let firebaseAuthBootstrapStarted = false;
         const initFirebaseAuthSession = async () => {
             if (firebaseAuthBootstrapStarted || !isFirebaseConfigured()) return;
@@ -227,56 +227,68 @@ async function initApp() {
             }
         };
 
-        const configLoadPromise = loadFirebaseConfig();
-        await withTimeout(configLoadPromise, 4000, 'firebase', { reportFailure: false }).catch(() => null);
-        if (isFirebaseConfigured()) {
-            await withTimeout(initFirebaseAuthSession(), 5000, 'firebase', { reportFailure: false }).catch(() => null);
-        } else {
-            configLoadPromise
-                .then(() => {
-                    if (isFirebaseConfigured()) {
-                        initFirebaseAuthSession().catch(() => {});
+        const runBackgroundStartupHydration = async () => {
+            try {
+                // Reject empty/first-time Puter sessions before any migration or cloud writes occur
+                let blockedFreshPuterOnBoot = false;
+                const puterSignedInOnBoot = typeof puter !== 'undefined' && Boolean(window.puter?.auth?.isSignedIn?.());
+                if (puterSignedInOnBoot && navigator.onLine) {
+                    const bootCheck = await puterAdapter.checkExistingNodalAccountData().catch(() => ({
+                        hasNodalData: false,
+                        checkedSuccessfully: false
+                    }));
+                    if (bootCheck.checkedSuccessfully && !bootCheck.hasNodalData) {
+                        await puterAdapter.signOut().catch(() => {});
+                        blockedFreshPuterOnBoot = true;
                     }
-                })
-                .catch(() => {});
-        }
-        initNetworkMonitor();
+                }
 
-        initializeAppState();
-        initAutoReduceMotionCheck();
-        attachAuthHandlers();
-        attachQuizEventListeners();
+                try {
+                    await executeDatabaseMigration();
+                } catch (migErr) {
+                    console.warn('[Startup] Database migration error handled gracefully:', migErr);
+                }
 
-        updateAuthUI().catch((authError) => {
-            console.warn('Non-fatal authentication UI initialization failure (handled gracefully offline):', authError);
-            setSyncing('offline');
-        });
+                const configLoadPromise = loadFirebaseConfig();
+                await withTimeout(configLoadPromise, 4000, 'firebase', { reportFailure: false }).catch(() => null);
+                if (isFirebaseConfigured()) {
+                    await withTimeout(initFirebaseAuthSession(), 5000, 'firebase', { reportFailure: false }).catch(() => null);
+                } else {
+                    configLoadPromise
+                        .then(() => {
+                            if (isFirebaseConfigured()) {
+                                initFirebaseAuthSession().catch(() => {});
+                            }
+                        })
+                        .catch(() => {});
+                }
 
-        // Proactively clean up any expired shared links from Puter disk and update local status
-        cleanupExpiredSharedQuizzes().catch((cleanupErr) => {
-            console.warn('Non-fatal expired share link cleanup error:', cleanupErr);
-        });
+                await updateAuthUI().catch((authError) => {
+                    console.warn('Non-fatal authentication UI initialization failure (handled gracefully offline):', authError);
+                    setSyncing('offline');
+                });
 
-        prepareSavedProgress();
-        initComplianceAndGovernance();
-        await initRouter();
-        initNetlifyMigrationBannerAndNotice();
-        initPuterToFirebaseWizard();
-        liveMultiplayerModule.initLiveMultiplayer?.();
-        await liveMultiplayerModule.attemptAutoReconnectLiveSession?.().catch(() => false);
-        if (blockedFreshPuterOnBoot) {
-            showToast('Legacy Puter sign-in is only for previous Nodal AI users. Please use a Nodal Account instead.', 5000, 'warning');
-        }
+                cleanupExpiredSharedQuizzes().catch((cleanupErr) => {
+                    console.warn('Non-fatal expired share link cleanup error:', cleanupErr);
+                });
 
-        // Dismiss setup loader overlay only if an update is not currently in progress
-        const isCurrentlyUpdating = (sessionStorage.getItem('nodal_is_updating') === 'true');
-        if (!isCurrentlyUpdating) {
-            hideAppLoader();
-            setTimeout(() => {
-                hideAppLoader();
-            }, 3500);
-            initWelcomeModal();
-        }
+                liveMultiplayerModule.attemptAutoReconnectLiveSession?.().catch(() => false);
+
+                if (blockedFreshPuterOnBoot) {
+                    showToast('Legacy Puter sign-in is only for previous Nodal AI users. Please use a Nodal Account instead.', 5000, 'warning');
+                }
+            } finally {
+                state.isInitialAuthHydrated = true;
+                if (getActiveViewId() === 'account' || (elements.accountModalOverlay && !elements.accountModalOverlay.classList.contains('hidden'))) {
+                    populateAccountData().catch(() => {});
+                }
+                if (!isCurrentlyUpdating) {
+                    initWelcomeModal();
+                }
+            }
+        };
+
+        state.initialAuthBootstrapPromise = runBackgroundStartupHydration();
 
         // ==================================================================
         // SERVICE WORKER REGISTRATION & IN-APP BROWSER BYPASS (v99)

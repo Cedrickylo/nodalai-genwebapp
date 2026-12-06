@@ -9,7 +9,9 @@ import {
     closeAiChoiceModal,
     clearSubState,
     formatTime,
-    validateCustomInstruction
+    validateCustomInstruction,
+    getGenerateQuizUnavailableReason,
+    customAlert
 } from '../helpers.js';
 
 const {
@@ -27,6 +29,18 @@ export async function handleQuizGeneration(isRemedial = false, skipStart = false
         const { isNetlifyDeployment, showNetlifyFeatureDisabledModal } = await import('./quizMigration.js');
         if (isNetlifyDeployment()) {
             showNetlifyFeatureDisabledModal('generation');
+            return;
+        }
+    }
+
+    if (!isRemedial) {
+        const readiness = getGenerateQuizUnavailableReason();
+        if (!readiness.available) {
+            await customAlert(
+                readiness.reason || 'Quiz generation is currently unavailable.',
+                readiness.title || 'Quiz Generation Unavailable',
+                'OK'
+            );
             return;
         }
     }
@@ -327,11 +341,27 @@ export async function startNodalAiGeneration(config, fileName) {
         return;
     }
 
-    // Cooldown Guard: Enforce 2 per 3 min and 10 per 3 hr rate limits
-    const { getGenerationCooldownWarning } = await import('../helpers.js');
-    const cooldownWarning = getGenerationCooldownWarning();
-    if (cooldownWarning) {
-        showToast(cooldownWarning, 5000, 'warning');
+    // Cookie Storage, Usable Storage Quota, and Generation Cooldown Guardrails
+    const {
+        ensureStorageCacheAllowed,
+        checkStorageQuota,
+        getGenerationCooldownInfo,
+        showQuotaReachedModal
+    } = await import('../helpers.js');
+
+    if (!(await ensureStorageCacheAllowed('generate and save a quiz'))) {
+        return;
+    }
+
+    const storageCheck = checkStorageQuota();
+    if (!storageCheck.allowed) {
+        await showQuotaReachedModal('storage', storageCheck);
+        return;
+    }
+
+    const cooldownInfo = getGenerationCooldownInfo(state.generationLog);
+    if (!cooldownInfo.isAllowed) {
+        await showQuotaReachedModal('generation', cooldownInfo);
         return;
     }
 
@@ -647,6 +677,31 @@ ${state.fileContent || ''}`;
 
         const isDeprecation = error.isDeprecated || 
             /deprecated|no longer available|shut down|retired|models\/.*is not found/i.test(error.message || '');
+
+        if (error.status === 413 || error.code === 'STORAGE_QUOTA_EXCEEDED') {
+            const { showQuotaReachedModal, refreshCloudStorageQuotaUI } = await import('../helpers.js');
+            refreshCloudStorageQuotaUI();
+            showView('start', false);
+            await showQuotaReachedModal('storage', {
+                tier: error.tier,
+                usedBytes: error.usedBytes,
+                projectedBytes: error.projectedBytes,
+                maxBytes: error.maxBytes,
+                maxStorageLabel: error.maxStorageLabel
+            });
+            return;
+        }
+
+        if (error.status === 429 || error.code === 'QUOTA_EXCEEDED' || error.code === 'SHORT_TERM_COOLDOWN') {
+            const { showQuotaReachedModal } = await import('../helpers.js');
+            showView('start', false);
+            await showQuotaReachedModal('generation', {
+                tier: error.tier,
+                shortTermActive: Boolean(error.shortTermActive || error.code === 'SHORT_TERM_COOLDOWN'),
+                nextAvailableInMs: (Number(error.retryAfter) || 0) * 1000
+            });
+            return;
+        }
 
         const { customConfirm } = await import('../helpers.js');
 

@@ -10,6 +10,9 @@ export function isUsingPuterAI() {
 }
 
 import { reportNetworkFailure } from './networkStatus.js';
+import { getActiveAuthProvider } from './authProvider.js';
+import { firebaseAdapter } from './adapters/firebaseAdapter.js';
+import { state } from './state.js';
 
 /**
  * Sends prompt exclusively to the Vercel serverless function (/api/generate-quiz)
@@ -17,12 +20,21 @@ import { reportNetworkFailure } from './networkStatus.js';
  */
 export async function requestQuizFromVercel(systemPrompt, userPrompt = '', signal = null, customInstruction = '') {
     const endpoint = '/api/generate-quiz';
+    const headers = {
+        'Content-Type': 'application/json',
+        'x-csrf-token': 'nodal-quiz-generate'
+    };
+
+    if (getActiveAuthProvider() === 'firebase') {
+        const token = await firebaseAdapter.getIdToken().catch(() => null);
+        if (token) {
+            headers.Authorization = `Bearer ${token}`;
+        }
+    }
 
     const fetchOptions = {
         method: 'POST',
-        headers: {
-            'Content-Type': 'application/json'
-        },
+        headers,
         body: JSON.stringify({
             systemPrompt,
             userPrompt,
@@ -52,6 +64,16 @@ export async function requestQuizFromVercel(systemPrompt, userPrompt = '', signa
             || (typeof errorData.details === 'string' ? errorData.details : null)
             || `Server responded with status ${response.status}`;
         const err = new Error(detailedError);
+        err.status = response.status;
+        if (errorData.code) err.code = errorData.code;
+        if (errorData.tier) err.tier = errorData.tier;
+        if (errorData.label) err.label = errorData.label;
+        if (errorData.usedBytes !== undefined) err.usedBytes = errorData.usedBytes;
+        if (errorData.projectedBytes !== undefined) err.projectedBytes = errorData.projectedBytes;
+        if (errorData.maxBytes !== undefined) err.maxBytes = errorData.maxBytes;
+        if (errorData.maxStorageLabel !== undefined) err.maxStorageLabel = errorData.maxStorageLabel;
+        if (errorData.shortTermActive !== undefined) err.shortTermActive = Boolean(errorData.shortTermActive);
+        if (errorData.retryAfter !== undefined) err.retryAfter = errorData.retryAfter;
         if (errorData.isDeprecated || /deprecated|no longer available|shut down|retired|models\/.*is not found/i.test(detailedError)) {
             err.isDeprecated = true;
         }
@@ -59,6 +81,12 @@ export async function requestQuizFromVercel(systemPrompt, userPrompt = '', signa
     }
 
     const data = await response.json();
+    if (data && data.quota && typeof data.quota === 'object') {
+        state.serverQuota = {
+            ...data.quota,
+            updatedAt: Date.now()
+        };
+    }
     
     // If the server returns rawText directly (from our Vercel function)
     if (data && typeof data.rawText === 'string') {

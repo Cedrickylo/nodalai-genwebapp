@@ -126,7 +126,7 @@ export function resetApp(clearProg = true) {
     
     if (statusMessage) {
         statusMessage.textContent = '';
-        statusMessage.className = 'text-center text-gray-400 mt-4 text-sm h-5';
+        statusMessage.className = 'hidden text-center text-gray-400 mt-4 text-sm h-5 break-words max-w-full';
     }
     
     resetAdvancedOptions();
@@ -187,7 +187,9 @@ export function resetStartViewUI(preserveFileName = false) {
     state.currentQuestionIndex = 0;
     if (generateQuizBtn) {
         generateQuizBtn.textContent = 'Generate Quiz';
-        generateQuizBtn.disabled = true;
+        generateQuizBtn.disabled = false;
+        generateQuizBtn.classList.add('hidden');
+        generateQuizBtn.classList.remove('opacity-80');
     }
     
     // Reset fields and inputs on cancellation/reset

@@ -9,6 +9,78 @@ import {
     getFirebaseAuth,
     getFirebaseFirestore
 } from '../firebaseConfig.js';
+import { state } from '../state.js';
+
+function applyServerQuotaPayload(payload) {
+    if (!payload || typeof payload !== 'object') return;
+    if (payload.storage !== undefined || payload.generation !== undefined) {
+        state.serverQuota = {
+            ...(state.serverQuota && typeof state.serverQuota === 'object' ? state.serverQuota : {}),
+            ...(payload.tier ? { tier: payload.tier } : {}),
+            ...(payload.label ? { label: payload.label } : {}),
+            ...(typeof payload.hasCloudStorage === 'boolean' ? { hasCloudStorage: payload.hasCloudStorage } : {}),
+            ...(payload.storage !== undefined ? { storage: payload.storage } : {}),
+            ...(payload.generation !== undefined ? { generation: payload.generation } : {}),
+            updatedAt: Date.now()
+        };
+    }
+}
+
+async function callCloudSyncApi(adapter, method = 'POST', body = null, { requireAuth = true, query = '' } = {}) {
+    const token = await adapter.getIdToken().catch(() => null);
+    if (requireAuth && !token) {
+        throw Object.assign(new Error('Valid Firebase session required for cloud storage sync.'), {
+            status: 401,
+            code: 'unauthenticated'
+        });
+    }
+    const headers = {
+        'Content-Type': 'application/json',
+        'x-csrf-token': 'nodal-cloud-sync'
+    };
+    if (token) {
+        headers.Authorization = `Bearer ${token}`;
+    }
+    const url = `/api/cloud-sync${query || ''}`;
+    const opts = { method, headers };
+    if (body !== null && method !== 'GET') {
+        opts.body = JSON.stringify(body);
+    }
+    const response = await fetch(url, opts);
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+        const err = new Error(data?.message || data?.error || `Cloud sync failed (${response.status})`);
+        err.status = response.status;
+        if (data?.code) err.code = data.code;
+        if (data?.tier) err.tier = data.tier;
+        if (data?.label) err.label = data.label;
+        if (data?.usedBytes !== undefined) err.usedBytes = data.usedBytes;
+        if (data?.projectedBytes !== undefined) err.projectedBytes = data.projectedBytes;
+        if (data?.maxBytes !== undefined) err.maxBytes = data.maxBytes;
+        if (data?.maxStorageLabel !== undefined) err.maxStorageLabel = data.maxStorageLabel;
+        if (data?.retryAfter !== undefined) err.retryAfter = data.retryAfter;
+        if (response.status === 413 || data?.code === 'STORAGE_QUOTA_EXCEEDED') {
+            applyServerQuotaPayload({
+                tier: data?.tier,
+                label: data?.label,
+                hasCloudStorage: true,
+                storage: {
+                    tier: data?.tier || 'free',
+                    label: data?.label || 'Free',
+                    hasCloudStorage: true,
+                    usedBytes: Number(data?.usedBytes) || 0,
+                    maxBytes: Number(data?.maxBytes) || (50 * 1024 * 1024),
+                    maxStorageLabel: data?.maxStorageLabel || '50 MB',
+                    remainingBytes: Math.max(0, (Number(data?.maxBytes) || (50 * 1024 * 1024)) - (Number(data?.usedBytes) || 0)),
+                    percentUsed: data?.maxBytes ? Math.min(100, Math.round(((Number(data?.usedBytes) || 0) / Number(data.maxBytes)) * 100)) : 100
+                }
+            });
+        }
+        throw err;
+    }
+    applyServerQuotaPayload(data);
+    return data;
+}
 
 export const USERNAME_REGEX = /^[a-z0-9][a-z0-9_]{2,23}$/;
 const RESERVED_USERNAMES = new Set([
@@ -1005,6 +1077,88 @@ export const firebaseAdapter = {
         cachedProfile = { username: null, displayName: null };
     },
 
+    async loadUserLibraryPage(uid, { pageSize = 10, cursor = null } = {}) {
+        const targetUid = uid || currentFirebaseUser?.uid;
+        if (!targetUid) {
+            return { items: {}, orderedKeys: [], nextCursor: null, hasMore: false };
+        }
+        const safePageSize = Math.max(1, Math.min(50, Number(pageSize) || 10));
+        const [db, { collection, getDocs, query, orderBy, limit, startAfter }] = await Promise.all([
+            getFirebaseFirestore(),
+            fsMod()
+        ]);
+        const colRef = collection(db, 'users', targetUid, 'quizzes');
+
+        if (typeof cursor !== 'number') {
+            try {
+                const constraints = [orderBy('timestamp', 'desc')];
+                if (cursor) constraints.push(startAfter(cursor));
+                constraints.push(limit(safePageSize + 1));
+                const snap = await getDocs(query(colRef, ...constraints));
+                const hasMore = snap.docs.length > safePageSize;
+                const pageDocs = snap.docs.slice(0, safePageSize);
+                const items = {};
+                const orderedKeys = [];
+                pageDocs.forEach((docSnap) => {
+                    const raw = docSnap.data() || {};
+                    const key = raw._quizKey || decodeFirestoreDocId(docSnap.id);
+                    const clean = { ...raw };
+                    delete clean._quizKey;
+                    delete clean.updatedAt;
+                    items[key] = clean;
+                    orderedKeys.push(key);
+                });
+                return {
+                    items,
+                    orderedKeys,
+                    nextCursor: hasMore ? pageDocs[pageDocs.length - 1] : null,
+                    hasMore
+                };
+            } catch {
+                // Fallback for legacy documents missing numeric timestamp ordering index
+            }
+        }
+
+        const allLib = await this.loadUserLibrary(targetUid);
+        const sortedEntries = Object.entries(allLib)
+            .sort(([, a], [, b]) => (Number(b?.timestamp) || 0) - (Number(a?.timestamp) || 0));
+        const offset = typeof cursor === 'number' && cursor >= 0 ? cursor : 0;
+        const sliceEntries = sortedEntries.slice(offset, offset + safePageSize);
+        const items = {};
+        const orderedKeys = [];
+        sliceEntries.forEach(([key, clean]) => {
+            items[key] = clean;
+            orderedKeys.push(key);
+        });
+        const nextOffset = offset + sliceEntries.length;
+        const hasMore = nextOffset < sortedEntries.length;
+        return {
+            items,
+            orderedKeys,
+            nextCursor: hasMore ? nextOffset : null,
+            hasMore
+        };
+    },
+
+    async loadTakesForKeys(uid, quizKeys = []) {
+        const targetUid = uid || currentFirebaseUser?.uid;
+        const keys = Array.isArray(quizKeys) ? Array.from(new Set(quizKeys.filter(Boolean))) : [];
+        if (!targetUid || keys.length === 0) return {};
+        const [db, { doc, getDoc }] = await Promise.all([getFirebaseFirestore(), fsMod()]);
+        const takes = {};
+        await Promise.all(keys.map(async (quizKey) => {
+            try {
+                const snap = await getDoc(doc(db, 'users', targetUid, 'takes', encodeFirestoreDocId(quizKey)));
+                if (snap.exists()) {
+                    const raw = snap.data() || {};
+                    const resolvedKey = raw._quizKey || quizKey;
+                    takes[resolvedKey] = Array.isArray(raw.items) ? raw.items : [];
+                }
+            } catch {}
+        }));
+        return takes;
+    },
+
     async loadUserLibrary(uid) {
         const targetUid = uid || currentFirebaseUser?.uid;
         if (!targetUid) return {};
@@ -1022,26 +1176,32 @@ export const firebaseAdapter = {
         return result;
     },
 
+    async fetchServerQuota(reconcile = false) {
+        return callCloudSyncApi(this, 'GET', null, {
+            requireAuth: false,
+            query: reconcile ? '?reconcile=1' : ''
+        });
+    },
+
     async saveQuiz(uid, quizId, quizData) {
         const targetUid = uid || currentFirebaseUser?.uid;
         if (!targetUid) throw new Error('No Firebase UID available');
-        const [db, { doc, setDoc, serverTimestamp }] = await Promise.all([getFirebaseFirestore(), fsMod()]);
         const cleanData = sanitizeForFirestore(quizData) || {};
-        await setDoc(
-            doc(db, 'users', targetUid, 'quizzes', encodeFirestoreDocId(quizId)),
-            { ...cleanData, _quizKey: String(quizId), updatedAt: serverTimestamp() },
-            { merge: true }
-        );
+        await callCloudSyncApi(this, 'POST', {
+            action: 'saveQuiz',
+            quizId: String(quizId),
+            quizData: cleanData
+        });
         return true;
     },
 
     async deleteQuiz(uid, quizId) {
         const targetUid = uid || currentFirebaseUser?.uid;
         if (!targetUid) return false;
-        const [db, { doc, deleteDoc }] = await Promise.all([getFirebaseFirestore(), fsMod()]);
-        const docId = encodeFirestoreDocId(quizId);
-        await deleteDoc(doc(db, 'users', targetUid, 'quizzes', docId));
-        await deleteDoc(doc(db, 'users', targetUid, 'takes', docId)).catch(() => {});
+        await callCloudSyncApi(this, 'POST', {
+            action: 'deleteQuiz',
+            quizId: String(quizId)
+        });
         return true;
     },
 
@@ -1062,13 +1222,12 @@ export const firebaseAdapter = {
     async saveTakes(uid, quizId, takesArray) {
         const targetUid = uid || currentFirebaseUser?.uid;
         if (!targetUid) throw new Error('No Firebase UID available');
-        const [db, { doc, setDoc, serverTimestamp }] = await Promise.all([getFirebaseFirestore(), fsMod()]);
         const cleanItems = sanitizeForFirestore(Array.isArray(takesArray) ? takesArray : []) || [];
-        await setDoc(
-            doc(db, 'users', targetUid, 'takes', encodeFirestoreDocId(quizId)),
-            { items: cleanItems, _quizKey: String(quizId), updatedAt: serverTimestamp() },
-            { merge: true }
-        );
+        await callCloudSyncApi(this, 'POST', {
+            action: 'saveTakes',
+            quizId: String(quizId),
+            takesArray: cleanItems
+        });
         return true;
     },
 
@@ -1086,10 +1245,14 @@ export const firebaseAdapter = {
     async saveMeta(uid, docName, data) {
         const targetUid = uid || currentFirebaseUser?.uid;
         if (!targetUid) throw new Error('No Firebase UID available');
+        const safeDocName = String(docName);
+        if (!['consent', 'tutorial', 'liveActiveRooms'].includes(safeDocName)) {
+            return false;
+        }
         const [db, { doc, setDoc, serverTimestamp }] = await Promise.all([getFirebaseFirestore(), fsMod()]);
         const cleanData = sanitizeForFirestore(data) || {};
         await setDoc(
-            doc(db, 'users', targetUid, 'meta', String(docName)),
+            doc(db, 'users', targetUid, 'meta', safeDocName),
             { ...cleanData, updatedAt: serverTimestamp() },
             { merge: true }
         );
@@ -1105,95 +1268,77 @@ export const firebaseAdapter = {
     } = {}) {
         const targetUid = uid || currentFirebaseUser?.uid;
         if (!targetUid) throw new Error('No Firebase UID available');
-        const [db, { doc, writeBatch, serverTimestamp }] = await Promise.all([getFirebaseFirestore(), fsMod()]);
 
-        const ops = [];
-        const estimateBytes = (obj) => {
-            try {
-                return JSON.stringify(obj).length * 2;
-            } catch {
-                return 1024;
-            }
-        };
-
-        for (const [key, quiz] of Object.entries(items || {})) {
-            const cleanQuiz = sanitizeForFirestore(quiz);
-            if (!cleanQuiz || typeof cleanQuiz !== 'object') continue;
-            ops.push({
-                type: 'set',
-                approxBytes: estimateBytes(cleanQuiz),
-                ref: doc(db, 'users', targetUid, 'quizzes', encodeFirestoreDocId(key)),
-                data: { ...cleanQuiz, _quizKey: key, updatedAt: serverTimestamp() }
-            });
-        }
-
-        for (const [key, takesArr] of Object.entries(takes || {})) {
-            if (!Array.isArray(takesArr) || takesArr.length === 0) continue;
-            const cleanTakes = sanitizeForFirestore(takesArr) || [];
-            ops.push({
-                type: 'set',
-                approxBytes: estimateBytes(cleanTakes),
-                ref: doc(db, 'users', targetUid, 'takes', encodeFirestoreDocId(key)),
-                data: { items: cleanTakes, _quizKey: key, updatedAt: serverTimestamp() }
-            });
-        }
-
+        const itemEntries = Object.entries(items || {})
+            .map(([k, v]) => [k, sanitizeForFirestore(v)])
+            .filter(([, v]) => v && typeof v === 'object');
+        const takeEntries = Object.entries(takes || {})
+            .filter(([, arr]) => Array.isArray(arr) && arr.length > 0)
+            .map(([k, arr]) => [k, sanitizeForFirestore(arr) || []]);
         const cleanDeleted = sanitizeForFirestore(deletedKeys || {}) || {};
-        if (writeDeletedMeta !== false) {
-            ops.push({
-                type: 'set',
-                approxBytes: estimateBytes(cleanDeleted),
-                ref: doc(db, 'users', targetUid, 'meta', 'deletedKeys'),
-                data: { map: cleanDeleted, updatedAt: serverTimestamp() }
-            });
-        }
-
         const keysToDelete = Array.isArray(deleteKeys) ? deleteKeys : Object.keys(cleanDeleted);
-        for (const delKey of keysToDelete) {
-            if (!(delKey in (items || {}))) {
-                const delDocId = encodeFirestoreDocId(delKey);
-                ops.push({ type: 'delete', approxBytes: 128, ref: doc(db, 'users', targetUid, 'quizzes', delDocId) });
-                ops.push({ type: 'delete', approxBytes: 128, ref: doc(db, 'users', targetUid, 'takes', delDocId) });
-            }
-        }
 
-        if (ops.length === 0) {
+        if (itemEntries.length === 0 && takeEntries.length === 0 && keysToDelete.length === 0 && writeDeletedMeta === false) {
             return true;
         }
 
-        const MAX_OPS_PER_BATCH = 50;
-        const MAX_BYTES_PER_BATCH = 2000000;
-        let currentChunk = [];
-        let currentBytes = 0;
+        const MAX_CHUNK_BYTES = 1400000;
+        const chunks = [];
+        let curItems = {};
+        let curTakes = {};
+        let curBytes = 0;
 
-        const commitChunk = async (chunk) => {
-            if (chunk.length === 0) return;
-            const batch = writeBatch(db);
-            for (const op of chunk) {
-                if (op.type === 'delete') {
-                    batch.delete(op.ref);
-                } else {
-                    batch.set(op.ref, op.data);
-                }
+        const flushChunk = () => {
+            if (Object.keys(curItems).length > 0 || Object.keys(curTakes).length > 0) {
+                chunks.push({ items: curItems, takes: curTakes });
+                curItems = {};
+                curTakes = {};
+                curBytes = 0;
             }
-            await batch.commit();
         };
 
-        for (const op of ops) {
-            const opBytes = op.approxBytes || 256;
-            if (
-                currentChunk.length >= MAX_OPS_PER_BATCH ||
-                (currentChunk.length > 0 && currentBytes + opBytes > MAX_BYTES_PER_BATCH)
-            ) {
-                await commitChunk(currentChunk);
-                currentChunk = [];
-                currentBytes = 0;
+        for (const [k, v] of itemEntries) {
+            const est = JSON.stringify(v).length + k.length + 32;
+            if (curBytes > 0 && curBytes + est > MAX_CHUNK_BYTES) {
+                flushChunk();
             }
-            currentChunk.push(op);
-            currentBytes += opBytes;
+            curItems[k] = v;
+            curBytes += est;
         }
 
-        await commitChunk(currentChunk);
+        for (const [k, arr] of takeEntries) {
+            const est = JSON.stringify(arr).length + k.length + 32;
+            if (curBytes > 0 && curBytes + est > MAX_CHUNK_BYTES) {
+                flushChunk();
+            }
+            curTakes[k] = arr;
+            curBytes += est;
+        }
+        flushChunk();
+
+        if (chunks.length === 0) {
+            await callCloudSyncApi(this, 'POST', {
+                action: 'sync',
+                items: {},
+                takes: {},
+                deletedKeys: cleanDeleted,
+                writeDeletedMeta: writeDeletedMeta !== false,
+                deleteKeys: keysToDelete
+            });
+            return true;
+        }
+
+        for (let i = 0; i < chunks.length; i++) {
+            const isLast = i === chunks.length - 1;
+            await callCloudSyncApi(this, 'POST', {
+                action: 'sync',
+                items: chunks[i].items,
+                takes: chunks[i].takes,
+                deletedKeys: isLast ? cleanDeleted : {},
+                writeDeletedMeta: isLast ? (writeDeletedMeta !== false) : false,
+                deleteKeys: isLast ? keysToDelete : []
+            });
+        }
         return true;
     },
 
@@ -1234,37 +1379,7 @@ export const firebaseAdapter = {
     async deleteRemoteAccountData(uid) {
         const targetUid = uid || currentFirebaseUser?.uid;
         if (!targetUid) return;
-        const [db, { collection, getDocs, getDoc, writeBatch, deleteDoc, doc }] = await Promise.all([
-            getFirebaseFirestore(),
-            fsMod()
-        ]);
-        try {
-            const userSnap = await getDoc(doc(db, 'users', targetUid));
-            const uname = userSnap.exists() ? userSnap.data()?.username : null;
-            if (uname) {
-                await deleteDoc(doc(db, 'usernames', uname)).catch(() => {});
-            }
-        } catch {}
-        const subcollections = ['quizzes', 'takes', 'meta', 'liveReports', 'liveJoinedHistory'];
-        for (const sub of subcollections) {
-            const snap = await getDocs(collection(db, 'users', targetUid, sub));
-            let batch = writeBatch(db);
-            let opCount = 0;
-            for (const docSnap of snap.docs) {
-                batch.delete(docSnap.ref);
-                opCount++;
-                if (opCount >= 400) {
-                    await batch.commit();
-                    batch = writeBatch(db);
-                    opCount = 0;
-                }
-            }
-            if (opCount > 0) await batch.commit();
-        }
-        const userRef = doc(db, 'users', targetUid);
-        const batch = writeBatch(db);
-        batch.delete(userRef);
-        await batch.commit();
+        await callCloudSyncApi(this, 'POST', { action: 'deleteAccountData' });
     },
 
     async createSharedQuiz(shareId, payload) {
@@ -1348,7 +1463,7 @@ export const firebaseAdapter = {
         const incomingCooldown = Array.isArray(snapshot?.cooldown) ? snapshot.cooldown : [];
 
         const mergedQuizzes = { ...existingQuizzes };
-        const ops = [];
+        const uploadQuizzes = {};
 
         for (const [quizKey, quizObj] of Object.entries(incomingQuizzes)) {
             const cleanQuiz = sanitizeForFirestore(quizObj);
@@ -1358,22 +1473,16 @@ export const firebaseAdapter = {
             const prevTime = Math.max(prevQuiz?.timestamp || 0, prevQuiz?.lastModified || 0, prevQuiz?.config?.lastModified || 0);
             const chosenQuiz = (!prevQuiz || incomingTime >= prevTime) ? cleanQuiz : prevQuiz;
             mergedQuizzes[quizKey] = chosenQuiz;
-
-            ops.push({
-                ref: doc(db, 'users', targetUid, 'quizzes', encodeFirestoreDocId(quizKey)),
-                data: { ...chosenQuiz, _quizKey: String(quizKey), updatedAt: serverTimestamp() }
-            });
+            uploadQuizzes[quizKey] = chosenQuiz;
         }
 
         const mergedTakes = { ...existingTakes };
+        const uploadTakes = {};
         for (const [quizKey, takeArr] of Object.entries(incomingTakes)) {
             if (!Array.isArray(takeArr) || takeArr.length === 0) continue;
             const mergedArr = mergeTakeArraysIdempotent(existingTakes[quizKey], takeArr);
             mergedTakes[quizKey] = mergedArr;
-            ops.push({
-                ref: doc(db, 'users', targetUid, 'takes', encodeFirestoreDocId(quizKey)),
-                data: { items: sanitizeForFirestore(mergedArr) || [], _quizKey: String(quizKey), updatedAt: serverTimestamp() }
-            });
+            uploadTakes[quizKey] = mergedArr;
         }
 
         const mergedDeleted = { ...(existingDeletedMeta?.map || {}) };
@@ -1382,44 +1491,29 @@ export const firebaseAdapter = {
                 mergedDeleted[dk] = dt;
             }
         }
-        ops.push({
-            ref: doc(db, 'users', targetUid, 'meta', 'deletedKeys'),
-            data: { map: sanitizeForFirestore(mergedDeleted) || {}, updatedAt: serverTimestamp() }
-        });
 
         const existingCooldownTs = Array.isArray(existingCooldownMeta?.timestamps) ? existingCooldownMeta.timestamps : [];
         const mergedCooldown = [...new Set([...existingCooldownTs, ...incomingCooldown])]
             .filter((t) => typeof t === 'number' && Number.isFinite(t))
             .sort((a, b) => a - b);
-        if (mergedCooldown.length > 0) {
-            ops.push({
-                ref: doc(db, 'users', targetUid, 'meta', 'cooldown'),
-                data: { timestamps: mergedCooldown, updatedAt: Date.now(), updatedAtServer: serverTimestamp() }
-            });
-        }
 
         if (snapshot?.consent && typeof snapshot.consent === 'object') {
-            ops.push({
-                ref: doc(db, 'users', targetUid, 'meta', 'consent'),
-                data: { ...(sanitizeForFirestore(snapshot.consent) || {}), updatedAt: serverTimestamp() }
-            });
+            await setDoc(
+                doc(db, 'users', targetUid, 'meta', 'consent'),
+                { ...(sanitizeForFirestore(snapshot.consent) || {}), updatedAt: serverTimestamp() },
+                { merge: true }
+            ).catch(() => {});
         }
 
-        const batches = chunkArray(ops, 400);
-        if (batches.length === 0) {
-            report(72, 'No quiz records to transfer — finalizing profile...');
-        } else {
-            for (let idx = 0; idx < batches.length; idx++) {
-                const chunk = batches[idx];
-                const batch = writeBatch(db);
-                for (const op of chunk) {
-                    batch.set(op.ref, op.data, { merge: true });
-                }
-                await batch.commit();
-                const pct = 30 + Math.round(((idx + 1) / batches.length) * 45);
-                report(pct, `Uploaded batch ${idx + 1} of ${batches.length}...`);
-            }
-        }
+        report(45, 'Uploading quizzes & takes under server quota...');
+        await this.syncFullState(targetUid, {
+            items: uploadQuizzes,
+            takes: uploadTakes,
+            deletedKeys: mergedDeleted,
+            writeDeletedMeta: true,
+            deleteKeys: Object.keys(mergedDeleted)
+        });
+        report(78, 'Uploaded migrated library to Nodal Cloud...');
 
         report(82, 'Verifying migrated data in Nodal Cloud...');
         const [verifiedLib, verifiedTakesMap] = await Promise.all([
@@ -1474,80 +1568,87 @@ export const firebaseAdapter = {
 
     async saveLiveReport(uid, reportData) {
         if (!uid || !reportData) return null;
-        const [db, { doc, setDoc, serverTimestamp }] = await Promise.all([
-            getFirebaseFirestore(),
-            fsMod()
-        ]);
-        const sessionId = encodeFirestoreDocId(
+        const cleanReport = sanitizeForFirestore(reportData) || {};
+        const res = await callCloudSyncApi(this, 'POST', {
+            action: 'saveLiveReport',
+            reportData: cleanReport
+        });
+        return res?.sessionId || encodeFirestoreDocId(
             reportData.sessionId || `${reportData.roomCode || 'room'}_${Date.now()}`
         );
-        await setDoc(doc(db, 'users', uid, 'liveReports', sessionId), {
-            ...sanitizeForFirestore(reportData),
-            archivedAt: serverTimestamp()
-        }, { merge: true });
-        return sessionId;
     },
 
-    async loadLiveReports(uid, limitCount = 50) {
-        if (!uid) return [];
-        const [db, { collection, getDocs, query, orderBy, limit }] = await Promise.all([
+    async _loadPaginatedLiveCollectionPage(uid, subcollectionName, { pageSize = 10, cursor = null } = {}) {
+        if (!uid || !subcollectionName) {
+            return { items: [], nextCursor: null, hasMore: false };
+        }
+        const safePageSize = Math.max(1, Math.min(50, Number(pageSize) || 10));
+        const [db, { collection, getDocs, query, orderBy, limit, startAfter }] = await Promise.all([
             getFirebaseFirestore(),
             fsMod()
         ]);
-        try {
-            const q = query(
-                collection(db, 'users', uid, 'liveReports'),
-                orderBy('endedAt', 'desc'),
-                limit(limitCount)
-            );
-            const snap = await getDocs(q);
-            return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        } catch {
-            const snap = await getDocs(collection(db, 'users', uid, 'liveReports'));
-            return snap.docs
-                .map((d) => ({ id: d.id, ...d.data() }))
-                .sort((a, b) => (Number(b.endedAt) || 0) - (Number(a.endedAt) || 0))
-                .slice(0, limitCount);
+        const colRef = collection(db, 'users', uid, subcollectionName);
+        if (typeof cursor !== 'number') {
+            try {
+                const constraints = [orderBy('endedAt', 'desc')];
+                if (cursor) constraints.push(startAfter(cursor));
+                constraints.push(limit(safePageSize + 1));
+                const snap = await getDocs(query(colRef, ...constraints));
+                const hasMore = snap.docs.length > safePageSize;
+                const pageDocs = snap.docs.slice(0, safePageSize);
+                return {
+                    items: pageDocs.map((d) => ({ id: d.id, ...d.data() })),
+                    nextCursor: hasMore ? pageDocs[pageDocs.length - 1] : null,
+                    hasMore
+                };
+            } catch {
+                // Fall back to client-sorted offset pagination if index/orderBy fails
+            }
         }
+
+        const snap = await getDocs(colRef);
+        const allItems = snap.docs
+            .map((d) => ({ id: d.id, ...d.data() }))
+            .sort((a, b) => (Number(b.endedAt) || 0) - (Number(a.endedAt) || 0));
+        const offset = typeof cursor === 'number' && cursor >= 0 ? cursor : 0;
+        const pageItems = allItems.slice(offset, offset + safePageSize);
+        const nextOffset = offset + pageItems.length;
+        const hasMore = nextOffset < allItems.length;
+        return {
+            items: pageItems,
+            nextCursor: hasMore ? nextOffset : null,
+            hasMore
+        };
+    },
+
+    async loadLiveReportsPage(uid, options = {}) {
+        return this._loadPaginatedLiveCollectionPage(uid, 'liveReports', options);
+    },
+
+    async loadLiveReports(uid, limitCount = 10) {
+        const res = await this.loadLiveReportsPage(uid, { pageSize: limitCount, cursor: null });
+        return res.items;
     },
 
     async saveJoinedLiveRecord(uid, recordData) {
         if (!uid || !recordData) return null;
-        const [db, { doc, setDoc, serverTimestamp }] = await Promise.all([
-            getFirebaseFirestore(),
-            fsMod()
-        ]);
-        const sessionId = encodeFirestoreDocId(
+        const cleanRecord = sanitizeForFirestore(recordData) || {};
+        const res = await callCloudSyncApi(this, 'POST', {
+            action: 'saveJoinedLiveRecord',
+            recordData: cleanRecord
+        });
+        return res?.sessionId || encodeFirestoreDocId(
             recordData.sessionId || `${recordData.roomCode || 'room'}_${Date.now()}`
         );
-        await setDoc(doc(db, 'users', uid, 'liveJoinedHistory', sessionId), {
-            ...sanitizeForFirestore(recordData),
-            savedAt: serverTimestamp()
-        }, { merge: true });
-        return sessionId;
     },
 
-    async loadJoinedLiveRecords(uid, limitCount = 50) {
-        if (!uid) return [];
-        const [db, { collection, getDocs, query, orderBy, limit }] = await Promise.all([
-            getFirebaseFirestore(),
-            fsMod()
-        ]);
-        try {
-            const q = query(
-                collection(db, 'users', uid, 'liveJoinedHistory'),
-                orderBy('endedAt', 'desc'),
-                limit(limitCount)
-            );
-            const snap = await getDocs(q);
-            return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        } catch {
-            const snap = await getDocs(collection(db, 'users', uid, 'liveJoinedHistory'));
-            return snap.docs
-                .map((d) => ({ id: d.id, ...d.data() }))
-                .sort((a, b) => (Number(b.endedAt) || 0) - (Number(a.endedAt) || 0))
-                .slice(0, limitCount);
-        }
+    async loadJoinedLiveRecordsPage(uid, options = {}) {
+        return this._loadPaginatedLiveCollectionPage(uid, 'liveJoinedHistory', options);
+    },
+
+    async loadJoinedLiveRecords(uid, limitCount = 10) {
+        const res = await this.loadJoinedLiveRecordsPage(uid, { pageSize: limitCount, cursor: null });
+        return res.items;
     },
 
     async saveActiveLiveRooms(uid, roomsMap = {}) {

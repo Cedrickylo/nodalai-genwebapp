@@ -29,7 +29,9 @@ import {
     initMetadataAutoScroll,
     updateShareLinkDisplay,
     viewToHash,
-    isQuizSyncedToCloud
+    isQuizSyncedToCloud,
+    loadMoreCloudQuizHistory,
+    refreshCloudStorageQuotaUI
 } from '../helpers.js';
 import { isQuizAvailableOffline, isPuterSignedIn, getOfflineDownloads } from './quizOffline.js';
 import { isAppOnline, withTimeout, reportNetworkFailure } from '../networkStatus.js';
@@ -328,13 +330,127 @@ export async function handleHistoryClick(e) {
     }
 }
 
-export function showAllHistoryFullScreen(pushHash = true) {
-    const db = state.quizHistory;
-    const sorted = Object.entries(db).sort(([, a], [, b]) => b.timestamp - a.timestamp);
+export const HISTORY_PAGE_SIZE = 10;
+let historyVisibleCount = HISTORY_PAGE_SIZE;
+
+function buildHistoryQuizRow(key, data, { signedIn, online, cachedDownloads }) {
+    const isAvailableOffline = signedIn && isQuizAvailableOffline(key, cachedDownloads).available;
+    const isLockedOffline = !online && signedIn && !isAvailableOffline;
+
+    const item = document.createElement('div');
+    item.className = isLockedOffline
+        ? 'quiz-marquee-card p-2 sm:p-3 bg-gray-800/50 border border-gray-700/70 rounded-lg flex justify-between items-center gap-2 opacity-75'
+        : 'quiz-marquee-card p-2 sm:p-3 bg-gray-700/50 rounded-lg flex justify-between items-center gap-2';
+
+    const config = data.config || {};
+
+    const isShared = data.share && data.share.isShared && (!data.share.expiryTimestamp || data.share.expiryTimestamp > Date.now());
+    const shareIconHTML = isShared ? `
+        <span class="text-blue-400 bg-blue-500/10 p-1 rounded inline-flex items-center flex-shrink-0" title="Currently sharing via link">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
+        </span>
+    ` : '';
+
+    const downloadIconHTML = isAvailableOffline ? `
+        <span class="text-cyan-400 bg-cyan-500/10 p-1 rounded inline-flex items-center flex-shrink-0" title="Available offline (Downloaded)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+        </span>
+    ` : '';
+    const offlineLockedBadgeHTML = isLockedOffline ? `
+        <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-gray-800 text-gray-300 border border-gray-600/70 inline-flex items-center gap-1 flex-shrink-0 whitespace-nowrap" title="Not downloaded for offline use">
+            Unavailable Offline
+        </span>
+    ` : '';
+
+    const isSynced = isQuizSyncedToCloud(data);
+    const notSyncedIconHTML = !isSynced ? `
+        <span class="text-amber-400 bg-amber-500/10 p-1 rounded inline-flex items-center flex-shrink-0 unsynced-cloud-indicator cursor-pointer" title="${signedIn ? 'Not synced to cloud (Pending sync)' : 'Not synced to cloud (Stored locally on this device)'}">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m2 2 20 20"></path>
+                <path d="M5.782 5.782A7 7 0 0 0 4 14.9"></path>
+                <path d="M21.5 13a4.5 4.5 0 0 0-4-5h-1.8a7 7 0 0 0-8.2-3.8"></path>
+                <path d="M17.5 19H9a7 7 0 0 1-5-2.1"></path>
+            </svg>
+        </span>
+    ` : '';
+
+    const titleHtml = `
+        <div class="flex items-center gap-2 min-w-0 mb-1 w-full">
+            <div class="quiz-marquee-wrapper font-semibold text-sm min-w-0" title="${data.fileName || 'Untitled'}">
+                <div class="quiz-marquee-track">
+                    <span class="quiz-marquee-text">${data.fileName || 'Untitled'}</span>
+                </div>
+            </div>
+            ${notSyncedIconHTML}
+            ${downloadIconHTML}
+            ${offlineLockedBadgeHTML}
+            ${shareIconHTML}
+        </div>
+    `;
+
+    const lockedBtnCls = isLockedOffline ? 'opacity-55 cursor-not-allowed' : '';
+
+    item.innerHTML = `
+        <div class="flex-grow min-w-0 mr-4 overflow-hidden">
+            ${titleHtml}
+            <div class="quiz-metadata-scroll-wrapper relative overflow-hidden text-xs text-gray-400">
+                <div class="quiz-metadata-track flex items-center">
+                    <span class="quiz-metadata-content whitespace-nowrap">${formatQuizMetadata(config, data.questions)}</span>
+                </div>
+            </div>
+        </div>
+        <!-- Mobile 2-button layout: 3-dot Options (Submenu) and Load -->
+        <div class="flex md:hidden flex-shrink-0 gap-1.5 items-center">
+            <button class="h-7 w-7 bg-gray-700/90 hover:bg-gray-700 text-gray-200 rounded-lg inline-flex items-center justify-center border border-gray-600/60 transition-colors ${lockedBtnCls}" data-key="${key}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+                    <circle cx="12" cy="5" r="2"/>
+                    <circle cx="12" cy="12" r="2"/>
+                    <circle cx="12" cy="19" r="2"/>
+                </svg>
+            </button>
+            <button class="h-7 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-2.5 rounded-lg inline-flex items-center justify-center gap-1 transition-colors border border-blue-500/50 ${lockedBtnCls}" data-key="${key}" data-action="load" title="${isLockedOffline ? 'Unavailable offline (Not downloaded)' : 'Load Quiz'}">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
+                <span>Load</span>
+            </button>
+        </div>
+        <!-- Desktop buttons: Option, Edit, Load -->
+        <div class="quiz-card-desktop-actions hidden md:flex flex-shrink-0 gap-1 sm:gap-2"> 
+            <button class="bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs font-bold py-1 px-2.5 sm:px-3 rounded inline-flex items-center justify-center gap-1.5 border border-gray-600/60 transition-colors cursor-pointer ${lockedBtnCls}" data-key="${key}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                    <circle cx="12" cy="5" r="2"/>
+                    <circle cx="12" cy="12" r="2"/>
+                    <circle cx="12" cy="19" r="2"/>
+                </svg>
+                <span class="quiz-action-label">Option</span>
+            </button>
+            <button class="bg-yellow-600 hover:bg-yellow-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer ${lockedBtnCls}" data-key="${key}" data-action="customize" title="Edit" aria-label="Edit">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19.5 3 21l1.5-4L16.5 3.5z"/></svg>
+                <span class="quiz-action-label">Edit</span>
+            </button>
+            <button class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer ${lockedBtnCls}" data-key="${key}" data-action="load" title="${isLockedOffline ? 'Unavailable offline (Not downloaded)' : 'Load'}">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
+                <span>Load</span>
+            </button>
+        </div>
+    `;
+    return item;
+}
+
+export async function showAllHistoryFullScreen(pushHash = true, { resetPagination = pushHash } = {}) {
+    if (resetPagination) {
+        historyVisibleCount = HISTORY_PAGE_SIZE;
+    } else {
+        historyVisibleCount = Math.max(HISTORY_PAGE_SIZE, historyVisibleCount);
+    }
+
+    let db = state.quizHistory || {};
+    let sorted = Object.entries(db).sort(([, a], [, b]) => b.timestamp - a.timestamp);
     const container = elements.historyFullList || document.getElementById('history-full-list');
+    const fullSkeleton = elements.historyFullSkeleton || document.getElementById('history-full-skeleton');
     if (!container) return;
     container.innerHTML = '';
     showView('history-fullscreen', pushHash);
+    refreshCloudStorageQuotaUI();
 
     if (elements.historyFullscreenBackBtn) {
         if (state.historyOrigin === 'home-card') {
@@ -346,7 +462,24 @@ export function showAllHistoryFullScreen(pushHash = true) {
         }
     }
 
+    // Top up initial page to HISTORY_PAGE_SIZE (10) from cloud if Home only fetched recent 3
+    if (sorted.length < historyVisibleCount && state.cloudHistoryPaging?.hasMore && isAppOnline()) {
+        if (fullSkeleton) fullSkeleton.classList.remove('hidden');
+        container.classList.add('hidden');
+        await loadMoreCloudQuizHistory(HISTORY_PAGE_SIZE).catch(() => {});
+        db = state.quizHistory || {};
+        sorted = Object.entries(db).sort(([, a], [, b]) => b.timestamp - a.timestamp);
+    }
+
     if (sorted.length === 0) {
+        if (state.isCloudHistorySyncing && fullSkeleton) {
+            fullSkeleton.classList.remove('hidden');
+            container.classList.add('hidden');
+            setupScrollReactiveHeader('history-fullscreen');
+            return;
+        }
+        if (fullSkeleton) fullSkeleton.classList.add('hidden');
+        container.classList.remove('hidden');
         container.innerHTML = `
             <div class="text-center py-12 px-4 space-y-3">
                 <div class="p-3 bg-blue-500/10 text-blue-400 rounded-full w-12 h-12 mx-auto flex items-center justify-center">
@@ -363,113 +496,88 @@ export function showAllHistoryFullScreen(pushHash = true) {
         return;
     }
 
+    if (fullSkeleton) fullSkeleton.classList.add('hidden');
+    container.classList.remove('hidden');
+
     const signedIn = isPuterSignedIn();
     const online = isAppOnline();
     const cachedDownloads = signedIn ? getOfflineDownloads() : null;
 
-    sorted.forEach(([key, data]) => {
-        const isAvailableOffline = signedIn && isQuizAvailableOffline(key, cachedDownloads).available;
-        const isLockedOffline = !online && signedIn && !isAvailableOffline;
-
-        const item = document.createElement('div');
-        item.className = isLockedOffline
-            ? 'p-2 sm:p-3 bg-gray-800/50 border border-gray-700/70 rounded-lg flex justify-between items-center gap-2 opacity-75'
-            : 'p-2 sm:p-3 bg-gray-700/50 rounded-lg flex justify-between items-center gap-2';
-        
-        // Add this fallback to prevent crashes from older quizzes
-        const config = data.config || {};
-
-        const isShared = data.share && data.share.isShared && (!data.share.expiryTimestamp || data.share.expiryTimestamp > Date.now());
-        const shareIconHTML = isShared ? `
-            <span class="text-blue-400 bg-blue-500/10 p-1 rounded inline-flex items-center flex-shrink-0" title="Currently sharing via link">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
-            </span>
-        ` : '';
-
-        const downloadIconHTML = isAvailableOffline ? `
-            <span class="text-cyan-400 bg-cyan-500/10 p-1 rounded inline-flex items-center flex-shrink-0" title="Available offline (Downloaded)">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-            </span>
-        ` : '';
-        const offlineLockedBadgeHTML = isLockedOffline ? `
-            <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-gray-800 text-gray-300 border border-gray-600/70 inline-flex items-center gap-1 flex-shrink-0 whitespace-nowrap" title="Not downloaded for offline use">
-                Unavailable Offline
-            </span>
-        ` : '';
-
-        const isSynced = isQuizSyncedToCloud(data);
-        const notSyncedIconHTML = !isSynced ? `
-            <span class="text-amber-400 bg-amber-500/10 p-1 rounded inline-flex items-center flex-shrink-0 unsynced-cloud-indicator cursor-pointer" title="${signedIn ? 'Not synced to cloud (Pending sync)' : 'Not synced to cloud (Stored locally on this device)'}">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="m2 2 20 20"></path>
-                    <path d="M5.782 5.782A7 7 0 0 0 4 14.9"></path>
-                    <path d="M21.5 13a4.5 4.5 0 0 0-4-5h-1.8a7 7 0 0 0-8.2-3.8"></path>
-                    <path d="M17.5 19H9a7 7 0 0 1-5-2.1"></path>
-                </svg>
-            </span>
-        ` : '';
-
-        const titleHtml = `
-            <div class="flex items-center gap-2 min-w-0 mb-1 w-full">
-                <p class="font-semibold text-sm truncate min-w-0" title="${data.fileName || 'Untitled'}">
-                    ${data.fileName || 'Untitled'}
-                </p>
-                ${notSyncedIconHTML}
-                ${downloadIconHTML}
-                ${offlineLockedBadgeHTML}
-                ${shareIconHTML}
-            </div>
-        `;
-
-        const lockedBtnCls = isLockedOffline ? 'opacity-55 cursor-not-allowed' : '';
-
-        item.innerHTML = `
-            <div class="flex-grow min-w-0 mr-4 overflow-hidden">
-                ${titleHtml}
-                <div class="quiz-metadata-scroll-wrapper relative overflow-hidden text-xs text-gray-400">
-                    <div class="quiz-metadata-track flex items-center">
-                        <span class="quiz-metadata-content whitespace-nowrap">${formatQuizMetadata(config, data.questions)}</span>
-                    </div>
-                </div>
-            </div>
-            <!-- Mobile 2-button layout: 3-dot Options (Submenu) and Load -->
-            <div class="flex md:hidden flex-shrink-0 gap-1.5 items-center">
-                <button class="h-7 w-7 bg-gray-700/90 hover:bg-gray-700 text-gray-200 rounded-lg inline-flex items-center justify-center border border-gray-600/60 transition-colors ${lockedBtnCls}" data-key="${key}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
-                        <circle cx="12" cy="5" r="2"/>
-                        <circle cx="12" cy="12" r="2"/>
-                        <circle cx="12" cy="19" r="2"/>
-                    </svg>
-                </button>
-                <button class="h-7 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-2.5 rounded-lg inline-flex items-center justify-center gap-1 transition-colors border border-blue-500/50 ${lockedBtnCls}" data-key="${key}" data-action="load" title="${isLockedOffline ? 'Unavailable offline (Not downloaded)' : 'Load Quiz'}">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
-                    <span>Load</span>
-                </button>
-            </div>
-            <!-- Desktop buttons: Option, Edit, Load -->
-            <div class="hidden md:flex flex-shrink-0 gap-1 sm:gap-2"> 
-                <button class="bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs font-bold py-1 px-2.5 sm:px-3 rounded inline-flex items-center justify-center gap-1.5 border border-gray-600/60 transition-colors cursor-pointer ${lockedBtnCls}" data-key="${key}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-                        <circle cx="12" cy="5" r="2"/>
-                        <circle cx="12" cy="12" r="2"/>
-                        <circle cx="12" cy="19" r="2"/>
-                    </svg>
-                    <span>Option</span>
-                </button>
-                <button class="bg-yellow-600 hover:bg-yellow-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer ${lockedBtnCls}" data-key="${key}" data-action="customize" title="Edit">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19.5 3 21l1.5-4L16.5 3.5z"/></svg>
-                    <span>Edit</span>
-                </button>
-                <button class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer ${lockedBtnCls}" data-key="${key}" data-action="load" title="${isLockedOffline ? 'Unavailable offline (Not downloaded)' : 'Load'}">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
-                    <span>Load</span>
-                </button>
-            </div>
-        `;
-
-        container.appendChild(item);
+    const initialBatch = sorted.slice(0, historyVisibleCount);
+    initialBatch.forEach(([key, data]) => {
+        container.appendChild(buildHistoryQuizRow(key, data, { signedIn, online, cachedDownloads }));
     });
 
+    const renderOrUpdateLoadMoreFooter = () => {
+        const existingWrap = document.getElementById('history-load-more-wrap');
+        if (existingWrap) existingWrap.remove();
+        const hasMoreCloud = Boolean(state.cloudHistoryPaging?.hasMore);
+        if (sorted.length <= historyVisibleCount && !hasMoreCloud) return;
+
+        const remaining = Math.max(0, sorted.length - historyVisibleCount);
+        const wrap = document.createElement('div');
+        wrap.id = 'history-load-more-wrap';
+        wrap.className = 'pt-3 space-y-3';
+        wrap.innerHTML = `
+            <div id="history-load-more-skeleton" class="hidden space-y-3 animate-pulse" aria-hidden="true">
+                <div class="p-3 bg-gray-700/35 border border-gray-700/50 rounded-xl flex justify-between items-center gap-3">
+                    <div class="space-y-2 flex-1"><div class="h-4 nodal-skeleton rounded w-3/5"></div><div class="h-3 nodal-skeleton rounded w-1/3"></div></div>
+                    <div class="h-8 w-24 nodal-skeleton rounded-lg shrink-0"></div>
+                </div>
+                <div class="p-3 bg-gray-700/35 border border-gray-700/50 rounded-xl flex justify-between items-center gap-3">
+                    <div class="space-y-2 flex-1"><div class="h-4 nodal-skeleton rounded w-1/2"></div><div class="h-3 nodal-skeleton rounded w-1/4"></div></div>
+                    <div class="h-8 w-24 nodal-skeleton rounded-lg shrink-0"></div>
+                </div>
+                <div class="p-3 bg-gray-700/35 border border-gray-700/50 rounded-xl flex justify-between items-center gap-3">
+                    <div class="space-y-2 flex-1"><div class="h-4 nodal-skeleton rounded w-2/3"></div><div class="h-3 nodal-skeleton rounded w-1/3"></div></div>
+                    <div class="h-8 w-24 nodal-skeleton rounded-lg shrink-0"></div>
+                </div>
+            </div>
+            <div id="history-load-more-controls" class="flex flex-col items-center gap-2 pt-1">
+                <p id="history-load-more-meta" class="text-xs text-gray-400">${hasMoreCloud ? `Showing ${Math.min(historyVisibleCount, sorted.length)} quizzes (more available in cloud)` : `Showing ${Math.min(historyVisibleCount, sorted.length)} of ${sorted.length} quizzes`}</p>
+                <button id="history-load-more-btn" type="button" class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-gray-700/75 hover:bg-gray-600/80 text-blue-200 hover:text-white border border-blue-500/35 text-xs sm:text-sm font-bold transition cursor-pointer">${hasMoreCloud && remaining < HISTORY_PAGE_SIZE ? 'Load More' : `Load More (${Math.min(HISTORY_PAGE_SIZE, remaining)} more)`}</button>
+            </div>
+        `;
+        container.appendChild(wrap);
+
+        const loadMoreBtn = wrap.querySelector('#history-load-more-btn');
+        const controlsRow = wrap.querySelector('#history-load-more-controls');
+        const inlineSkeleton = wrap.querySelector('#history-load-more-skeleton');
+        if (loadMoreBtn) {
+            loadMoreBtn.onclick = async () => {
+                const prevScrollY = window.scrollY;
+                loadMoreBtn.blur();
+                loadMoreBtn.disabled = true;
+                if (controlsRow) controlsRow.classList.add('hidden');
+                if (inlineSkeleton) inlineSkeleton.classList.remove('hidden');
+                window.scrollTo({ top: prevScrollY, behavior: 'instant' });
+
+                const targetCount = historyVisibleCount + HISTORY_PAGE_SIZE;
+                if (sorted.length < targetCount && state.cloudHistoryPaging?.hasMore && isAppOnline()) {
+                    await loadMoreCloudQuizHistory(HISTORY_PAGE_SIZE).catch(() => {});
+                    db = state.quizHistory || {};
+                    sorted = Object.entries(db).sort(([, a], [, b]) => b.timestamp - a.timestamp);
+                } else {
+                    await new Promise((resolve) => setTimeout(resolve, 220));
+                }
+
+                const prevCount = historyVisibleCount;
+                historyVisibleCount = Math.min(sorted.length, targetCount);
+                const nextBatch = sorted.slice(prevCount, historyVisibleCount);
+                const frag = document.createDocumentFragment();
+                nextBatch.forEach(([key, data]) => {
+                    frag.appendChild(buildHistoryQuizRow(key, data, { signedIn, online, cachedDownloads }));
+                });
+                container.insertBefore(frag, wrap);
+                initMetadataAutoScroll(container);
+                renderOrUpdateLoadMoreFooter();
+                window.scrollTo({ top: prevScrollY, behavior: 'instant' });
+                requestAnimationFrame(() => window.scrollTo({ top: prevScrollY, behavior: 'instant' }));
+            };
+        }
+    };
+
+    renderOrUpdateLoadMoreFooter();
     initMetadataAutoScroll(container);
 
     // Attach click handler for delegated actions inside full-list

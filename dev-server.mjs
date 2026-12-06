@@ -85,7 +85,7 @@ function parseJsonBody(req) {
         let totalBytes = 0;
         req.on('data', (chunk) => {
             totalBytes += chunk.length;
-            if (totalBytes > 2 * 1024 * 1024) {
+            if (totalBytes > 4 * 1024 * 1024) {
                 reject(new Error('Body too large'));
                 return;
             }

@@ -255,9 +255,21 @@ export function attachQuizEventListeners() {
             showNetlifyFeatureDisabledModal('generation');
             return;
         }
-        const warning = getGenerationCooldownWarning();
-        if (warning) {
-            showToast(warning, 5000, 'warning');
+        const {
+            ensureStorageCacheAllowed,
+            checkStorageQuota,
+            getGenerationCooldownInfo,
+            showQuotaReachedModal
+        } = await import('./helpers.js');
+        if (!(await ensureStorageCacheAllowed('generate and save a quiz'))) return;
+        const storageCheck = checkStorageQuota();
+        if (!storageCheck.allowed) {
+            await showQuotaReachedModal('storage', storageCheck);
+            return;
+        }
+        const cooldownInfo = getGenerationCooldownInfo(state.generationLog);
+        if (!cooldownInfo.isAllowed) {
+            await showQuotaReachedModal('generation', cooldownInfo);
             return;
         }
         startNodalAiGeneration(state.currentQuizConfig, state.currentFileName);

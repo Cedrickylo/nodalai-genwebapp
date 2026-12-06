@@ -11,6 +11,12 @@
     "api/firebase-config.js": {
       "maxDuration": 10
     },
+    "api/cloud-sync.js": {
+      "maxDuration": 30
+    },
+    "api/data-deletion-request.js": {
+      "maxDuration": 15
+    },
     "api/admin/*.js": {
       "maxDuration": 15
     }

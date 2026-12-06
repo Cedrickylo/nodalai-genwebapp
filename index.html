@@ -178,15 +178,13 @@
             }
             var isFirstLoad = (!hasInitializedSW && !isInAppBrowser && isSupportedSWProtocol && 'serviceWorker' in navigator && !navigator.serviceWorker.controller);
 
-            if (isUpdating || isFirstLoad) {
+            if (isUpdating) {
                 var initLoader = document.getElementById('app-init-loader');
                 var titleEl = document.getElementById('app-init-loader-title');
                 var descEl = document.getElementById('app-init-loader-desc');
                 if (initLoader) {
-                    if (isUpdating) {
-                        if (titleEl) titleEl.textContent = 'Updating Nodal AI';
-                        if (descEl) descEl.textContent = 'Applying the latest updates...';
-                    }
+                    if (titleEl) titleEl.textContent = 'Updating Nodal AI';
+                    if (descEl) descEl.textContent = 'Applying the latest updates...';
                     initLoader.classList.remove('hidden');
                     // Defensive safety net: guarantee the loader fades out after max 4.5s
                     setTimeout(function() {
@@ -255,7 +253,7 @@
     </div>
 
 <!-- Updated Desktop Sidebar Navigation with Cohesive Icons -->
-    <aside class="hidden md:flex md:w-56 md:flex-col md:bg-gray-800 md:rounded-xl md:shadow-2xl md:p-6 md:mr-4 md:h-fit md:sticky md:top-4 md:border md:border-gray-700">
+    <aside class="hidden md:flex md:w-56 md:shrink-0 md:flex-col md:bg-gray-800 md:rounded-xl md:shadow-2xl md:p-6 md:mr-4 md:h-fit md:sticky md:top-4 md:border md:border-gray-700">
         <div class="md:space-y-4">
             <h2 class="text-xl font-bold text-blue-400 mb-6">Nodal AI</h2>
             <nav class="space-y-2">
@@ -344,7 +342,7 @@
         </div>
     </aside>
 
-    <div class="w-full flex items-center justify-center" style="flex: 1;">
+    <div class="w-full min-w-0 flex items-center justify-center" style="flex: 1;">
         <div id="start-view" class="view w-full max-w-xl mx-auto">
              <div class="bg-gray-800 p-6 sm:p-8 rounded-xl shadow-2xl relative pt-16 sm:pt-12 w-full max-w-full overflow-hidden">
                 <!-- Drag and Drop Overlay for Homepage Uploads -->
@@ -650,7 +648,7 @@
                 
                 <button id="resume-quiz-btn" class="hidden w-full bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-4 rounded-lg transition shadow-lg mb-4">Resume Previous Quiz</button>
                 <button id="save-customize-btn" class="hidden w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 px-4 rounded-lg transition shadow-lg mb-3">Save Changes</button>
-                <button id="generate-quiz-btn" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-4 rounded-lg transition shadow-lg disabled:bg-gray-500 disabled:cursor-not-allowed" disabled>Generate Quiz</button>
+                <button id="generate-quiz-btn" class="hidden w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-4 rounded-lg transition shadow-lg cursor-pointer">Generate Quiz</button>
                 <button id="open-join-live-btn" type="button" class="w-full mt-2.5 bg-purple-600/15 hover:bg-purple-600/30 text-purple-200 border border-purple-500/35 font-semibold py-2.5 px-4 rounded-lg transition flex items-center justify-center gap-2 text-sm cursor-pointer">
                     <svg class="w-4 h-4 text-purple-300 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/></svg>
                     <span>Join Live Quiz</span>
@@ -658,7 +656,7 @@
                 <button id="cancel-customize-btn" class="hidden w-full mt-4 bg-gray-600 hover:bg-gray-500 text-white font-bold py-3 px-4 rounded-lg transition">Cancel</button>
                 <p id="status-message" class="hidden text-center text-gray-400 mt-4 text-sm h-5 break-words max-w-full"></p>
 
-                <div id="history-section" class="mt-8 hidden md:block">
+                <div id="history-section" class="mt-0 hidden md:block">
                      <div class="flex justify-between items-center mb-4 border-t border-gray-700 pt-6">
                         <h3 class="text-lg font-semibold text-gray-300">Quiz History</h3>
                         <div class="flex items-center gap-3">
@@ -706,7 +704,7 @@
             </div>
         </div>
 
-        <div id="history-fullscreen-view" class="view w-full max-w-5xl self-start">
+        <div id="history-fullscreen-view" class="view w-full min-w-0 max-w-5xl self-start">
             <div class="page-shell bg-gray-800/90 border border-gray-700/80 w-full p-5 sm:p-8 rounded-2xl shadow-2xl relative">
                 <div class="page-shell-glow page-shell-glow-left"></div>
                 <div class="page-shell-glow page-shell-glow-right"></div>
@@ -752,6 +750,51 @@
                         </div>
                         <div class="w-full sm:w-auto shrink-0">
                             <button id="open-puter-firebase-wizard-history-btn" type="button" class="w-full sm:w-auto bg-blue-600 hover:bg-blue-500 text-white font-semibold px-3.5 py-2 rounded-xl text-xs transition text-center whitespace-nowrap cursor-pointer">Migrate to Nodal Account</button>
+                        </div>
+                    </div>
+
+                    <!-- Cloud Storage Quota Bar (Signed-in Users Only) -->
+                    <div id="history-cloud-storage-bar" class="hidden mb-4 bg-gray-900/55 border border-gray-700/70 rounded-xl p-3 sm:px-4 sm:py-3 shadow-inner">
+                        <div class="flex items-center justify-between gap-2 mb-1.5">
+                            <div class="flex items-center gap-2 min-w-0">
+                                <span class="text-[11px] font-semibold text-gray-300 uppercase tracking-wider">Cloud Storage Quota</span>
+                                <span id="history-cloud-storage-plan" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-300 border border-blue-500/30">Free Plan</span>
+                            </div>
+                            <span id="history-cloud-storage-label" class="text-xs font-bold text-blue-300">0 KB / 50 MB (0%)</span>
+                        </div>
+                        <div class="w-full bg-gray-700/80 h-1.5 rounded-full overflow-hidden">
+                            <div id="history-cloud-storage-progress" class="bg-blue-500 h-full transition-all duration-500" style="width: 0%"></div>
+                        </div>
+                    </div>
+
+                    <div id="history-full-skeleton" class="hidden space-y-3 mt-4 animate-pulse" aria-hidden="true">
+                        <div class="p-3.5 bg-gray-700/35 border border-gray-700/50 rounded-xl flex justify-between items-center gap-3">
+                            <div class="space-y-2 flex-1">
+                                <div class="h-4 nodal-skeleton rounded w-3/5"></div>
+                                <div class="h-3 nodal-skeleton rounded w-1/3"></div>
+                            </div>
+                            <div class="h-8 w-24 nodal-skeleton rounded-lg shrink-0"></div>
+                        </div>
+                        <div class="p-3.5 bg-gray-700/35 border border-gray-700/50 rounded-xl flex justify-between items-center gap-3">
+                            <div class="space-y-2 flex-1">
+                                <div class="h-4 nodal-skeleton rounded w-1/2"></div>
+                                <div class="h-3 nodal-skeleton rounded w-1/4"></div>
+                            </div>
+                            <div class="h-8 w-24 nodal-skeleton rounded-lg shrink-0"></div>
+                        </div>
+                        <div class="p-3.5 bg-gray-700/35 border border-gray-700/50 rounded-xl flex justify-between items-center gap-3">
+                            <div class="space-y-2 flex-1">
+                                <div class="h-4 nodal-skeleton rounded w-2/3"></div>
+                                <div class="h-3 nodal-skeleton rounded w-2/5"></div>
+                            </div>
+                            <div class="h-8 w-24 nodal-skeleton rounded-lg shrink-0"></div>
+                        </div>
+                        <div class="p-3.5 bg-gray-700/35 border border-gray-700/50 rounded-xl flex justify-between items-center gap-3">
+                            <div class="space-y-2 flex-1">
+                                <div class="h-4 nodal-skeleton rounded w-1/2"></div>
+                                <div class="h-3 nodal-skeleton rounded w-1/3"></div>
+                            </div>
+                            <div class="h-8 w-24 nodal-skeleton rounded-lg shrink-0"></div>
                         </div>
                     </div>
 
@@ -820,13 +863,13 @@
         </div>
 
         <!-- Dedicated Live Quizzes Hub View -->
-        <div id="live-hub-view" class="view w-full max-w-5xl self-start">
+        <div id="live-hub-view" class="view w-full min-w-0 max-w-5xl self-start">
             <div class="page-shell bg-gray-800/90 border border-gray-700/80 w-full p-5 sm:p-8 rounded-2xl shadow-2xl relative">
                 <div class="page-shell-glow page-shell-glow-left"></div>
                 <div class="page-shell-glow page-shell-glow-right"></div>
-                <div class="relative z-10 pt-0 sm:pt-0 space-y-6">
+                <div class="relative z-10 pt-0 sm:pt-0">
                     <div id="live-hub-header-sentinel" class="h-px" aria-hidden="true"></div>
-                    <div class="page-sticky-header scroll-reactive-header">
+                    <div class="page-sticky-header scroll-reactive-header mb-4 sm:mb-5">
                         <button id="live-hub-back-btn" type="button" class="inline-flex md:hidden items-center gap-1.5 w-fit text-sm text-gray-300 bg-gray-700/30 hover:bg-gray-700 px-3 py-1.5 rounded-lg transition-colors duration-200 cursor-pointer" title="Back to Home" aria-label="Back to Home">
                             <svg class="w-4 h-4 flex-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                 <polyline points="15 18 9 12 15 6"></polyline>
@@ -840,6 +883,7 @@
                         </button>
                     </div>
 
+                    <div class="space-y-6">
                     <!-- Summary KPI Strip -->
                     <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
                         <div class="bg-gray-900/65 border border-gray-700/70 rounded-xl p-3.5 text-center">
@@ -887,7 +931,7 @@
                                 <p class="text-xs sm:text-sm text-gray-300">Enter a 6-character room code to check availability and jump straight into a live classroom quiz.</p>
                             </div>
                             <form id="live-hub-join-form" class="flex flex-col sm:flex-row gap-2" novalidate>
-                                <input id="live-hub-join-code-input" type="text" maxlength="10" autocomplete="off" placeholder="Room Code (e.g. 7K9P2M)" class="flex-1 min-w-0 bg-gray-900/90 border border-gray-600/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm font-mono uppercase tracking-widest text-white placeholder-gray-500 outline-none">
+                                <input id="live-hub-join-code-input" type="text" maxlength="10" autocomplete="off" placeholder="Enter room code" class="flex-1 min-w-0 bg-gray-900/90 border border-gray-600/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm font-mono uppercase tracking-widest text-white placeholder-gray-500 outline-none">
                                 <button id="live-hub-join-btn" type="submit" class="bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl transition shadow-md text-sm shrink-0 cursor-pointer">Join Room</button>
                             </form>
                         </div>
@@ -905,29 +949,279 @@
                         <div id="live-hub-active-list" class="grid grid-cols-1 gap-3"></div>
                     </section>
 
-                    <!-- Recently Taken Live Quizzes (Joined) -->
+                    <!-- Recently Taken Live Quizzes (Joined - Latest 3 Preview) -->
                     <section id="live-hub-joined-section" class="space-y-3">
-                        <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center justify-between gap-2 flex-wrap">
                             <h3 class="text-base sm:text-lg font-bold text-white">Recently Taken Live Quizzes</h3>
-                            <span id="live-hub-joined-badge" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30">0 sessions</span>
+                            <div class="flex items-center gap-2 shrink-0">
+                                <button id="live-hub-show-all-taken-btn" type="button" class="text-xs font-semibold text-blue-300 hover:text-blue-200 px-2.5 py-1 rounded-lg bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/25 transition cursor-pointer">Show All</button>
+                                <span id="live-hub-joined-badge" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30">0 sessions</span>
+                            </div>
+                        </div>
+                        <div id="live-hub-joined-skeleton" class="hidden grid grid-cols-1 gap-3 animate-pulse" aria-hidden="true">
+                            <div class="bg-gray-900/55 border border-gray-700/60 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div class="space-y-2 flex-1">
+                                    <div class="flex items-center gap-2"><div class="h-5 w-16 nodal-skeleton rounded"></div><div class="h-5 w-20 nodal-skeleton rounded"></div></div>
+                                    <div class="h-4 w-3/5 nodal-skeleton rounded"></div>
+                                    <div class="h-3 w-2/5 nodal-skeleton rounded"></div>
+                                </div>
+                                <div class="h-8 w-28 nodal-skeleton rounded-xl shrink-0"></div>
+                            </div>
+                            <div class="bg-gray-900/55 border border-gray-700/60 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div class="space-y-2 flex-1">
+                                    <div class="flex items-center gap-2"><div class="h-5 w-16 nodal-skeleton rounded"></div><div class="h-5 w-20 nodal-skeleton rounded"></div></div>
+                                    <div class="h-4 w-1/2 nodal-skeleton rounded"></div>
+                                    <div class="h-3 w-1/3 nodal-skeleton rounded"></div>
+                                </div>
+                                <div class="h-8 w-28 nodal-skeleton rounded-xl shrink-0"></div>
+                            </div>
+                            <div class="bg-gray-900/55 border border-gray-700/60 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div class="space-y-2 flex-1">
+                                    <div class="flex items-center gap-2"><div class="h-5 w-16 nodal-skeleton rounded"></div><div class="h-5 w-20 nodal-skeleton rounded"></div></div>
+                                    <div class="h-4 w-2/3 nodal-skeleton rounded"></div>
+                                    <div class="h-3 w-2/5 nodal-skeleton rounded"></div>
+                                </div>
+                                <div class="h-8 w-28 nodal-skeleton rounded-xl shrink-0"></div>
+                            </div>
                         </div>
                         <div id="live-hub-joined-empty" class="bg-gray-900/50 border border-gray-700/60 rounded-xl p-5 text-center text-xs sm:text-sm text-gray-400">
                             No joined live quizzes yet. Enter a room code or open an invite link to join your first live quiz!
                         </div>
                         <div id="live-hub-joined-list" class="hidden grid grid-cols-1 gap-3"></div>
+                        <div id="live-hub-joined-more-card-wrap" class="hidden"></div>
                     </section>
 
-                    <!-- Hosted Live Quizzes -->
+                    <!-- Hosted Live Quizzes (Latest 3 Preview) -->
                     <section id="live-hub-hosted-section" class="space-y-3">
-                        <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center justify-between gap-2 flex-wrap">
                             <h3 class="text-base sm:text-lg font-bold text-white">Your Hosted Live Quizzes</h3>
-                            <span id="live-hub-hosted-badge" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30">0 sessions</span>
+                            <div class="flex items-center gap-2 shrink-0">
+                                <button id="live-hub-show-all-hosted-btn" type="button" class="text-xs font-semibold text-purple-300 hover:text-purple-200 px-2.5 py-1 rounded-lg bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/25 transition cursor-pointer">Show All</button>
+                                <span id="live-hub-hosted-badge" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30">0 sessions</span>
+                            </div>
+                        </div>
+                        <div id="live-hub-hosted-skeleton" class="hidden grid grid-cols-1 gap-3 animate-pulse" aria-hidden="true">
+                            <div class="bg-gray-900/55 border border-gray-700/60 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div class="space-y-2 flex-1">
+                                    <div class="flex items-center gap-2"><div class="h-5 w-16 nodal-skeleton rounded"></div><div class="h-5 w-24 nodal-skeleton rounded"></div></div>
+                                    <div class="h-4 w-3/5 nodal-skeleton rounded"></div>
+                                    <div class="h-3 w-2/5 nodal-skeleton rounded"></div>
+                                </div>
+                                <div class="flex items-center gap-2 shrink-0">
+                                    <div class="h-8 w-24 nodal-skeleton rounded-xl"></div>
+                                    <div class="h-8 w-28 nodal-skeleton rounded-xl"></div>
+                                </div>
+                            </div>
+                            <div class="bg-gray-900/55 border border-gray-700/60 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div class="space-y-2 flex-1">
+                                    <div class="flex items-center gap-2"><div class="h-5 w-16 nodal-skeleton rounded"></div><div class="h-5 w-24 nodal-skeleton rounded"></div></div>
+                                    <div class="h-4 w-1/2 nodal-skeleton rounded"></div>
+                                    <div class="h-3 w-1/3 nodal-skeleton rounded"></div>
+                                </div>
+                                <div class="flex items-center gap-2 shrink-0">
+                                    <div class="h-8 w-24 nodal-skeleton rounded-xl"></div>
+                                    <div class="h-8 w-28 nodal-skeleton rounded-xl"></div>
+                                </div>
+                            </div>
+                            <div class="bg-gray-900/55 border border-gray-700/60 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div class="space-y-2 flex-1">
+                                    <div class="flex items-center gap-2"><div class="h-5 w-16 nodal-skeleton rounded"></div><div class="h-5 w-24 nodal-skeleton rounded"></div></div>
+                                    <div class="h-4 w-2/3 nodal-skeleton rounded"></div>
+                                    <div class="h-3 w-2/5 nodal-skeleton rounded"></div>
+                                </div>
+                                <div class="flex items-center gap-2 shrink-0">
+                                    <div class="h-8 w-24 nodal-skeleton rounded-xl"></div>
+                                    <div class="h-8 w-28 nodal-skeleton rounded-xl"></div>
+                                </div>
+                            </div>
                         </div>
                         <div id="live-hub-hosted-empty" class="bg-gray-900/50 border border-gray-700/60 rounded-xl p-5 text-center text-xs sm:text-sm text-gray-400">
                             You haven't completed any hosted live sessions yet. Click <strong>Host a Live Quiz</strong> above to get started!
                         </div>
                         <div id="live-hub-hosted-list" class="hidden grid grid-cols-1 gap-3"></div>
+                        <div id="live-hub-hosted-more-card-wrap" class="hidden"></div>
                     </section>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Dedicated All Recently Taken Live Quizzes View -->
+        <div id="live-taken-view" class="view w-full min-w-0 max-w-5xl self-start">
+            <div class="page-shell bg-gray-800/90 border border-gray-700/80 w-full p-5 sm:p-8 rounded-2xl shadow-2xl relative">
+                <div class="page-shell-glow page-shell-glow-left"></div>
+                <div class="page-shell-glow page-shell-glow-right"></div>
+                <div class="relative z-10 pt-0 sm:pt-0">
+                    <div id="live-taken-header-sentinel" class="h-px" aria-hidden="true"></div>
+                    <div class="page-sticky-header scroll-reactive-header mb-4 sm:mb-5">
+                        <button id="live-taken-back-btn" type="button" class="inline-flex items-center gap-1.5 w-fit text-sm text-gray-300 bg-gray-700/30 hover:bg-gray-700 px-3 py-1.5 rounded-lg transition-colors duration-200 cursor-pointer" title="Back to Live Quizzes" aria-label="Back to Live Quizzes">
+                            <svg class="w-4 h-4 flex-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <polyline points="15 18 9 12 15 6"></polyline>
+                            </svg>
+                            <span>Back</span>
+                        </button>
+                        <h2 class="text-base sm:text-2xl font-bold text-blue-300 text-center mt-0 break-words whitespace-normal px-1 min-w-0">Recently Taken Live Quizzes</h2>
+                        <button id="live-taken-refresh-btn" type="button" class="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-gray-700/50 hover:bg-gray-700 text-gray-200 border border-gray-600/70 transition cursor-pointer justify-self-end" title="Refresh Taken Live Quizzes" aria-label="Refresh Taken Live Quizzes">
+                            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+                            <span class="hidden sm:inline">Refresh</span>
+                        </button>
+                    </div>
+
+                    <div class="space-y-5">
+                    <div class="flex items-center justify-between gap-2 flex-wrap">
+                        <p class="text-xs sm:text-sm text-gray-400">Your full history of completed Live Quiz rooms you participated in.</p>
+                        <span id="live-taken-badge" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30 shrink-0">0 sessions</span>
+                    </div>
+
+                    <div id="live-taken-skeleton" class="hidden grid grid-cols-1 gap-3 animate-pulse" aria-hidden="true">
+                        <div class="bg-gray-900/55 border border-gray-700/60 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div class="space-y-2 flex-1">
+                                <div class="flex items-center gap-2"><div class="h-5 w-16 nodal-skeleton rounded"></div><div class="h-5 w-20 nodal-skeleton rounded"></div></div>
+                                <div class="h-4 w-3/5 nodal-skeleton rounded"></div>
+                                <div class="h-3 w-2/5 nodal-skeleton rounded"></div>
+                            </div>
+                            <div class="h-8 w-28 nodal-skeleton rounded-xl shrink-0"></div>
+                        </div>
+                        <div class="bg-gray-900/55 border border-gray-700/60 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div class="space-y-2 flex-1">
+                                <div class="flex items-center gap-2"><div class="h-5 w-16 nodal-skeleton rounded"></div><div class="h-5 w-20 nodal-skeleton rounded"></div></div>
+                                <div class="h-4 w-1/2 nodal-skeleton rounded"></div>
+                                <div class="h-3 w-1/3 nodal-skeleton rounded"></div>
+                            </div>
+                            <div class="h-8 w-28 nodal-skeleton rounded-xl shrink-0"></div>
+                        </div>
+                        <div class="bg-gray-900/55 border border-gray-700/60 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div class="space-y-2 flex-1">
+                                <div class="flex items-center gap-2"><div class="h-5 w-16 nodal-skeleton rounded"></div><div class="h-5 w-20 nodal-skeleton rounded"></div></div>
+                                <div class="h-4 w-2/3 nodal-skeleton rounded"></div>
+                                <div class="h-3 w-2/5 nodal-skeleton rounded"></div>
+                            </div>
+                            <div class="h-8 w-28 nodal-skeleton rounded-xl shrink-0"></div>
+                        </div>
+                        <div class="bg-gray-900/55 border border-gray-700/60 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div class="space-y-2 flex-1">
+                                <div class="flex items-center gap-2"><div class="h-5 w-16 nodal-skeleton rounded"></div><div class="h-5 w-20 nodal-skeleton rounded"></div></div>
+                                <div class="h-4 w-1/2 nodal-skeleton rounded"></div>
+                                <div class="h-3 w-1/3 nodal-skeleton rounded"></div>
+                            </div>
+                            <div class="h-8 w-28 nodal-skeleton rounded-xl shrink-0"></div>
+                        </div>
+                    </div>
+                    <div id="live-taken-empty" class="hidden bg-gray-900/50 border border-gray-700/60 rounded-xl p-6 text-center text-xs sm:text-sm text-gray-400">
+                        No joined live quizzes yet. Enter a room code or open an invite link to join your first live quiz!
+                    </div>
+                    <div id="live-taken-list" class="hidden grid grid-cols-1 gap-3"></div>
+                    <div id="live-taken-load-more-skeleton" class="hidden grid grid-cols-1 gap-3 animate-pulse" aria-hidden="true">
+                        <div class="bg-gray-900/55 border border-gray-700/60 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div class="space-y-2 flex-1"><div class="h-4 w-3/5 nodal-skeleton rounded"></div><div class="h-3 w-2/5 nodal-skeleton rounded"></div></div>
+                            <div class="h-8 w-28 nodal-skeleton rounded-xl shrink-0"></div>
+                        </div>
+                        <div class="bg-gray-900/55 border border-gray-700/60 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div class="space-y-2 flex-1"><div class="h-4 w-1/2 nodal-skeleton rounded"></div><div class="h-3 w-1/3 nodal-skeleton rounded"></div></div>
+                            <div class="h-8 w-28 nodal-skeleton rounded-xl shrink-0"></div>
+                        </div>
+                    </div>
+                    <div id="live-taken-load-more-wrap" class="hidden pt-2 flex flex-col items-center gap-2">
+                        <p id="live-taken-load-more-meta" class="text-xs text-gray-400"></p>
+                        <button id="live-taken-load-more-btn" type="button" class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-gray-700/75 hover:bg-gray-600/80 text-blue-200 hover:text-white border border-blue-500/35 text-xs sm:text-sm font-bold transition cursor-pointer">Load More</button>
+                    </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Dedicated All Hosted Live Quizzes View -->
+        <div id="live-hosted-view" class="view w-full min-w-0 max-w-5xl self-start">
+            <div class="page-shell bg-gray-800/90 border border-gray-700/80 w-full p-5 sm:p-8 rounded-2xl shadow-2xl relative">
+                <div class="page-shell-glow page-shell-glow-left"></div>
+                <div class="page-shell-glow page-shell-glow-right"></div>
+                <div class="relative z-10 pt-0 sm:pt-0">
+                    <div id="live-hosted-header-sentinel" class="h-px" aria-hidden="true"></div>
+                    <div class="page-sticky-header scroll-reactive-header mb-4 sm:mb-5">
+                        <button id="live-hosted-back-btn" type="button" class="inline-flex items-center gap-1.5 w-fit text-sm text-gray-300 bg-gray-700/30 hover:bg-gray-700 px-3 py-1.5 rounded-lg transition-colors duration-200 cursor-pointer" title="Back to Live Quizzes" aria-label="Back to Live Quizzes">
+                            <svg class="w-4 h-4 flex-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <polyline points="15 18 9 12 15 6"></polyline>
+                            </svg>
+                            <span>Back</span>
+                        </button>
+                        <h2 class="text-base sm:text-2xl font-bold text-purple-300 text-center mt-0 break-words whitespace-normal px-1 min-w-0">Your Hosted Live Quizzes</h2>
+                        <button id="live-hosted-refresh-btn" type="button" class="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-gray-700/50 hover:bg-gray-700 text-gray-200 border border-gray-600/70 transition cursor-pointer justify-self-end" title="Refresh Hosted Live Quizzes" aria-label="Refresh Hosted Live Quizzes">
+                            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+                            <span class="hidden sm:inline">Refresh</span>
+                        </button>
+                    </div>
+
+                    <div class="space-y-5">
+                    <div class="flex items-center justify-between gap-2 flex-wrap">
+                        <p class="text-xs sm:text-sm text-gray-400">Your full history of Live Quiz rooms you hosted.</p>
+                        <span id="live-hosted-badge" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30 shrink-0">0 sessions</span>
+                    </div>
+
+                    <div id="live-hosted-skeleton" class="hidden grid grid-cols-1 gap-3 animate-pulse" aria-hidden="true">
+                        <div class="bg-gray-900/55 border border-gray-700/60 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div class="space-y-2 flex-1">
+                                <div class="flex items-center gap-2"><div class="h-5 w-16 nodal-skeleton rounded"></div><div class="h-5 w-24 nodal-skeleton rounded"></div></div>
+                                <div class="h-4 w-3/5 nodal-skeleton rounded"></div>
+                                <div class="h-3 w-2/5 nodal-skeleton rounded"></div>
+                            </div>
+                            <div class="flex items-center gap-2 shrink-0">
+                                <div class="h-8 w-24 nodal-skeleton rounded-xl"></div>
+                                <div class="h-8 w-28 nodal-skeleton rounded-xl"></div>
+                            </div>
+                        </div>
+                        <div class="bg-gray-900/55 border border-gray-700/60 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div class="space-y-2 flex-1">
+                                <div class="flex items-center gap-2"><div class="h-5 w-16 nodal-skeleton rounded"></div><div class="h-5 w-24 nodal-skeleton rounded"></div></div>
+                                <div class="h-4 w-1/2 nodal-skeleton rounded"></div>
+                                <div class="h-3 w-1/3 nodal-skeleton rounded"></div>
+                            </div>
+                            <div class="flex items-center gap-2 shrink-0">
+                                <div class="h-8 w-24 nodal-skeleton rounded-xl"></div>
+                                <div class="h-8 w-28 nodal-skeleton rounded-xl"></div>
+                            </div>
+                        </div>
+                        <div class="bg-gray-900/55 border border-gray-700/60 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div class="space-y-2 flex-1">
+                                <div class="flex items-center gap-2"><div class="h-5 w-16 nodal-skeleton rounded"></div><div class="h-5 w-24 nodal-skeleton rounded"></div></div>
+                                <div class="h-4 w-2/3 nodal-skeleton rounded"></div>
+                                <div class="h-3 w-2/5 nodal-skeleton rounded"></div>
+                            </div>
+                            <div class="flex items-center gap-2 shrink-0">
+                                <div class="h-8 w-24 nodal-skeleton rounded-xl"></div>
+                                <div class="h-8 w-28 nodal-skeleton rounded-xl"></div>
+                            </div>
+                        </div>
+                        <div class="bg-gray-900/55 border border-gray-700/60 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div class="space-y-2 flex-1">
+                                <div class="flex items-center gap-2"><div class="h-5 w-16 nodal-skeleton rounded"></div><div class="h-5 w-24 nodal-skeleton rounded"></div></div>
+                                <div class="h-4 w-1/2 nodal-skeleton rounded"></div>
+                                <div class="h-3 w-1/3 nodal-skeleton rounded"></div>
+                            </div>
+                            <div class="flex items-center gap-2 shrink-0">
+                                <div class="h-8 w-24 nodal-skeleton rounded-xl"></div>
+                                <div class="h-8 w-28 nodal-skeleton rounded-xl"></div>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="live-hosted-empty" class="hidden bg-gray-900/50 border border-gray-700/60 rounded-xl p-6 text-center text-xs sm:text-sm text-gray-400">
+                        You haven't completed any hosted live sessions yet. Click <strong>Host a Live Quiz</strong> in Live Quizzes to get started!
+                    </div>
+                    <div id="live-hosted-list" class="hidden grid grid-cols-1 gap-3"></div>
+                    <div id="live-hosted-load-more-skeleton" class="hidden grid grid-cols-1 gap-3 animate-pulse" aria-hidden="true">
+                        <div class="bg-gray-900/55 border border-gray-700/60 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div class="space-y-2 flex-1"><div class="h-4 w-3/5 nodal-skeleton rounded"></div><div class="h-3 w-2/5 nodal-skeleton rounded"></div></div>
+                            <div class="h-8 w-28 nodal-skeleton rounded-xl shrink-0"></div>
+                        </div>
+                        <div class="bg-gray-900/55 border border-gray-700/60 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div class="space-y-2 flex-1"><div class="h-4 w-1/2 nodal-skeleton rounded"></div><div class="h-3 w-1/3 nodal-skeleton rounded"></div></div>
+                            <div class="h-8 w-28 nodal-skeleton rounded-xl shrink-0"></div>
+                        </div>
+                    </div>
+                    <div id="live-hosted-load-more-wrap" class="hidden pt-2 flex flex-col items-center gap-2">
+                        <p id="live-hosted-load-more-meta" class="text-xs text-gray-400"></p>
+                        <button id="live-hosted-load-more-btn" type="button" class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-gray-700/75 hover:bg-gray-600/80 text-purple-200 hover:text-white border border-purple-500/35 text-xs sm:text-sm font-bold transition cursor-pointer">Load More</button>
+                    </div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -1049,7 +1343,7 @@
             </div>
         </div>
 
-        <div id="help-view" class="view w-full max-w-5xl self-start">
+        <div id="help-view" class="view w-full min-w-0 max-w-5xl self-start">
             <div class="page-shell bg-gray-800/90 border border-gray-700/80 w-full p-5 sm:p-8 rounded-2xl shadow-2xl relative">
                 <div class="page-shell-glow page-shell-glow-left"></div>
                 <div class="page-shell-glow page-shell-glow-right"></div>
@@ -1088,41 +1382,46 @@
                     <div class="info-grid grid grid-cols-1 md:grid-cols-2 gap-4">
                         <section class="info-card">
                             <h3>How does Nodal AI generate quizzes?</h3>
-                            <p>It processes text from your uploaded PDFs or Word documents locally and uses on-device smart rules alongside secure cloud processing to instantly construct multiple-choice, identification, or enumeration questions.</p>
+                            <p>Upload one or more PDF, Word, PowerPoint, text, or supported documents on the Home page to reveal <strong>Customize Quiz Settings</strong> and <strong>Generate Quiz</strong>. Nodal AI processes your file text in-browser and builds multiple-choice, identification, true-or-false, or enumeration assessments.</p>
+                        </section>
+
+                        <section class="info-card">
+                            <h3>How do Live Quizzes, Multi-Take Stats &amp; the 7-Day Limit work?</h3>
+                            <p>Open <strong>Live Quizzes</strong> to host real-time classroom rooms or join with a 6-character code, and browse dedicated <strong>Recently Taken</strong> and <strong>Your Hosted</strong> lists (loaded 10 at a time). Repeated runs of the same room or quiz (<em>Host Again</em> &amp; <em>Retry Same Room</em>) are consolidated into a single card with a take selector and strict per-user privacy—participants only see takes they joined, and only the room's host can switch to Host Statistics. Active Live rooms automatically close after <strong>7 days of inactivity</strong>, while completed statistics remain saved in your Live Quizzes history.</p>
                         </section>
 
                         <section class="info-card">
                             <h3>Can I use Nodal AI offline? How does offline retention work?</h3>
-                            <p>Yes! Quizzes less than 1 week old are automatically cached on your device. For cloud-synced accounts, open Quiz Options on any quiz and tap <strong>"Download for Offline Use"</strong> to cache the quiz and its statistics for 1 week. If Puter or cloud servers become unreachable despite an active connection, Nodal AI automatically switches to Offline Mode (while temporary AI generation outages keep the rest of the website online).</p>
+                            <p>Yes! Quizzes less than 1 week old are automatically cached on your device. For cloud-synced accounts, open Quiz Options on any quiz and tap <strong>"Download for Offline Use"</strong> to cache the quiz and its statistics for 1 week. If Nodal Cloud servers become unreachable despite an active connection, Nodal AI switches gracefully to Offline Mode while keeping temporary AI generation outages isolated.</p>
+                        </section>
+
+                        <section class="info-card">
+                            <h3>How do Nodal Accounts, Connected Accounts &amp; Cloud Sync work?</h3>
+                            <p>Sign in with <strong>Email &amp; Password</strong>, <strong>Google</strong>, <strong>GitHub</strong>, or <strong>Microsoft</strong>, and manage linked sign-in methods or add a password inside <strong>Account &rarr; Connected Accounts</strong> (Legacy Puter accounts can upgrade via the guided migration wizard). Nodal AI keeps navbar navigation responsive while background data loads with skeleton placeholders, fetches only the most recent 3 quizzes on Desktop Home and 10 at a time on History &amp; Live lists with <strong>Load More</strong>, and merges retakes across devices automatically.</p>
                         </section>
 
                         <section class="info-card">
                             <h3>How does the Interactive Tutorial work?</h3>
-                            <p>On your first visit, Nodal AI offers an interactive page-by-page walkthrough for Home, History, Downloads, Statistics, Review, Active Quiz (with automatic timer pause), Results, and Account. You can choose <strong>Start Tutorial</strong>, <strong>Skip for Now</strong> (asks again next session), or <strong>Don't show tutorial again</strong>, and replay it anytime under <strong>Account &rarr; Advanced Options</strong>.</p>
+                            <p>On your first visit, Nodal AI offers an interactive page-by-page walkthrough for Home, History, Downloads, Live Quizzes, Statistics, Review, Active Quiz (with automatic timer pause), Results, and Account. You can choose <strong>Start Tutorial</strong>, <strong>Skip for Now</strong> (asks again next session), or <strong>Don't show tutorial again</strong>, and replay it anytime under <strong>Account &rarr; Advanced Options</strong>.</p>
                         </section>
 
                         <section class="info-card">
                             <h3>Where are Reduce Motion, Data Migration, and Account Deletion?</h3>
-                            <p><strong>Reduce Motion</strong>, <strong>Migrate Data (Import / Export)</strong>, <strong>Replay Interactive Tutorial</strong>, <strong>Data Deletion Request (GDPR / CCPA)</strong>, and <strong>Delete Nodal Profile</strong> are grouped inside the collapsible <strong>Advanced Options</strong> menu in the Account tab. Your <strong>Age &amp; Guardian Consent</strong> card hides automatically once verified.</p>
+                            <p><strong>Reduce Motion</strong>, <strong>Migrate Data (Import / Export)</strong>, <strong>Replay Interactive Tutorial</strong>, <strong>Data Deletion Request (GDPR / CCPA)</strong>, and self-service <strong>Delete Nodal Profile</strong> are grouped inside the collapsible <strong>Advanced Options</strong> menu in the Account tab. Your <strong>Age &amp; Guardian Consent</strong> card hides automatically once verified.</p>
                         </section>
 
                         <section class="info-card">
-                            <h3>How do Quiz Statistics & Past Test Review work?</h3>
+                            <h3>How do Quiz Statistics &amp; Past Test Review work?</h3>
                             <p>Every completed quiz session is saved as a separate take. In Quiz Statistics, you can inspect your progress over time (average score, best score, retake counts) and click <strong>"Review"</strong> on any past take to inspect all your submitted answers alongside correct answers and explanations.</p>
                         </section>
 
                         <section class="info-card">
-                            <h3>How does Cloud Sync work across multiple devices?</h3>
-                            <p>When you log in with your Puter account, your quiz library, settings, and retake history synchronize across all your devices. If you complete quizzes or edit settings on different devices while offline, the cloud sync automatically merges and re-indexes all retakes chronologically and resolves settings edits cleanly.</p>
+                            <h3>What are the quiz generation &amp; storage quotas?</h3>
+                            <p>Unauthenticated <strong>Guest</strong> sessions save quizzes locally on your device only (no cloud storage quota) and can generate <strong>1 quiz every 3 hours</strong>. Signed-in <strong>Free Nodal Accounts</strong> unlock <strong>50 MB</strong> of Nodal Cloud Storage quota and <strong>5 quiz generations every 3 hours</strong> (max <strong>1 generation per 3 minutes</strong>). If storage saving is turned off in Cookie Settings, saving quizzes and signing in to accounts are restricted until storage cookies are re-enabled.</p>
                         </section>
 
-                        <section class="info-card">
-                            <h3>Is there a daily quiz generation limit?</h3>
-                            <p>To ensure fair usage, you can generate up to 2 quizzes every 3 minutes, with a total limit of 10 quizzes every 3 hours per user session. You can monitor your current cooldown status inside your Account tab.</p>
-                        </section>
-
-                        <section class="info-card">
-                            <h3>Contact Information & Support</h3>
+                        <section class="info-card md:col-span-2">
+                            <h3>Contact Information &amp; Support</h3>
                             <p>For feedback, bug reports, or feature requests, feel free to reach out to the project maintainers via the repository issues section or contact support at <a href="mailto:jc.siason08@gmail.com" class="text-blue-400 font-medium hover:underline">jc.siason08@gmail.com</a>.</p>
                         </section>
                     </div>
@@ -1130,7 +1429,7 @@
             </div>
         </div>
 
-        <div id="about-view" class="view w-full max-w-5xl self-start">
+        <div id="about-view" class="view w-full min-w-0 max-w-5xl self-start">
             <div class="page-shell bg-gray-800/90 border border-gray-700/80 w-full p-5 sm:p-8 rounded-2xl shadow-2xl relative">
                 <div class="page-shell-glow page-shell-glow-left"></div>
                 <div class="page-shell-glow page-shell-glow-right"></div>
@@ -1161,25 +1460,26 @@
                         <section class="info-card">
                             <h3>Quick Steps</h3>
                             <ol class="list-decimal list-inside mb-0 space-y-1">
-                                <li>Select or upload documents using "Select Documents".</li>
+                                <li>Select or upload documents using "Select Documents" to reveal Quiz Settings &amp; Generate Quiz.</li>
                                 <li>Adjust quiz settings (question count, difficulty, timer mode) in "Customize Quiz Settings".</li>
                                 <li>Click "Generate Quiz" to create questions from your documents.</li>
-                                <li>Take the quiz, track your attempts, and review results with detailed answer keys.</li>
-                                <li>Track score trends in Quiz Statistics and download quizzes for 1 week of offline practice.</li>
+                                <li>Practice solo or host a <strong>Live Quiz</strong> room, track multi-take attempts, and review answers with detailed explanations.</li>
+                                <li>Save quizzes for 1 week of offline practice and monitor progress in Quiz Statistics.</li>
                             </ol>
                         </section>
 
                         <section class="info-card">
                             <h3>What this site does</h3>
-                            <p>Nodal AI analyzes uploaded documents and builds tailored interactive assessments. It supports installable PWA usage across mobile and desktop, multi-device cloud syncing with Puter, dedicated Quiz Statistics with past test review, and intelligent 1-week offline downloads.</p>
+                            <p>Nodal AI analyzes uploaded documents and builds tailored interactive assessments. It supports installable PWA usage across mobile and desktop, <strong>Nodal Accounts</strong> (Email/Password, Google, GitHub, and Microsoft) with encrypted cloud sync and fast 10-item incremental loading, <strong>Live Multiplayer Quizzes</strong> with consolidated multi-take statistics and 7-day room expiry, Quiz Statistics with answer review, and 1-week offline downloads.</p>
                         </section>
 
                         <section class="info-card lg:col-span-2">
-                            <h3>Limitations & Notes</h3>
+                            <h3>Limitations &amp; Notes</h3>
                             <ul class="list-disc list-inside mb-0 space-y-1">
                                 <li>Quality of questions depends on the clarity and structure of the source document.</li>
                                 <li>Processing large or scanned PDFs may be slower and may not extract text perfectly.</li>
-                                <li>There is a rate limit on quiz generation to prevent abuse (see account modal).</li>
+                                <li>There is a rate limit on quiz generation to prevent abuse (visible in your Account tab).</li>
+                                <li>Active <strong>Live Quiz rooms</strong> stay open for up to <strong>7 days of inactivity</strong> before automatically closing; completed session statistics stay saved in your Live Quizzes history.</li>
                                 <li>Offline mode lets you take and review any downloaded or recent quiz without network connectivity; generating new quizzes requires an active internet connection.</li>
                             </ul>
                         </section>
@@ -1190,10 +1490,11 @@
                         </section>
 
                         <section class="info-card lg:col-span-2">
-                            <h3>Services & Credits</h3>
+                            <h3>Services &amp; Credits</h3>
                             <p>This project uses the following third-party services and libraries:</p>
                             <ul class="list-disc list-inside mb-0 space-y-1">
-                                <li>Puter.js — cloud sync & user accounts (credits apply to some operations).</li>
+                                <li><strong>Nodal Cloud Authentication &amp; Encrypted Sync</strong> — supports Email/Password, Google, GitHub, and Microsoft sign-in, Connected Accounts linking, Live Multiplayer state, and Legacy Puter migration.</li>
+                                <li><strong>Google Gemini AI</strong> — ephemeral quiz generation via our Vercel serverless proxy.</li>
                                 <li>mammoth.js — Word document parsing.</li>
                                 <li>pdf.js — PDF text extraction.</li>
                                 <li>tone.js — audio feedback (optional).</li>
@@ -1203,7 +1504,7 @@
 
                         <section class="info-card lg:col-span-2">
                             <h3>Privacy &amp; Data Transparency</h3>
-                            <p class="text-xs text-gray-300 leading-relaxed">Uploaded documents are processed ephemerally in-browser and transmitted over encrypted TLS to Google Gemini via our Vercel serverless proxy strictly to generate questions. We do not permanently store source documents on remote servers or use your study notes to train AI models. Cloud sync is isolated to your personal Puter cloud sandbox.</p>
+                            <p class="text-xs text-gray-300 leading-relaxed">Uploaded documents are processed ephemerally in-browser and transmitted over encrypted TLS to Google Gemini via our Vercel serverless proxy strictly to generate questions. We do not permanently store source documents on remote servers or use your study notes to train AI models. Cloud sync is isolated to your private Nodal Account storage, with self-service profile deletion and GDPR/CCPA data deletion requests available anytime.</p>
                             <div class="flex flex-wrap gap-2 pt-2">
                                 <button type="button" class="open-privacy-btn px-3 py-1.5 bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 hover:text-white border border-blue-500/40 rounded-lg text-xs font-semibold transition cursor-pointer flex items-center gap-1.5">
                                     <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
@@ -1484,7 +1785,7 @@
         </div>
 
         <!-- What's New View -->
-        <div id="whats-new-view" class="view w-full max-w-5xl self-start">
+        <div id="whats-new-view" class="view w-full min-w-0 max-w-5xl self-start">
             <div class="page-shell bg-gray-800/90 border border-gray-700/80 w-full p-5 sm:p-8 rounded-2xl shadow-2xl relative min-h-[60vh]">
                 <div class="page-shell-glow page-shell-glow-left"></div>
                 <div class="page-shell-glow page-shell-glow-right"></div>
@@ -1521,9 +1822,65 @@
                     <!-- Accordion Container -->
                     <div id="whats-new-accordion-container" class="space-y-4">
 
-                        <!-- Release: December 5, 2026 (EXPANDED BY DEFAULT - LATEST) -->
+                        <!-- Release: December 6, 2026 (EXPANDED BY DEFAULT - LATEST) -->
                         <div class="whats-new-item bg-gray-900/60 border border-blue-500/40 rounded-2xl overflow-hidden shadow-lg transition-all">
-                            <button type="button" class="whats-new-toggle w-full p-4 sm:p-5 flex items-center justify-between gap-3 text-left hover:bg-gray-800/60 transition cursor-pointer" data-target="changelog-dec-05-2026" aria-expanded="true">
+                            <button type="button" class="whats-new-toggle w-full p-4 sm:p-5 flex items-center justify-between gap-3 text-left hover:bg-gray-800/60 transition cursor-pointer" data-target="changelog-dec-06-2026" aria-expanded="true">
+                                <div class="flex items-center gap-3 min-w-0 flex-1">
+                                    <span class="w-9 h-9 flex-shrink-0 flex items-center justify-center rounded-xl bg-blue-500/20 text-blue-400">
+                                        <svg class="w-5 h-5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+                                    </span>
+                                    <div class="min-w-0 flex-1">
+                                        <div class="flex items-center gap-2 flex-wrap">
+                                            <h3 class="text-base sm:text-lg font-bold text-white">December 6, 2026</h3>
+                                            <span class="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-blue-600 text-white">Latest</span>
+                                        </div>
+                                        <p class="text-xs text-gray-400 mt-0.5">GitHub &amp; Microsoft Sign-In, Connected Accounts, Non-Blocking Skeleton Startup, 10-Card On-Demand Loading, Consolidated Multi-Take Live Stats, 7-Day Room Expiry &amp; Responsive Card Polish</p>
+                                    </div>
+                                </div>
+                                <svg class="w-5 h-5 flex-shrink-0 text-gray-400 transform transition-transform duration-200 chevron-icon rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                            </button>
+
+                            <!-- Dropdown for December 6: Expanded by default -->
+                            <div id="changelog-dec-06-2026" class="whats-new-content p-4 sm:p-6 border-t border-gray-700/60 bg-gray-900/40 space-y-4">
+                                <div>
+                                    <h4 class="text-xs font-bold uppercase tracking-wider text-blue-400 mb-2.5">🚀 Newly Added in this Release</h4>
+                                    <ul class="space-y-2.5 text-xs sm:text-sm text-gray-300">
+                                        <li class="flex items-start gap-2.5">
+                                            <span class="text-blue-400 font-bold">•</span>
+                                            <span><strong>GitHub &amp; Microsoft Sign-In + Connected Accounts Redesign:</strong> Added native <strong>GitHub</strong> and <strong>Microsoft</strong> OAuth login and account linking alongside Google &amp; Email, complete with Add Password support, safe unlink guards, and responsive <strong>Link / Unlink</strong> controls (icon-only on mobile, icon + text on desktop).</span>
+                                        </li>
+                                        <li class="flex items-start gap-2.5">
+                                            <span class="text-blue-400 font-bold">•</span>
+                                            <span><strong>Non-Blocking Startup Navigation &amp; Website-Wide Skeleton Loading:</strong> Removed navigation locks during startup sync so you can switch tabs freely right away. The Account page now lazy-loads with a clean skeleton state until profile details finish fetching, alongside shimmer skeletons across History, Live Quizzes, All Taken/Hosted views, and Load More controls.</span>
+                                        </li>
+                                        <li class="flex items-start gap-2.5">
+                                            <span class="text-blue-400 font-bold">•</span>
+                                            <span><strong>Live Quizzes Hub Redesign, Dedicated All Lists &amp; Hash-Routed Modals:</strong> Simplified Live Quizzes previews to the most recent <strong>3</strong> Taken and <strong>3</strong> Hosted cards with header <strong>Show All</strong> buttons and dedicated full-list views (<code>#live-taken</code> &amp; <code>#live-hosted</code>), flipped <strong>Host Again</strong> &amp; <strong>Host Statistics</strong> button order, removed placeholder room code examples, added <code>#</code> hash navigation for all Live modals, moved Copy Code/Link beside the room code with an explicit <strong>Lock Room</strong> label, and centered the Live Lobby header to the full viewport.</span>
+                                        </li>
+                                        <li class="flex items-start gap-2.5">
+                                            <span class="text-blue-400 font-bold">•</span>
+                                            <span><strong>On-Demand 10-Item Incremental Loading &amp; Scroll-Locked Load More:</strong> Desktop Home now loads only the most recent <strong>3</strong> quizzes, while History, Recently Taken, and Hosted Live lists load <strong>10</strong> cards at a time. Clicking <strong>Load More</strong> shows inline skeleton cards first and preserves your current scroll position cleanly.</span>
+                                        </li>
+                                        <li class="flex items-start gap-2.5">
+                                            <span class="text-blue-400 font-bold">•</span>
+                                            <span><strong>Consolidated Multi-Take Live Statistics &amp; 7-Day Room Expiry:</strong> Repeated takes from <em>Host Again</em> and <em>Retry Same Room</em> now consolidate into a single card with a <code>X takes</code> badge and an interactive take selector (<code>All Takes</code> or <code>Take N</code>). Strict per-user privacy ensures you only see takes you personally joined, and Host card buttons are consolidated with in-modal switching between <strong>Host Statistics</strong> and <strong>My Statistics</strong> (restricted to the room's host). Live rooms also automatically close after <strong>7 days of inactivity</strong> (with clear host notices), while completed reports stay saved.</span>
+                                        </li>
+                                        <li class="flex items-start gap-2.5">
+                                            <span class="text-blue-400 font-bold">•</span>
+                                            <span><strong>Homepage &amp; Responsive Quiz Card Polish:</strong> Hid the <strong>Generate Quiz</strong> button until documents are uploaded, tightened Home <strong>Join Live Quiz</strong> separator spacing, locked the desktop sidebar width against long quiz titles, added rest <code>...</code> truncation with hover-to-marquee on card titles &amp; metadata, kept status chips beside short titles, compacted <strong>Option</strong> &amp; <strong>Edit</strong> buttons to icons when actions exceed 45% of card width, and stacked Live card buttons vertically on narrower desktop windows.</span>
+                                        </li>
+                                        <li class="flex items-start gap-2.5">
+                                            <span class="text-blue-400 font-bold">•</span>
+                                            <span><strong>Startup Fixes, Deletion Guides &amp; Cache Update:</strong> Fixed first-launch startup &amp; interactive tutorial edge cases, documented user data deletion via website profile deletion or email request, updated Help &amp; About pages, and bumped the Service Worker cache to <code>nodal-ai-cache-v110</code>.</span>
+                                        </li>
+                                    </ul>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Release: December 5, 2026 (COLLAPSED) -->
+                        <div class="whats-new-item bg-gray-900/60 border border-gray-700/60 rounded-2xl overflow-hidden shadow-lg transition-all">
+                            <button type="button" class="whats-new-toggle w-full p-4 sm:p-5 flex items-center justify-between gap-3 text-left hover:bg-gray-800/60 transition cursor-pointer" data-target="changelog-dec-05-2026" aria-expanded="false">
                                 <div class="flex items-center gap-3 min-w-0 flex-1">
                                     <span class="w-9 h-9 flex-shrink-0 flex items-center justify-center rounded-xl bg-blue-500/20 text-blue-400">
                                         <svg class="w-5 h-5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
@@ -1531,16 +1888,15 @@
                                     <div class="min-w-0 flex-1">
                                         <div class="flex items-center gap-2 flex-wrap">
                                             <h3 class="text-base sm:text-lg font-bold text-white">December 5, 2026</h3>
-                                            <span class="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-blue-600 text-white">Latest</span>
                                         </div>
                                         <p class="text-xs text-gray-400 mt-0.5">Live Quizzes Hub &amp; Expanded Live Multiplayer, Nodal Accounts &amp; Migration Wizard, Faster Cloud Sync, Unique Usernames, Direct Share Links, Interactive Tutorial &amp; Offline Mode</p>
                                     </div>
                                 </div>
-                                <svg class="w-5 h-5 flex-shrink-0 text-gray-400 transform transition-transform duration-200 chevron-icon rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                <svg class="w-5 h-5 flex-shrink-0 text-gray-400 transform transition-transform duration-200 chevron-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
                             </button>
 
-                            <!-- Dropdown for December 5: Expanded by default -->
-                            <div id="changelog-dec-05-2026" class="whats-new-content p-4 sm:p-6 border-t border-gray-700/60 bg-gray-900/40 space-y-4">
+                            <!-- Dropdown for December 5: Collapsed -->
+                            <div id="changelog-dec-05-2026" class="whats-new-content hidden p-4 sm:p-6 border-t border-gray-700/60 bg-gray-900/40 space-y-4">
                                 <div>
                                     <h4 class="text-xs font-bold uppercase tracking-wider text-blue-400 mb-2.5">🚀 Newly Added in this Release</h4>
                                     <ul class="space-y-2.5 text-xs sm:text-sm text-gray-300">
@@ -1924,21 +2280,22 @@
         </div>
 
         <!-- Live Multiplayer View (Host & Player) -->
-        <div id="live-view" class="view w-full max-w-4xl self-start">
+        <div id="live-view" class="view w-full min-w-0 max-w-4xl self-start">
             <div class="page-shell bg-gray-800/90 border border-gray-700/80 w-full p-5 sm:p-8 rounded-2xl shadow-2xl relative min-h-[60vh]">
                 <div class="page-shell-glow page-shell-glow-left"></div>
                 <div class="page-shell-glow page-shell-glow-right"></div>
 
-                <div class="relative z-10 pt-0 sm:pt-0 space-y-5">
+                <div class="relative z-10 pt-0 sm:pt-0">
                     <div id="live-header-sentinel" class="h-px" aria-hidden="true"></div>
 
-                    <div class="page-sticky-header scroll-reactive-header live-sticky-header">
+                    <div class="page-sticky-header scroll-reactive-header live-sticky-header mb-4 sm:mb-5">
                         <div class="live-header-row-1">
                             <button id="live-leave-btn" type="button" class="inline-flex items-center gap-1.5 w-fit text-sm text-gray-300 bg-gray-700/30 hover:bg-gray-700 px-2.5 md:px-3 py-1.5 rounded-lg transition-colors duration-200 cursor-pointer shrink-0" title="Leave Live Quiz" aria-label="Leave Live Quiz">
                                 <svg class="w-4 h-4 flex-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
                                 <span class="hidden md:inline">Leave</span>
                             </button>
                             <h2 id="live-header-title" class="text-base sm:text-xl font-bold text-purple-300 text-center px-1 min-w-0 truncate">Live Quiz Session</h2>
+                            <div class="live-header-spacer" aria-hidden="true"></div>
                         </div>
                         <div class="live-header-row-2">
                             <div id="live-reaction-bar" class="flex items-center gap-1 min-w-0">
@@ -1989,6 +2346,7 @@
                         </div>
                     </div>
 
+                    <div class="space-y-5">
                     <div id="live-admin-notice-banner" class="hidden rounded-xl border border-blue-500/40 bg-blue-950/50 px-4 py-2.5 text-xs sm:text-sm text-blue-200 flex items-center gap-2">
                         <span class="font-bold uppercase text-[10px] px-2 py-0.5 rounded bg-blue-500/30 border border-blue-400/40 shrink-0">Notice</span>
                         <span id="live-admin-notice-text" class="break-words"></span>
@@ -2002,24 +2360,32 @@
                                 <div class="flex flex-col md:flex-row items-center justify-between gap-5">
                                     <div class="text-center md:text-left space-y-2.5 flex-1">
                                         <p class="text-xs font-semibold uppercase tracking-wider text-purple-300">Room Code</p>
-                                        <p id="live-host-room-code" class="text-3xl sm:text-5xl font-mono font-extrabold tracking-widest text-white">------</p>
+                                        <div class="flex items-center justify-center md:justify-start gap-2.5 flex-wrap">
+                                            <p id="live-host-room-code" class="text-3xl sm:text-5xl font-mono font-extrabold tracking-widest text-white">------</p>
+                                            <div class="flex items-center gap-1.5 shrink-0">
+                                                <button id="live-host-copy-code-btn" type="button" class="w-9 h-9 rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-200 border border-gray-600 inline-flex items-center justify-center transition cursor-pointer" title="Copy Room Code" aria-label="Copy Room Code">
+                                                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                                                </button>
+                                                <button id="live-host-copy-link-btn" type="button" class="w-9 h-9 rounded-xl bg-purple-600/25 hover:bg-purple-600/40 text-purple-200 border border-purple-500/40 inline-flex items-center justify-center transition cursor-pointer" title="Copy Invite Link" aria-label="Copy Invite Link">
+                                                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
+                                                </button>
+                                            </div>
+                                        </div>
                                         <div id="live-host-mode-chips" class="flex flex-wrap justify-center md:justify-start gap-1.5 pt-1"></div>
                                         <div class="flex flex-wrap items-center justify-center md:justify-start gap-2 pt-2">
-                                            <button id="live-host-copy-code-btn" type="button" class="w-9 h-9 rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-200 border border-gray-600 inline-flex items-center justify-center transition cursor-pointer" title="Copy Room Code" aria-label="Copy Room Code">
-                                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
-                                            </button>
-                                            <button id="live-host-copy-link-btn" type="button" class="w-9 h-9 rounded-xl bg-purple-600/25 hover:bg-purple-600/40 text-purple-200 border border-purple-500/40 inline-flex items-center justify-center transition cursor-pointer" title="Copy Invite Link" aria-label="Copy Invite Link">
-                                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
-                                            </button>
-                                            <button id="live-host-lock-btn" type="button" class="w-9 h-9 rounded-xl bg-amber-600/20 hover:bg-amber-600/35 text-amber-200 border border-amber-500/40 inline-flex items-center justify-center transition cursor-pointer" title="Lock Room" aria-label="Lock Room">
-                                                <svg id="live-host-lock-icon-open" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 9.9-1"></path></svg>
-                                                <svg id="live-host-lock-icon-closed" class="hidden w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+                                            <button id="live-host-lock-btn" type="button" class="px-3 py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600/35 text-amber-200 border border-amber-500/40 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer" title="Lock Room" aria-label="Lock Room">
+                                                <svg id="live-host-lock-icon-open" class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 9.9-1"></path></svg>
+                                                <svg id="live-host-lock-icon-closed" class="hidden w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+                                                <span id="live-host-lock-label">Lock Room</span>
                                             </button>
                                             <button id="live-host-edit-settings-btn" type="button" class="w-9 h-9 rounded-xl bg-gray-800 hover:bg-gray-700 text-blue-200 border border-blue-500/40 inline-flex items-center justify-center transition cursor-pointer" title="Edit Live Quiz Settings" aria-label="Edit Live Quiz Settings">
                                                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
                                             </button>
                                             <button id="live-host-toggle-play-btn" type="button" class="px-3 py-2 rounded-xl text-xs font-semibold bg-blue-600/20 hover:bg-blue-600/35 text-blue-200 border border-blue-500/40 transition cursor-pointer">Join as Player</button>
                                         </div>
+                                        <p id="live-host-expiry-notice" class="text-[11px] text-amber-200/90 bg-amber-500/10 border border-amber-500/25 rounded-lg px-2.5 py-1.5 leading-relaxed">
+                                            Rooms stay available for <strong>7 days</strong> and automatically close after 7 days of inactivity.
+                                        </p>
                                     </div>
                                     <div class="flex flex-col items-center gap-2 shrink-0 bg-gray-950/60 border border-gray-700/70 rounded-2xl p-3">
                                         <div id="live-host-qr-box" class="rounded-xl overflow-hidden bg-white p-1 shadow-md flex items-center justify-center"></div>
@@ -2242,6 +2608,7 @@
                             <button id="live-player-finish-home-btn" type="button" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 px-4 rounded-xl transition shadow-md text-sm cursor-pointer">Return Home</button>
                         </div>
                     </div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -2401,6 +2768,10 @@
                     </label>
                 </div>
 
+                <div id="live-host-setup-expiry-notice" class="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-100 leading-relaxed">
+                    <strong>7-Day Room Limit:</strong> Live rooms automatically close and become unavailable after <strong>7 days of inactivity</strong>. Completed session statistics stay saved in your Live Quizzes history.
+                </div>
+
                 <button id="live-host-setup-submit-btn" type="submit" class="w-full bg-purple-600 hover:bg-purple-500 text-white font-bold py-2.5 px-4 rounded-xl transition shadow-md text-sm cursor-pointer">Create Live Lobby</button>
             </form>
         </div>
@@ -2422,7 +2793,7 @@
                 </div>
                 <div id="live-join-code-wrap" class="space-y-1">
                     <label for="live-join-code-input" class="block text-xs font-semibold text-gray-300">Room Code</label>
-                    <input id="live-join-code-input" type="text" maxlength="10" autocomplete="off" placeholder="e.g. 7K9P2M" class="w-full bg-gray-900/80 border border-gray-600/80 focus:border-purple-500 rounded-xl px-3.5 py-2.5 text-sm font-mono uppercase tracking-widest text-white placeholder-gray-500 outline-none">
+                    <input id="live-join-code-input" type="text" maxlength="10" autocomplete="off" placeholder="Enter room code" class="w-full bg-gray-900/80 border border-gray-600/80 focus:border-purple-500 rounded-xl px-3.5 py-2.5 text-sm font-mono uppercase tracking-widest text-white placeholder-gray-500 outline-none">
                 </div>
                 <div id="live-join-account-badge" class="hidden rounded-xl border border-blue-500/35 bg-blue-950/35 px-3 py-2 text-xs text-blue-200">
                     Joining with your Nodal Account as <strong id="live-join-account-name" class="text-white"></strong>
@@ -2780,6 +3151,37 @@
         </button>
     </div>
     
+    <div id="account-loading-skeleton" class="hidden p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-2 gap-5 sm:gap-6 items-start overflow-y-auto flex-1 animate-pulse" aria-hidden="true">
+        <div class="space-y-5 w-full">
+            <div class="h-6 w-28 nodal-skeleton rounded-full"></div>
+            <div class="space-y-2">
+                <div class="h-3 w-20 nodal-skeleton rounded"></div>
+                <div class="h-7 w-44 nodal-skeleton rounded-lg"></div>
+            </div>
+            <div class="space-y-2">
+                <div class="h-3 w-28 nodal-skeleton rounded"></div>
+                <div class="h-10 w-full nodal-skeleton rounded-lg"></div>
+            </div>
+            <div class="space-y-2">
+                <div class="h-3 w-24 nodal-skeleton rounded"></div>
+                <div class="h-10 w-full nodal-skeleton rounded-lg"></div>
+            </div>
+            <div class="space-y-2">
+                <div class="h-3 w-40 nodal-skeleton rounded"></div>
+                <div class="bg-gray-900/20 rounded-xl border border-gray-700/40 divide-y divide-gray-700/40 overflow-hidden">
+                    <div class="p-3 flex items-center justify-between gap-2.5"><div class="h-5 w-32 nodal-skeleton rounded"></div><div class="h-7 w-16 nodal-skeleton rounded-lg"></div></div>
+                    <div class="p-3 flex items-center justify-between gap-2.5"><div class="h-5 w-32 nodal-skeleton rounded"></div><div class="h-7 w-16 nodal-skeleton rounded-lg"></div></div>
+                    <div class="p-3 flex items-center justify-between gap-2.5"><div class="h-5 w-32 nodal-skeleton rounded"></div><div class="h-7 w-16 nodal-skeleton rounded-lg"></div></div>
+                </div>
+            </div>
+        </div>
+        <div class="space-y-4 w-full">
+            <div class="bg-gray-900/50 p-4 rounded-xl border border-gray-700 space-y-2"><div class="h-3 w-28 nodal-skeleton rounded"></div><div class="h-4 w-36 nodal-skeleton rounded"></div><div class="h-3 w-48 nodal-skeleton rounded"></div></div>
+            <div class="bg-gray-900/50 p-4 rounded-xl border border-gray-700 space-y-2"><div class="h-3 w-36 nodal-skeleton rounded"></div><div class="h-4 w-32 nodal-skeleton rounded"></div><div class="h-3 w-52 nodal-skeleton rounded"></div></div>
+            <div class="bg-gray-900/50 p-4 rounded-xl border border-gray-700 space-y-3"><div class="h-3 w-36 nodal-skeleton rounded"></div><div class="h-9 w-full nodal-skeleton rounded-lg"></div></div>
+        </div>
+    </div>
+
     <div id="account-logged-in-content" class="p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-2 gap-5 sm:gap-6 items-start overflow-y-auto flex-1">
         <!-- Stage 2 Legacy Puter Transition Banner (Account View) -->
         <div id="puter-migration-banner-account" class="hidden relative lg:col-span-2 rounded-2xl border p-4 pr-10 sm:pr-12 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -2880,8 +3282,14 @@
                             <p class="text-xs font-semibold text-gray-200 leading-tight">Google</p>
                             <p id="account-google-status" class="text-[11px] text-gray-400 italic truncate">Not connected</p>
                         </div>
-                        <button id="link-google-btn" type="button" hidden class="hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold px-2.5 py-1.5 rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1" aria-label="Link Google Account" title="Link Google Account">Link Google</button>
-                        <button id="unlink-google-btn" type="button" hidden class="hidden shrink-0 bg-red-600/15 hover:bg-red-600/30 text-red-300 hover:text-white border border-red-500/30 font-semibold px-2.5 py-1.5 rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1" aria-label="Unlink Google Account" title="Unlink Google Account">Unlink Google</button>
+                        <button id="link-google-btn" type="button" hidden class="hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold p-2 sm:px-2.5 sm:py-1.5 rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Link Google Account" title="Link Google Account">
+                            <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
+                            <span class="hidden sm:inline">Link</span>
+                        </button>
+                        <button id="unlink-google-btn" type="button" hidden class="hidden shrink-0 bg-red-600/15 hover:bg-red-600/30 text-red-300 hover:text-white border border-red-500/30 font-semibold p-2 sm:px-2.5 sm:py-1.5 rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Unlink Google Account" title="Unlink Google Account">
+                            <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18.84 12.25 1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71"></path><path d="m5.17 11.75-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71"></path><line x1="8" y1="2" x2="8" y2="5"></line><line x1="2" y1="8" x2="5" y2="8"></line><line x1="16" y1="19" x2="16" y2="22"></line><line x1="19" y1="16" x2="22" y2="16"></line></svg>
+                            <span class="hidden sm:inline">Unlink</span>
+                        </button>
                     </div>
 
                     <div id="account-github-row" class="hidden p-2.5 flex items-center gap-2.5" hidden>
@@ -2892,8 +3300,14 @@
                             <p class="text-xs font-semibold text-gray-200 leading-tight">GitHub</p>
                             <p id="account-github-status" class="text-[11px] text-gray-400 italic truncate">Not connected</p>
                         </div>
-                        <button id="link-github-btn" type="button" hidden class="hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold px-2.5 py-1.5 rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1" aria-label="Link GitHub Account" title="Link GitHub Account">Link GitHub</button>
-                        <button id="unlink-github-btn" type="button" hidden class="hidden shrink-0 bg-red-600/15 hover:bg-red-600/30 text-red-300 hover:text-white border border-red-500/30 font-semibold px-2.5 py-1.5 rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1" aria-label="Unlink GitHub Account" title="Unlink GitHub Account">Unlink GitHub</button>
+                        <button id="link-github-btn" type="button" hidden class="hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold p-2 sm:px-2.5 sm:py-1.5 rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Link GitHub Account" title="Link GitHub Account">
+                            <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
+                            <span class="hidden sm:inline">Link</span>
+                        </button>
+                        <button id="unlink-github-btn" type="button" hidden class="hidden shrink-0 bg-red-600/15 hover:bg-red-600/30 text-red-300 hover:text-white border border-red-500/30 font-semibold p-2 sm:px-2.5 sm:py-1.5 rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Unlink GitHub Account" title="Unlink GitHub Account">
+                            <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18.84 12.25 1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71"></path><path d="m5.17 11.75-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71"></path><line x1="8" y1="2" x2="8" y2="5"></line><line x1="2" y1="8" x2="5" y2="8"></line><line x1="16" y1="19" x2="16" y2="22"></line><line x1="19" y1="16" x2="22" y2="16"></line></svg>
+                            <span class="hidden sm:inline">Unlink</span>
+                        </button>
                     </div>
 
                     <div id="account-microsoft-row" class="hidden p-2.5 flex items-center gap-2.5" hidden>
@@ -2907,8 +3321,14 @@
                             <p class="text-xs font-semibold text-gray-200 leading-tight">Microsoft</p>
                             <p id="account-microsoft-status" class="text-[11px] text-gray-400 italic truncate">Not connected</p>
                         </div>
-                        <button id="link-microsoft-btn" type="button" hidden class="hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold px-2.5 py-1.5 rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1" aria-label="Link Microsoft Account" title="Link Microsoft Account">Link Microsoft</button>
-                        <button id="unlink-microsoft-btn" type="button" hidden class="hidden shrink-0 bg-red-600/15 hover:bg-red-600/30 text-red-300 hover:text-white border border-red-500/30 font-semibold px-2.5 py-1.5 rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1" aria-label="Unlink Microsoft Account" title="Unlink Microsoft Account">Unlink Microsoft</button>
+                        <button id="link-microsoft-btn" type="button" hidden class="hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold p-2 sm:px-2.5 sm:py-1.5 rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Link Microsoft Account" title="Link Microsoft Account">
+                            <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
+                            <span class="hidden sm:inline">Link</span>
+                        </button>
+                        <button id="unlink-microsoft-btn" type="button" hidden class="hidden shrink-0 bg-red-600/15 hover:bg-red-600/30 text-red-300 hover:text-white border border-red-500/30 font-semibold p-2 sm:px-2.5 sm:py-1.5 rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Unlink Microsoft Account" title="Unlink Microsoft Account">
+                            <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18.84 12.25 1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71"></path><path d="m5.17 11.75-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71"></path><line x1="8" y1="2" x2="8" y2="5"></line><line x1="2" y1="8" x2="5" y2="8"></line><line x1="16" y1="19" x2="16" y2="22"></line><line x1="19" y1="16" x2="22" y2="16"></line></svg>
+                            <span class="hidden sm:inline">Unlink</span>
+                        </button>
                     </div>
                 </div>
                 <p id="account-google-hint" hidden class="hidden text-[11px] text-gray-400 leading-relaxed"></p>
@@ -2928,11 +3348,14 @@
             </div>
             
             <div id="modal-storage-panel" class="bg-gray-900/50 p-4 rounded-xl border border-gray-700 shadow-inner">
-                <div class="flex justify-between items-end">
-                    <label id="modal-storage-title" class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Cloud Storage</label>
-                    <span id="modal-storage-label" class="text-sm font-bold text-green-400">Loading...</span>
+                <div class="flex justify-between items-end mb-2">
+                    <label id="modal-storage-title" class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Cloud Storage Quota</label>
+                    <span id="modal-storage-label" class="text-sm font-bold text-blue-400">0 KB / 50 MB</span>
                 </div>
-                <p id="modal-storage-detail" class="text-[10px] text-gray-400 mt-1 italic leading-relaxed">Calculating cloud storage...</p>
+                <div class="w-full bg-gray-700 h-2 rounded-full overflow-hidden">
+                    <div id="storage-progress" class="bg-blue-500 h-full transition-all duration-500" style="width: 0%"></div>
+                </div>
+                <p id="modal-storage-detail" class="text-[10px] text-gray-400 mt-1.5 italic leading-relaxed">Calculating cloud storage...</p>
             </div>
             
             <div id="modal-cooldown-panel" class="hidden bg-gray-900/50 p-4 rounded-xl border border-gray-700 shadow-inner">
@@ -3091,7 +3514,7 @@
                 <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
             </div>
             <h4 class="text-lg font-bold text-white">Sign In to Nodal AI</h4>
-            <p class="text-xs sm:text-sm text-gray-400">Sync your quizzes, retake statistics, and preferences across all your devices.</p>
+            <p class="text-xs sm:text-sm text-gray-400">Guest mode stores quizzes locally on your device with no cloud quota (1 gen / 3h). Sign in to unlock <strong>50 MB Nodal Cloud Storage</strong> and <strong>5 generations / 3h</strong> (1 per 3m).</p>
         </div>
 
         <div class="space-y-4 text-left">
@@ -5056,7 +5479,7 @@
             <div>
                 <h4 class="text-sm font-bold text-white tracking-tight">Cookie &amp; Storage Preferences</h4>
                 <p class="text-xs text-gray-300 mt-1 leading-relaxed">
-                    We use strictly essential storage to secure your session and deliver quiz services. With your permission, we also remember local settings and reduce motion preferences. We never sell personal data or use ad trackers.
+                    We use strictly essential storage for security, age verification, and active quiz integrity. Allowing <strong>Preferences &amp; Quiz Library Cache</strong> lets you sign in to Nodal Accounts (Email, Google, GitHub, Microsoft), sync Live Quizzes, and save quizzes locally. If turned off, account sign-in and quiz saving are restricted until re-enabled.
                 </p>
             </div>
         </div>
@@ -5101,7 +5524,7 @@
                     <div class="space-y-1 pr-2">
                         <span class="font-bold text-white text-sm">Preferences &amp; Quiz Library Cache</span>
                         <p class="text-gray-300 leading-relaxed">
-                            Allows remembering custom display names, sound settings, reduce motion preferences, and persisting saved quiz libraries across browser refreshes.
+                            Required to save quizzes, retake history, offline downloads, display settings, and sign in to Nodal, Google, GitHub, Microsoft, or Legacy Puter accounts. Turning this off restricts saving data and signing in.
                         </p>
                     </div>
                     <label class="relative inline-flex items-center cursor-pointer mt-1 flex-shrink-0">
@@ -5136,35 +5559,36 @@
             </div>
             <div class="p-5 sm:p-7 overflow-y-auto space-y-5 text-xs text-gray-300 leading-relaxed flex-1">
                 <div class="border-b border-gray-700/60 pb-3">
-                    <p class="text-gray-400">Effective Date: September 2026 &bull; Version 2.0</p>
-                    <p class="mt-1">Nodal AI is built on the principle of <strong>Zero Friction &amp; Zero Unnecessary Data Collection</strong>. We respect your autonomy and your educational privacy.</p>
+                    <p class="text-gray-400">Effective Date: December 2026 &bull; Version 3.0</p>
+                    <p class="mt-1">Nodal AI is built on <strong>Zero Unnecessary Data Collection</strong> and strong client-first protections across solo study, Live Multiplayer classrooms, and Nodal Cloud Accounts.</p>
                 </div>
 
                 <section class="space-y-1.5">
                     <h4 class="text-sm font-bold text-white">1. Information We Collect &amp; How It Is Handled</h4>
-                    <p><strong>Uploaded Study Documents:</strong> Files you upload (PDF, DOCX, TXT) are parsed in-browser using client-side JavaScript. Only the extracted text necessary to generate questions is transmitted ephemerally via encrypted TLS to the Google Gemini API through our secure Vercel proxy. <strong>Source documents are never stored permanently on remote database servers</strong>, and Google developer API terms confirm prompts are not used to train generative AI models.</p>
-                    <p><strong>Quiz History &amp; Test Records:</strong> Stored locally on your personal device using encrypted browser storage (AES-256). If you sign in via Puter, records synchronize exclusively to your private sandboxed Puter cloud directory.</p>
-                    <p><strong>Zero Unnecessary Data:</strong> We do not track your browsing habits, maintain advertising identifiers, or deploy commercial tracking pixels.</p>
+                    <p><strong>Uploaded Study Documents:</strong> Files you upload (PDF, DOCX, PPTX, TXT) are parsed in-browser using client-side JavaScript. Only the extracted text necessary to generate questions is transmitted ephemerally via encrypted TLS to Google Gemini through our Vercel serverless proxy. <strong>Source documents are never stored permanently on remote database servers</strong>, and Google developer API terms confirm prompts are not used to train generative AI models.</p>
+                    <p><strong>Nodal Accounts &amp; Connected Providers:</strong> If you sign in or link via Email &amp; Password, <strong>Google</strong>, <strong>GitHub</strong>, or <strong>Microsoft</strong>, your email address, chosen username, display name, and connected provider IDs are used strictly to authenticate and isolate your private Nodal Cloud account. Unauthenticated Guest sessions store data locally on your device only (no cloud storage quota) with 1 generation per 3 hours; Free signed-in accounts unlock 50 MB of Nodal Cloud Storage quota and up to 5 generations per 3 hours (1 per 3 minutes).</p>
+                    <p><strong>Quiz History, Live Rooms &amp; Multi-Take Privacy:</strong> Local quizzes and takes are encrypted on your device (AES). In Live Multiplayer quizzes, active rooms are ephemeral and close automatically after 7 days of inactivity, while your personal Live Quiz statistics are strictly filtered to takes you personally joined.</p>
+                    <p><strong>Zero Ad Trackers:</strong> We do not maintain advertising identifiers, sell personal data, or run cross-site tracking pixels.</p>
                 </section>
 
                 <section class="space-y-1.5">
                     <h4 class="text-sm font-bold text-white">2. Third-Party Service Providers</h4>
                     <ul class="list-disc list-inside space-y-1 pl-1">
-                        <li><strong>Google Gemini AI:</strong> Processes generation prompts ephemerally. API keys are locked on the server and never exposed to clients.</li>
-                        <li><strong>Puter.com:</strong> Provides optional user authentication and isolated cloud storage sandbox.</li>
-                        <li><strong>Vercel Inc.:</strong> Hosts serverless backend proxies and static assets under strict HSTS and Content Security Policies.</li>
-                        <li><strong>TinyURL / CleanURI:</strong> Used only when explicitly requesting short share links for quizzes.</li>
+                        <li><strong>Google Gemini AI:</strong> Processes generation prompts ephemerally via Vercel serverless endpoints without model training retention.</li>
+                        <li><strong>Google, GitHub &amp; Microsoft OAuth:</strong> Optional identity providers linked strictly at your request for sign-in and Connected Accounts management.</li>
+                        <li><strong>Nodal Cloud Infrastructure &amp; Legacy Puter Sandbox:</strong> Stores encrypted quiz libraries, retake logs, Live Multiplayer session state, and optional Legacy Puter migration data isolated to your account.</li>
+                        <li><strong>Vercel Edge Network:</strong> Hosts static assets and API routes under HSTS, CSP, CSRF checks, and fair-use rate limits.</li>
                     </ul>
                 </section>
 
                 <section class="space-y-1.5">
                     <h4 class="text-sm font-bold text-white">3. Children's Privacy (COPPA &amp; Minor Protection)</h4>
-                    <p>Nodal AI is an educational tool. For users under 13 years of age, we require verified parental or legal guardian consent before enabling cloud features. We do not knowingly solicit personal information from children without verified guardian consent. Users between 13 and 17 must acknowledge minor guidance consent.</p>
+                    <p>Nodal AI is an educational tool. For users under 13 years of age, we require verified parental or legal guardian consent before enabling cloud features. Users between 13 and 17 must acknowledge minor guidance consent.</p>
                 </section>
 
                 <section class="space-y-1.5">
-                    <h4 class="text-sm font-bold text-white">4. Your Rights: Right to Erasure &amp; Portability</h4>
-                    <p>Under GDPR (Art. 17) and CCPA, you retain full rights over your data. You may export your complete quiz library anytime via encrypted <code>.nodal</code> backups, or execute an immediate cascading purge using the <strong>Delete Nodal Profile</strong> feature in your Account settings.</p>
+                    <h4 class="text-sm font-bold text-white">4. Your Rights: Instant Erasure, Admin Requests &amp; Portability</h4>
+                    <p>Under GDPR (Art. 17) and CCPA, you retain full rights over your data. You may export your library anytime via encrypted <code>.nodal</code> or JSON files, trigger immediate cascading self-service deletion using <strong>Delete Nodal Profile</strong>, or submit a tracked <strong>Data Deletion Request</strong> straight to the Nodal AI Admin queue (or email <a href="mailto:jc.siason08@gmail.com" class="text-blue-400 hover:underline">jc.siason08@gmail.com</a>).</p>
                 </section>
 
                 <section class="space-y-1.5">
@@ -5237,21 +5661,31 @@
                     <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                 </button>
             </div>
-            <div class="p-5 sm:p-6 space-y-4 text-xs text-gray-300 leading-relaxed">
+            <div class="p-5 sm:p-6 space-y-4 text-xs text-gray-300 leading-relaxed max-h-[75vh] overflow-y-auto">
                 <p>
-                    Under the General Data Protection Regulation (GDPR Article 17) and California Consumer Privacy Act (CCPA), you have the right to request complete erasure of all personal data held about you.
+                    Under GDPR Article 17 and CCPA, you may submit a verified erasure request to the <strong>Nodal Admin Console</strong> or trigger an instant self-service wipe right now.
                 </p>
                 <div class="bg-gray-900/60 p-3.5 rounded-xl border border-gray-700/60 space-y-2">
                     <label class="block text-gray-400 font-semibold">Your Deletion Receipt Reference:</label>
                     <div id="deletion-receipt-id" class="font-mono text-sm text-blue-400 select-all bg-gray-800 p-2 rounded border border-gray-700">REQ-DEL-...</div>
                     <p class="text-[11px] text-gray-400">Save this reference for your records.</p>
                 </div>
-                <div class="space-y-2 pt-1">
+                <div class="bg-gray-900/50 p-3.5 rounded-xl border border-gray-700/60 space-y-2.5">
+                    <p class="font-semibold text-white text-xs">Option A: Submit Formal Request to Nodal Admin</p>
+                    <input id="deletion-request-email" type="email" autocomplete="email" placeholder="Account email address" class="w-full bg-gray-800 border border-gray-600/80 focus:border-blue-500 rounded-xl px-3 py-2 text-xs text-white placeholder-gray-500 outline-none">
+                    <textarea id="deletion-request-reason" rows="2" maxlength="1000" placeholder="Optional details or providers linked (e.g., Google, GitHub, Microsoft)..." class="w-full bg-gray-800 border border-gray-600/80 focus:border-blue-500 rounded-xl px-3 py-2 text-xs text-white placeholder-gray-500 outline-none resize-none"></textarea>
+                    <div id="deletion-request-status" class="hidden" role="status"></div>
+                    <button id="submit-data-deletion-request-btn" type="button" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl text-xs transition shadow cursor-pointer">
+                        Submit Deletion Request to Admin
+                    </button>
+                </div>
+                <div class="space-y-2 pt-1 border-t border-gray-700/60">
+                    <p class="font-semibold text-white text-xs pt-1">Option B: Instant Self-Service Purge</p>
                     <button id="execute-instant-wipe-btn" type="button" class="w-full bg-red-600 hover:bg-red-500 text-white font-bold py-3 px-4 rounded-xl text-xs transition shadow-lg flex items-center justify-center gap-2 cursor-pointer">
                         <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
                         <span>Execute Instant Cascading Data Purge</span>
                     </button>
-                    <p class="text-[10px] text-gray-400 text-center">Instantly wipes browser storage, Cache API, active session, and Puter cloud records.</p>
+                    <p class="text-[10px] text-gray-400 text-center">Instantly wipes browser storage, Cache API, active session, and synced cloud records.</p>
                 </div>
             </div>
             <div class="p-4 border-t border-gray-700 bg-gray-800/90 flex justify-end">

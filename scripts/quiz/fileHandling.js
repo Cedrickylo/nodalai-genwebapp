@@ -520,7 +520,7 @@ export function resetAppFiles() {
     resetFileNameDisplay();
     if (statusMessage) {
         statusMessage.textContent = '';
-        statusMessage.className = 'text-center text-gray-400 mt-4 text-sm h-5';
+        statusMessage.className = 'hidden text-center text-gray-400 mt-4 text-sm h-5 break-words max-w-full';
     }
     renameContainer?.classList.add('hidden');
     selectedFilesContainerLocal?.classList.add('hidden');
@@ -648,12 +648,34 @@ export async function handleQuizImport(event) {
             state.isAttemptLimited = state.currentQuizConfig.isAttemptLimited || false;
             state.maxAttempts = state.currentQuizConfig.maxAttempts || 3;
 
-            const { saveQuizToDB, refreshHistory, closeAiPromptModal, closePasteJsonModal, closeImportChoiceModal, syncHistoryWithCloud, openImportedQuizModal } = await import('../helpers.js');
+            const { saveQuizToDB, refreshHistory, closeAiPromptModal, closePasteJsonModal, closeImportChoiceModal, syncHistoryWithCloud, openImportedQuizModal, ensureStorageCacheAllowed, checkStorageQuota, showQuotaReachedModal } = await import('../helpers.js');
+            if (!(await ensureStorageCacheAllowed('import and save this quiz'))) {
+                hideLoadingOverlay();
+                importQuizInput.value = '';
+                return;
+            }
+            const importQuota = checkStorageQuota({
+                questions: state.questions,
+                fileName: state.currentFileName,
+                config: state.currentQuizConfig,
+                timestamp: Date.now()
+            }, state.currentQuizKey);
+            if (!importQuota.allowed) {
+                hideLoadingOverlay();
+                importQuizInput.value = '';
+                await showQuotaReachedModal('storage', importQuota);
+                return;
+            }
             if (typeof closeAiPromptModal === 'function') closeAiPromptModal(true);
             if (typeof closePasteJsonModal === 'function') closePasteJsonModal(true);
             if (typeof closeImportChoiceModal === 'function') closeImportChoiceModal(true);
 
-            saveQuizToDB(state.currentQuizKey, { questions: state.questions, fileName: state.currentFileName, config: state.currentQuizConfig });
+            const savedOk = saveQuizToDB(state.currentQuizKey, { questions: state.questions, fileName: state.currentFileName, config: state.currentQuizConfig });
+            if (!savedOk) {
+                hideLoadingOverlay();
+                importQuizInput.value = '';
+                return;
+            }
 
             // Restore takes and statistics if bundled in the imported JSON
             if (Array.isArray(data.takes) && data.takes.length > 0) {
@@ -689,7 +711,10 @@ export async function handleQuizImport(event) {
 
             hideLoadingOverlay();
             showToast(`Imported "${state.currentFileName}" successfully!`, 3000, 'success');
-            statusMessage.textContent = '';
+            if (statusMessage) {
+                statusMessage.textContent = '';
+                statusMessage.classList.add('hidden');
+            }
             if (state.pendingHostAfterCreate) {
                 state.pendingHostAfterCreate = false;
                 showView('live-hub');
@@ -841,12 +866,31 @@ export async function importQuizFromText(rawText) {
         state.isAttemptLimited = state.currentQuizConfig.isAttemptLimited || false;
         state.maxAttempts = state.currentQuizConfig.maxAttempts || 3;
 
-        const { saveQuizToDB, refreshHistory, closeAiPromptModal, closePasteJsonModal, closeImportChoiceModal, syncHistoryWithCloud, openImportedQuizModal } = await import('../helpers.js');
+        const { saveQuizToDB, refreshHistory, closeAiPromptModal, closePasteJsonModal, closeImportChoiceModal, syncHistoryWithCloud, openImportedQuizModal, ensureStorageCacheAllowed, checkStorageQuota, showQuotaReachedModal } = await import('../helpers.js');
+        if (!(await ensureStorageCacheAllowed('import and save this quiz'))) {
+            hideLoadingOverlay();
+            return false;
+        }
+        const pasteQuota = checkStorageQuota({
+            questions: state.questions,
+            fileName: state.currentFileName,
+            config: state.currentQuizConfig,
+            timestamp: Date.now()
+        }, state.currentQuizKey);
+        if (!pasteQuota.allowed) {
+            hideLoadingOverlay();
+            await showQuotaReachedModal('storage', pasteQuota);
+            return false;
+        }
         if (typeof closeAiPromptModal === 'function') closeAiPromptModal(true);
         if (typeof closePasteJsonModal === 'function') closePasteJsonModal(true);
         if (typeof closeImportChoiceModal === 'function') closeImportChoiceModal(true);
 
-        saveQuizToDB(state.currentQuizKey, { questions: state.questions, fileName: state.currentFileName, config: state.currentQuizConfig });
+        const savedOk = saveQuizToDB(state.currentQuizKey, { questions: state.questions, fileName: state.currentFileName, config: state.currentQuizConfig });
+        if (!savedOk) {
+            hideLoadingOverlay();
+            return false;
+        }
 
         if (Array.isArray(takes) && takes.length > 0) {
             const takesDbKey = constants.QUIZ_ATTEMPTS_DB_KEY || 'nodal_quiz_takes_v1';
@@ -882,7 +926,10 @@ export async function importQuizFromText(rawText) {
 
         hideLoadingOverlay();
         showToast(`Imported "${state.currentFileName}" successfully!`, 3000, 'success');
-        statusMessage.textContent = '';
+        if (statusMessage) {
+            statusMessage.textContent = '';
+            statusMessage.classList.add('hidden');
+        }
         if (state.pendingHostAfterCreate) {
             state.pendingHostAfterCreate = false;
             showView('live-hub');
@@ -1112,6 +1159,9 @@ export async function loadSharedQuiz(shareRef, forcedSource = 'auto') {
         hideLoadingOverlay();
         const { customAlert } = await import('../helpers.js');
         await customAlert('The link you opened is either incorrect or expired.', 'Link Expired or Invalid', 'OK');
-        elements.statusMessage.textContent = '';
+        if (elements.statusMessage) {
+            elements.statusMessage.textContent = '';
+            elements.statusMessage.classList.add('hidden');
+        }
     }
 }

@@ -386,13 +386,43 @@ async function firestoreBaseUrl(env = null) {
     return `https://firestore.googleapis.com/v1/projects/${creds.projectId}/databases/(default)/documents`;
 }
 
+export function encodeFirestoreRestPath(pathOrSegments) {
+    const segments = Array.isArray(pathOrSegments)
+        ? pathOrSegments
+        : String(pathOrSegments || '').replace(/^\/+|\/+$/g, '').split('/').filter(Boolean);
+    return segments.map((s) => encodeURIComponent(String(s))).join('/');
+}
+
 export async function getFirestoreDoc(docPath, env = null) {
     const [base, token] = await Promise.all([firestoreBaseUrl(env), getServiceAccountAccessToken(env)]);
-    const res = await fetch(`${base}/${docPath.replace(/^\/+/, '')}`, {
+    const res = await fetch(`${base}/${encodeFirestoreRestPath(docPath)}`, {
         headers: { Authorization: `Bearer ${token}` }
     });
     if (res.status === 404) return null;
     if (!res.ok) throw new Error(`Firestore GET ${docPath} failed (${res.status})`);
+    return unwrapFirestoreDoc(await res.json());
+}
+
+export async function setFirestoreDoc(docPath, dataObj, env = null) {
+    const [base, token] = await Promise.all([firestoreBaseUrl(env), getServiceAccountAccessToken(env)]);
+    const fields = {};
+    for (const [k, v] of Object.entries(dataObj || {})) {
+        if (v !== undefined) {
+            fields[k] = toFirestoreValue(v);
+        }
+    }
+    const res = await fetch(`${base}/${encodeFirestoreRestPath(docPath)}`, {
+        method: 'PATCH',
+        headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ fields })
+    });
+    if (!res.ok) {
+        const text = await res.text().catch(() => '');
+        throw new Error(`Firestore SET ${docPath} failed (${res.status}): ${text}`);
+    }
     return unwrapFirestoreDoc(await res.json());
 }
 
@@ -407,7 +437,7 @@ export async function patchFirestoreDoc(docPath, dataObj, env = null) {
         }
     }
     const qs = updateMask.length ? `?${updateMask.join('&')}` : '';
-    const res = await fetch(`${base}/${docPath.replace(/^\/+/, '')}${qs}`, {
+    const res = await fetch(`${base}/${encodeFirestoreRestPath(docPath)}${qs}`, {
         method: 'PATCH',
         headers: {
             Authorization: `Bearer ${token}`,
@@ -424,7 +454,7 @@ export async function patchFirestoreDoc(docPath, dataObj, env = null) {
 
 export async function deleteFirestoreDoc(docPath, env = null) {
     const [base, token] = await Promise.all([firestoreBaseUrl(env), getServiceAccountAccessToken(env)]);
-    const res = await fetch(`${base}/${docPath.replace(/^\/+/, '')}`, {
+    const res = await fetch(`${base}/${encodeFirestoreRestPath(docPath)}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` }
     });
@@ -439,7 +469,7 @@ export async function listFirestoreCollection(colPath, { pageSize = 50, pageToke
     const params = new URLSearchParams({ pageSize: String(pageSize) });
     if (pageToken) params.set('pageToken', pageToken);
     if (orderBy) params.set('orderBy', orderBy);
-    const res = await fetch(`${base}/${colPath.replace(/^\/+/, '')}?${params}`, {
+    const res = await fetch(`${base}/${encodeFirestoreRestPath(colPath)}?${params}`, {
         headers: { Authorization: `Bearer ${token}` }
     });
     if (!res.ok) throw new Error(`Firestore LIST ${colPath} failed (${res.status})`);

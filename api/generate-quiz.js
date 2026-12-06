@@ -2,9 +2,35 @@
 // Vercel Serverless Function for Google Gemini Quiz Generation
 // Hardened with CORS lockdown, rate limiting, prompt injection defense, and trimmed responses
 
-import { applyCors, checkRateLimit, getClientIp, containsPromptInjection, validateCustomInstructionContent, validateCsrf, logSecurityEvent } from './_security.js';
+import {
+    applyCors,
+    checkRateLimit as defaultCheckRateLimit,
+    getClientIp,
+    containsPromptInjection,
+    validateCustomInstructionContent,
+    validateCsrf,
+    logSecurityEvent
+} from './_security.js';
+import {
+    verifyIdToken as defaultVerifyIdToken,
+    isFirebaseServerConfigured as defaultIsFirebaseServerConfigured,
+    getFirestoreDoc as defaultGetFirestoreDoc,
+    setFirestoreDoc as defaultSetFirestoreDoc,
+    patchFirestoreDoc as defaultPatchFirestoreDoc,
+    listFirestoreCollection as defaultListFirestoreCollection
+} from './_firebaseServer.js';
+import {
+    GENERATION_WINDOW_MS,
+    SHORT_TERM_COOLDOWN_MS,
+    SHORT_TERM_LIMIT,
+    resolveCallerQuotaTier,
+    evaluateGenerationTimestamps,
+    getOrReconcileUserStorageLedger,
+    formatStorageStatus,
+    hashClientIp
+} from './_quotas.js';
 
-export default async function handler(req, res) {
+export async function handleGenerateQuiz(req, res, deps = {}) {
     // 1. Enforce strict CORS
     const corsAllowed = applyCors(req, res);
     if (!corsAllowed) {
@@ -38,25 +64,197 @@ export default async function handler(req, res) {
         return res.status(403).json({ error: 'Forbidden: Missing or invalid CSRF authentication.' });
     }
 
-    // 2. Rate limiting: Max 10 requests per 60 minutes per client IP
     const clientIp = getClientIp(req);
-    const rateCheck = checkRateLimit(`quiz_gen_${clientIp}`, 10, 60 * 60 * 1000);
-    if (!rateCheck.allowed) {
-        logSecurityEvent('RATE_LIMIT_TRIGGERED', { ip: clientIp });
-        res.setHeader('Retry-After', String(rateCheck.retryAfterSeconds));
-        return res.status(429).json({
-            error: 'Rate Limit Exceeded',
-            message: `Too many generation requests. Please wait ${Math.ceil(rateCheck.retryAfterSeconds / 60)} minutes before trying again.`,
-            retryAfter: rateCheck.retryAfterSeconds
-        });
-    }
+    const checkRateLimitFn = deps.checkRateLimit || defaultCheckRateLimit;
+    const verifyIdTokenFn = deps.verifyIdToken || defaultVerifyIdToken;
+    const isFirebaseServerConfiguredFn = deps.isFirebaseServerConfigured || defaultIsFirebaseServerConfigured;
+    const getFirestoreDocFn = deps.getFirestoreDoc || defaultGetFirestoreDoc;
+    const setFirestoreDocFn = deps.setFirestoreDoc || defaultSetFirestoreDoc;
+    const patchFirestoreDocFn = deps.patchFirestoreDoc || defaultPatchFirestoreDoc;
+    const listFirestoreCollectionFn = deps.listFirestoreCollection || defaultListFirestoreCollection;
+    const fetchFn = deps.fetchImpl || fetch;
 
-    // 3. Payload size check (Cap at 500KB)
+    // 2. Payload size & prompt validation BEFORE consuming quota
     const rawBodyLength = req.body ? JSON.stringify(req.body).length : 0;
     if (rawBodyLength > 500 * 1024) {
         return res.status(413).json({
             error: 'Payload Too Large',
             message: 'Request payload exceeds maximum permitted size of 500KB.'
+        });
+    }
+
+    const { systemPrompt, userPrompt, model, customInstruction } = req.body || {};
+    if (customInstruction) {
+        const customCheck = validateCustomInstructionContent(customInstruction);
+        if (!customCheck.allowed) {
+            logSecurityEvent('CUSTOM_INSTRUCTION_REJECTED', { ip: clientIp, reason: customCheck.reason });
+            return res.status(400).json({
+                error: 'Security Policy Violation',
+                message: customCheck.reason || 'Prohibited custom instruction content.'
+            });
+        }
+    }
+
+    const combinedPrompt = systemPrompt
+        ? `${systemPrompt}\n\n${userPrompt || ''}`
+        : (userPrompt || '');
+
+    if (!combinedPrompt.trim()) {
+        return res.status(400).json({ error: 'Empty prompt provided.' });
+    }
+
+    if (combinedPrompt.length > 50000) {
+        return res.status(400).json({
+            error: 'Prompt Too Long',
+            message: 'Combined prompt length exceeds maximum allowed limit of 50,000 characters.'
+        });
+    }
+
+    if (containsPromptInjection(combinedPrompt)) {
+        logSecurityEvent('PROMPT_INJECTION_DETECTED', { ip: clientIp, promptLength: combinedPrompt.length });
+        return res.status(400).json({
+            error: 'Security Policy Violation',
+            message: 'Your prompt contains prohibited instruction override or injection patterns.'
+        });
+    }
+
+    // 3. Resolve Caller Quota Tier (Guest: 1/3h, Free: 5/3h & 1/3m + 50 MB cloud, Pro: 25/3h & 1/3m + 250 MB cloud)
+    const serverConfigured = Boolean(isFirebaseServerConfiguredFn());
+    const quotaDeps = {
+        verifyIdToken: verifyIdTokenFn,
+        isFirebaseServerConfigured: isFirebaseServerConfiguredFn,
+        getFirestoreDoc: getFirestoreDocFn,
+        setFirestoreDoc: setFirestoreDocFn,
+        listFirestoreCollection: listFirestoreCollectionFn
+    };
+    const caller = await resolveCallerQuotaTier(req, quotaDeps);
+    const uid = caller.uid;
+    const tier = caller.tier;
+    const tierInfo = caller.tierInfo;
+    const windowLimit = tierInfo.maxGenerationsPerWindow;
+    let existingCooldownTimestamps = [];
+    let storageLedger = null;
+    let guestRateDocId = null;
+
+    // 4. Authoritative server-side quota checks BEFORE calling Gemini
+    const now = Date.now();
+    if (uid && serverConfigured) {
+        try {
+            const [ledger, cooldownDoc] = await Promise.all([
+                getOrReconcileUserStorageLedger(uid, quotaDeps).catch(() => null),
+                getFirestoreDocFn(`users/${uid}/meta/cooldown`).catch(() => null)
+            ]);
+            storageLedger = ledger;
+
+            if (ledger && tierInfo.hasCloudStorage && ledger.totalBytes >= tierInfo.maxStorageBytes) {
+                logSecurityEvent('CLOUD_STORAGE_QUOTA_BLOCKED', {
+                    uid,
+                    tier,
+                    usedBytes: ledger.totalBytes,
+                    maxBytes: tierInfo.maxStorageBytes,
+                    route: 'generate-quiz'
+                });
+                return res.status(413).json({
+                    error: `Cloud Storage Full (${tierInfo.maxStorageLabel})`,
+                    code: 'STORAGE_QUOTA_EXCEEDED',
+                    tier,
+                    label: tierInfo.label,
+                    usedBytes: ledger.totalBytes,
+                    projectedBytes: ledger.totalBytes,
+                    maxBytes: tierInfo.maxStorageBytes,
+                    maxStorageLabel: tierInfo.maxStorageLabel,
+                    message: `Your ${tierInfo.label} account has reached its ${tierInfo.maxStorageLabel} cloud storage quota. Delete older quizzes in History before generating new ones.`
+                });
+            }
+
+            const evalResult = evaluateGenerationTimestamps(cooldownDoc?.timestamps || [], tierInfo, now);
+            existingCooldownTimestamps = evalResult.timestamps;
+
+            if (evalResult.longTermActive) {
+                logSecurityEvent('QUOTA_EXCEEDED', { uid, tier, limit: windowLimit });
+                res.setHeader('Retry-After', String(evalResult.retryAfterSeconds));
+                return res.status(429).json({
+                    error: 'Generation Quota Reached',
+                    code: 'QUOTA_EXCEEDED',
+                    tier,
+                    limit: windowLimit,
+                    retryAfter: evalResult.retryAfterSeconds,
+                    message: `You have reached your ${tierInfo.label} plan limit of ${windowLimit} quiz generations every 3 hours.`
+                });
+            }
+
+            const shortTermLimit = tierInfo.shortTermMax || SHORT_TERM_LIMIT;
+            if (evalResult.shortTermActive) {
+                logSecurityEvent('SHORT_TERM_COOLDOWN', { uid, tier, limit: shortTermLimit });
+                res.setHeader('Retry-After', String(evalResult.retryAfterSeconds));
+                return res.status(429).json({
+                    error: 'Short-Term Cooldown Active',
+                    code: 'SHORT_TERM_COOLDOWN',
+                    shortTermActive: true,
+                    tier,
+                    limit: shortTermLimit,
+                    retryAfter: evalResult.retryAfterSeconds,
+                    message: `Only ${shortTermLimit} quiz generation${shortTermLimit === 1 ? ' is' : 's are'} allowed every 3 minutes. Please wait before trying again.`
+                });
+            }
+        } catch {}
+    } else if (!uid && serverConfigured) {
+        try {
+            const ipHash = await hashClientIp(clientIp);
+            guestRateDocId = `serverRateLimits/guest_gen_${ipHash}`;
+            const guestDoc = await getFirestoreDocFn(guestRateDocId).catch(() => null);
+            const evalGuest = evaluateGenerationTimestamps(guestDoc?.timestamps || [], tierInfo, now);
+            existingCooldownTimestamps = evalGuest.timestamps;
+
+            if (!evalGuest.isAllowed) {
+                logSecurityEvent('GUEST_PERSISTENT_QUOTA_EXCEEDED', { ipHash, tier: 'guest' });
+                res.setHeader('Retry-After', String(evalGuest.retryAfterSeconds));
+                return res.status(429).json({
+                    error: 'Guest Generation Quota Reached',
+                    code: 'QUOTA_EXCEEDED',
+                    tier: 'guest',
+                    limit: windowLimit,
+                    retryAfter: evalGuest.retryAfterSeconds,
+                    message: 'Guest sessions can generate 1 quiz every 3 hours. Sign in for free to unlock 5 generations every 3 hours (1 per 3 minutes) and 50 MB of cloud storage.'
+                });
+            }
+        } catch {}
+    }
+
+    const effectiveShortTermLimit = tierInfo.shortTermMax || SHORT_TERM_LIMIT;
+    if (tier !== 'guest' && windowLimit > effectiveShortTermLimit) {
+        const shortTermKey = `quiz_gen_short_uid_${uid}`;
+        const shortRateCheck = checkRateLimitFn(shortTermKey, effectiveShortTermLimit, SHORT_TERM_COOLDOWN_MS);
+        if (!shortRateCheck.allowed) {
+            logSecurityEvent('SHORT_TERM_COOLDOWN', { ip: clientIp, uid, tier, limit: effectiveShortTermLimit });
+            res.setHeader('Retry-After', String(shortRateCheck.retryAfterSeconds));
+            return res.status(429).json({
+                error: 'Short-Term Cooldown Active',
+                code: 'SHORT_TERM_COOLDOWN',
+                shortTermActive: true,
+                tier,
+                limit: effectiveShortTermLimit,
+                retryAfter: shortRateCheck.retryAfterSeconds,
+                message: `Only ${effectiveShortTermLimit} quiz generation${effectiveShortTermLimit === 1 ? ' is' : 's are'} allowed every 3 minutes. Please wait before trying again.`
+            });
+        }
+    }
+
+    const rateKey = uid ? `quiz_gen_uid_${uid}` : `quiz_gen_guest_${clientIp}`;
+    const rateCheck = checkRateLimitFn(rateKey, windowLimit, GENERATION_WINDOW_MS);
+    if (!rateCheck.allowed) {
+        logSecurityEvent('RATE_LIMIT_TRIGGERED', { ip: clientIp, uid: uid || 'guest', tier });
+        res.setHeader('Retry-After', String(rateCheck.retryAfterSeconds));
+        const msg = tier === 'guest'
+            ? 'Guest sessions can generate 1 quiz every 3 hours. Sign in for free to unlock 5 generations every 3 hours (1 per 3 minutes) and 50 MB of cloud storage.'
+            : `Generation quota reached (${windowLimit} quizzes every 3 hours). Please try again in ${Math.ceil(rateCheck.retryAfterSeconds / 60)} minutes.`;
+        return res.status(429).json({
+            error: tier === 'guest' ? 'Guest Generation Quota Reached' : 'Generation Quota Reached',
+            code: 'QUOTA_EXCEEDED',
+            tier,
+            limit: windowLimit,
+            retryAfter: rateCheck.retryAfterSeconds,
+            message: msg
         });
     }
 
@@ -66,45 +264,6 @@ export default async function handler(req, res) {
             return res.status(500).json({
                 error: 'Missing GEMINI_API_KEY environment variable on Vercel.',
                 hint: 'Please add GEMINI_API_KEY in your Vercel Project Settings -> Environment Variables and redeploy.'
-            });
-        }
-
-        const { systemPrompt, userPrompt, model, customInstruction } = req.body || {};
-        
-        // Validate custom instruction if provided
-        if (customInstruction) {
-            const customCheck = validateCustomInstructionContent(customInstruction);
-            if (!customCheck.allowed) {
-                logSecurityEvent('CUSTOM_INSTRUCTION_REJECTED', { ip: clientIp, reason: customCheck.reason });
-                return res.status(400).json({
-                    error: 'Security Policy Violation',
-                    message: customCheck.reason || 'Prohibited custom instruction content.'
-                });
-            }
-        }
-        
-        // Build combined prompt content
-        const combinedPrompt = systemPrompt 
-            ? `${systemPrompt}\n\n${userPrompt || ''}`
-            : (userPrompt || '');
-
-        if (!combinedPrompt.trim()) {
-            return res.status(400).json({ error: 'Empty prompt provided.' });
-        }
-
-        if (combinedPrompt.length > 50000) {
-            return res.status(400).json({
-                error: 'Prompt Too Long',
-                message: 'Combined prompt length exceeds maximum allowed limit of 50,000 characters.'
-            });
-        }
-
-        // 4. Prompt injection & adversarial instruction override defense
-        if (containsPromptInjection(combinedPrompt)) {
-            logSecurityEvent('PROMPT_INJECTION_DETECTED', { ip: clientIp, promptLength: combinedPrompt.length });
-            return res.status(400).json({
-                error: 'Security Policy Violation',
-                message: 'Your prompt contains prohibited instruction override or injection patterns.'
             });
         }
 
@@ -130,7 +289,7 @@ export default async function handler(req, res) {
             const url = `https://generativelanguage.googleapis.com/v1beta/models/${cleanModel}:generateContent?key=${apiKey}`;
 
             try {
-                const response = await fetch(url, {
+                const response = await fetchFn(url, {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
@@ -188,12 +347,45 @@ export default async function handler(req, res) {
             }
         }
 
-        // 5. Trimmed API Response: Return strictly rawText and model without internal telemetry
+        // 5. Persist generation timestamp server-side & return trimmed AI response
         if (successfulData) {
+            const doneNow = Date.now();
+            const updatedTimestamps = [...existingCooldownTimestamps, doneNow]
+                .filter((ts) => (doneNow - ts) < GENERATION_WINDOW_MS);
+
+            if (uid && serverConfigured) {
+                const writeDoc = {
+                    timestamps: updatedTimestamps,
+                    updatedAt: new Date(doneNow).toISOString()
+                };
+                if (setFirestoreDocFn) {
+                    await setFirestoreDocFn(`users/${uid}/meta/cooldown`, writeDoc).catch(() => null);
+                } else {
+                    await patchFirestoreDocFn(`users/${uid}/meta/cooldown`, writeDoc).catch(() => null);
+                }
+            } else if (!uid && guestRateDocId && serverConfigured) {
+                const writeGuest = {
+                    timestamps: updatedTimestamps,
+                    updatedAt: new Date(doneNow).toISOString()
+                };
+                if (setFirestoreDocFn) {
+                    await setFirestoreDocFn(guestRateDocId, writeGuest).catch(() => null);
+                } else {
+                    await patchFirestoreDocFn(guestRateDocId, writeGuest).catch(() => null);
+                }
+            }
+
             const rawText = successfulData?.candidates?.[0]?.content?.parts?.[0]?.text || '';
             return res.status(200).json({
                 rawText,
-                model: usedModel
+                model: usedModel,
+                quota: {
+                    tier,
+                    label: tierInfo.label,
+                    hasCloudStorage: Boolean(tierInfo.hasCloudStorage),
+                    storage: storageLedger ? formatStorageStatus(storageLedger, tierInfo) : null,
+                    generation: evaluateGenerationTimestamps(updatedTimestamps, tierInfo, doneNow)
+                }
             });
         }
 
@@ -223,4 +415,8 @@ export default async function handler(req, res) {
             message: error.message
         });
     }
+}
+
+export default async function handler(req, res) {
+    return handleGenerateQuiz(req, res);
 }
