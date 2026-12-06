@@ -1,11 +1,13 @@
 import { state, elements } from './state.js';
-import { isAnyCloudAccountSignedIn } from './authProvider.js';
+import { isAnyCloudAccountSignedIn, getActiveAuthProvider } from './authProvider.js';
+import { firebaseAdapter } from './adapters/firebaseAdapter.js';
 
 function isPuterSignedIn() {
     return isAnyCloudAccountSignedIn();
 }
 
 const TUTORIAL_NEVER_SHOW_KEY = 'nodal_tutorial_never_show_v1';
+const TUTORIAL_PROMPT_DISMISSED_KEY = 'nodal_tutorial_prompt_dismissed_v1';
 const TUTORIAL_COMPLETED_PAGES_KEY = 'nodal_tutorial_completed_pages_v1';
 const TUTORIAL_OPTED_IN_KEY = 'nodal_tutorial_opted_in_v1';
 const TUTORIAL_SESSION_SKIPPED_KEY = 'nodal_tutorial_skipped_session_v1';
@@ -75,6 +77,93 @@ function setNeverShow(val) {
             localStorage.setItem(TUTORIAL_NEVER_SHOW_KEY, 'true');
         } else {
             localStorage.removeItem(TUTORIAL_NEVER_SHOW_KEY);
+        }
+    } catch (e) {}
+}
+
+function isPromptDismissed() {
+    try {
+        return localStorage.getItem(TUTORIAL_PROMPT_DISMISSED_KEY) === 'true';
+    } catch (e) {
+        return false;
+    }
+}
+
+function setPromptDismissed(val) {
+    try {
+        if (val) {
+            localStorage.setItem(TUTORIAL_PROMPT_DISMISSED_KEY, 'true');
+        } else {
+            localStorage.removeItem(TUTORIAL_PROMPT_DISMISSED_KEY);
+        }
+    } catch (e) {}
+}
+
+export function shouldAutoShowTutorialPrompt({
+    viewId = 'start',
+    neverShow = false,
+    promptDismissed = false,
+    sessionSkipped = false,
+    optedIn = false,
+    completedPages = {},
+    isUpdating = false,
+    isLoaderVisible = false,
+    hasOpenBlockingModal = false
+} = {}) {
+    if (!viewId || EXCLUDED_VIEWS.has(viewId)) return false;
+    if (isUpdating || isLoaderVisible || hasOpenBlockingModal) return false;
+    if (neverShow || sessionSkipped) return false;
+    if (promptDismissed && !optedIn) return false;
+    if (completedPages && completedPages[viewId]) return false;
+    return true;
+}
+
+function saveTutorialStateToCloud(explicitState = null) {
+    try {
+        if (getActiveAuthProvider() !== 'firebase') return;
+        const user = firebaseAdapter.getCurrentUserSync();
+        if (!user || user.isAnonymous || !user.uid) return;
+        const payload = explicitState || {
+            neverShow: isNeverShow(),
+            promptDismissed: isPromptDismissed(),
+            completedPages: getCompletedPages(),
+            updatedAt: Date.now()
+        };
+        firebaseAdapter.saveMeta(user.uid, 'tutorial', payload).catch(() => {});
+    } catch (e) {}
+}
+
+export async function syncTutorialStateFromCloud(uid = null) {
+    try {
+        const targetUid = uid || firebaseAdapter.getCurrentUserSync()?.uid;
+        if (!targetUid || getActiveAuthProvider() !== 'firebase') return;
+        const cloud = await firebaseAdapter.loadMeta(targetUid, 'tutorial').catch(() => null);
+        const localDismissed = isNeverShow() || isPromptDismissed();
+
+        if (localDismissed) {
+            if (!cloud || (!cloud.neverShow && !cloud.promptDismissed)) {
+                saveTutorialStateToCloud();
+            }
+            return;
+        }
+
+        if (cloud && (cloud.neverShow || cloud.promptDismissed)) {
+            if (cloud.neverShow) setNeverShow(true);
+            setPromptDismissed(true);
+            setOptedIn(false);
+            if (cloud.completedPages && typeof cloud.completedPages === 'object') {
+                try {
+                    const merged = { ...getCompletedPages(), ...cloud.completedPages };
+                    localStorage.setItem(TUTORIAL_COMPLETED_PAGES_KEY, JSON.stringify(merged));
+                } catch {}
+            }
+            const promptDialog = elements.tutorialPromptDialog || document.getElementById('tutorial-prompt-dialog');
+            if (promptDialog && promptDialog.open) {
+                try { promptDialog.close('synced'); } catch {}
+            }
+            if (state.isTutorialActive) {
+                closeActiveTutorial({ markComplete: false, restoreFocus: false });
+            }
         }
     } catch (e) {}
 }
@@ -753,16 +842,19 @@ export function closeActiveTutorial({ markComplete = false, restoreFocus = true 
 }
 
 function finishPageTour(markComplete = true) {
+    if (markComplete) {
+        setPromptDismissed(true);
+    }
     closeActiveTutorial({ markComplete, restoreFocus: true });
+    if (markComplete) {
+        saveTutorialStateToCloud();
+    }
 }
 
 function showStartupPrompt(targetViewId) {
     const dialog = elements.tutorialPromptDialog || document.getElementById('tutorial-prompt-dialog');
     if (!dialog) return;
     if (dialog.open) return;
-
-    const dontShowCheckbox = document.getElementById('tutorial-prompt-dont-show');
-    if (dontShowCheckbox) dontShowCheckbox.checked = false;
 
     dialog.dataset.targetView = targetViewId;
 
@@ -776,17 +868,31 @@ function showStartupPrompt(targetViewId) {
 }
 
 function shouldAutoTriggerForView(viewId) {
-    if (!viewId || EXCLUDED_VIEWS.has(viewId)) return false;
-    if (isNeverShow() || isSessionSkipped()) return false;
+    let isUpdating = false;
+    try {
+        isUpdating = sessionStorage.getItem('nodal_is_updating') === 'true';
+    } catch (e) {}
 
-    const completed = getCompletedPages();
-    if (completed[viewId]) return false;
+    const loader = document.getElementById('app-init-loader');
+    const isLoaderVisible = Boolean(
+        loader && !loader.classList.contains('hidden') && !loader.classList.contains('opacity-0')
+    );
 
-    // Avoid interrupting active modals
+    const promptDialog = elements.tutorialPromptDialog || document.getElementById('tutorial-prompt-dialog');
     const openModal = document.querySelector('#custom-confirm-modal:not(.hidden), #data-deletion-modal:not(.hidden), #privacy-modal:not(.hidden), #terms-modal:not(.hidden), #cookie-prefs-modal:not(.hidden)');
-    if (openModal) return false;
+    const hasOpenBlockingModal = Boolean(openModal || (promptDialog && promptDialog.open));
 
-    return true;
+    return shouldAutoShowTutorialPrompt({
+        viewId,
+        neverShow: isNeverShow(),
+        promptDismissed: isPromptDismissed(),
+        sessionSkipped: isSessionSkipped(),
+        optedIn: hasOptedIn(),
+        completedPages: getCompletedPages(),
+        isUpdating,
+        isLoaderVisible,
+        hasOpenBlockingModal
+    });
 }
 
 export function onViewChanged(viewId) {
@@ -812,11 +918,18 @@ export function onViewChanged(viewId) {
 
 export function resetAndStartTutorial(preferredViewId = null) {
     setNeverShow(false);
+    setPromptDismissed(false);
     setSessionSkipped(false);
     setOptedIn(true);
     try {
         localStorage.removeItem(TUTORIAL_COMPLETED_PAGES_KEY);
     } catch (e) {}
+    saveTutorialStateToCloud({
+        neverShow: false,
+        promptDismissed: false,
+        completedPages: {},
+        updatedAt: Date.now()
+    });
 
     const targetView = (preferredViewId && !EXCLUDED_VIEWS.has(preferredViewId))
         ? preferredViewId
@@ -878,26 +991,55 @@ export function initTutorialSystem() {
         tourPopover.setAttribute('popover', 'manual');
     }
 
+    const persistPromptDismissal = ({ syncCloud = true } = {}) => {
+        setNeverShow(true);
+        setPromptDismissed(true);
+        setSessionSkipped(true);
+        setOptedIn(false);
+        if (syncCloud) {
+            saveTutorialStateToCloud();
+        }
+    };
+
+    const persistPromptStart = () => {
+        setSessionSkipped(false);
+        setPromptDismissed(true);
+        setOptedIn(true);
+        saveTutorialStateToCloud();
+    };
+
+    const promptSkipBtn = document.getElementById('tutorial-prompt-skip-btn');
+    const promptStartBtn = document.getElementById('tutorial-prompt-start-btn');
+    if (promptSkipBtn) {
+        promptSkipBtn.addEventListener('click', () => {
+            persistPromptDismissal({ syncCloud: true });
+        });
+    }
+    if (promptStartBtn) {
+        promptStartBtn.addEventListener('click', () => {
+            persistPromptStart();
+        });
+    }
+
     if (promptDialog) {
+        promptDialog.addEventListener('cancel', () => {
+            persistPromptDismissal({ syncCloud: true });
+        });
+
         promptDialog.addEventListener('close', () => {
             const action = promptDialog.returnValue;
             promptDialog.returnValue = '';
 
-            const dontShowCheckbox = document.getElementById('tutorial-prompt-dont-show');
             const targetView = promptDialog.dataset.targetView || 'start';
 
             if (action === 'start') {
-                setSessionSkipped(false);
-                setOptedIn(true);
+                persistPromptStart();
                 startPageTour(targetView);
                 return;
             }
 
-            if (dontShowCheckbox && dontShowCheckbox.checked) {
-                setNeverShow(true);
-            } else {
-                setSessionSkipped(true);
-            }
+            // Persist dismissal permanently across restarts & sign-in/sign-out changes
+            persistPromptDismissal({ syncCloud: action !== 'synced' });
         });
     }
 
@@ -913,9 +1055,14 @@ export function initTutorialSystem() {
     const handleSkipThisTour = () => {
         const viewWas = activeViewId;
         closeActiveTutorial({ markComplete: true, restoreFocus: true });
-        if (viewWas === 'start' && !getCompletedPages().start) {
+        setPromptDismissed(true);
+        if (viewWas === 'start') {
+            markPageCompleted('start');
+            setNeverShow(true);
             setSessionSkipped(true);
+            setOptedIn(false);
         }
+        saveTutorialStateToCloud();
     };
 
     if (skipBtn) skipBtn.addEventListener('click', handleSkipThisTour);
@@ -924,8 +1071,11 @@ export function initTutorialSystem() {
     if (neverShowBtn) {
         neverShowBtn.addEventListener('click', () => {
             setNeverShow(true);
+            setPromptDismissed(true);
+            setSessionSkipped(true);
             setOptedIn(false);
             closeActiveTutorial({ markComplete: false, restoreFocus: true });
+            saveTutorialStateToCloud();
         });
     }
 

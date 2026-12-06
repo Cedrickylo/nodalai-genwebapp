@@ -553,7 +553,9 @@ export async function handleLogout() {
         await signOutActiveProvider();
         setAccountPasswordUiState('none');
 
-        // Wipe account-scoped local state so switching providers never mixes histories or settings
+        // Wipe account-scoped local state so switching providers never mixes histories or settings.
+        // Intentionally preserve nodal_tutorial_*, nodal_firebase_web_config_v1, nodal_cookie_consent_v1,
+        // and nodal_sw_initialized_v1 across logouts so tutorial dismissal and startup state persist.
         localStorage.removeItem(constants.DB_NAME);
         localStorage.removeItem(`${constants.DB_NAME}_ts`);
         localStorage.removeItem(constants.IN_PROGRESS_QUIZ_KEY);
@@ -2438,6 +2440,26 @@ export function initAutoReduceMotionCheck() {
 }
 
 const IN_APP_SW_BYPASS_REGEX = /FBAN|FBAV|FBIOS|FB_IAB|FB4A|Messenger|Instagram|Line\/|MicroMessenger|BytedanceWebview|Musical_ly|TikTok|Snapchat|LinkedInApp|Twitter|; wv\)/i;
+
+export const SW_RELOAD_COOLDOWN_MS = 15000;
+
+/**
+ * Prevents Service Worker controllerchange reload loops:
+ * - Never reload on first-ever SW claim (hadControllerAtBoot === false)
+ * - Never reload unless main.js explicitly requested an update via SKIP_WAITING
+ * - Enforce a 15-second cooldown across reloads
+ */
+export function shouldReloadOnServiceWorkerControllerChange({
+    hadControllerAtBoot = false,
+    swUpdateRequested = false,
+    hasReloaded = false,
+    lastReloadAt = 0,
+    now = Date.now()
+} = {}) {
+    if (!hadControllerAtBoot || !swUpdateRequested || hasReloaded) return false;
+    if (lastReloadAt && (now - Number(lastReloadAt)) < SW_RELOAD_COOLDOWN_MS) return false;
+    return true;
+}
 
 /**
  * Returns true when running inside embedded in-app WebViews (e.g. Facebook Messenger)

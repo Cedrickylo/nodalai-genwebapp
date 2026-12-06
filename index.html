@@ -167,10 +167,16 @@
         // Startup & Update Screen: Display immediately at 0ms on first load or when a website update is in progress
         (function() {
             var isUpdating = false;
+            var hasInitializedSW = false;
             try { isUpdating = sessionStorage.getItem('nodal_is_updating') === 'true'; } catch(e) {}
+            try { hasInitializedSW = localStorage.getItem('nodal_sw_initialized_v1') === 'true'; } catch(e) {}
             var isSupportedSWProtocol = window.location.protocol === 'http:' || window.location.protocol === 'https:';
             var isInAppBrowser = /FBAN|FBAV|FBIOS|FB_IAB|FB4A|Messenger|Instagram|Line\/|MicroMessenger|BytedanceWebview|Musical_ly|TikTok|Snapchat|LinkedInApp|Twitter|; wv\)/i.test(navigator.userAgent || '');
-            var isFirstLoad = (!isInAppBrowser && isSupportedSWProtocol && 'serviceWorker' in navigator && !navigator.serviceWorker.controller);
+            if (isSupportedSWProtocol && 'serviceWorker' in navigator && navigator.serviceWorker.controller) {
+                try { localStorage.setItem('nodal_sw_initialized_v1', 'true'); } catch(e) {}
+                hasInitializedSW = true;
+            }
+            var isFirstLoad = (!hasInitializedSW && !isInAppBrowser && isSupportedSWProtocol && 'serviceWorker' in navigator && !navigator.serviceWorker.controller);
 
             if (isUpdating || isFirstLoad) {
                 var initLoader = document.getElementById('app-init-loader');
@@ -4669,13 +4675,10 @@
                     Would you like a quick interactive walkthrough of this page? Each section has its own guided tour the first time you visit it.
                 </p>
             </div>
-            <label class="flex items-center justify-center gap-2.5 pt-1 cursor-pointer select-none">
-                <input type="checkbox" id="tutorial-prompt-dont-show" class="h-4 w-4 rounded bg-gray-700 border-gray-600 text-blue-500 focus:ring-blue-600 cursor-pointer">
-                <span class="text-xs sm:text-sm text-gray-400">Don't show tutorial again</span>
-            </label>
+            <p class="text-xs text-gray-400">You can replay this tutorial anytime in Account settings.</p>
             <form method="dialog" class="flex flex-col sm:flex-row gap-2.5 pt-1">
                 <button type="submit" value="skip" id="tutorial-prompt-skip-btn" class="w-full sm:w-1/2 bg-gray-700 hover:bg-gray-600 text-gray-200 font-semibold py-3 px-4 rounded-xl transition cursor-pointer text-sm">
-                    Skip for Now
+                    Skip Tutorial
                 </button>
                 <button type="submit" value="start" id="tutorial-prompt-start-btn" autofocus class="w-full sm:w-1/2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold py-3 px-4 rounded-xl transition shadow-lg cursor-pointer text-sm">
                     Start Tutorial

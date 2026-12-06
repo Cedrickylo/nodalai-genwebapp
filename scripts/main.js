@@ -1,6 +1,7 @@
-import { initializeAudio, initializeAppState, attachAuthHandlers, updateAuthUI, prepareSavedProgress, initWelcomeModal, initRouter, isCustomizingQuizGeneration, initComplianceAndGovernance, refreshHistory, populateAccountData, getActiveViewId, initAutoReduceMotionCheck, shouldBypassServiceWorker, cleanupWebsiteServiceWorkerCacheOnly } from './helpers.js';
+import { initializeAudio, initializeAppState, attachAuthHandlers, updateAuthUI, prepareSavedProgress, initWelcomeModal, initRouter, isCustomizingQuizGeneration, initComplianceAndGovernance, refreshHistory, populateAccountData, getActiveViewId, initAutoReduceMotionCheck, shouldBypassServiceWorker, cleanupWebsiteServiceWorkerCacheOnly, shouldReloadOnServiceWorkerControllerChange } from './helpers.js';
 import { attachQuizEventListeners, loadSharedQuiz } from './quiz.js';
 import { showToast, syncHistoryWithCloud, validateAllInputs, setSyncing, cleanupExpiredSharedQuizzes } from './helpers.js';
+import { syncTutorialStateFromCloud } from './tutorial.js';
 import { initNetlifyMigrationBannerAndNotice } from './quiz/quizMigration.js';
 import { initPuterToFirebaseWizard } from './puterToFirebaseWizard.js';
 import * as liveMultiplayerModule from './liveMultiplayer.js';
@@ -10,7 +11,7 @@ import { loadFirebaseConfig, isFirebaseConfigured } from './firebaseConfig.js';
 import { firebaseAdapter } from './adapters/firebaseAdapter.js';
 import { puterAdapter } from './adapters/puterAdapter.js';
 import { syncActiveProviderState } from './authProvider.js';
-import { initNetworkMonitor, onConnectivityChange, isAppOnline, reportNetworkFailure, checkServerReachability } from './networkStatus.js';
+import { initNetworkMonitor, onConnectivityChange, isAppOnline, reportNetworkFailure, checkServerReachability, withTimeout } from './networkStatus.js';
 
 // ==================================================================
 // GLOBAL UNHANDLED REJECTION SAFETY NET
@@ -172,38 +173,50 @@ async function initApp() {
                 populateAccountData().catch(() => {});
             }
         });
-        if (!puterSignedInOnBoot) {
-            loadFirebaseConfig().then(async () => {
-                if (!isFirebaseConfigured()) return;
-                let initialAuthResolved = false;
-                await firebaseAdapter.onAuthStateChange(async (user) => {
-                    if (state.isPuterMigrationInProgress) return;
-                    if (user?.role === 'admin') {
-                        await firebaseAdapter.signOut().catch(() => {});
-                        await syncActiveProviderState();
-                        await updateAuthUI().catch(() => {});
-                        showToast('Administrator accounts can only be used on the dedicated Admin Console (/admin).', 5000, 'warning');
-                        return;
-                    }
+
+        // Hydrate Firebase Web config (0ms from localStorage cache) & restore persisted Nodal Account session
+        // before rendering auth UI or running first-time tutorial prompts.
+        await withTimeout(loadFirebaseConfig(), 2500, 'firebase').catch(() => null);
+        if (isFirebaseConfigured()) {
+            await withTimeout(firebaseAdapter.waitForAuthReady(), 2500, 'firebase').catch(() => null);
+            let initialAuthResolved = false;
+            await firebaseAdapter.onAuthStateChange(async (user) => {
+                if (state.isPuterMigrationInProgress) return;
+                if (user?.role === 'admin') {
+                    await firebaseAdapter.signOut().catch(() => {});
                     await syncActiveProviderState();
-                    if (!initialAuthResolved) {
-                        initialAuthResolved = true;
-                        if (!user) return;
-                    }
-                    if (state.pendingEmailVerification && user && !user.emailVerified) {
-                        await populateAccountData().catch(() => {});
-                        return;
-                    }
-                    if (user) {
-                        await checkServerReachability({ force: true, silent: true }).catch(() => {});
-                    }
                     await updateAuthUI().catch(() => {});
-                    const activeView = getActiveViewId();
-                    if (activeView === 'account' || (elements.accountModalOverlay && !elements.accountModalOverlay.classList.contains('hidden'))) {
-                        populateAccountData().catch(() => {});
-                    }
-                });
-            }).catch(() => {});
+                    showToast('Administrator accounts can only be used on the dedicated Admin Console (/admin).', 5000, 'warning');
+                    return;
+                }
+                await syncActiveProviderState();
+                if (user?.uid) {
+                    syncTutorialStateFromCloud(user.uid).catch(() => {});
+                }
+                if (!initialAuthResolved) {
+                    initialAuthResolved = true;
+                    if (!user) return;
+                }
+                if (state.pendingEmailVerification && user && !user.emailVerified) {
+                    await populateAccountData().catch(() => {});
+                    return;
+                }
+                if (user) {
+                    await checkServerReachability({ force: true, silent: true }).catch(() => {});
+                }
+                await updateAuthUI().catch(() => {});
+                const activeView = getActiveViewId();
+                if (activeView === 'account' || (elements.accountModalOverlay && !elements.accountModalOverlay.classList.contains('hidden'))) {
+                    populateAccountData().catch(() => {});
+                }
+            });
+            if (firebaseAdapter.isSignedIn()) {
+                await syncActiveProviderState();
+                const bootUid = firebaseAdapter.getCurrentUserSync()?.uid;
+                if (bootUid) {
+                    await withTimeout(syncTutorialStateFromCloud(bootUid), 600, 'firebase').catch(() => {});
+                }
+            }
         }
         initNetworkMonitor();
 
@@ -212,11 +225,6 @@ async function initApp() {
         attachAuthHandlers();
         attachQuizEventListeners();
 
-        // ==================================================================
-        // NON-BLOCKING BACKGROUND AUTHENTICATION & CLOUD INITIALIZATION
-        // Prevents spotty networks, blocked modems, or slow connections from
-        // delaying user interactivity. Runs in parallel while DOM is ready.
-        // ==================================================================
         updateAuthUI().catch((authError) => {
             console.warn('Non-fatal authentication UI initialization failure (handled gracefully offline):', authError);
             setSyncing('offline');
@@ -228,7 +236,6 @@ async function initApp() {
         });
 
         prepareSavedProgress();
-        initWelcomeModal();
         initComplianceAndGovernance();
         await initRouter();
         initNetlifyMigrationBannerAndNotice();
@@ -246,15 +253,16 @@ async function initApp() {
             setTimeout(() => {
                 hideAppLoader();
             }, 3500);
+            initWelcomeModal();
         }
 
         // ==================================================================
-        // SERVICE WORKER REGISTRATION & IN-APP BROWSER BYPASS (v66)
+        // SERVICE WORKER REGISTRATION & IN-APP BROWSER BYPASS (v99)
         // ==================================================================
         const isSupportedSWProtocol = window.location.protocol === 'http:' || window.location.protocol === 'https:';
         if ('serviceWorker' in navigator && isSupportedSWProtocol) {
             if (shouldBypassServiceWorker()) {
-                console.log('[SW v66] In-app WebView detected: bypassing website SW cache while preserving all local user data.');
+                console.log('[SW v99] In-app WebView detected: bypassing website SW cache while preserving all local user data.');
                 cleanupWebsiteServiceWorkerCacheOnly().then(({ hadController }) => {
                     sessionStorage.removeItem('nodal_is_updating');
                     hideAppLoader();
@@ -264,34 +272,56 @@ async function initApp() {
                     }
                 }).catch(() => {});
             } else {
+                const hadControllerAtBoot = Boolean(navigator.serviceWorker.controller);
+                let swUpdateRequested = false;
+                let hasReloaded = false;
+
+                const canTriggerSwUpdateReload = () => shouldReloadOnServiceWorkerControllerChange({
+                    hadControllerAtBoot,
+                    swUpdateRequested: true,
+                    hasReloaded,
+                    lastReloadAt: Number(sessionStorage.getItem('nodal_sw_last_reload_at') || 0)
+                });
+
                 const initServiceWorker = async () => {
                     try {
                         const reg = await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
-                        console.log('[SW v66] ServiceWorker registered with scope:', reg.scope);
+                        try { localStorage.setItem('nodal_sw_initialized_v1', 'true'); } catch {}
+                        console.log('[SW v99] ServiceWorker registered with scope:', reg.scope);
 
                         // Proactively check for updates immediately
                         reg.update().catch(() => {});
 
                         // Check if an update is already waiting to activate
-                        if (reg.waiting && navigator.serviceWorker.controller) {
-                            console.log('[SW v66] Existing waiting worker found, activating...');
-                            sessionStorage.setItem('nodal_is_updating', 'true');
-                            showAppLoader('Updating Nodal AI', 'Applying the latest updates...');
-                            reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+                        if (reg.waiting && hadControllerAtBoot) {
+                            if (canTriggerSwUpdateReload()) {
+                                console.log('[SW v99] Existing waiting worker found, activating...');
+                                swUpdateRequested = true;
+                                sessionStorage.setItem('nodal_is_updating', 'true');
+                                showAppLoader('Updating Nodal AI', 'Applying the latest updates...');
+                                reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+                            } else {
+                                sessionStorage.removeItem('nodal_is_updating');
+                                hideAppLoader();
+                            }
                         }
 
                         // Listen for newly discovered updates
                         reg.addEventListener('updatefound', () => {
                             const newWorker = reg.installing;
-                            if (newWorker && navigator.serviceWorker.controller) {
-                                console.log('[SW v66] Service worker update found, displaying update loader...');
-                                sessionStorage.setItem('nodal_is_updating', 'true');
-                                showAppLoader('Updating Nodal AI', 'Applying the latest updates...');
-
+                            if (newWorker && hadControllerAtBoot) {
                                 newWorker.addEventListener('statechange', () => {
                                     if (newWorker.state === 'installed') {
-                                        console.log('[SW v66] New version installed, triggering skipWaiting...');
-                                        newWorker.postMessage({ type: 'SKIP_WAITING' });
+                                        if (canTriggerSwUpdateReload()) {
+                                            console.log('[SW v99] New version installed, triggering skipWaiting...');
+                                            swUpdateRequested = true;
+                                            sessionStorage.setItem('nodal_is_updating', 'true');
+                                            showAppLoader('Updating Nodal AI', 'Applying the latest updates...');
+                                            newWorker.postMessage({ type: 'SKIP_WAITING' });
+                                        } else {
+                                            sessionStorage.removeItem('nodal_is_updating');
+                                            hideAppLoader();
+                                        }
                                     } else if (newWorker.state === 'redundant') {
                                         sessionStorage.removeItem('nodal_is_updating');
                                         hideAppLoader();
@@ -300,7 +330,7 @@ async function initApp() {
                             }
                         });
                     } catch (swErr) {
-                        console.warn('[SW v66] ServiceWorker registration failed; falling back to server fetch (user data preserved):', swErr);
+                        console.warn('[SW v99] ServiceWorker registration failed; falling back to server fetch (user data preserved):', swErr);
                         sessionStorage.removeItem('nodal_is_updating');
                         hideAppLoader();
                         cleanupWebsiteServiceWorkerCacheOnly().catch(() => {});
@@ -309,19 +339,29 @@ async function initApp() {
 
                 initServiceWorker();
 
-                // When new SW takes controller claim, cleanly reload to ensure new code & headers are active
-                let hasReloaded = false;
+                // When new SW takes controller claim, reload ONLY if we explicitly requested an update and cooldown allows
                 navigator.serviceWorker.addEventListener('controllerchange', () => {
-                    console.log('[SW v66] Controller changed - reloading to apply latest version');
-                    if (!hasReloaded) {
-                        hasReloaded = true;
-                        window.location.reload();
+                    try { localStorage.setItem('nodal_sw_initialized_v1', 'true'); } catch {}
+                    const shouldReload = shouldReloadOnServiceWorkerControllerChange({
+                        hadControllerAtBoot,
+                        swUpdateRequested,
+                        hasReloaded,
+                        lastReloadAt: Number(sessionStorage.getItem('nodal_sw_last_reload_at') || 0)
+                    });
+                    if (!shouldReload) {
+                        sessionStorage.removeItem('nodal_is_updating');
+                        hideAppLoader();
+                        return;
                     }
+                    console.log('[SW v99] Controller changed - reloading to apply latest version');
+                    hasReloaded = true;
+                    try { sessionStorage.setItem('nodal_sw_last_reload_at', String(Date.now())); } catch {}
+                    window.location.reload();
                 });
 
                 navigator.serviceWorker.addEventListener('message', (event) => {
                     if (event.data && event.data.type === 'SW_ACTIVATED') {
-                        console.log('[SW v66] Active version:', event.data.version);
+                        console.log('[SW v99] Active version:', event.data.version);
                         sessionStorage.removeItem('nodal_is_updating');
                         hideAppLoader();
                     }

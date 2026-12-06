@@ -16,7 +16,37 @@ export const FIREBASE_WEB_CONFIG = {
     appId: ''
 };
 
-let loadedRemoteConfig = null;
+const FIREBASE_CONFIG_CACHE_KEY = 'nodal_firebase_web_config_v1';
+
+function isValidFirebaseConfigObject(cfg) {
+    if (!cfg || typeof cfg !== 'object') return false;
+    const required = [cfg.apiKey, cfg.authDomain, cfg.projectId, cfg.appId];
+    return required.every((v) => Boolean(v && typeof v === 'string' && !v.includes('YOUR_')));
+}
+
+function readCachedFirebaseConfig() {
+    try {
+        if (typeof localStorage === 'undefined') return null;
+        const raw = localStorage.getItem(FIREBASE_CONFIG_CACHE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        return isValidFirebaseConfigObject(parsed) ? parsed : null;
+    } catch {
+        return null;
+    }
+}
+
+function writeCachedFirebaseConfig(cfg) {
+    try {
+        if (typeof localStorage === 'undefined' || !isValidFirebaseConfigObject(cfg)) return;
+        localStorage.setItem(FIREBASE_CONFIG_CACHE_KEY, JSON.stringify(cfg));
+    } catch {
+        // Ignore quota / private-mode storage failures
+    }
+}
+
+let loadedRemoteConfig = readCachedFirebaseConfig();
+let hasRefreshedRemoteConfig = false;
 let inFlightConfigLoad = null;
 let cachedApp = null;
 let cachedAuth = null;
@@ -58,6 +88,22 @@ export function isFirebaseConfigured() {
  */
 export async function loadFirebaseConfig({ force = false } = {}) {
     if (!force && isFirebaseConfigured()) {
+        if (!hasRefreshedRemoteConfig && typeof fetch === 'function') {
+            hasRefreshedRemoteConfig = true;
+            // Refresh cached public config silently in the background without blocking startup
+            fetch('/api/firebase-config', {
+                method: 'GET',
+                headers: { Accept: 'application/json' }
+            })
+                .then((res) => (res.ok ? res.json().catch(() => null) : null))
+                .then((data) => {
+                    if (data?.configured && isValidFirebaseConfigObject(data?.config)) {
+                        loadedRemoteConfig = data.config;
+                        writeCachedFirebaseConfig(data.config);
+                    }
+                })
+                .catch(() => {});
+        }
         return getFirebaseConfig();
     }
 
@@ -78,13 +124,15 @@ export async function loadFirebaseConfig({ force = false } = {}) {
                 });
                 if (res.ok) {
                     const data = await res.json().catch(() => null);
-                    if (data?.configured && data?.config && typeof data.config === 'object') {
+                    if (data?.configured && isValidFirebaseConfigObject(data?.config)) {
                         loadedRemoteConfig = data.config;
+                        writeCachedFirebaseConfig(data.config);
+                        hasRefreshedRemoteConfig = true;
                     }
                 }
             }
         } catch {
-            // Live /api/firebase-config unavailable; local XAMPP fallback handles localhost below.
+            // Live /api/firebase-config unavailable; local override fallback handles localhost below.
         } finally {
             if (timer !== null) clearTimeout(timer);
         }
@@ -95,8 +143,9 @@ export async function loadFirebaseConfig({ force = false } = {}) {
                 try {
                     const localMod = await import('./firebaseConfig.local.js');
                     const localCfg = localMod?.default || localMod?.FIREBASE_LOCAL_CONFIG;
-                    if (localCfg && typeof localCfg === 'object') {
+                    if (isValidFirebaseConfigObject(localCfg)) {
                         loadedRemoteConfig = localCfg;
+                        writeCachedFirebaseConfig(localCfg);
                     }
                 } catch {
                     // Optional gitignored local override file is absent; stay safely unconfigured.
@@ -133,8 +182,25 @@ export async function getFirebaseApp() {
 export async function getFirebaseAuth() {
     if (cachedAuth) return cachedAuth;
     const app = await getFirebaseApp();
-    const { getAuth } = await import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-auth.js`);
-    cachedAuth = getAuth(app);
+    const {
+        initializeAuth,
+        getAuth,
+        indexedDBLocalPersistence,
+        browserLocalPersistence,
+        browserPopupRedirectResolver,
+        setPersistence
+    } = await import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-auth.js`);
+    try {
+        cachedAuth = initializeAuth(app, {
+            persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+            popupRedirectResolver: browserPopupRedirectResolver
+        });
+    } catch {
+        cachedAuth = getAuth(app);
+        await setPersistence(cachedAuth, indexedDBLocalPersistence)
+            .catch(() => setPersistence(cachedAuth, browserLocalPersistence))
+            .catch(() => {});
+    }
     return cachedAuth;
 }
 

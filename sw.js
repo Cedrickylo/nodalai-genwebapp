@@ -1,5 +1,5 @@
-// Incremented to v98 for Google Account Add Password linking flow
-const CACHE_NAME = 'nodal-ai-cache-v98';
+// Incremented to v99 for persistent Nodal login/tutorial state and elimination of SW startup reload loops
+const CACHE_NAME = 'nodal-ai-cache-v99';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode
@@ -56,9 +56,9 @@ const ALLOWED_CDN_ORIGINS = [
     'unpkg.com'
 ];
 
-// 1. Install Event: Pre-cache local application framework files & immediately skip waiting
+// 1. Install Event: Pre-cache local application framework files (wait cleanly for explicit SKIP_WAITING)
 self.addEventListener('install', (event) => {
-    console.log('[Service Worker v61] Installing & Pre-caching Core Assets');
+    console.log('[Service Worker v99] Installing & Pre-caching Core Assets');
     event.waitUntil(
         caches.open(CACHE_NAME).then(async (cache) => {
             for (const asset of LOCAL_ASSETS_TO_CACHE) {
@@ -68,10 +68,10 @@ self.addEventListener('install', (event) => {
                         await cache.put(asset, res);
                     }
                 } catch (err) {
-                    console.warn(`[Service Worker v61] Failed to pre-cache ${asset}:`, err);
+                    console.warn(`[Service Worker v99] Failed to pre-cache ${asset}:`, err);
                 }
             }
-        }).then(() => self.skipWaiting())
+        })
     );
 });
 
