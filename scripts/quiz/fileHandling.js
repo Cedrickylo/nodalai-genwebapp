@@ -9,6 +9,7 @@ import {
     showToast,
     showView,
     setupCustomizeView,
+    customAlert,
     customConfirm,
     validateAllInputs,
     loadGenerationCooldownState,
@@ -138,6 +139,15 @@ export function setupHomeDragAndDrop() {
 
         const files = e.dataTransfer.files;
         if (!files || files.length === 0) return;
+
+        if (!isAppOnline()) {
+            await customAlert(
+                'An internet connection is required to upload documents and generate quizzes. Please reconnect and try again.',
+                'Internet Connection Required',
+                'OK'
+            );
+            return;
+        }
 
         // Check if customize section is already open and has files
         const customizeSection = document.getElementById('customize-section');
@@ -397,6 +407,16 @@ export async function handleFileSelect(event) {
 
     const files = event.target?.files;
     if (!files || files.length === 0) {
+        return;
+    }
+
+    if (!isAppOnline()) {
+        if (event.target) event.target.value = '';
+        await customAlert(
+            'An internet connection is required to upload documents and generate quizzes. Please reconnect and try again.',
+            'Internet Connection Required',
+            'OK'
+        );
         return;
     }
 

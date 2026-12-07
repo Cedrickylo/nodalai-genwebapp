@@ -1,5 +1,5 @@
-// Incremented to v118 for startup pre-dismiss SW update check gate
-const CACHE_NAME = 'nodal-ai-cache-v118';
+// Incremented to v119 for offline UX, account refresh, History infinite scroll, and download sync updates
+const CACHE_NAME = 'nodal-ai-cache-v119';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode

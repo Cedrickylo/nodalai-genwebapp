@@ -7,8 +7,9 @@ import { updateStatisticsOfflineBar } from './quizOffline.js';
  * @param {string} quizKey - Unique identifier of the quiz in history
  * @param {boolean} pushHash - Whether to push the #statistics hash into history
  */
-export function openQuizStatistics(quizKey, pushHash = true, origin = null) {
+export function openQuizStatistics(quizKey, pushHash = true, origin = null, options = {}) {
     if (!quizKey) return;
+    const { originView = null, originScrollY = null } = options || {};
     state.currentStatsQuizKey = quizKey;
     try {
         localStorage.setItem('nodal_last_stats_key', quizKey);
@@ -18,6 +19,18 @@ export function openQuizStatistics(quizKey, pushHash = true, origin = null) {
         state.navRootOrigin = origin;
     } else if (!state.statisticsOrigin) {
         state.statisticsOrigin = state.navRootOrigin || 'history';
+    }
+    if (originView) {
+        state.statisticsOriginView = originView;
+    } else if (pushHash) {
+        state.statisticsOriginView = state.statisticsOrigin === 'home'
+            ? 'start'
+            : (state.statisticsOrigin === 'downloads' ? 'downloads' : 'history-fullscreen');
+    }
+    if (typeof originScrollY === 'number' && Number.isFinite(originScrollY)) {
+        state.statisticsOriginScrollY = originScrollY;
+    } else if (pushHash) {
+        state.statisticsOriginScrollY = window.scrollY || document.documentElement.scrollTop || 0;
     }
     renderQuizStatistics(quizKey);
     if (pushHash) {
@@ -480,13 +493,16 @@ export function renderTestReview(takeData) {
  */
 export function initQuizStatisticsListeners() {
     const handleStatsBack = async () => {
+        const returnY = typeof state.statisticsOriginScrollY === 'number' ? state.statisticsOriginScrollY : 0;
         if (state.statisticsOrigin === 'home') {
-            showView('start');
+            showView('start', true, { restoreScrollY: returnY });
         } else if (state.statisticsOrigin === 'downloads') {
-            showView('downloads');
+            const { renderDownloadsView } = await import('./quizOffline.js');
+            renderDownloadsView(true, { restoreScrollY: returnY });
         } else {
             const { showAllHistoryFullScreen } = await import('./quizHistory.js');
-            showAllHistoryFullScreen();
+            window.history.replaceState({ view: 'history-fullscreen' }, '', '#history');
+            await showAllHistoryFullScreen(false, { resetPagination: false, restoreScrollY: returnY });
         }
     };
 

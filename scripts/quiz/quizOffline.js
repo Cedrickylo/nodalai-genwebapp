@@ -1,9 +1,12 @@
 import { elements, state, constants } from '../state.js';
-import { isAnyCloudAccountSignedIn } from '../authProvider.js';
+import { isAnyCloudAccountSignedIn, getActiveAuthProvider } from '../authProvider.js';
 import { getEncryptedStorageItem, setEncryptedStorageItem } from './quizCrypto.js';
+import { firebaseAdapter } from '../adapters/firebaseAdapter.js';
+import { isAppOnline, withTimeout } from '../networkStatus.js';
 import {
     showView,
     showToast,
+    customAlert,
     customConfirm,
     formatTime,
     getQuizTakes,
@@ -17,7 +20,8 @@ import {
     initMetadataAutoScroll,
     getActiveViewId,
     openAccountAsModal,
-    refreshHistory
+    refreshHistory,
+    syncHistoryWithCloud
 } from '../helpers.js';
 import { handleHistoryClick } from './quizHistory.js';
 
@@ -318,7 +322,205 @@ export async function removeQuizFromOffline(quizKey) {
 }
 
 /**
- * Renews the 1-week offline timer for an already downloaded quiz.
+ * Keeps an active offline download's local metadata and Service Worker cache synchronized
+ * with the latest quiz edits and completed takes without extending its expiration timer.
+ * @param {string} quizKey
+ * @returns {boolean}
+ */
+export function syncOfflineDownloadSnapshot(quizKey) {
+    if (!quizKey || !isPuterSignedIn()) return false;
+    const downloads = getOfflineDownloads();
+    const record = downloads[quizKey];
+    const now = Date.now();
+    const hasActiveManual = Boolean(record && !record.isOptedOut && record.expiresAt && record.expiresAt > now);
+    const status = isQuizAvailableOffline(quizKey, downloads);
+    if (!hasActiveManual && !status.available) return false;
+
+    const quiz = state.quizHistory && state.quizHistory[quizKey];
+    if ((state.deletedQuizKeys && state.deletedQuizKeys[quizKey]) || !quiz) {
+        if (record) {
+            delete downloads[quizKey];
+            saveOfflineDownloads(downloads);
+        }
+        if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && navigator.serviceWorker.controller) {
+            navigator.serviceWorker.controller.postMessage({
+                type: 'REMOVE_OFFLINE_QUIZ',
+                quizKey
+            });
+        }
+        return false;
+    }
+
+    const takes = getQuizTakes(quizKey) || [];
+    const storageInfo = calculateQuizStorageBytes(quizKey, takes);
+    const expiresAt = hasActiveManual ? record.expiresAt : (status.expiresAt || (now + (constants.OFFLINE_EXPIRATION_MS || (7 * 24 * 60 * 60 * 1000))));
+
+    if (hasActiveManual) {
+        downloads[quizKey] = {
+            ...record,
+            fileName: quiz.fileName || record.fileName || 'Untitled Quiz',
+            sizeBytes: storageInfo.totalBytes
+        };
+        saveOfflineDownloads(downloads);
+    }
+
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && navigator.serviceWorker.controller) {
+        navigator.serviceWorker.controller.postMessage({
+            type: 'CACHE_OFFLINE_QUIZ',
+            quizKey,
+            quizData: quiz,
+            takesData: takes,
+            expiresAt
+        });
+    }
+    return true;
+}
+
+/**
+ * Refreshes local metadata & Service Worker cache for all active offline downloads.
+ */
+export function syncAllActiveOfflineSnapshots() {
+    if (!isPuterSignedIn()) return 0;
+    const downloads = getOfflineDownloads();
+    const keys = new Set(Object.keys(downloads));
+    Object.keys(state.quizHistory || {}).forEach((k) => keys.add(k));
+    let updated = 0;
+    keys.forEach((k) => {
+        if (syncOfflineDownloadSnapshot(k)) updated++;
+    });
+    return updated;
+}
+
+/**
+ * Restores any active downloaded quizzes cached in the Service Worker Cache API
+ * into memory (`state.quizHistory` / takes) when missing locally during offline use.
+ */
+export async function hydrateDownloadedQuizzesFromServiceWorker() {
+    if (!isPuterSignedIn() || typeof caches === 'undefined') return 0;
+    const downloads = getOfflineDownloads();
+    const now = Date.now();
+    const activeKeys = Object.entries(downloads)
+        .filter(([, rec]) => rec && !rec.isOptedOut && rec.expiresAt && rec.expiresAt > now)
+        .map(([k]) => k);
+    if (activeKeys.length === 0) return 0;
+
+    let restored = 0;
+    try {
+        const cache = await caches.open('nodal-offline-quizzes-v1');
+        const currentHistory = { ...(state.quizHistory || {}) };
+        const takesDbKey = constants.QUIZ_ATTEMPTS_DB_KEY || 'nodal_quiz_takes_v1';
+        let takesDb = null;
+        let takesModified = false;
+
+        for (const key of activeKeys) {
+            if (!currentHistory[key]) {
+                const match = await cache.match(`/api/offline-quiz/${encodeURIComponent(key)}`).catch(() => null);
+                if (match) {
+                    const data = await match.json().catch(() => null);
+                    if (data && Array.isArray(data.questions)) {
+                        currentHistory[key] = data;
+                        restored++;
+                    }
+                }
+            }
+            const takesMatch = await cache.match(`/api/offline-takes/${encodeURIComponent(key)}`).catch(() => null);
+            if (takesMatch) {
+                const cachedTakes = await takesMatch.json().catch(() => null);
+                if (Array.isArray(cachedTakes) && cachedTakes.length > 0) {
+                    if (takesDb === null) takesDb = getQuizTakes() || {};
+                    if (!Array.isArray(takesDb[key]) || cachedTakes.length > takesDb[key].length) {
+                        takesDb[key] = cachedTakes;
+                        takesModified = true;
+                    }
+                }
+            }
+        }
+
+        if (restored > 0) {
+            state.quizHistory = currentHistory;
+            setEncryptedStorageItem(constants.DB_NAME, currentHistory);
+        }
+        if (takesModified && takesDb) {
+            setEncryptedStorageItem(takesDbKey, takesDb);
+        }
+    } catch (err) {
+        console.warn('[QuizOffline] SW cache hydration warning:', err);
+    }
+    return restored;
+}
+
+/**
+ * Checks cloud for any updates or deletion of a quiz before renewing its 1-week offline timer.
+ * @param {string} quizKey
+ * @returns {Promise<'ok'|'deleted'>}
+ */
+async function syncSingleQuizWithCloudBeforeRenew(quizKey) {
+    const provider = getActiveAuthProvider();
+    if (provider === 'firebase') {
+        const uid = state.currentUser?.uid || (await firebaseAdapter.getCurrentUser())?.uid;
+        if (uid) {
+            const [quizRes, takesRes, deletedMeta] = await withTimeout(
+                Promise.all([
+                    firebaseAdapter.loadQuizzesByKeys(uid, [quizKey]),
+                    firebaseAdapter.loadTakesForKeys(uid, [quizKey]).catch(() => ({})),
+                    firebaseAdapter.loadMeta(uid, 'deletedKeys').catch(() => null)
+                ]),
+                10000,
+                'firebase',
+                { reportFailure: false }
+            );
+            const cloudDeletedAt = deletedMeta?.map?.[quizKey] || 0;
+            const localQuiz = state.quizHistory?.[quizKey];
+            const cloudQuiz = quizRes?.items?.[quizKey] || null;
+            const localTime = Math.max(localQuiz?.timestamp || 0, localQuiz?.lastModified || 0, localQuiz?.config?.lastModified || 0);
+
+            if ((cloudDeletedAt && cloudDeletedAt >= localTime) || (!cloudQuiz && localQuiz?.syncedAt)) {
+                return 'deleted';
+            }
+
+            if (cloudQuiz) {
+                const cloudTime = Math.max(cloudQuiz.timestamp || 0, cloudQuiz.lastModified || 0, cloudQuiz.config?.lastModified || 0);
+                if (!localQuiz || cloudTime >= localTime) {
+                    state.quizHistory = {
+                        ...(state.quizHistory || {}),
+                        [quizKey]: { ...cloudQuiz, syncedAt: cloudQuiz.syncedAt || Date.now() }
+                    };
+                    setEncryptedStorageItem(constants.DB_NAME, state.quizHistory);
+                }
+            }
+
+            const cloudTakes = Array.isArray(takesRes?.[quizKey]) ? takesRes[quizKey] : [];
+            if (cloudTakes.length > 0) {
+                const takesDbKey = constants.QUIZ_ATTEMPTS_DB_KEY || 'nodal_quiz_takes_v1';
+                const allTakes = getQuizTakes() || {};
+                const localTakes = Array.isArray(allTakes[quizKey]) ? allTakes[quizKey] : [];
+                const seen = new Set();
+                const merged = [];
+                for (const t of [...localTakes, ...cloudTakes]) {
+                    if (!t || typeof t !== 'object') continue;
+                    const tid = t.id || `take_${t.completedAt || 0}_${t.score || 0}_${t.totalQuestions || 0}`;
+                    if (!seen.has(tid)) {
+                        seen.add(tid);
+                        merged.push(t);
+                    }
+                }
+                merged.sort((a, b) => (a.completedAt || 0) - (b.completedAt || 0));
+                merged.forEach((t, idx) => { t.takeNumber = idx + 1; });
+                allTakes[quizKey] = merged;
+                setEncryptedStorageItem(takesDbKey, allTakes);
+            }
+        }
+    } else if (provider === 'puter') {
+        await syncHistoryWithCloud(false).catch(() => {});
+        if (!state.quizHistory?.[quizKey]) {
+            return 'deleted';
+        }
+    }
+    return 'ok';
+}
+
+/**
+ * Renews the 1-week offline timer for an already downloaded quiz after verifying cloud changes.
  * @param {string} quizKey
  * @returns {Promise<{ quizKey: string, expiresAt: number }>}
  */
@@ -327,6 +529,29 @@ export async function renewQuizOfflineAccess(quizKey) {
         showToast('Offline downloading is not available when signed out. Your quizzes are already stored locally.', 4000, 'info');
         throw new Error('Offline downloading is disabled for signed-out accounts.');
     }
+    if (!isAppOnline()) {
+        await customAlert(
+            'An internet connection is required to renew offline access so Nodal AI can check for any new changes to this quiz before renewing.',
+            'Internet Connection Required',
+            'OK'
+        );
+        const offlineErr = new Error('Internet connection required to renew offline access.');
+        offlineErr.code = 'OFFLINE_RENEW_BLOCKED';
+        throw offlineErr;
+    }
+
+    const syncResult = await syncSingleQuizWithCloudBeforeRenew(quizKey);
+    if (syncResult === 'deleted') {
+        await removeQuizFromOffline(quizKey);
+        if (state.quizHistory && state.quizHistory[quizKey]) {
+            delete state.quizHistory[quizKey];
+            setEncryptedStorageItem(constants.DB_NAME, state.quizHistory);
+        }
+        const delErr = new Error('This quiz was deleted from your cloud library and is no longer available.');
+        delErr.code = 'QUIZ_DELETED_REMOTELY';
+        throw delErr;
+    }
+
     return downloadQuizForOffline(quizKey);
 }
 
@@ -464,6 +689,7 @@ export function refreshOfflineModalContent(quizKey) {
     // Configure buttons:
     // If available: download button is replaced by "Delete from Offline Downloads" (and "Renew for 1 Week")
     // If not available: download button is displayed ("Download for Offline Use"), and Renew & Delete buttons are hidden.
+    const online = isAppOnline();
     if (status.available) {
         if (elements.offlineModalDownloadBtn) {
             elements.offlineModalDownloadBtn.classList.add('hidden');
@@ -471,6 +697,10 @@ export function refreshOfflineModalContent(quizKey) {
         if (elements.offlineModalRenewBtn) {
             elements.offlineModalRenewBtn.classList.remove('hidden');
             elements.offlineModalRenewBtn.textContent = 'Renew for 1 Week';
+            elements.offlineModalRenewBtn.classList.toggle('opacity-65', !online);
+            elements.offlineModalRenewBtn.title = online
+                ? 'Check for updates and renew offline access for 1 week'
+                : 'Internet connection required to check for updates and renew';
         }
         if (elements.offlineModalRemoveBtn) {
             elements.offlineModalRemoveBtn.classList.remove('hidden');
@@ -480,7 +710,12 @@ export function refreshOfflineModalContent(quizKey) {
         if (elements.offlineModalDownloadBtn) {
             elements.offlineModalDownloadBtn.classList.remove('hidden');
             elements.offlineModalDownloadBtn.textContent = 'Download for Offline Use';
-            elements.offlineModalDownloadBtn.className = 'w-full py-2.5 bg-cyan-600 hover:bg-cyan-500 text-white font-semibold rounded-xl text-center text-sm transition-colors cursor-pointer shadow-md';
+            elements.offlineModalDownloadBtn.className = online
+                ? 'w-full py-2.5 bg-cyan-600 hover:bg-cyan-500 text-white font-semibold rounded-xl text-center text-sm transition-colors cursor-pointer shadow-md'
+                : 'w-full py-2.5 bg-cyan-600/70 text-white font-semibold rounded-xl text-center text-sm transition-colors cursor-pointer shadow-md opacity-65';
+            elements.offlineModalDownloadBtn.title = online
+                ? 'Download quiz and statistics for 1 week offline use'
+                : 'Internet connection required to download';
         }
         if (elements.offlineModalRenewBtn) {
             elements.offlineModalRenewBtn.classList.add('hidden');
@@ -632,12 +867,13 @@ export function hideDownloadsSkeleton() {
  * Renders the full Downloads page (#downloads-view) with active offline quizzes.
  * @param {boolean} pushHash - Whether to push the #downloads hash to browser history
  */
-export function renderDownloadsView(pushHash = true) {
+export function renderDownloadsView(pushHash = true, options = {}) {
+    const { restoreScrollY = null } = options || {};
     const container = elements.downloadsList || document.getElementById('downloads-list');
     if (!container) return;
 
     pruneExpiredOfflineDownloads();
-    showView('downloads', pushHash);
+    showView('downloads', pushHash, { restoreScrollY });
 
     const retentionInfo = document.getElementById('downloads-retention-info');
 
@@ -855,6 +1091,9 @@ export function renderDownloadsView(pushHash = true) {
     initMetadataAutoScroll(container);
     requestAnimationFrame(() => {
         checkOfflineChipsFit();
+        if (typeof restoreScrollY === 'number' && Number.isFinite(restoreScrollY) && restoreScrollY >= 0) {
+            window.scrollTo({ top: restoreScrollY, behavior: 'instant' });
+        }
     });
 }
 
@@ -928,7 +1167,7 @@ async function refreshOfflineIndicatorViews() {
     refreshHistory();
     if (getActiveViewId() === 'history-fullscreen') {
         const { showAllHistoryFullScreen } = await import('./quizHistory.js');
-        showAllHistoryFullScreen(false);
+        showAllHistoryFullScreen(false, { resetPagination: false });
     }
     if (elements.views.downloads && elements.views.downloads.classList.contains('active')) {
         renderDownloadsView(false);
@@ -972,6 +1211,15 @@ export function initQuizOfflineListeners() {
                 return;
             }
 
+            if (!isAppOnline()) {
+                await customAlert(
+                    'An internet connection is required to download this quiz for offline use. Please reconnect and try again.',
+                    'Internet Connection Required',
+                    'OK'
+                );
+                return;
+            }
+
             // Otherwise, perform the download
             try {
                 if (elements.offlineModalProgressContainer) {
@@ -1002,18 +1250,44 @@ export function initQuizOfflineListeners() {
             const key = state.activeOfflineModalKey;
             if (!key) return;
 
+            if (!isAppOnline()) {
+                await customAlert(
+                    'An internet connection is required to renew offline access so Nodal AI can check for any new changes to this quiz before renewing.',
+                    'Internet Connection Required',
+                    'OK'
+                );
+                return;
+            }
+
             try {
                 if (elements.offlineModalProgressContainer) {
                     elements.offlineModalProgressContainer.classList.remove('hidden');
                 }
                 elements.offlineModalRenewBtn.disabled = true;
                 await renewQuizOfflineAccess(key);
-                showToast('Offline access renewed for 1 week!', 3000, 'success');
+                const updatedQuiz = state.quizHistory?.[key];
+                if (elements.offlineModalQuizTitle && updatedQuiz?.fileName) {
+                    elements.offlineModalQuizTitle.textContent = updatedQuiz.fileName;
+                }
+                const updatedStorage = calculateQuizStorageBytes(key);
+                if (elements.offlineModalStorageSize) {
+                    elements.offlineModalStorageSize.textContent = `${updatedStorage.totalFormatted} (Quiz: ${updatedStorage.quizFormatted}, Stats: ${updatedStorage.takesFormatted})`;
+                }
+                showToast('Checked for updates and renewed offline access for 1 week!', 3000, 'success');
                 refreshOfflineModalContent(key);
                 updateHistorySubmenuOfflineButton(key);
                 updateStatisticsOfflineBar(key);
                 await refreshOfflineIndicatorViews();
             } catch (err) {
+                if (err?.code === 'OFFLINE_RENEW_BLOCKED') {
+                    return;
+                }
+                if (err?.code === 'QUIZ_DELETED_REMOTELY') {
+                    await customAlert(err.message, 'Quiz No Longer Available', 'OK');
+                    closeOfflineModal(false);
+                    await refreshOfflineIndicatorViews();
+                    return;
+                }
                 console.error('[QuizOffline] Renew failed:', err);
                 showToast('Failed to renew offline access.', 3000, 'error');
             } finally {

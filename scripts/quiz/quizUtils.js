@@ -83,7 +83,8 @@ export function resetAdvancedOptions() {
     if (elements.attemptLimitInput) elements.attemptLimitInput.value = 3;
 }
 
-export function resetApp(clearProg = true) {
+export function resetApp(clearProg = true, options = {}) {
+    const { skipShowStart = false } = options || {};
     if (clearProg) clearInProgressQuiz();
     
     stopQuizTimer();
@@ -146,7 +147,9 @@ export function resetApp(clearProg = true) {
     
     state.incorrectQuestionsForRemedial = [];
     state.isQuizCompleted = false;
-    showView('start');
+    if (!skipShowStart) {
+        showView('start');
+    }
 }
 
 export function resetStartViewUI(preserveFileName = false) {

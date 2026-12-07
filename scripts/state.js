@@ -458,6 +458,18 @@ function getInitialQuizHistory() {
     }
 }
 
+function getInitialPendingTakeSyncKeys() {
+    try {
+        const raw = localStorage.getItem('nodal_pending_take_sync_keys_v1');
+        if (!raw) return new Set();
+        const parsed = JSON.parse(raw);
+        return new Set(Array.isArray(parsed) ? parsed : []);
+    } catch (e) {
+        console.warn('Failed to parse initial pendingTakeSyncKeys:', e);
+        return new Set();
+    }
+}
+
 export const state = {
     fileContent: '',
     fileHash: '',
@@ -508,6 +520,13 @@ export const state = {
     shareOriginHash: '#home',
     shareOriginScrollY: null,
     editOriginView: 'start',
+    editOriginScrollY: 0,
+    statisticsOriginView: 'history-fullscreen',
+    statisticsOriginScrollY: 0,
+    liveOriginView: 'live-hub',
+    liveOriginScrollY: 0,
+    liveHubScrollY: 0,
+    pendingTakeSyncKeys: getInitialPendingTakeSyncKeys(),
     deletedQuizKeys: JSON.parse(localStorage.getItem('nodal_deleted_quiz_keys') || '{}'),
     // --- ADVANCED RUNTIME STATE ---
     currentQuestionTimeRemaining: 0,

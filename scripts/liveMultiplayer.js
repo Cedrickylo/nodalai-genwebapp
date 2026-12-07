@@ -18,7 +18,7 @@ import {
 } from './authProvider.js';
 import { firebaseAdapter } from './adapters/firebaseAdapter.js';
 import { getEncryptedStorageItem, setEncryptedStorageItem } from './quiz/quizCrypto.js';
-import { isAppOnline } from './networkStatus.js';
+import { isAppOnline, checkServerReachability } from './networkStatus.js';
 import { playTone, resumeAudioContext } from './quizAudio.js';
 import { generateQrSvg } from './liveQr.js';
 import {
@@ -1296,14 +1296,69 @@ function readLiveSetupOptionsFromModal() {
     });
 }
 
-export async function openHostLiveSetup(quizKey) {
+export function syncLiveOfflineOverlays({ refreshIfOnline = false } = {}) {
+    const online = isAppOnline();
+    const viewIds = ['live-hub-view', 'live-taken-view', 'live-hosted-view', 'live-view'];
+
+    for (const viewId of viewIds) {
+        const viewEl = document.getElementById(viewId);
+        if (!viewEl) continue;
+        const contentWrap = viewEl.querySelector('.live-offline-content-wrap');
+        const overlayEl = viewEl.querySelector('.live-offline-overlay');
+        if (overlayEl) {
+            overlayEl.classList.toggle('hidden', online);
+        }
+        if (contentWrap) {
+            contentWrap.inert = !online;
+        }
+    }
+
+    if (online && refreshIfOnline) {
+        const activeView = getActiveViewId();
+        if (activeView === 'live-hub') {
+            renderLiveHubView({ forceCloudRefresh: true }).catch(() => {});
+        } else if (activeView === 'live-taken') {
+            renderLiveTakenView({ forceCloudRefresh: true }).catch(() => {});
+        } else if (activeView === 'live-hosted') {
+            renderLiveHostedView({ forceCloudRefresh: true }).catch(() => {});
+        }
+    }
+}
+
+export async function returnFromLiveSession() {
+    const originView = state.liveOriginView || 'live-hub';
+    const originScrollY = typeof state.liveOriginScrollY === 'number' ? state.liveOriginScrollY : 0;
+    state.liveOriginView = 'live-hub';
+    state.liveOriginScrollY = 0;
+
+    if (originView === 'history-fullscreen') {
+        const { showAllHistoryFullScreen } = await import('./quiz/quizHistory.js');
+        window.history.replaceState({ view: 'history-fullscreen' }, '', '#history');
+        await showAllHistoryFullScreen(false, { resetPagination: false, restoreScrollY: originScrollY });
+        return;
+    }
+    if (originView === 'downloads') {
+        const { renderDownloadsView } = await import('./quiz/quizOffline.js');
+        window.history.replaceState({ view: 'downloads' }, '', '#downloads');
+        renderDownloadsView(false, { restoreScrollY: originScrollY });
+        return;
+    }
+    if (originView === 'start') {
+        window.history.replaceState({ view: 'start' }, '', '#home');
+        showView('start', false, { restoreScrollY: originScrollY });
+        return;
+    }
+    showView('live-hub');
+}
+
+export async function openHostLiveSetup(quizKey, { originView = null, originScrollY = null } = {}) {
     if (!isAppOnline()) {
         await customAlert('Live Quiz requires an active internet connection. Please reconnect and try again.', 'No Internet Connection', 'OK');
         return;
     }
     const gate = checkFeatureAccess('live_multiplayer_host');
     if (!gate.allowed) {
-        await handleGateFailure(gate, () => openHostLiveSetup(quizKey));
+        await handleGateFailure(gate, () => openHostLiveSetup(quizKey, { originView, originScrollY }));
         return;
     }
 
@@ -1311,6 +1366,16 @@ export async function openHostLiveSetup(quizKey) {
     if (!quiz || !Array.isArray(quiz.questions) || quiz.questions.length === 0) {
         showToast('Quiz has no questions to host.', 3000, 'error');
         return;
+    }
+
+    const resolvedOriginView = originView || getActiveViewId();
+    const resolvedScrollY = (typeof originScrollY === 'number' && Number.isFinite(originScrollY))
+        ? originScrollY
+        : (window.scrollY || document.documentElement.scrollTop || 0);
+    if (resolvedOriginView !== 'live' && resolvedOriginView !== 'live-taken' && resolvedOriginView !== 'live-hosted') {
+        state.liveOriginView = resolvedOriginView;
+        state.liveOriginScrollY = resolvedScrollY;
+        state.preModalScrollY = resolvedScrollY;
     }
 
     pendingHostQuizKey = quizKey;
@@ -1326,8 +1391,11 @@ export async function openHostLiveSetup(quizKey) {
     }
     applyQuizConfigDefaultsToSetupModal(quiz);
     if (modal) {
-        const transitioningFromLiveModal = ALL_LIVE_MODAL_HASH_LIST.includes(window.location.hash) && window.location.hash !== LIVE_MODAL_HASHES.setup;
-        openLiveModalWithSubState(modal, LIVE_MODAL_HASHES.setup, { replace: transitioningFromLiveModal });
+        const transitioningFromLiveOrHistoryModal = (
+            (ALL_LIVE_MODAL_HASH_LIST.includes(window.location.hash) && window.location.hash !== LIVE_MODAL_HASHES.setup) ||
+            window.location.hash === '#history-actions'
+        );
+        openLiveModalWithSubState(modal, LIVE_MODAL_HASHES.setup, { replace: transitioningFromLiveOrHistoryModal });
     }
 }
 
@@ -3583,7 +3651,7 @@ async function subscribeToRoom(roomCode, mode, uid) {
             if (prevSnapshotCode) untrackActiveLiveRoom(prevSnapshotCode);
             await cleanupActiveLiveSession({ cancelHostRoom: false });
             if (wasActive && !wasSelfClose) {
-                showView('live-hub');
+                await returnFromLiveSession();
                 await customAlert('This live quiz room was ended by the host or an administrator.', 'Live Room Ended', 'OK');
             }
             return;
@@ -3594,7 +3662,7 @@ async function subscribeToRoom(roomCode, mode, uid) {
             untrackActiveLiveRoom(roomCode);
             await cleanupActiveLiveSession({ cancelHostRoom: false });
             await customAlert('You were removed from this live session.', 'Removed from Room', 'OK');
-            showView('live-hub');
+            await returnFromLiveSession();
             return;
         }
 
@@ -5121,14 +5189,21 @@ export function initLiveMultiplayer() {
     const liveHostedLoadMoreBtn = document.getElementById('live-hosted-load-more-btn');
 
     if (showAllTakenBtn) {
-        showAllTakenBtn.onclick = () => showView('live-taken');
+        showAllTakenBtn.onclick = () => {
+            state.liveHubScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+            showView('live-taken');
+        };
     }
     if (showAllHostedBtn) {
-        showAllHostedBtn.onclick = () => showView('live-hosted');
+        showAllHostedBtn.onclick = () => {
+            state.liveHubScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+            showView('live-hosted');
+        };
     }
     if (joinedMoreWrap) {
         joinedMoreWrap.onclick = (e) => {
             if (e.target.closest('#live-hub-taken-more-card-btn')) {
+                state.liveHubScrollY = window.scrollY || document.documentElement.scrollTop || 0;
                 showView('live-taken');
             }
         };
@@ -5136,16 +5211,43 @@ export function initLiveMultiplayer() {
     if (hostedMoreWrap) {
         hostedMoreWrap.onclick = (e) => {
             if (e.target.closest('#live-hub-hosted-more-card-btn')) {
+                state.liveHubScrollY = window.scrollY || document.documentElement.scrollTop || 0;
                 showView('live-hosted');
             }
         };
     }
     if (liveTakenBackBtn) {
-        liveTakenBackBtn.onclick = () => showView('live-hub');
+        liveTakenBackBtn.onclick = () => showView('live-hub', true, { restoreScrollY: state.liveHubScrollY ?? 0 });
     }
     if (liveHostedBackBtn) {
-        liveHostedBackBtn.onclick = () => showView('live-hub');
+        liveHostedBackBtn.onclick = () => showView('live-hub', true, { restoreScrollY: state.liveHubScrollY ?? 0 });
     }
+
+    document.querySelectorAll('.live-offline-retry-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+            btn.disabled = true;
+            const prevText = btn.textContent;
+            btn.textContent = 'Checking...';
+            try {
+                const online = await checkServerReachability({ force: true, silent: true }).catch(() => false);
+                syncLiveOfflineOverlays({ refreshIfOnline: online });
+                if (!online) {
+                    showToast('No internet available, offline mode.', 3500, 'warning');
+                }
+            } finally {
+                btn.disabled = false;
+                btn.textContent = prevText;
+            }
+        });
+    });
+
+    document.querySelectorAll('.live-offline-home-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            showView('start');
+        });
+    });
+
+    syncLiveOfflineOverlays();
     if (liveTakenRefreshBtn) {
         liveTakenRefreshBtn.onclick = () => renderLiveTakenView({ forceCloudRefresh: true });
     }
@@ -5521,7 +5623,7 @@ export function initLiveMultiplayer() {
             } else {
                 await cleanupActiveLiveSession({ cancelHostRoom: false });
             }
-            showView('live-hub');
+            await returnFromLiveSession();
         };
     }
 
@@ -5853,7 +5955,7 @@ export function initLiveMultiplayer() {
             isIntentionalSelfClose = true;
             await cleanupActiveLiveSession({ cancelHostRoom: true, deleteRoomNode: false });
             isIntentionalSelfClose = false;
-            showView('live-hub');
+            await returnFromLiveSession();
         };
     }
 

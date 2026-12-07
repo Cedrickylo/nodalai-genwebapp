@@ -1,6 +1,6 @@
 import { initializeAudio, initializeAppState, attachAuthHandlers, updateAuthUI, prepareSavedProgress, initWelcomeModal, initRouter, isCustomizingQuizGeneration, initComplianceAndGovernance, refreshHistory, populateAccountData, getActiveViewId, initAutoReduceMotionCheck, shouldBypassServiceWorker, cleanupWebsiteServiceWorkerCacheOnly, shouldReloadOnServiceWorkerControllerChange } from './helpers.js';
 import { attachQuizEventListeners, loadSharedQuiz } from './quiz.js';
-import { showToast, syncHistoryWithCloud, validateAllInputs, setSyncing, cleanupExpiredSharedQuizzes } from './helpers.js';
+import { showToast, syncHistoryWithCloud, validateAllInputs, setSyncing, cleanupExpiredSharedQuizzes, flushPendingDataDeletionRequests } from './helpers.js';
 import { syncTutorialStateFromCloud } from './tutorial.js';
 import { initNetlifyMigrationBannerAndNotice } from './quiz/quizMigration.js';
 import { initPuterToFirebaseWizard } from './puterToFirebaseWizard.js';
@@ -134,30 +134,30 @@ async function initApp() {
         bindUserGestureToStartAudio();
 
         // Register connectivity listener before starting monitor
-        onConnectivityChange(async ({ online, browserOnline, silent }) => {
+        onConnectivityChange(async ({ online, silent }) => {
             if (online) {
                 if (!silent) {
                     showToast('Connection to servers restored! Reconnecting...', 3000, 'success');
                 }
                 syncHistoryWithCloud(false).catch(() => {});
+                flushPendingDataDeletionRequests().catch(() => {});
                 validateAllInputs();
                 refreshHistory();
             } else {
                 if (!silent) {
-                    const msg = browserOnline
-                        ? 'Cannot reach Nodal AI servers. Switched to Offline Mode.'
-                        : 'Connection lost. Running in Offline Mode (Quiz Generation disabled).';
-                    showToast(msg, 4500, 'warning');
+                    showToast('No internet available, offline mode.', 4000, 'warning');
                 }
                 setSyncing('offline');
                 validateAllInputs();
                 refreshHistory();
             }
 
+            liveMultiplayerModule.syncLiveOfflineOverlays?.({ refreshIfOnline: online });
+
             const currentView = getActiveViewId();
             if (currentView === 'history-fullscreen') {
                 const { showAllHistoryFullScreen } = await import('./quiz/quizHistory.js');
-                showAllHistoryFullScreen(false);
+                showAllHistoryFullScreen(false, { resetPagination: false });
             } else if (currentView === 'account' || (elements.accountModalOverlay && !elements.accountModalOverlay.classList.contains('hidden'))) {
                 populateAccountData().catch(() => {});
             }
@@ -172,33 +172,9 @@ async function initApp() {
         attachQuizEventListeners();
         prepareSavedProgress();
         initComplianceAndGovernance();
-        await initRouter();
-        initNetlifyMigrationBannerAndNotice();
-        initPuterToFirebaseWizard();
-        liveMultiplayerModule.initLiveMultiplayer?.();
 
-        // Wait for early SW update check (online returning visitors only) BEFORE revealing homescreen
-        window.__nodalAppBootHandledLoader = true;
-        let earlyCheckResult = { updateFound: false, checked: false };
-        if (window.__nodalEarlyUpdateCheckPromise) {
-            try {
-                earlyCheckResult = await Promise.race([
-                    window.__nodalEarlyUpdateCheckPromise,
-                    new Promise((resolve) => setTimeout(() => resolve({ updateFound: Boolean(window.__nodalStartupUpdateActive), timedOut: true }), 1400))
-                ]) || { updateFound: false };
-            } catch {
-                earlyCheckResult = { updateFound: Boolean(window.__nodalStartupUpdateActive) };
-            }
-        }
-
-        const isCurrentlyUpdating = (sessionStorage.getItem('nodal_is_updating') === 'true');
-        if (earlyCheckResult?.updateFound || window.__nodalStartupUpdateActive) {
-            showAppLoader('Updating Nodal AI', 'Downloading the latest updates...', 15000);
-        } else if (!isCurrentlyUpdating) {
-            hideAppLoader();
-        }
-
-        // Background Auth & Cloud Hydration (non-blocking: navbar remains responsive while skeletons load data)
+        // Start Background Auth & Cloud Hydration BEFORE initRouter so direct #account refreshes
+        // observe state.initialAuthBootstrapPromise and display the skeleton instead of the login screen.
         let firebaseAuthBootstrapStarted = false;
         const initFirebaseAuthSession = async () => {
             if (firebaseAuthBootstrapStarted || !isFirebaseConfigured()) return;
@@ -243,6 +219,10 @@ async function initApp() {
                         await withTimeout(syncTutorialStateFromCloud(bootUid), 600, 'firebase', { reportFailure: false }).catch(() => {});
                     }
                     await updateAuthUI().catch(() => {});
+                    const activeView = getActiveViewId();
+                    if (activeView === 'account' || (elements.accountModalOverlay && !elements.accountModalOverlay.classList.contains('hidden'))) {
+                        populateAccountData().catch(() => {});
+                    }
                 }
             } catch (authBootErr) {
                 firebaseAuthBootstrapStarted = false;
@@ -291,6 +271,10 @@ async function initApp() {
                     setSyncing('offline');
                 });
 
+                if (isAppOnline()) {
+                    flushPendingDataDeletionRequests().catch(() => {});
+                }
+
                 cleanupExpiredSharedQuizzes().catch((cleanupErr) => {
                     console.warn('Non-fatal expired share link cleanup error:', cleanupErr);
                 });
@@ -305,13 +289,40 @@ async function initApp() {
                 if (getActiveViewId() === 'account' || (elements.accountModalOverlay && !elements.accountModalOverlay.classList.contains('hidden'))) {
                     populateAccountData().catch(() => {});
                 }
-                if (!isCurrentlyUpdating) {
+                const earlyUpdating = (sessionStorage.getItem('nodal_is_updating') === 'true');
+                if (!earlyUpdating) {
                     initWelcomeModal();
                 }
             }
         };
 
         state.initialAuthBootstrapPromise = runBackgroundStartupHydration();
+
+        await initRouter();
+        initNetlifyMigrationBannerAndNotice();
+        initPuterToFirebaseWizard();
+        liveMultiplayerModule.initLiveMultiplayer?.();
+
+        // Wait for early SW update check (online returning visitors only) BEFORE revealing homescreen
+        window.__nodalAppBootHandledLoader = true;
+        let earlyCheckResult = { updateFound: false, checked: false };
+        if (window.__nodalEarlyUpdateCheckPromise) {
+            try {
+                earlyCheckResult = await Promise.race([
+                    window.__nodalEarlyUpdateCheckPromise,
+                    new Promise((resolve) => setTimeout(() => resolve({ updateFound: Boolean(window.__nodalStartupUpdateActive), timedOut: true }), 1400))
+                ]) || { updateFound: false };
+            } catch {
+                earlyCheckResult = { updateFound: Boolean(window.__nodalStartupUpdateActive) };
+            }
+        }
+
+        const isCurrentlyUpdating = (sessionStorage.getItem('nodal_is_updating') === 'true');
+        if (earlyCheckResult?.updateFound || window.__nodalStartupUpdateActive) {
+            showAppLoader('Updating Nodal AI', 'Downloading the latest updates...', 15000);
+        } else if (!isCurrentlyUpdating) {
+            hideAppLoader();
+        }
 
         // ==================================================================
         // SERVICE WORKER REGISTRATION & IN-APP BROWSER BYPASS (v99)

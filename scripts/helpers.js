@@ -27,10 +27,17 @@ import {
     cleanupLingeringLegacyCloudFiles,
     NODAL_STORAGE_AES_KEY
 } from './quiz/quizCrypto.js';
-import { isQuizAvailableOffline, isPuterSignedIn, getOfflineDownloads } from './quiz/quizOffline.js';
+import {
+    isQuizAvailableOffline,
+    isPuterSignedIn,
+    getOfflineDownloads,
+    syncOfflineDownloadSnapshot,
+    syncAllActiveOfflineSnapshots,
+    removeQuizFromOffline
+} from './quiz/quizOffline.js';
 import { attachBottomSheetGestures } from './bottomSheet.js';
 import { initializeAudio as initNativeAudio } from './quizAudio.js';
-import { isAppOnline, withTimeout, reportNetworkFailure, checkServerReachability } from './networkStatus.js';
+import { isAppOnline, withTimeout, reportNetworkFailure, checkServerReachability, onConnectivityChange } from './networkStatus.js';
 import { onViewChanged, initTutorialSystem } from './tutorial.js';
 
 let isAuthActionInFlight = false;
@@ -1026,10 +1033,7 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
                 if (!firebaseUid) throw new Error('Missing Firebase user ID during sync.');
 
                 const activeView = getActiveViewId();
-                const isDesktopViewport = typeof window !== 'undefined' ? window.innerWidth >= 768 : true;
-                const defaultLimit = activeView === 'history-fullscreen'
-                    ? 10
-                    : (isDesktopViewport ? 3 : 10);
+                const defaultLimit = activeView === 'history-fullscreen' ? 10 : 3;
                 const targetLimit = (typeof options?.limit === 'number' && options.limit > 0)
                     ? Math.min(50, Math.floor(options.limit))
                     : defaultLimit;
@@ -1042,18 +1046,40 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
                 );
 
                 const pageKeys = Array.isArray(pageRes?.orderedKeys) ? pageRes.orderedKeys : [];
-                const [fbTakes, fbDeletedMeta] = await withTimeout(
+                const pageKeySet = new Set(pageKeys);
+                const nowMs = Date.now();
+                const offlineDownloadsMap = getOfflineDownloads();
+                const activeDownloadKeys = Object.entries(offlineDownloadsMap)
+                    .filter(([, rec]) => rec && !rec.isOptedOut && rec.expiresAt && rec.expiresAt > nowMs)
+                    .map(([k]) => k);
+                const pendingTakeKeys = Array.from(state.pendingTakeSyncKeys || []);
+                const extraSyncKeys = Array.from(new Set([...activeDownloadKeys, ...pendingTakeKeys]))
+                    .filter((k) => k && !pageKeySet.has(k) && !state.deletedQuizKeys?.[k]);
+
+                const [fbTakes, fbDeletedMeta, extraQuizRes, extraTakesRes] = await withTimeout(
                     Promise.all([
                         firebaseAdapter.loadTakesForKeys(firebaseUid, pageKeys),
-                        firebaseAdapter.loadMeta(firebaseUid, 'deletedKeys').catch(() => null)
+                        firebaseAdapter.loadMeta(firebaseUid, 'deletedKeys').catch(() => null),
+                        extraSyncKeys.length > 0
+                            ? firebaseAdapter.loadQuizzesByKeys(firebaseUid, extraSyncKeys).catch(() => ({ items: {}, missingKeys: [] }))
+                            : Promise.resolve({ items: {}, missingKeys: [] }),
+                        extraSyncKeys.length > 0
+                            ? firebaseAdapter.loadTakesForKeys(firebaseUid, extraSyncKeys).catch(() => ({}))
+                            : Promise.resolve({})
                     ]),
-                    12000,
+                    14000,
                     'firebase',
                     { reportFailure: false }
                 );
 
-                rawFirebaseItems = pageRes?.items && typeof pageRes.items === 'object' ? pageRes.items : {};
-                rawFirebaseTakes = fbTakes && typeof fbTakes === 'object' ? fbTakes : {};
+                rawFirebaseItems = {
+                    ...(pageRes?.items && typeof pageRes.items === 'object' ? pageRes.items : {}),
+                    ...(extraQuizRes?.items && typeof extraQuizRes.items === 'object' ? extraQuizRes.items : {})
+                };
+                rawFirebaseTakes = {
+                    ...(fbTakes && typeof fbTakes === 'object' ? fbTakes : {}),
+                    ...(extraTakesRes && typeof extraTakesRes === 'object' ? extraTakesRes : {})
+                };
                 rawFirebaseDeletedMap = fbDeletedMeta?.map && typeof fbDeletedMeta.map === 'object'
                     ? { ...fbDeletedMeta.map }
                     : {};
@@ -1241,8 +1267,9 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
                     diffMergedItems[k] = item;
                 }
             }
+            const pendingTakeSet = state.pendingTakeSyncKeys instanceof Set ? state.pendingTakeSyncKeys : new Set();
             for (const [k, tArr] of Object.entries(mergedTakesDb)) {
-                if ((k in rawFirebaseItems) || (k in diffMergedItems)) {
+                if ((k in rawFirebaseItems) || (k in diffMergedItems) || pendingTakeSet.has(k)) {
                     diffMergedTakes[k] = tArr;
                 }
             }
@@ -1375,6 +1402,22 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
         state.quizHistory = payloadItems;
         setEncryptedStorageItem(DB_NAME, payloadItems);
         localStorage.setItem(DB_NAME + '_ts', now.toString());
+
+        if (provider === 'firebase') {
+            try {
+                if (state.pendingTakeSyncKeys instanceof Set) {
+                    state.pendingTakeSyncKeys.clear();
+                } else {
+                    state.pendingTakeSyncKeys = new Set();
+                }
+                localStorage.setItem('nodal_pending_take_sync_keys_v1', '[]');
+            } catch {}
+        }
+
+        // Keep already-downloaded offline quizzes & Service Worker cache synced with latest quiz edits & takes
+        try {
+            syncAllActiveOfflineSnapshots();
+        } catch {}
 
         refreshHistory();
         if (getActiveViewId() === 'history-fullscreen') {
@@ -1537,6 +1580,9 @@ export async function loadMoreCloudQuizHistory(pageSize = 10) {
             loadingMore: false,
             fullLoaded: !hasMore
         };
+        try {
+            syncAllActiveOfflineSnapshots();
+        } catch {}
         return { addedCount, hasMore };
     } catch (err) {
         console.warn('[HistoryPaging] loadMoreCloudQuizHistory warning:', err);
@@ -1573,6 +1619,16 @@ export function saveQuizTake(quizKey, takeData) {
         }
         db[quizKey].push(takeData);
         setEncryptedStorageItem(dbKey, db);
+        if (!(state.pendingTakeSyncKeys instanceof Set)) {
+            state.pendingTakeSyncKeys = new Set();
+        }
+        state.pendingTakeSyncKeys.add(quizKey);
+        try {
+            localStorage.setItem('nodal_pending_take_sync_keys_v1', JSON.stringify(Array.from(state.pendingTakeSyncKeys)));
+        } catch {}
+        try {
+            syncOfflineDownloadSnapshot(quizKey);
+        } catch {}
     } catch (e) {
         console.error('Failed to save quiz take:', e);
     }
@@ -1619,6 +1675,15 @@ export async function deleteQuizPermanently(key) {
     delete state.quizHistory[key];
     setEncryptedStorageItem(DB_NAME, state.quizHistory);
     localStorage.setItem(DB_NAME + '_ts', Date.now().toString());
+    if (state.pendingTakeSyncKeys instanceof Set) {
+        state.pendingTakeSyncKeys.delete(key);
+        try {
+            localStorage.setItem('nodal_pending_take_sync_keys_v1', JSON.stringify(Array.from(state.pendingTakeSyncKeys)));
+        } catch {}
+    }
+    try {
+        await removeQuizFromOffline(key);
+    } catch {}
     refreshHistory();
 
     await syncHistoryWithCloud();
@@ -2522,7 +2587,7 @@ export async function openAccountAsModal(pushHash = true) {
 }
 
 // Function for Nav Bar buttons (Shows as Full Page Dashboard)
-export async function openAccountAsView() {
+export async function openAccountAsView(pushHash = true) {
     if (!await confirmLeaveCustomizeIfActive()) return;
 
     // Hide the card header to prevent duplicate title layouts with the sticky header navbar
@@ -2530,7 +2595,7 @@ export async function openAccountAsView() {
     if (cardHeader) cardHeader.classList.add('hidden');
 
     elements.accountViewContainer.appendChild(elements.accountCard);
-    showView('account');
+    showView('account', pushHash);
     await populateAccountData({ progressive: true });
 }
 
@@ -2659,6 +2724,7 @@ function setAccountGoogleLinkUiState(provider, activeUser = null) {
     const showSection = canShowGoogleLinkRowForAccount(provider, activeUser);
     const section = document.getElementById('account-connected-providers-section');
     const hintEl = document.getElementById('account-google-hint');
+    const online = isAppOnline();
 
     if (section) {
         section.hidden = !showSection;
@@ -2697,12 +2763,34 @@ function setAccountGoogleLinkUiState(provider, activeUser = null) {
             linkBtn.classList.toggle('hidden', !canLink);
             linkBtn.classList.toggle('inline-flex', canLink);
             linkBtn.style.display = canLink ? '' : 'none';
+            if (online) {
+                linkBtn.removeAttribute('aria-disabled');
+                linkBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+                linkBtn.classList.add('cursor-pointer');
+                linkBtn.title = `Link ${meta.label} Account`;
+            } else {
+                linkBtn.setAttribute('aria-disabled', 'true');
+                linkBtn.classList.add('opacity-50', 'cursor-not-allowed');
+                linkBtn.classList.remove('cursor-pointer');
+                linkBtn.title = `Link ${meta.label} Account (Requires internet connection)`;
+            }
         }
         if (unlinkBtn) {
             unlinkBtn.hidden = !canUnlink;
             unlinkBtn.classList.toggle('hidden', !canUnlink);
             unlinkBtn.classList.toggle('inline-flex', canUnlink);
             unlinkBtn.style.display = canUnlink ? '' : 'none';
+            if (online) {
+                unlinkBtn.removeAttribute('aria-disabled');
+                unlinkBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+                unlinkBtn.classList.add('cursor-pointer');
+                unlinkBtn.title = `Unlink ${meta.label} Account`;
+            } else {
+                unlinkBtn.setAttribute('aria-disabled', 'true');
+                unlinkBtn.classList.add('opacity-50', 'cursor-not-allowed');
+                unlinkBtn.classList.remove('cursor-pointer');
+                unlinkBtn.title = `Unlink ${meta.label} Account (Requires internet connection)`;
+            }
         }
     }
 
@@ -2710,7 +2798,9 @@ function setAccountGoogleLinkUiState(provider, activeUser = null) {
         let hintText = '';
         if (showSection) {
             const linkedCount = getLinkedProviderCount(activeUser);
-            if (linkedCount < 2 && !activeUser?.hasPasswordProvider) {
+            if (!online) {
+                hintText = 'Internet connection required to link or unlink connected sign-in accounts.';
+            } else if (linkedCount < 2 && !activeUser?.hasPasswordProvider) {
                 hintText = 'Add a password above or link another provider before unlinking your only sign-in method.';
             } else {
                 hintText = 'Link or unlink sign-in providers anytime. At least one sign-in method must stay active.';
@@ -2752,17 +2842,20 @@ function setAccountPasswordUiState(mode, activeUser = null) {
             passwordStatus.classList.add('text-gray-300', 'font-mono');
         }
     }
+    const online = isAppOnline();
     if (changePasswordBtn) {
         changePasswordBtn.hidden = !showChange;
         changePasswordBtn.classList.toggle('hidden', !showChange);
         changePasswordBtn.classList.toggle('inline-flex', showChange);
         changePasswordBtn.style.display = showChange ? '' : 'none';
+        changePasswordBtn.classList.toggle('opacity-60', !online);
     }
     if (addPasswordBtn) {
         addPasswordBtn.hidden = !showAdd;
         addPasswordBtn.classList.toggle('hidden', !showAdd);
         addPasswordBtn.classList.toggle('inline-flex', showAdd);
         addPasswordBtn.style.display = showAdd ? '' : 'none';
+        addPasswordBtn.classList.toggle('opacity-60', !online);
     }
     if (passwordHint) {
         let hintText = '';
@@ -2812,7 +2905,11 @@ function applyFirebaseImmediateProfileUI(activeUser) {
     const canChangePassword = canShowChangePasswordForAccount('firebase', activeUser);
     const canAddPassword = canShowAddPasswordForAccount('firebase', activeUser);
     const passwordUiMode = canChangePassword ? 'change' : (canAddPassword ? 'add' : 'none');
-    if (changeEmailBtn) changeEmailBtn.classList.toggle('hidden', !hasPassword);
+    const online = isAppOnline();
+    if (changeEmailBtn) {
+        changeEmailBtn.classList.toggle('hidden', !hasPassword);
+        changeEmailBtn.classList.toggle('opacity-60', !online);
+    }
     setAccountPasswordUiState(passwordUiMode, activeUser);
     setAccountGoogleLinkUiState('firebase', activeUser);
     if (googleEmailNote) {
@@ -2834,7 +2931,10 @@ function applyFirebaseImmediateProfileUI(activeUser) {
         providerBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-500/20 text-blue-300 border border-blue-500/30';
     }
     if (usernameLabel) usernameLabel.textContent = 'Username';
-    if (firebaseEditUsernameBtn) firebaseEditUsernameBtn.classList.remove('hidden');
+    if (firebaseEditUsernameBtn) {
+        firebaseEditUsernameBtn.classList.remove('hidden');
+        firebaseEditUsernameBtn.classList.toggle('opacity-60', !online);
+    }
     if (puterEditLink) puterEditLink.classList.add('hidden');
     if (storageTitle) storageTitle.textContent = 'Cloud Storage Quota';
 
@@ -2930,12 +3030,10 @@ export async function populateAccountData({ progressive = false } = {}) {
     };
 
     if (state.initialAuthBootstrapPromise && !state.isInitialAuthHydrated) {
-        if (progressive) {
-            if (accountSkeleton) accountSkeleton.classList.remove('hidden');
-            if (loggedInContent) loggedInContent.classList.add('hidden');
-            if (loggedOutContent) loggedOutContent.classList.add('hidden');
-        }
-        await withTimeout(state.initialAuthBootstrapPromise, 3500, 'firebase', { reportFailure: false }).catch(() => null);
+        if (accountSkeleton) accountSkeleton.classList.remove('hidden');
+        if (loggedInContent) loggedInContent.classList.add('hidden');
+        if (loggedOutContent) loggedOutContent.classList.add('hidden');
+        await withTimeout(state.initialAuthBootstrapPromise, 7000, 'firebase', { reportFailure: false }).catch(() => null);
         if (reqId !== accountPopulateSeq) return;
     }
 
@@ -4253,7 +4351,10 @@ export async function confirmLeaveCustomizeIfActive() {
     return false;
 }
 
-export function showView(id, pushHash = true) {
+export function showView(id, pushHash = true, options = {}) {
+    const { restoreScrollY = null } = options || {};
+    const hasRestoreScroll = typeof restoreScrollY === 'number' && Number.isFinite(restoreScrollY) && restoreScrollY >= 0;
+
     // 1. Switch the visible page
     Object.values(elements.views).forEach(v => { if (v) v.classList.remove('active'); });
     if (elements.views[id]) elements.views[id].classList.add('active');
@@ -4267,19 +4368,20 @@ export function showView(id, pushHash = true) {
         try { sessionStorage.setItem('nodal_pre_quiz_hash', state.preQuizHash); } catch(e) {}
     }
 
-    // 3. Reset scroll position to topmost of the page immediately upon navigation
+    // 3. Reset scroll position to topmost of the page immediately upon navigation (or restore exact origin scroll)
     state.preModalScrollY = null;
-    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-    document.documentElement.scrollTop = 0;
-    document.body.scrollTop = 0;
-    if (elements.views[id]) {
+    const targetTop = hasRestoreScroll ? restoreScrollY : 0;
+    window.scrollTo({ top: targetTop, left: 0, behavior: 'instant' });
+    document.documentElement.scrollTop = targetTop;
+    document.body.scrollTop = targetTop;
+    if (elements.views[id] && !hasRestoreScroll) {
         elements.views[id].scrollTop = 0;
     }
     requestAnimationFrame(() => {
-        window.scrollTo(0, 0);
-        document.documentElement.scrollTop = 0;
-        document.body.scrollTop = 0;
-        if (elements.views[id]) {
+        window.scrollTo({ top: targetTop, left: 0, behavior: 'instant' });
+        document.documentElement.scrollTop = targetTop;
+        document.body.scrollTop = targetTop;
+        if (elements.views[id] && !hasRestoreScroll) {
             elements.views[id].scrollTop = 0;
         }
     });
@@ -4309,11 +4411,24 @@ export function showView(id, pushHash = true) {
     }
 
     if (id === 'live-hub') {
-        import('./liveMultiplayer.js').then((m) => m.renderLiveHubView?.()).catch(() => {});
+        import('./liveMultiplayer.js').then((m) => {
+            m.syncLiveOfflineOverlays?.();
+            return m.renderLiveHubView?.();
+        }).catch(() => {});
     } else if (id === 'live-taken') {
-        import('./liveMultiplayer.js').then((m) => m.renderLiveTakenView?.()).catch(() => {});
+        import('./liveMultiplayer.js').then((m) => {
+            m.syncLiveOfflineOverlays?.();
+            return m.renderLiveTakenView?.();
+        }).catch(() => {});
     } else if (id === 'live-hosted') {
-        import('./liveMultiplayer.js').then((m) => m.renderLiveHostedView?.()).catch(() => {});
+        import('./liveMultiplayer.js').then((m) => {
+            m.syncLiveOfflineOverlays?.();
+            return m.renderLiveHostedView?.();
+        }).catch(() => {});
+    } else if (id === 'live') {
+        import('./liveMultiplayer.js').then((m) => {
+            m.syncLiveOfflineOverlays?.();
+        }).catch(() => {});
     }
 
     onViewChanged(id);
@@ -4675,16 +4790,22 @@ export async function handlePopState(event) {
                         return;
                     }
                 }
+                const originView = state.editOriginView;
+                const originScrollY = typeof state.editOriginScrollY === 'number' ? state.editOriginScrollY : 0;
                 clearSubState('#edit');
                 const { resetApp } = await import('./quiz/quizUtils.js');
-                resetApp(true);
-                if (state.editOriginView === 'history-fullscreen') {
+                resetApp(true, { skipShowStart: true });
+                if (originView === 'history-fullscreen') {
                     const { showAllHistoryFullScreen } = await import('./quiz/quizHistory.js');
                     window.history.replaceState({ view: 'history-fullscreen' }, '', '#history');
-                    showAllHistoryFullScreen();
+                    await showAllHistoryFullScreen(false, { resetPagination: false, restoreScrollY: originScrollY });
+                } else if (originView === 'downloads') {
+                    const { renderDownloadsView } = await import('./quiz/quizOffline.js');
+                    window.history.replaceState({ view: 'downloads' }, '', '#downloads');
+                    renderDownloadsView(false, { restoreScrollY: originScrollY });
                 } else {
                     window.history.replaceState({ view: 'start' }, '', '#home');
-                    showView('start', false);
+                    showView('start', false, { restoreScrollY: originScrollY });
                 }
                 showToast('Customization closed.', 2000, 'info');
                 return;
@@ -4800,15 +4921,18 @@ export async function handlePopState(event) {
         // 10. Standard View Navigation (#home, #history, #help, #about, #account, #results, #statistics, #review, #whats-new)
         if (targetViewId === 'start') {
             const wasStart = currentViewId === 'start';
+            const returnScrollY = (currentViewId === 'statistics' || currentViewId === 'review') && state.statisticsOrigin === 'home' && typeof state.statisticsOriginScrollY === 'number'
+                ? state.statisticsOriginScrollY
+                : (state.preModalScrollY ?? event.state?.preScrollY ?? null);
             if (!wasStart) {
-                showView('start', false);
+                showView('start', false, { restoreScrollY: returnScrollY });
             }
             refreshHistory();
             if (state.preModalScrollY !== null && state.preModalScrollY !== undefined) {
                 window.scrollTo({ top: state.preModalScrollY, behavior: 'instant' });
                 state.preModalScrollY = null;
-            } else if (event.state?.preScrollY !== undefined) {
-                window.scrollTo({ top: event.state.preScrollY, behavior: 'instant' });
+            } else if (typeof returnScrollY === 'number') {
+                window.scrollTo({ top: returnScrollY, behavior: 'instant' });
             } else if (!wasStart) {
                 window.scrollTo({ top: 0, behavior: 'smooth' });
             }
@@ -4817,14 +4941,20 @@ export async function handlePopState(event) {
             state.historyOrigin = 'nav';
             const { showAllHistoryFullScreen } = await import('./quiz/quizHistory.js');
             const wasHistory = currentViewId === 'history-fullscreen';
+            const returnScrollY = (currentViewId === 'statistics' || currentViewId === 'review') && typeof state.statisticsOriginScrollY === 'number'
+                ? state.statisticsOriginScrollY
+                : (state.preModalScrollY ?? event.state?.preScrollY ?? null);
             if (!wasHistory) {
-                showAllHistoryFullScreen(false);
+                await showAllHistoryFullScreen(false, {
+                    resetPagination: false,
+                    restoreScrollY: typeof returnScrollY === 'number' ? returnScrollY : null
+                });
             }
             if (state.preModalScrollY !== null && state.preModalScrollY !== undefined) {
                 window.scrollTo({ top: state.preModalScrollY, behavior: 'instant' });
                 state.preModalScrollY = null;
-            } else if (event.state?.preScrollY !== undefined) {
-                window.scrollTo({ top: event.state.preScrollY, behavior: 'instant' });
+            } else if (typeof returnScrollY === 'number') {
+                window.scrollTo({ top: returnScrollY, behavior: 'instant' });
             }
             updateNavHighlights('history');
         } else if (targetViewId === 'account') {
@@ -4864,13 +4994,16 @@ export async function handlePopState(event) {
                 updateNavHighlights('history');
             }
         } else if (targetViewId === 'downloads') {
-            showView('downloads', false);
+            const returnScrollY = (currentViewId === 'statistics' || currentViewId === 'review') && state.statisticsOrigin === 'downloads' && typeof state.statisticsOriginScrollY === 'number'
+                ? state.statisticsOriginScrollY
+                : (state.preModalScrollY ?? event.state?.preScrollY ?? null);
+            showView('downloads', false, { restoreScrollY: returnScrollY });
             const skeleton = elements.downloadsSkeleton || document.getElementById('downloads-skeleton');
             const list = elements.downloadsList || document.getElementById('downloads-list');
             if (skeleton) skeleton.classList.remove('hidden');
             if (list) list.classList.add('hidden');
             const { renderDownloadsView } = await import('./quiz/quizOffline.js');
-            renderDownloadsView(false);
+            renderDownloadsView(false, { restoreScrollY: returnScrollY });
             updateNavHighlights('downloads');
         } else if (targetViewId === 'review') {
             const reviewTake = event.state?.takeData || state.currentReviewTake;
@@ -4894,7 +5027,10 @@ export async function handlePopState(event) {
             showView('whats-new', false);
             updateNavHighlights('help');
         } else if (targetViewId === 'live-hub') {
-            showView('live-hub', false);
+            const returnScrollY = (currentViewId === 'live-taken' || currentViewId === 'live-hosted') && typeof state.liveHubScrollY === 'number'
+                ? state.liveHubScrollY
+                : null;
+            showView('live-hub', false, { restoreScrollY: returnScrollY });
             updateNavHighlights('live-hub');
         } else if (targetViewId === 'live-taken') {
             showView('live-taken', false);
@@ -4956,7 +5092,7 @@ export async function restoreRouteFromHash(hash) {
         window.location.replace('/admin');
         return;
     } else if (clean === 'account') {
-        await openAccountAsView();
+        await openAccountAsView(false);
         updateNavHighlights('account');
     } else if (clean === 'account-modal') {
         showView('start', false);
@@ -5151,6 +5287,10 @@ export function saveQuizToDB(key, data) {
         setEncryptedStorageItem(constants.DB_NAME, state.quizHistory);
         localStorage.setItem(constants.DB_NAME + '_ts', Date.now().toString());
         
+        try {
+            syncOfflineDownloadSnapshot(key);
+        } catch {}
+
         refreshCloudStorageQuotaUI();
         syncHistoryWithCloud();
         return true;
@@ -5397,13 +5537,12 @@ export function refreshHistory() {
         return;
     }
 
-    // 2. MANAGE HOME SCREEN COMPACT LIST (Limit to 3 items on desktop, 10 on mobile)
-    const isDesktop = window.innerWidth >= 768;
+    // 2. MANAGE HOME SCREEN COMPACT LIST (Strictly 3 cards combined total)
     const hasMoreCloudHistory = Boolean(state.cloudHistoryPaging?.hasMore);
-    const compactLimit = isDesktop ? 3 : 10;
-    const compactDisplayItems = sorted.slice(0, compactLimit);
+    const compactLimit = 3;
+    const topRecentItems = sorted.slice(0, compactLimit);
 
-    if ((isDesktop && (sorted.length > 3 || hasMoreCloudHistory)) || (!isDesktop && (sorted.length > 10 || hasMoreCloudHistory))) {
+    if (sorted.length > compactLimit || hasMoreCloudHistory) {
         elements.showAllHistoryBtn?.classList.remove('hidden');
     } else {
         elements.showAllHistoryBtn?.classList.add('hidden');
@@ -5413,10 +5552,9 @@ export function refreshHistory() {
     const online = isAppOnline();
     const cachedDownloads = signedIn ? getOfflineDownloads() : null;
 
-    // Helper function to generate uniform inner HTML for both list items
-    function generateQuizItemHTML(key, data, showDelete = false) {
+    // Helper function to build Home quiz card element (with full-card Unavailable Offline overlay when locked)
+    function createCompactQuizCard(key, data) {
         const config = data.config || {};
-        
         const isShared = data.share && data.share.isShared && (!data.share.expiryTimestamp || data.share.expiryTimestamp > Date.now());
         const shareIconHTML = isShared ? `
             <span class="text-blue-400 bg-blue-500/10 p-1 rounded inline-flex items-center flex-shrink-0" title="Currently sharing via link">
@@ -5429,11 +5567,6 @@ export function refreshHistory() {
         const downloadIconHTML = isAvailableOffline ? `
             <span class="text-cyan-400 bg-cyan-500/10 p-1 rounded inline-flex items-center flex-shrink-0" title="Available offline (Downloaded)">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-            </span>
-        ` : '';
-        const offlineLockedBadgeHTML = isLockedOffline ? `
-            <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-gray-800 text-gray-300 border border-gray-600/70 inline-flex items-center gap-1 flex-shrink-0 whitespace-nowrap" title="Not downloaded for offline use">
-                Unavailable Offline
             </span>
         ` : '';
 
@@ -5449,19 +5582,17 @@ export function refreshHistory() {
             </span>
         ` : '';
 
-        const lockedBtnCls = isLockedOffline ? 'opacity-55 cursor-not-allowed' : '';
-
-        return `
+        const safeTitle = escapeHtml(data.fileName || 'Untitled');
+        const innerHtml = `
             <div class="flex-grow min-w-0 mr-4 overflow-hidden">
                 <div class="flex items-center gap-2 min-w-0 mb-1 w-full">
-                    <div class="quiz-marquee-wrapper font-semibold text-sm min-w-0" title="${data.fileName || 'Untitled'}">
+                    <div class="quiz-marquee-wrapper font-semibold text-sm min-w-0" title="${safeTitle}">
                         <div class="quiz-marquee-track">
-                            <span class="quiz-marquee-text">${data.fileName || 'Untitled'}</span>
+                            <span class="quiz-marquee-text">${safeTitle}</span>
                         </div>
                     </div>
                     ${notSyncedIconHTML}
                     ${downloadIconHTML}
-                    ${offlineLockedBadgeHTML}
                     ${shareIconHTML}
                 </div>
                 <div class="quiz-metadata-scroll-wrapper relative overflow-hidden text-xs text-gray-400">
@@ -5472,21 +5603,21 @@ export function refreshHistory() {
             </div>
             <!-- Mobile 2-button layout: 3-dot Options (Submenu) and Load -->
             <div class="flex md:hidden flex-shrink-0 gap-1.5 items-center">
-                <button class="h-7 w-7 bg-gray-700/90 hover:bg-gray-700 text-gray-200 rounded-lg inline-flex items-center justify-center border border-gray-600/60 transition-colors ${lockedBtnCls}" data-key="${key}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
+                <button class="h-7 w-7 bg-gray-700/90 hover:bg-gray-700 text-gray-200 rounded-lg inline-flex items-center justify-center border border-gray-600/60 transition-colors" data-key="${key}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
                         <circle cx="12" cy="5" r="2"/>
                         <circle cx="12" cy="12" r="2"/>
                         <circle cx="12" cy="19" r="2"/>
                     </svg>
                 </button>
-                <button class="h-7 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-2.5 rounded-lg inline-flex items-center justify-center gap-1 transition-colors border border-blue-500/50 ${lockedBtnCls}" data-key="${key}" data-action="load" title="${isLockedOffline ? 'Unavailable offline (Not downloaded)' : 'Load Quiz'}">
+                <button class="h-7 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-2.5 rounded-lg inline-flex items-center justify-center gap-1 transition-colors border border-blue-500/50" data-key="${key}" data-action="load" title="Load Quiz">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
                     <span>Load</span>
                 </button>
             </div>
             <!-- Desktop buttons: Option, Edit, Load -->
             <div class="quiz-card-desktop-actions hidden md:flex flex-shrink-0 gap-1 sm:gap-2"> 
-                <button class="bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs font-bold py-1 px-2.5 sm:px-3 rounded inline-flex items-center justify-center gap-1.5 border border-gray-600/60 transition-colors cursor-pointer ${lockedBtnCls}" data-key="${key}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
+                <button class="bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs font-bold py-1 px-2.5 sm:px-3 rounded inline-flex items-center justify-center gap-1.5 border border-gray-600/60 transition-colors cursor-pointer" data-key="${key}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
                         <circle cx="12" cy="5" r="2"/>
                         <circle cx="12" cy="12" r="2"/>
@@ -5494,30 +5625,91 @@ export function refreshHistory() {
                     </svg>
                     <span class="quiz-action-label">Option</span>
                 </button>
-                <button class="bg-yellow-600 hover:bg-yellow-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer ${lockedBtnCls}" data-key="${key}" data-action="customize" title="Edit" aria-label="Edit">
+                <button class="bg-yellow-600 hover:bg-yellow-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer" data-key="${key}" data-action="customize" title="Edit" aria-label="Edit">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19.5 3 21l1.5-4L16.5 3.5z"/></svg>
                     <span class="quiz-action-label">Edit</span>
                 </button>
-                <button class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer ${lockedBtnCls}" data-key="${key}" data-action="load" title="${isLockedOffline ? 'Unavailable offline (Not downloaded)' : 'Load'}">
+                <button class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer" data-key="${key}" data-action="load" title="Load">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
                     <span>Load</span>
                 </button>
             </div>
         `;
+
+        const item = document.createElement('div');
+        if (isLockedOffline) {
+            item.className = 'quiz-marquee-card relative overflow-hidden p-2 sm:p-3 bg-gray-800/60 border border-gray-700/70 rounded-lg';
+            item.innerHTML = `
+                <div class="flex justify-between items-center gap-2 w-full min-w-0 opacity-45 select-none" inert>
+                    ${innerHtml}
+                </div>
+                <button type="button" data-key="${key}" data-action="offline-locked" class="absolute inset-0 z-10 w-full h-full rounded-lg bg-gray-900/65 backdrop-blur-[1.5px] hover:bg-gray-900/55 border border-gray-600/50 flex items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400" aria-label="Unavailable Offline — ${safeTitle}">
+                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gray-900/90 border border-gray-600/80 text-xs font-semibold text-gray-200 shadow-md">
+                        <svg class="w-3.5 h-3.5 text-amber-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="m2 2 20 20"></path>
+                            <path d="M5.782 5.782A7 7 0 0 0 4 14.9"></path>
+                            <path d="M21.5 13a4.5 4.5 0 0 0-4-5h-1.8a7 7 0 0 0-8.2-3.8"></path>
+                            <path d="M17.5 19H9a7 7 0 0 1-5-2.1"></path>
+                        </svg>
+                        <span>Unavailable Offline</span>
+                    </span>
+                </button>
+            `;
+        } else {
+            item.className = 'quiz-marquee-card p-2 sm:p-3 bg-gray-700/50 rounded-lg flex justify-between items-center gap-2';
+            item.innerHTML = innerHtml;
+        }
+        return item;
     }
 
-    // 3. RENDER COMPACT LIST (Homepage - desktop Delete button hidden)
+    // 3. RENDER COMPACT LIST (Homepage - 3 cards total combined, showing hidden downloaded quizzes first when offline)
     if (elements.historyList) {
-        compactDisplayItems.forEach(([key, data]) => {
-            const isAvailableOffline = signedIn && isQuizAvailableOffline(key, cachedDownloads).available;
-            const isLockedOffline = !online && signedIn && !isAvailableOffline;
-            const item = document.createElement('div');
-            item.className = isLockedOffline
-                ? 'quiz-marquee-card p-2 sm:p-3 bg-gray-800/50 border border-gray-700/70 rounded-lg flex justify-between items-center gap-2 opacity-75'
-                : 'quiz-marquee-card p-2 sm:p-3 bg-gray-700/50 rounded-lg flex justify-between items-center gap-2';
-            item.innerHTML = generateQuizItemHTML(key, data, false);
-            elements.historyList.appendChild(item);
-        });
+        if (!online && signedIn) {
+            const topRecentKeys = new Set(topRecentItems.map(([k]) => k));
+            const hiddenDownloaded = sorted.filter(([k]) => !topRecentKeys.has(k) && isQuizAvailableOffline(k, cachedDownloads).available);
+            if (hiddenDownloaded.length > 0) {
+                const homeDownloaded = hiddenDownloaded.slice(0, compactLimit);
+                const remainingSlots = Math.max(0, compactLimit - homeDownloaded.length);
+                const homeRecent = topRecentItems.slice(0, remainingSlots);
+
+                const dlHeader = document.createElement('div');
+                dlHeader.className = 'flex items-center justify-between gap-2 pb-1';
+                dlHeader.innerHTML = `
+                    <div class="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-cyan-300">
+                        <svg class="w-3.5 h-3.5 text-cyan-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                            <polyline points="7 10 12 15 17 10"></polyline>
+                            <line x1="12" y1="15" x2="12" y2="3"></line>
+                        </svg>
+                        <span>Downloaded</span>
+                        <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/35">${hiddenDownloaded.length}</span>
+                    </div>
+                    <span class="text-[11px] text-gray-400">Offline mode</span>
+                `;
+                elements.historyList.appendChild(dlHeader);
+                homeDownloaded.forEach(([key, data]) => {
+                    elements.historyList.appendChild(createCompactQuizCard(key, data));
+                });
+
+                if (homeRecent.length > 0) {
+                    const recentDivider = document.createElement('div');
+                    recentDivider.className = 'flex items-center justify-between gap-2 pt-2 pb-0.5 border-t border-gray-700/60';
+                    recentDivider.innerHTML = `<span class="text-[11px] font-semibold uppercase tracking-wider text-gray-400">Recent</span>`;
+                    elements.historyList.appendChild(recentDivider);
+                    homeRecent.forEach(([key, data]) => {
+                        elements.historyList.appendChild(createCompactQuizCard(key, data));
+                    });
+                }
+            } else {
+                topRecentItems.forEach(([key, data]) => {
+                    elements.historyList.appendChild(createCompactQuizCard(key, data));
+                });
+            }
+        } else {
+            topRecentItems.forEach(([key, data]) => {
+                elements.historyList.appendChild(createCompactQuizCard(key, data));
+            });
+        }
         initMetadataAutoScroll(elements.historyList);
     }
 
@@ -7407,6 +7599,10 @@ export function attachAuthHandlers() {
 
     const openChangeEmailModal = () => {
         if (isAuthActionInFlight || !changeEmailModal) return;
+        if (!isAppOnline()) {
+            showAuthPopup('Changing your email address requires an internet connection. Please reconnect and try again.', 'error', 'Internet Connection Required');
+            return;
+        }
         const user = firebaseAdapter.getCurrentUserSync();
         if (!user || !user.hasPasswordProvider) return;
         pendingChangeEmailTarget = '';
@@ -7449,6 +7645,10 @@ export function attachAuthHandlers() {
         changeEmailStep1Form.onsubmit = async (e) => {
             e.preventDefault();
             if (isAuthActionInFlight) return;
+            if (!isAppOnline()) {
+                await showAuthPopup('Changing your email address requires an internet connection. Please reconnect and try again.', 'error', 'Internet Connection Required');
+                return;
+            }
             setChangeEmailFeedback('');
             const pwd = changeEmailCurrentPwdInput?.value || '';
             if (!pwd) {
@@ -7494,6 +7694,10 @@ export function attachAuthHandlers() {
         changeEmailStep2Form.onsubmit = async (e) => {
             e.preventDefault();
             if (isAuthActionInFlight) return;
+            if (!isAppOnline()) {
+                await showAuthPopup('Changing your email address requires an internet connection. Please reconnect and try again.', 'error', 'Internet Connection Required');
+                return;
+            }
             setChangeEmailFeedback('');
             const currentEmail = (firebaseAdapter.getCurrentUserSync()?.email || '').trim().toLowerCase();
             const newEmail = (changeEmailNewInput?.value || '').trim();
@@ -7541,6 +7745,10 @@ export function attachAuthHandlers() {
     if (changeEmailCheckStatusBtn) {
         changeEmailCheckStatusBtn.onclick = async () => {
             if (isAuthActionInFlight) return;
+            if (!isAppOnline()) {
+                await showAuthPopup('Checking email update status requires an internet connection. Please reconnect and try again.', 'error', 'Internet Connection Required');
+                return;
+            }
             setChangeEmailFeedback('');
             isAuthActionInFlight = true;
             setAllAuthActionButtonsDisabled(true);
@@ -7623,6 +7831,10 @@ export function attachAuthHandlers() {
 
     const openChangePasswordModal = () => {
         if (isAuthActionInFlight || !changePasswordModal) return;
+        if (!isAppOnline()) {
+            showAuthPopup('Changing your password requires an internet connection. Please reconnect and try again.', 'error', 'Internet Connection Required');
+            return;
+        }
         if (!canShowChangePasswordForAccount(getActiveAuthProvider(), firebaseAdapter.getCurrentUserSync())) return;
         resetChangePasswordModalInputs();
         if (changePasswordModal._closeTimer) {
@@ -7733,6 +7945,10 @@ export function attachAuthHandlers() {
 
     const openAddPasswordModal = () => {
         if (isAuthActionInFlight || !addPasswordModal) return;
+        if (!isAppOnline()) {
+            showAuthPopup('Adding a password requires an internet connection. Please reconnect and try again.', 'error', 'Internet Connection Required');
+            return;
+        }
         const user = firebaseAdapter.getCurrentUserSync();
         if (!canShowAddPasswordForAccount(getActiveAuthProvider(), user)) return;
         if (addPasswordEmailDisplay) {
@@ -7840,7 +8056,7 @@ export function attachAuthHandlers() {
                 if (!canLinkOAuthProviderForAccount(getActiveAuthProvider(), user, meta.key)) return;
 
                 if (!isAppOnline()) {
-                    await showAuthPopup(`Linking ${meta.label} requires an internet connection. Please reconnect and try again.`, 'error', 'Offline Mode');
+                    await showAuthPopup(`Linking ${meta.label} requires an internet connection. Please reconnect and try again.`, 'error', 'Internet Connection Required');
                     return;
                 }
 
@@ -7890,7 +8106,7 @@ export function attachAuthHandlers() {
                 if (!canUnlinkOAuthProviderForAccount(getActiveAuthProvider(), user, meta.key)) return;
 
                 if (!isAppOnline()) {
-                    await showAuthPopup(`Unlinking ${meta.label} requires an internet connection. Please reconnect and try again.`, 'error', 'Offline Mode');
+                    await showAuthPopup(`Unlinking ${meta.label} requires an internet connection. Please reconnect and try again.`, 'error', 'Internet Connection Required');
                     return;
                 }
 
@@ -7986,6 +8202,10 @@ export function attachAuthHandlers() {
 
     const openChangeUsernameModal = () => {
         if (isAuthActionInFlight || !changeUsernameModal) return;
+        if (!isAppOnline()) {
+            showAuthPopup('Changing your username requires an internet connection. Please reconnect and try again.', 'error', 'Internet Connection Required');
+            return;
+        }
         const user = firebaseAdapter.getCurrentUserSync();
         if (!user) return;
         if (changeUsernameCurrentDisplay) {
@@ -8063,6 +8283,10 @@ export function attachAuthHandlers() {
         changeUsernameForm.onsubmit = async (e) => {
             e.preventDefault();
             if (isAuthActionInFlight) return;
+            if (!isAppOnline()) {
+                await showAuthPopup('Changing your username requires an internet connection. Please reconnect and try again.', 'error', 'Internet Connection Required');
+                return;
+            }
             setChangeUsernameFeedback('');
             const check = validateUsername(changeUsernameInput?.value || '');
             if (!check.valid) {
@@ -8544,7 +8768,11 @@ export async function openHistoryActionsModal(quizKey, pushHash = true) {
 
     const { isQuizAvailableOffline, isPuterSignedIn, updateHistorySubmenuOfflineButton } = await import('./quiz/quizOffline.js');
     if (!isAppOnline() && isPuterSignedIn() && !isQuizAvailableOffline(quizKey).available) {
-        showToast('This quiz is not available offline. Please connect to the internet or download it for offline use.', 4000, 'error');
+        await customAlert(
+            'This quiz is not available offline. Please connect to the internet to open it, or download it for offline use once you are back online.',
+            'Unavailable Offline',
+            'OK'
+        );
         return;
     }
 
@@ -8917,6 +9145,83 @@ export function syncAgeConsentPanelVisibility(record) {
     panel.classList.toggle('hidden', hasValidAgeConsent(record));
 }
 
+const PENDING_DELETION_REQUESTS_KEY = 'nodal_pending_deletion_requests_v1';
+
+function readPendingDeletionRequests() {
+    try {
+        const raw = localStorage.getItem(PENDING_DELETION_REQUESTS_KEY);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed : [];
+    } catch {
+        return [];
+    }
+}
+
+function writePendingDeletionRequests(list) {
+    try {
+        if (!Array.isArray(list) || list.length === 0) {
+            localStorage.removeItem(PENDING_DELETION_REQUESTS_KEY);
+        } else {
+            localStorage.setItem(PENDING_DELETION_REQUESTS_KEY, JSON.stringify(list));
+        }
+    } catch {}
+}
+
+export async function flushPendingDataDeletionRequests() {
+    if (!isAppOnline()) return { uploaded: 0, remaining: readPendingDeletionRequests().length };
+    const queue = readPendingDeletionRequests();
+    if (!queue.length) return { uploaded: 0, remaining: 0 };
+
+    const remaining = [];
+    let uploaded = 0;
+
+    for (const item of queue) {
+        if (!item || !item.email || !item.receiptId) continue;
+        try {
+            const headers = {
+                'Content-Type': 'application/json',
+                'x-csrf-token': 'nodal-deletion-request'
+            };
+            if (getActiveAuthProvider() === 'firebase') {
+                const token = await firebaseAdapter.getIdToken().catch(() => null);
+                if (token) headers.Authorization = `Bearer ${token}`;
+            }
+            const res = await fetch('/api/data-deletion-request', {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({
+                    receiptId: item.receiptId,
+                    email: item.email,
+                    username: item.username || null,
+                    reason: item.reason || ''
+                })
+            });
+            if (!res.ok) {
+                if (res.status >= 500 || res.status === 429) {
+                    remaining.push(item);
+                }
+                continue;
+            }
+            uploaded++;
+        } catch {
+            remaining.push(item);
+        }
+    }
+
+    writePendingDeletionRequests(remaining);
+    if (uploaded > 0) {
+        showToast(
+            uploaded === 1
+                ? 'Queued data deletion request uploaded to the server.'
+                : `${uploaded} queued data deletion requests uploaded to the server.`,
+            4000,
+            'success'
+        );
+    }
+    return { uploaded, remaining: remaining.length };
+}
+
 export function initComplianceAndGovernance() {
     // 1. Cookie Consent Banner & Preferences
     const cookieBanner = document.getElementById('cookie-consent-banner');
@@ -9037,6 +9342,43 @@ export function initComplianceAndGovernance() {
     const deletionReasonInput = document.getElementById('deletion-request-reason');
     const deletionStatusMsg = document.getElementById('deletion-request-status');
     const deletionReceiptId = document.getElementById('deletion-receipt-id');
+    const deletionOfflineWarning = document.getElementById('deletion-offline-warning');
+
+    const updateDataDeletionOfflineUI = () => {
+        const offline = !isAppOnline();
+        if (deletionOfflineWarning) {
+            deletionOfflineWarning.classList.toggle('hidden', !offline);
+        }
+        if (submitDeletionRequestBtn && !submitDeletionRequestBtn.disabled) {
+            submitDeletionRequestBtn.textContent = offline
+                ? 'Save Request Locally (Offline)'
+                : 'Submit Deletion Request to Admin';
+        }
+    };
+
+    const queueDeletionRequestLocally = ({ receiptId, email, username, reason }) => {
+        const queue = readPendingDeletionRequests();
+        if (!queue.some((q) => q && q.receiptId === receiptId)) {
+            queue.push({
+                receiptId,
+                email,
+                username: username || null,
+                reason: reason || '',
+                queuedAt: Date.now()
+            });
+            writePendingDeletionRequests(queue);
+        }
+        if (deletionStatusMsg) {
+            deletionStatusMsg.className = 'rounded-xl border border-amber-500/40 bg-amber-950/40 text-amber-200 px-3 py-2 text-xs';
+            deletionStatusMsg.textContent = `Saved locally (Offline). Request ${receiptId} will be automatically uploaded to the server after your internet connection is restored.`;
+            deletionStatusMsg.classList.remove('hidden');
+        }
+        if (submitDeletionRequestBtn) {
+            submitDeletionRequestBtn.disabled = true;
+            submitDeletionRequestBtn.textContent = 'Saved Locally (Pending Upload)';
+        }
+        showToast('Deletion request saved locally. Will upload once online.', 3500, 'info');
+    };
 
     const openDataDeletionModal = () => {
         if (deletionReceiptId) {
@@ -9053,10 +9395,16 @@ export function initComplianceAndGovernance() {
         }
         if (submitDeletionRequestBtn) {
             submitDeletionRequestBtn.disabled = false;
-            submitDeletionRequestBtn.textContent = 'Submit Deletion Request to Admin';
         }
+        updateDataDeletionOfflineUI();
         if (dataDeletionModal) dataDeletionModal.classList.remove('hidden');
     };
+
+    onConnectivityChange(() => {
+        if (dataDeletionModal && !dataDeletionModal.classList.contains('hidden')) {
+            updateDataDeletionOfflineUI();
+        }
+    });
 
     const closeDataDeletionModal = () => {
         if (dataDeletionModal) dataDeletionModal.classList.add('hidden');
@@ -9082,6 +9430,16 @@ export function initComplianceAndGovernance() {
                     deletionStatusMsg.classList.remove('hidden');
                 }
                 deletionEmailInput?.focus();
+                return;
+            }
+
+            if (!isAppOnline()) {
+                queueDeletionRequestLocally({
+                    receiptId,
+                    email,
+                    username: state.currentUser?.username || null,
+                    reason
+                });
                 return;
             }
 
@@ -9118,13 +9476,23 @@ export function initComplianceAndGovernance() {
                 submitDeletionRequestBtn.textContent = 'Request Submitted';
                 showToast('Data deletion request sent to Admin Console.', 3500, 'success');
             } catch (err) {
+                if (!isAppOnline()) {
+                    queueDeletionRequestLocally({
+                        receiptId,
+                        email,
+                        username: state.currentUser?.username || null,
+                        reason
+                    });
+                    updateDataDeletionOfflineUI();
+                    return;
+                }
                 if (deletionStatusMsg) {
                     deletionStatusMsg.className = 'rounded-xl border border-red-500/40 bg-red-950/40 text-red-200 px-3 py-2 text-xs';
                     deletionStatusMsg.textContent = err?.message || 'Unable to submit request right now. Please try again.';
                     deletionStatusMsg.classList.remove('hidden');
                 }
                 submitDeletionRequestBtn.disabled = false;
-                submitDeletionRequestBtn.textContent = 'Submit Deletion Request to Admin';
+                updateDataDeletionOfflineUI();
             }
         };
     }

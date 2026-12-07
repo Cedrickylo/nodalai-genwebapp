@@ -936,10 +936,10 @@
 
         <!-- Dedicated Live Quizzes Hub View -->
         <div id="live-hub-view" class="view w-full min-w-0 max-w-5xl self-start">
-            <div class="page-shell bg-gray-800/90 border border-gray-700/80 w-full p-5 sm:p-8 rounded-2xl shadow-2xl relative">
+            <div class="page-shell bg-gray-800/90 border border-gray-700/80 w-full p-5 sm:p-8 rounded-2xl shadow-2xl relative min-h-[60vh] overflow-hidden">
                 <div class="page-shell-glow page-shell-glow-left"></div>
                 <div class="page-shell-glow page-shell-glow-right"></div>
-                <div class="relative z-10 pt-0 sm:pt-0">
+                <div class="live-offline-content-wrap relative z-10 pt-0 sm:pt-0">
                     <div id="live-hub-header-sentinel" class="h-px" aria-hidden="true"></div>
                     <div class="page-sticky-header scroll-reactive-header mb-4 sm:mb-5">
                         <button id="live-hub-back-btn" type="button" class="inline-flex md:hidden items-center gap-1.5 w-fit text-sm text-gray-300 bg-gray-700/30 hover:bg-gray-700 px-3 py-1.5 rounded-lg transition-colors duration-200 cursor-pointer" title="Back to Home" aria-label="Back to Home">
@@ -1115,15 +1115,36 @@
                     </section>
                     </div>
                 </div>
+                <div class="live-offline-overlay hidden absolute inset-0 z-30 rounded-2xl bg-gray-900/92 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center" role="region" aria-label="Offline notice">
+                    <div class="max-w-sm space-y-4">
+                        <div class="w-16 h-16 mx-auto rounded-2xl bg-amber-500/15 border border-amber-500/35 flex items-center justify-center text-amber-300 shadow-lg">
+                            <svg class="w-8 h-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <line x1="2" y1="2" x2="22" y2="22"></line>
+                                <path d="M8.5 16.5a5 5 0 0 1 7 0"></path>
+                                <path d="M2 8.82a15 15 0 0 1 4.17-2.65"></path>
+                                <path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76"></path>
+                                <path d="M16.85 11.25a10 10 0 0 1 2.22 1.68"></path>
+                                <path d="M5 13a10 10 0 0 1 5.24-2.76"></path>
+                                <line x1="12" y1="20" x2="12.01" y2="20"></line>
+                            </svg>
+                        </div>
+                        <h3 class="text-lg sm:text-xl font-bold text-white">Internet Connection is Required to view live quizzes</h3>
+                        <p class="text-xs sm:text-sm text-gray-300 leading-relaxed">Reconnect to the internet to host, join, or browse Live Quizzes.</p>
+                        <div class="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
+                            <button type="button" class="live-offline-retry-btn w-full sm:w-auto px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs sm:text-sm font-bold transition cursor-pointer">Retry Connection</button>
+                            <button type="button" class="live-offline-home-btn w-full sm:w-auto px-4 py-2.5 rounded-xl bg-gray-700/80 hover:bg-gray-700 text-gray-200 border border-gray-600 text-xs sm:text-sm font-semibold transition cursor-pointer">Back to Home</button>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
 
         <!-- Dedicated All Recently Taken Live Quizzes View -->
         <div id="live-taken-view" class="view w-full min-w-0 max-w-5xl self-start">
-            <div class="page-shell bg-gray-800/90 border border-gray-700/80 w-full p-5 sm:p-8 rounded-2xl shadow-2xl relative">
+            <div class="page-shell bg-gray-800/90 border border-gray-700/80 w-full p-5 sm:p-8 rounded-2xl shadow-2xl relative min-h-[60vh] overflow-hidden">
                 <div class="page-shell-glow page-shell-glow-left"></div>
                 <div class="page-shell-glow page-shell-glow-right"></div>
-                <div class="relative z-10 pt-0 sm:pt-0">
+                <div class="live-offline-content-wrap relative z-10 pt-0 sm:pt-0">
                     <div id="live-taken-header-sentinel" class="h-px" aria-hidden="true"></div>
                     <div class="page-sticky-header scroll-reactive-header mb-4 sm:mb-5">
                         <button id="live-taken-back-btn" type="button" class="inline-flex items-center gap-1.5 w-fit text-sm text-gray-300 bg-gray-700/30 hover:bg-gray-700 px-3 py-1.5 rounded-lg transition-colors duration-200 cursor-pointer" title="Back to Live Quizzes" aria-label="Back to Live Quizzes">
@@ -1199,15 +1220,36 @@
                     </div>
                     </div>
                 </div>
+                <div class="live-offline-overlay hidden absolute inset-0 z-30 rounded-2xl bg-gray-900/92 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center" role="region" aria-label="Offline notice">
+                    <div class="max-w-sm space-y-4">
+                        <div class="w-16 h-16 mx-auto rounded-2xl bg-amber-500/15 border border-amber-500/35 flex items-center justify-center text-amber-300 shadow-lg">
+                            <svg class="w-8 h-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <line x1="2" y1="2" x2="22" y2="22"></line>
+                                <path d="M8.5 16.5a5 5 0 0 1 7 0"></path>
+                                <path d="M2 8.82a15 15 0 0 1 4.17-2.65"></path>
+                                <path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76"></path>
+                                <path d="M16.85 11.25a10 10 0 0 1 2.22 1.68"></path>
+                                <path d="M5 13a10 10 0 0 1 5.24-2.76"></path>
+                                <line x1="12" y1="20" x2="12.01" y2="20"></line>
+                            </svg>
+                        </div>
+                        <h3 class="text-lg sm:text-xl font-bold text-white">Internet Connection is Required to view live quizzes</h3>
+                        <p class="text-xs sm:text-sm text-gray-300 leading-relaxed">Reconnect to the internet to host, join, or browse Live Quizzes.</p>
+                        <div class="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
+                            <button type="button" class="live-offline-retry-btn w-full sm:w-auto px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs sm:text-sm font-bold transition cursor-pointer">Retry Connection</button>
+                            <button type="button" class="live-offline-home-btn w-full sm:w-auto px-4 py-2.5 rounded-xl bg-gray-700/80 hover:bg-gray-700 text-gray-200 border border-gray-600 text-xs sm:text-sm font-semibold transition cursor-pointer">Back to Home</button>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
 
         <!-- Dedicated All Hosted Live Quizzes View -->
         <div id="live-hosted-view" class="view w-full min-w-0 max-w-5xl self-start">
-            <div class="page-shell bg-gray-800/90 border border-gray-700/80 w-full p-5 sm:p-8 rounded-2xl shadow-2xl relative">
+            <div class="page-shell bg-gray-800/90 border border-gray-700/80 w-full p-5 sm:p-8 rounded-2xl shadow-2xl relative min-h-[60vh] overflow-hidden">
                 <div class="page-shell-glow page-shell-glow-left"></div>
                 <div class="page-shell-glow page-shell-glow-right"></div>
-                <div class="relative z-10 pt-0 sm:pt-0">
+                <div class="live-offline-content-wrap relative z-10 pt-0 sm:pt-0">
                     <div id="live-hosted-header-sentinel" class="h-px" aria-hidden="true"></div>
                     <div class="page-sticky-header scroll-reactive-header mb-4 sm:mb-5">
                         <button id="live-hosted-back-btn" type="button" class="inline-flex items-center gap-1.5 w-fit text-sm text-gray-300 bg-gray-700/30 hover:bg-gray-700 px-3 py-1.5 rounded-lg transition-colors duration-200 cursor-pointer" title="Back to Live Quizzes" aria-label="Back to Live Quizzes">
@@ -1293,6 +1335,27 @@
                         <p id="live-hosted-load-more-meta" class="text-xs text-gray-400"></p>
                         <button id="live-hosted-load-more-btn" type="button" class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-gray-700/75 hover:bg-gray-600/80 text-purple-200 hover:text-white border border-purple-500/35 text-xs sm:text-sm font-bold transition cursor-pointer">Load More</button>
                     </div>
+                    </div>
+                </div>
+                <div class="live-offline-overlay hidden absolute inset-0 z-30 rounded-2xl bg-gray-900/92 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center" role="region" aria-label="Offline notice">
+                    <div class="max-w-sm space-y-4">
+                        <div class="w-16 h-16 mx-auto rounded-2xl bg-amber-500/15 border border-amber-500/35 flex items-center justify-center text-amber-300 shadow-lg">
+                            <svg class="w-8 h-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <line x1="2" y1="2" x2="22" y2="22"></line>
+                                <path d="M8.5 16.5a5 5 0 0 1 7 0"></path>
+                                <path d="M2 8.82a15 15 0 0 1 4.17-2.65"></path>
+                                <path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76"></path>
+                                <path d="M16.85 11.25a10 10 0 0 1 2.22 1.68"></path>
+                                <path d="M5 13a10 10 0 0 1 5.24-2.76"></path>
+                                <line x1="12" y1="20" x2="12.01" y2="20"></line>
+                            </svg>
+                        </div>
+                        <h3 class="text-lg sm:text-xl font-bold text-white">Internet Connection is Required to view live quizzes</h3>
+                        <p class="text-xs sm:text-sm text-gray-300 leading-relaxed">Reconnect to the internet to host, join, or browse Live Quizzes.</p>
+                        <div class="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
+                            <button type="button" class="live-offline-retry-btn w-full sm:w-auto px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs sm:text-sm font-bold transition cursor-pointer">Retry Connection</button>
+                            <button type="button" class="live-offline-home-btn w-full sm:w-auto px-4 py-2.5 rounded-xl bg-gray-700/80 hover:bg-gray-700 text-gray-200 border border-gray-600 text-xs sm:text-sm font-semibold transition cursor-pointer">Back to Home</button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -1442,7 +1505,13 @@
                             <p class="text-xs text-gray-300">Explore our changelog, latest features, performance improvements, and bug fixes.</p>
                         </div>
                         <button id="open-whats-new-btn" class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm transition-all shadow-md flex-shrink-0 cursor-pointer">
-                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"></path>
+                                <path d="M20 3v4"></path>
+                                <path d="M22 5h-4"></path>
+                                <path d="M4 17v2"></path>
+                                <path d="M5 18H3"></path>
+                            </svg>
                             <span>What's New!</span>
                         </button>
                     </div>
@@ -1583,7 +1652,14 @@
                                     <span>Read Full Privacy Policy</span>
                                 </button>
                                 <button type="button" id="about-open-cookies-btn" class="px-3 py-1.5 bg-gray-700/60 hover:bg-gray-700 text-gray-200 border border-gray-600 rounded-lg text-xs font-semibold transition cursor-pointer flex items-center gap-1.5">
-                                    <svg class="w-3.5 h-3.5 text-blue-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/></svg>
+                                    <svg class="w-3.5 h-3.5 text-blue-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <path d="M12 2a10 10 0 1 0 10 10 4 4 0 0 1-5-5 4 4 0 0 1-5-5"></path>
+                                        <path d="M8.5 8.5v.01"></path>
+                                        <path d="M16 15.5v.01"></path>
+                                        <path d="M12 12v.01"></path>
+                                        <path d="M11 17v.01"></path>
+                                        <path d="M7 14v.01"></path>
+                                    </svg>
                                     <span>Manage Cookie Consent</span>
                                 </button>
                                 <button type="button" id="about-open-deletion-btn" class="px-3 py-1.5 bg-red-950/40 hover:bg-red-900/60 text-red-300 hover:text-white border border-red-800/40 rounded-lg text-xs font-semibold transition cursor-pointer flex items-center gap-1.5">
@@ -2353,11 +2429,11 @@
 
         <!-- Live Multiplayer View (Host & Player) -->
         <div id="live-view" class="view w-full min-w-0 max-w-4xl self-start">
-            <div class="page-shell bg-gray-800/90 border border-gray-700/80 w-full p-5 sm:p-8 rounded-2xl shadow-2xl relative min-h-[60vh]">
+            <div class="page-shell bg-gray-800/90 border border-gray-700/80 w-full p-5 sm:p-8 rounded-2xl shadow-2xl relative min-h-[60vh] overflow-hidden">
                 <div class="page-shell-glow page-shell-glow-left"></div>
                 <div class="page-shell-glow page-shell-glow-right"></div>
 
-                <div class="relative z-10 pt-0 sm:pt-0">
+                <div class="live-offline-content-wrap relative z-10 pt-0 sm:pt-0">
                     <div id="live-header-sentinel" class="h-px" aria-hidden="true"></div>
 
                     <div class="page-sticky-header scroll-reactive-header live-sticky-header mb-4 sm:mb-5">
@@ -2680,6 +2756,27 @@
                             <button id="live-player-finish-home-btn" type="button" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 px-4 rounded-xl transition shadow-md text-sm cursor-pointer">Return Home</button>
                         </div>
                     </div>
+                    </div>
+                </div>
+                <div class="live-offline-overlay hidden absolute inset-0 z-30 rounded-2xl bg-gray-900/92 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center" role="region" aria-label="Offline notice">
+                    <div class="max-w-sm space-y-4">
+                        <div class="w-16 h-16 mx-auto rounded-2xl bg-amber-500/15 border border-amber-500/35 flex items-center justify-center text-amber-300 shadow-lg">
+                            <svg class="w-8 h-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <line x1="2" y1="2" x2="22" y2="22"></line>
+                                <path d="M8.5 16.5a5 5 0 0 1 7 0"></path>
+                                <path d="M2 8.82a15 15 0 0 1 4.17-2.65"></path>
+                                <path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76"></path>
+                                <path d="M16.85 11.25a10 10 0 0 1 2.22 1.68"></path>
+                                <path d="M5 13a10 10 0 0 1 5.24-2.76"></path>
+                                <line x1="12" y1="20" x2="12.01" y2="20"></line>
+                            </svg>
+                        </div>
+                        <h3 class="text-lg sm:text-xl font-bold text-white">Internet Connection is Required to view live quizzes</h3>
+                        <p class="text-xs sm:text-sm text-gray-300 leading-relaxed">Reconnect to the internet to continue this live quiz session.</p>
+                        <div class="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
+                            <button type="button" class="live-offline-retry-btn w-full sm:w-auto px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs sm:text-sm font-bold transition cursor-pointer">Retry Connection</button>
+                            <button type="button" class="live-offline-home-btn w-full sm:w-auto px-4 py-2.5 rounded-xl bg-gray-700/80 hover:bg-gray-700 text-gray-200 border border-gray-600 text-xs sm:text-sm font-semibold transition cursor-pointer">Back to Home</button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -3129,6 +3226,12 @@
                         if (cardHeader) cardHeader.classList.add('hidden');
                         container.appendChild(card);
                     }
+                    var accSkeleton = document.getElementById('account-loading-skeleton');
+                    var accLoggedIn = document.getElementById('account-logged-in-content');
+                    var accLoggedOut = document.getElementById('account-logged-out-content');
+                    if (accSkeleton) accSkeleton.classList.remove('hidden');
+                    if (accLoggedIn) accLoggedIn.classList.add('hidden');
+                    if (accLoggedOut) accLoggedOut.classList.add('hidden');
                 } else if (clean === 'quiz' || clean === 'results' || clean === 'loading') {
                     targetViewId = clean + '-view';
                     document.body.classList.add('quiz-active');
@@ -5775,6 +5878,14 @@
                 </div>
                 <div class="bg-gray-900/50 p-3.5 rounded-xl border border-gray-700/60 space-y-2.5">
                     <p class="font-semibold text-white text-xs">Option A: Submit Formal Request to Nodal Admin</p>
+                    <div id="deletion-offline-warning" class="hidden rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-200 px-3 py-2.5 text-xs flex items-start gap-2" role="alert">
+                        <svg class="w-4 h-4 text-amber-400 shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"></path>
+                            <line x1="12" y1="9" x2="12" y2="13"></line>
+                            <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                        </svg>
+                        <span>You are currently offline. Your request will be saved locally for now and automatically uploaded to the server after your internet connection is restored.</span>
+                    </div>
                     <input id="deletion-request-email" type="email" autocomplete="email" placeholder="Account email address" class="w-full bg-gray-800 border border-gray-600/80 focus:border-blue-500 rounded-xl px-3 py-2 text-xs text-white placeholder-gray-500 outline-none">
                     <textarea id="deletion-request-reason" rows="2" maxlength="1000" placeholder="Optional details or providers linked (e.g., Google, GitHub, Microsoft)..." class="w-full bg-gray-800 border border-gray-600/80 focus:border-blue-500 rounded-xl px-3 py-2 text-xs text-white placeholder-gray-500 outline-none resize-none"></textarea>
                     <div id="deletion-request-status" class="hidden" role="status"></div>

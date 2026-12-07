@@ -11,6 +11,7 @@ import { firebaseAdapter } from './adapters/firebaseAdapter.js';
 import { 
     showToast,
     showView,
+    customAlert,
     customConfirm,
     clearHistory,
     handleTimePresetChange,
@@ -176,6 +177,44 @@ export function attachQuizEventListeners() {
         prevQuestionBtn,
         nextUnansweredBtn
     } = elements;
+
+    const blockDocumentUploadIfOffline = (e) => {
+        if (!isAppOnline()) {
+            e.preventDefault();
+            e.stopPropagation();
+            customAlert(
+                'An internet connection is required to upload documents and generate quizzes. Please reconnect and try again.',
+                'Internet Connection Required',
+                'OK'
+            );
+            return true;
+        }
+        return false;
+    };
+
+    const primaryUploadLabel = document.getElementById('primary-cta-btn');
+    if (primaryUploadLabel) {
+        primaryUploadLabel.addEventListener('click', (e) => {
+            blockDocumentUploadIfOffline(e);
+        });
+        primaryUploadLabel.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                blockDocumentUploadIfOffline(e);
+            }
+        });
+    }
+    const addMoreUploadLabel = document.querySelector('label[for="add-more-files-input"]');
+    if (addMoreUploadLabel) {
+        addMoreUploadLabel.addEventListener('click', (e) => {
+            blockDocumentUploadIfOffline(e);
+        });
+    }
+    fileUploadInput.addEventListener('click', (e) => {
+        blockDocumentUploadIfOffline(e);
+    });
+    addMoreFilesInput.addEventListener('click', (e) => {
+        blockDocumentUploadIfOffline(e);
+    });
 
     resumeQuizBtn.addEventListener('click', () => { if (state.savedProgress) resumeQuiz(state.savedProgress); });
     fileUploadInput.addEventListener('change', handleFileSelect);
@@ -518,10 +557,20 @@ export function attachQuizEventListeners() {
             closeShareModal,
             openAccountAsModal,
             showToast, 
+            customAlert,
             customConfirm, 
             isQuizShareActive, 
             updateShareLinkDisplay 
         } = await import('./helpers.js');
+
+        if (!isAppOnline()) {
+            await customAlert(
+                'An internet connection is required to share quizzes via link. Please reconnect and try again, or choose "Export as JSON" to share offline.',
+                'No Internet Connection',
+                'OK'
+            );
+            return;
+        }
 
         const key = state.currentShareQuizKey;
         const quiz = state.quizHistory && state.quizHistory[key];
@@ -535,11 +584,6 @@ export function attachQuizEventListeners() {
                 elements.shareExpiryDisplay.className = daysLeft > 0 ? 'text-xs text-blue-300 mt-1' : 'text-xs text-red-400 mt-1 font-bold';
             }
             navigateToShareStep('manage');
-            return;
-        }
-
-        if (!isAppOnline()) {
-            showToast('Cannot generate a new share link while offline or when servers are unreachable.', 4000, 'warning');
             return;
         }
 
@@ -998,15 +1042,21 @@ export function attachQuizEventListeners() {
                     return;
                 }
             }
+            const originView = state.editOriginView;
+            const originScrollY = typeof state.editOriginScrollY === 'number' ? state.editOriginScrollY : 0;
             clearSubState('#edit');
-            resetApp(true);
-            if (state.editOriginView === 'history-fullscreen') {
+            resetApp(true, { skipShowStart: true });
+            if (originView === 'history-fullscreen') {
                 const { showAllHistoryFullScreen } = await import('./quiz/quizHistory.js');
                 window.history.replaceState({ view: 'history-fullscreen' }, '', '#history');
-                showAllHistoryFullScreen();
+                await showAllHistoryFullScreen(false, { resetPagination: false, restoreScrollY: originScrollY });
+            } else if (originView === 'downloads') {
+                const { renderDownloadsView } = await import('./quiz/quizOffline.js');
+                window.history.replaceState({ view: 'downloads' }, '', '#downloads');
+                renderDownloadsView(false, { restoreScrollY: originScrollY });
             } else {
                 window.history.replaceState({ view: 'start' }, '', '#home');
-                showView('start', false);
+                showView('start', false, { restoreScrollY: originScrollY });
             }
             showToast('Customization closed.', 2000, 'info');
         } else {
@@ -1240,9 +1290,11 @@ export function attachQuizEventListeners() {
             const key = state.activeHistoryMenuKey;
             const { getActiveViewId } = await import('./helpers.js');
             const activeV = getActiveViewId();
-            const origin = (state.historyMenuOriginHash === '#home' || state.historyMenuOriginHash === '' || activeV === 'start')
+            const originView = state.historyMenuOriginView || activeV;
+            const originScrollY = state.historyMenuPreScrollY ?? (window.scrollY || document.documentElement.scrollTop || 0);
+            const origin = (state.historyMenuOriginHash === '#home' || state.historyMenuOriginHash === '' || originView === 'start')
                 ? 'home'
-                : (state.historyMenuOriginHash === '#downloads' || activeV === 'downloads')
+                : (state.historyMenuOriginHash === '#downloads' || originView === 'downloads')
                 ? 'downloads'
                 : 'history';
             clearSubState('#history-actions');
@@ -1252,19 +1304,25 @@ export function attachQuizEventListeners() {
             if (key) {
                 state.lastHistoryMenuKey = key;
                 const { openQuizStatistics } = await import('./quiz/quizStatistics.js');
-                openQuizStatistics(key, true, origin);
+                openQuizStatistics(key, true, origin, { originView, originScrollY });
             }
         });
     }
     if (elements.historySubmenuHostLiveBtn) {
         elements.historySubmenuHostLiveBtn.addEventListener('click', async () => {
             const key = state.activeHistoryMenuKey;
-            const { closeHistoryActionsModal } = await import('./helpers.js');
-            closeHistoryActionsModal(false, false);
+            const { getActiveViewId } = await import('./helpers.js');
+            const originView = state.historyMenuOriginView || getActiveViewId();
+            const originScrollY = state.historyMenuPreScrollY ?? (window.scrollY || document.documentElement.scrollTop || 0);
+            clearSubState('#history-actions');
+            if (elements.historyActionsModal) {
+                elements.historyActionsModal.classList.add('hidden');
+                elements.historyActionsModal.classList.remove('modal-closing');
+            }
             if (key) {
                 state.lastHistoryMenuKey = key;
                 const { openHostLiveSetup } = await import('./liveMultiplayer.js');
-                await openHostLiveSetup(key);
+                await openHostLiveSetup(key, { originView, originScrollY });
             }
         });
     }
@@ -1310,6 +1368,10 @@ export function attachQuizEventListeners() {
     if (elements.historySubmenuEditBtn) {
         elements.historySubmenuEditBtn.addEventListener('click', () => {
             const key = state.activeHistoryMenuKey;
+            state._pendingEditOrigin = {
+                view: state.historyMenuOriginView || 'history-fullscreen',
+                scrollY: state.historyMenuPreScrollY ?? (window.scrollY || document.documentElement.scrollTop || 0)
+            };
             clearSubState('#history-actions');
             if (elements.historyActionsModal) {
                 elements.historyActionsModal.classList.add('hidden');

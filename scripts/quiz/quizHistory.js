@@ -3,7 +3,9 @@ import { setEncryptedStorageItem, exportDecryptedQuizJSON } from './quizCrypto.j
 import {
     showView,
     showToast,
+    customAlert,
     customConfirm,
+    escapeHtml,
     setupCustomizeView,
     saveQuizToDB,
     refreshHistory,
@@ -33,7 +35,7 @@ import {
     loadMoreCloudQuizHistory,
     refreshCloudStorageQuotaUI
 } from '../helpers.js';
-import { isQuizAvailableOffline, isPuterSignedIn, getOfflineDownloads } from './quizOffline.js';
+import { isQuizAvailableOffline, isPuterSignedIn, getOfflineDownloads, hydrateDownloadedQuizzesFromServiceWorker } from './quizOffline.js';
 import { isAppOnline, withTimeout, reportNetworkFailure } from '../networkStatus.js';
 import { getActiveAuthProvider, isAnyCloudAccountSignedIn } from '../authProvider.js';
 import { firebaseAdapter } from '../adapters/firebaseAdapter.js';
@@ -71,7 +73,11 @@ export function exportQuizFromHistory(data, key) {
 
 export async function generateShareableLink(quizKey) {
     if (!isAppOnline()) {
-        showToast('Cannot generate a new share link while offline or when servers are unreachable.', 4000, 'warning');
+        await customAlert(
+            'An internet connection is required to generate a shareable link. Please reconnect and try again.',
+            'No Internet Connection',
+            'OK'
+        );
         return;
     }
     const quiz = state.quizHistory[quizKey];
@@ -201,6 +207,14 @@ export async function generateShareableLink(quizKey) {
     }
 }
 
+export async function showQuizUnavailableOfflineModal() {
+    await customAlert(
+        'This quiz is not available offline. Please connect to the internet to open it, or download it for offline use once you are back online.',
+        'Unavailable Offline',
+        'OK'
+    );
+}
+
 export async function handleHistoryClick(e) {
     const unsyncedBadge = e.target.closest('.unsynced-cloud-indicator');
     if (unsyncedBadge) {
@@ -222,8 +236,8 @@ export async function handleHistoryClick(e) {
     if (!quizData) return;
 
     // Guard: For cloud-synced accounts, block history operations for non-downloaded quizzes while offline / unreachable
-    if (!isAppOnline() && isAnyCloudAccountSignedIn() && !isQuizAvailableOffline(key).available) {
-        showToast('This quiz is not available offline. Please connect to the internet or download it for offline use.', 4000, 'error');
+    if (action === 'offline-locked' || (!isAppOnline() && isAnyCloudAccountSignedIn() && !isQuizAvailableOffline(key).available)) {
+        await showQuizUnavailableOfflineModal();
         return;
     }
 
@@ -272,7 +286,12 @@ export async function handleHistoryClick(e) {
     } else if (action === 'export') {
         exportQuizFromHistory(quizData, key);
     } else if (action === 'customize') {
-        state.editOriginView = getActiveViewId();
+        const pendingOrigin = state._pendingEditOrigin || null;
+        state._pendingEditOrigin = null;
+        state.editOriginView = pendingOrigin?.view || getActiveViewId();
+        state.editOriginScrollY = typeof pendingOrigin?.scrollY === 'number'
+            ? pendingOrigin.scrollY
+            : (window.scrollY || document.documentElement.scrollTop || 0);
         state.customizingQuizData = { ...quizData, key, config: { ...quizData.config } };
         if (state.customizingQuizData.config.manualReveal !== undefined) {
             if (state.customizingQuizData.config.showAnswersInSummaryOnly === undefined) {
@@ -332,16 +351,21 @@ export async function handleHistoryClick(e) {
 
 export const HISTORY_PAGE_SIZE = 10;
 let historyVisibleCount = HISTORY_PAGE_SIZE;
+let historyLoadMoreObserver = null;
+let isLoadingMoreHistory = false;
+
+function disconnectHistoryLoadMoreObserver() {
+    if (historyLoadMoreObserver) {
+        historyLoadMoreObserver.disconnect();
+        historyLoadMoreObserver = null;
+    }
+}
 
 function buildHistoryQuizRow(key, data, { signedIn, online, cachedDownloads }) {
     const isAvailableOffline = signedIn && isQuizAvailableOffline(key, cachedDownloads).available;
     const isLockedOffline = !online && signedIn && !isAvailableOffline;
 
     const item = document.createElement('div');
-    item.className = isLockedOffline
-        ? 'quiz-marquee-card p-2 sm:p-3 bg-gray-800/50 border border-gray-700/70 rounded-lg flex justify-between items-center gap-2 opacity-75'
-        : 'quiz-marquee-card p-2 sm:p-3 bg-gray-700/50 rounded-lg flex justify-between items-center gap-2';
-
     const config = data.config || {};
 
     const isShared = data.share && data.share.isShared && (!data.share.expiryTimestamp || data.share.expiryTimestamp > Date.now());
@@ -354,11 +378,6 @@ function buildHistoryQuizRow(key, data, { signedIn, online, cachedDownloads }) {
     const downloadIconHTML = isAvailableOffline ? `
         <span class="text-cyan-400 bg-cyan-500/10 p-1 rounded inline-flex items-center flex-shrink-0" title="Available offline (Downloaded)">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-        </span>
-    ` : '';
-    const offlineLockedBadgeHTML = isLockedOffline ? `
-        <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-gray-800 text-gray-300 border border-gray-600/70 inline-flex items-center gap-1 flex-shrink-0 whitespace-nowrap" title="Not downloaded for offline use">
-            Unavailable Offline
         </span>
     ` : '';
 
@@ -374,23 +393,21 @@ function buildHistoryQuizRow(key, data, { signedIn, online, cachedDownloads }) {
         </span>
     ` : '';
 
+    const safeTitle = escapeHtml(data.fileName || 'Untitled');
     const titleHtml = `
         <div class="flex items-center gap-2 min-w-0 mb-1 w-full">
-            <div class="quiz-marquee-wrapper font-semibold text-sm min-w-0" title="${data.fileName || 'Untitled'}">
+            <div class="quiz-marquee-wrapper font-semibold text-sm min-w-0" title="${safeTitle}">
                 <div class="quiz-marquee-track">
-                    <span class="quiz-marquee-text">${data.fileName || 'Untitled'}</span>
+                    <span class="quiz-marquee-text">${safeTitle}</span>
                 </div>
             </div>
             ${notSyncedIconHTML}
             ${downloadIconHTML}
-            ${offlineLockedBadgeHTML}
             ${shareIconHTML}
         </div>
     `;
 
-    const lockedBtnCls = isLockedOffline ? 'opacity-55 cursor-not-allowed' : '';
-
-    item.innerHTML = `
+    const rowInnerHtml = `
         <div class="flex-grow min-w-0 mr-4 overflow-hidden">
             ${titleHtml}
             <div class="quiz-metadata-scroll-wrapper relative overflow-hidden text-xs text-gray-400">
@@ -401,21 +418,21 @@ function buildHistoryQuizRow(key, data, { signedIn, online, cachedDownloads }) {
         </div>
         <!-- Mobile 2-button layout: 3-dot Options (Submenu) and Load -->
         <div class="flex md:hidden flex-shrink-0 gap-1.5 items-center">
-            <button class="h-7 w-7 bg-gray-700/90 hover:bg-gray-700 text-gray-200 rounded-lg inline-flex items-center justify-center border border-gray-600/60 transition-colors ${lockedBtnCls}" data-key="${key}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
+            <button class="h-7 w-7 bg-gray-700/90 hover:bg-gray-700 text-gray-200 rounded-lg inline-flex items-center justify-center border border-gray-600/60 transition-colors" data-key="${key}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
                     <circle cx="12" cy="5" r="2"/>
                     <circle cx="12" cy="12" r="2"/>
                     <circle cx="12" cy="19" r="2"/>
                 </svg>
             </button>
-            <button class="h-7 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-2.5 rounded-lg inline-flex items-center justify-center gap-1 transition-colors border border-blue-500/50 ${lockedBtnCls}" data-key="${key}" data-action="load" title="${isLockedOffline ? 'Unavailable offline (Not downloaded)' : 'Load Quiz'}">
+            <button class="h-7 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-2.5 rounded-lg inline-flex items-center justify-center gap-1 transition-colors border border-blue-500/50" data-key="${key}" data-action="load" title="Load Quiz">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
                 <span>Load</span>
             </button>
         </div>
         <!-- Desktop buttons: Option, Edit, Load -->
         <div class="quiz-card-desktop-actions hidden md:flex flex-shrink-0 gap-1 sm:gap-2"> 
-            <button class="bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs font-bold py-1 px-2.5 sm:px-3 rounded inline-flex items-center justify-center gap-1.5 border border-gray-600/60 transition-colors cursor-pointer ${lockedBtnCls}" data-key="${key}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
+            <button class="bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs font-bold py-1 px-2.5 sm:px-3 rounded inline-flex items-center justify-center gap-1.5 border border-gray-600/60 transition-colors cursor-pointer" data-key="${key}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
                     <circle cx="12" cy="5" r="2"/>
                     <circle cx="12" cy="12" r="2"/>
@@ -423,33 +440,57 @@ function buildHistoryQuizRow(key, data, { signedIn, online, cachedDownloads }) {
                 </svg>
                 <span class="quiz-action-label">Option</span>
             </button>
-            <button class="bg-yellow-600 hover:bg-yellow-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer ${lockedBtnCls}" data-key="${key}" data-action="customize" title="Edit" aria-label="Edit">
+            <button class="bg-yellow-600 hover:bg-yellow-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer" data-key="${key}" data-action="customize" title="Edit" aria-label="Edit">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19.5 3 21l1.5-4L16.5 3.5z"/></svg>
                 <span class="quiz-action-label">Edit</span>
             </button>
-            <button class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer ${lockedBtnCls}" data-key="${key}" data-action="load" title="${isLockedOffline ? 'Unavailable offline (Not downloaded)' : 'Load'}">
+            <button class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer" data-key="${key}" data-action="load" title="Load">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
                 <span>Load</span>
             </button>
         </div>
     `;
+
+    if (isLockedOffline) {
+        item.className = 'quiz-marquee-card relative overflow-hidden p-2 sm:p-3 bg-gray-800/60 border border-gray-700/70 rounded-lg';
+        item.innerHTML = `
+            <div class="flex justify-between items-center gap-2 w-full min-w-0 opacity-45 select-none" inert>
+                ${rowInnerHtml}
+            </div>
+            <button type="button" data-key="${key}" data-action="offline-locked" class="absolute inset-0 z-10 w-full h-full rounded-lg bg-gray-900/65 backdrop-blur-[1.5px] hover:bg-gray-900/55 border border-gray-600/50 flex items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400" aria-label="Unavailable Offline — ${safeTitle}">
+                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gray-900/90 border border-gray-600/80 text-xs font-semibold text-gray-200 shadow-md">
+                    <svg class="w-3.5 h-3.5 text-amber-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="m2 2 20 20"></path>
+                        <path d="M5.782 5.782A7 7 0 0 0 4 14.9"></path>
+                        <path d="M21.5 13a4.5 4.5 0 0 0-4-5h-1.8a7 7 0 0 0-8.2-3.8"></path>
+                        <path d="M17.5 19H9a7 7 0 0 1-5-2.1"></path>
+                    </svg>
+                    <span>Unavailable Offline</span>
+                </span>
+            </button>
+        `;
+    } else {
+        item.className = 'quiz-marquee-card p-2 sm:p-3 bg-gray-700/50 rounded-lg flex justify-between items-center gap-2';
+        item.innerHTML = rowInnerHtml;
+    }
     return item;
 }
 
-export async function showAllHistoryFullScreen(pushHash = true, { resetPagination = pushHash } = {}) {
+export async function showAllHistoryFullScreen(pushHash = true, { resetPagination = pushHash, restoreScrollY = null } = {}) {
+    disconnectHistoryLoadMoreObserver();
+    isLoadingMoreHistory = false;
+
     if (resetPagination) {
         historyVisibleCount = HISTORY_PAGE_SIZE;
     } else {
         historyVisibleCount = Math.max(HISTORY_PAGE_SIZE, historyVisibleCount);
     }
 
-    let db = state.quizHistory || {};
-    let sorted = Object.entries(db).sort(([, a], [, b]) => b.timestamp - a.timestamp);
     const container = elements.historyFullList || document.getElementById('history-full-list');
     const fullSkeleton = elements.historyFullSkeleton || document.getElementById('history-full-skeleton');
     if (!container) return;
     container.innerHTML = '';
-    showView('history-fullscreen', pushHash);
+    showView('history-fullscreen', pushHash, { restoreScrollY });
     refreshCloudStorageQuotaUI();
 
     if (elements.historyFullscreenBackBtn) {
@@ -462,13 +503,39 @@ export async function showAllHistoryFullScreen(pushHash = true, { resetPaginatio
         }
     }
 
+    if (!isAppOnline() && isPuterSignedIn()) {
+        await hydrateDownloadedQuizzesFromServiceWorker().catch(() => {});
+    }
+
+    const getSortedHistory = () => Object.entries(state.quizHistory || {}).sort(([, a], [, b]) => (b?.timestamp || 0) - (a?.timestamp || 0));
+    let sorted = getSortedHistory();
+
     // Top up initial page to HISTORY_PAGE_SIZE (10) from cloud if Home only fetched recent 3
     if (sorted.length < historyVisibleCount && state.cloudHistoryPaging?.hasMore && isAppOnline()) {
         if (fullSkeleton) fullSkeleton.classList.remove('hidden');
         container.classList.add('hidden');
         await loadMoreCloudQuizHistory(HISTORY_PAGE_SIZE).catch(() => {});
-        db = state.quizHistory || {};
-        sorted = Object.entries(db).sort(([, a], [, b]) => b.timestamp - a.timestamp);
+        sorted = getSortedHistory();
+    }
+
+    // Reconcile cloud pagination cursor when all known local items fit within historyVisibleCount
+    // so Load More hides automatically if no real unloaded items exist in the cloud.
+    const ensureNextPageStatus = async () => {
+        if (!isAppOnline() || !state.cloudHistoryPaging?.hasMore) return;
+        let safetySteps = 0;
+        while (state.cloudHistoryPaging?.hasMore && sorted.length <= historyVisibleCount && safetySteps < 5) {
+            safetySteps++;
+            await loadMoreCloudQuizHistory(HISTORY_PAGE_SIZE).catch(() => ({ hasMore: false }));
+            sorted = getSortedHistory();
+        }
+    };
+
+    if (isAppOnline() && state.cloudHistoryPaging?.hasMore && sorted.length <= historyVisibleCount) {
+        if (fullSkeleton && sorted.length === 0) {
+            fullSkeleton.classList.remove('hidden');
+            container.classList.add('hidden');
+        }
+        await ensureNextPageStatus();
     }
 
     if (sorted.length === 0) {
@@ -504,15 +571,61 @@ export async function showAllHistoryFullScreen(pushHash = true, { resetPaginatio
     const cachedDownloads = signedIn ? getOfflineDownloads() : null;
 
     const initialBatch = sorted.slice(0, historyVisibleCount);
+
+    // Offline Mode Only: show a Downloaded section at the top for downloaded quizzes hidden past the loaded slice
+    if (!online && signedIn) {
+        const visibleKeys = new Set(initialBatch.map(([k]) => k));
+        const unloadedDownloaded = sorted.filter(([k]) => !visibleKeys.has(k) && isQuizAvailableOffline(k, cachedDownloads).available);
+        if (unloadedDownloaded.length > 0) {
+            const dlSection = document.createElement('div');
+            dlSection.id = 'history-offline-downloaded-section';
+            dlSection.className = 'mb-4 pb-4 border-b border-gray-700/70 space-y-2.5';
+            dlSection.innerHTML = `
+                <div class="flex items-center justify-between gap-2 px-1">
+                    <div class="flex items-center gap-2 text-xs sm:text-sm font-bold text-cyan-300">
+                        <svg class="w-4 h-4 text-cyan-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                            <polyline points="7 10 12 15 17 10"></polyline>
+                            <line x1="12" y1="15" x2="12" y2="3"></line>
+                        </svg>
+                        <span>Downloaded</span>
+                        <span id="history-offline-downloaded-count" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/35">${unloadedDownloaded.length}</span>
+                    </div>
+                    <span class="text-[11px] text-gray-400">Available offline &bull; Not in loaded list</span>
+                </div>
+            `;
+            const dlListWrap = document.createElement('div');
+            dlListWrap.id = 'history-offline-downloaded-list';
+            dlListWrap.className = 'space-y-2.5';
+            unloadedDownloaded.forEach(([key, data]) => {
+                const row = buildHistoryQuizRow(key, data, { signedIn, online, cachedDownloads });
+                row.dataset.downloadedKey = key;
+                dlListWrap.appendChild(row);
+            });
+            dlSection.appendChild(dlListWrap);
+            container.appendChild(dlSection);
+
+            const allHeader = document.createElement('div');
+            allHeader.id = 'history-offline-all-header';
+            allHeader.className = 'text-[11px] font-semibold uppercase tracking-wider text-gray-400 px-1 pt-0.5';
+            allHeader.textContent = 'All History';
+            container.appendChild(allHeader);
+        }
+    }
+
     initialBatch.forEach(([key, data]) => {
         container.appendChild(buildHistoryQuizRow(key, data, { signedIn, online, cachedDownloads }));
     });
 
     const renderOrUpdateLoadMoreFooter = () => {
+        disconnectHistoryLoadMoreObserver();
         const existingWrap = document.getElementById('history-load-more-wrap');
         if (existingWrap) existingWrap.remove();
+
+        sorted = getSortedHistory();
+        const hasMoreLocal = sorted.length > historyVisibleCount;
         const hasMoreCloud = Boolean(state.cloudHistoryPaging?.hasMore);
-        if (sorted.length <= historyVisibleCount && !hasMoreCloud) return;
+        if (!hasMoreLocal && !hasMoreCloud) return;
 
         const remaining = Math.max(0, sorted.length - historyVisibleCount);
         const wrap = document.createElement('div');
@@ -537,43 +650,123 @@ export async function showAllHistoryFullScreen(pushHash = true, { resetPaginatio
                 <p id="history-load-more-meta" class="text-xs text-gray-400">${hasMoreCloud ? `Showing ${Math.min(historyVisibleCount, sorted.length)} quizzes (more available in cloud)` : `Showing ${Math.min(historyVisibleCount, sorted.length)} of ${sorted.length} quizzes`}</p>
                 <button id="history-load-more-btn" type="button" class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-gray-700/75 hover:bg-gray-600/80 text-blue-200 hover:text-white border border-blue-500/35 text-xs sm:text-sm font-bold transition cursor-pointer">${hasMoreCloud && remaining < HISTORY_PAGE_SIZE ? 'Load More' : `Load More (${Math.min(HISTORY_PAGE_SIZE, remaining)} more)`}</button>
             </div>
+            <div id="history-load-more-sentinel" class="h-1 w-full" aria-hidden="true"></div>
         `;
         container.appendChild(wrap);
 
         const loadMoreBtn = wrap.querySelector('#history-load-more-btn');
         const controlsRow = wrap.querySelector('#history-load-more-controls');
         const inlineSkeleton = wrap.querySelector('#history-load-more-skeleton');
-        if (loadMoreBtn) {
-            loadMoreBtn.onclick = async () => {
-                const prevScrollY = window.scrollY;
+        const sentinelEl = wrap.querySelector('#history-load-more-sentinel');
+
+        const triggerLoadMoreHistory = async ({ fromAutoScroll = false } = {}) => {
+            if (isLoadingMoreHistory || getActiveViewId() !== 'history-fullscreen') return;
+
+            sorted = getSortedHistory();
+            const hasMoreLocalNow = sorted.length > historyVisibleCount;
+            const currentlyOnline = isAppOnline();
+
+            if (!currentlyOnline) {
+                if (fromAutoScroll) return;
+                if (!hasMoreLocalNow) {
+                    await customAlert(
+                        'An internet connection is required to load more quizzes from your history. Please reconnect and try again.',
+                        'No Internet Connection',
+                        'OK'
+                    );
+                    return;
+                }
+            }
+
+            isLoadingMoreHistory = true;
+            const prevScrollY = window.scrollY;
+            if (loadMoreBtn) {
                 loadMoreBtn.blur();
                 loadMoreBtn.disabled = true;
-                if (controlsRow) controlsRow.classList.add('hidden');
-                if (inlineSkeleton) inlineSkeleton.classList.remove('hidden');
+            }
+            if (controlsRow) controlsRow.classList.add('hidden');
+            if (inlineSkeleton) inlineSkeleton.classList.remove('hidden');
+            if (!fromAutoScroll) {
                 window.scrollTo({ top: prevScrollY, behavior: 'instant' });
+            }
 
+            try {
                 const targetCount = historyVisibleCount + HISTORY_PAGE_SIZE;
                 if (sorted.length < targetCount && state.cloudHistoryPaging?.hasMore && isAppOnline()) {
                     await loadMoreCloudQuizHistory(HISTORY_PAGE_SIZE).catch(() => {});
-                    db = state.quizHistory || {};
-                    sorted = Object.entries(db).sort(([, a], [, b]) => b.timestamp - a.timestamp);
+                    sorted = getSortedHistory();
                 } else {
-                    await new Promise((resolve) => setTimeout(resolve, 220));
+                    await new Promise((resolve) => setTimeout(resolve, fromAutoScroll ? 120 : 220));
                 }
 
                 const prevCount = historyVisibleCount;
                 historyVisibleCount = Math.min(sorted.length, targetCount);
                 const nextBatch = sorted.slice(prevCount, historyVisibleCount);
-                const frag = document.createDocumentFragment();
-                nextBatch.forEach(([key, data]) => {
-                    frag.appendChild(buildHistoryQuizRow(key, data, { signedIn, online, cachedDownloads }));
-                });
-                container.insertBefore(frag, wrap);
+                if (nextBatch.length > 0) {
+                    const frag = document.createDocumentFragment();
+                    const curSignedIn = isPuterSignedIn();
+                    const curOnline = isAppOnline();
+                    const curDownloads = curSignedIn ? getOfflineDownloads() : null;
+                    nextBatch.forEach(([key, data]) => {
+                        frag.appendChild(buildHistoryQuizRow(key, data, {
+                            signedIn: curSignedIn,
+                            online: curOnline,
+                            cachedDownloads: curDownloads
+                        }));
+                    });
+                    container.insertBefore(frag, wrap);
+
+                    const dlSection = document.getElementById('history-offline-downloaded-section');
+                    if (dlSection) {
+                        const newlyLoadedKeys = new Set(nextBatch.map(([k]) => k));
+                        dlSection.querySelectorAll('[data-downloaded-key]').forEach((el) => {
+                            if (newlyLoadedKeys.has(el.dataset.downloadedKey)) {
+                                el.remove();
+                            }
+                        });
+                        const remainingDlCount = dlSection.querySelectorAll('[data-downloaded-key]').length;
+                        if (remainingDlCount === 0) {
+                            dlSection.remove();
+                            document.getElementById('history-offline-all-header')?.remove();
+                        } else {
+                            const countBadge = document.getElementById('history-offline-downloaded-count');
+                            if (countBadge) countBadge.textContent = String(remainingDlCount);
+                        }
+                    }
+                }
+
+                if (isAppOnline() && state.cloudHistoryPaging?.hasMore && sorted.length <= historyVisibleCount) {
+                    await ensureNextPageStatus();
+                }
+
                 initMetadataAutoScroll(container);
-                renderOrUpdateLoadMoreFooter();
-                window.scrollTo({ top: prevScrollY, behavior: 'instant' });
-                requestAnimationFrame(() => window.scrollTo({ top: prevScrollY, behavior: 'instant' }));
-            };
+            } finally {
+                isLoadingMoreHistory = false;
+                if (getActiveViewId() === 'history-fullscreen') {
+                    renderOrUpdateLoadMoreFooter();
+                    if (!fromAutoScroll) {
+                        window.scrollTo({ top: prevScrollY, behavior: 'instant' });
+                        requestAnimationFrame(() => window.scrollTo({ top: prevScrollY, behavior: 'instant' }));
+                    }
+                }
+            }
+        };
+
+        if (loadMoreBtn) {
+            loadMoreBtn.onclick = () => triggerLoadMoreHistory({ fromAutoScroll: false });
+        }
+
+        if (online && sentinelEl && typeof IntersectionObserver !== 'undefined') {
+            historyLoadMoreObserver = new IntersectionObserver((entries) => {
+                if (entries.some((entry) => entry.isIntersecting)) {
+                    triggerLoadMoreHistory({ fromAutoScroll: true });
+                }
+            }, {
+                root: null,
+                rootMargin: '0px 0px 180px 0px',
+                threshold: 0.01
+            });
+            historyLoadMoreObserver.observe(sentinelEl);
         }
     };
 
@@ -584,4 +777,9 @@ export async function showAllHistoryFullScreen(pushHash = true, { resetPaginatio
     container.onclick = handleHistoryClick;
 
     setupScrollReactiveHeader('history-fullscreen');
+
+    if (typeof restoreScrollY === 'number' && Number.isFinite(restoreScrollY) && restoreScrollY >= 0) {
+        window.scrollTo({ top: restoreScrollY, behavior: 'instant' });
+        requestAnimationFrame(() => window.scrollTo({ top: restoreScrollY, behavior: 'instant' }));
+    }
 }

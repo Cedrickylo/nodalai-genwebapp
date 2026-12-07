@@ -231,6 +231,42 @@ let cachedFirestoreModule = null;
 let currentFirebaseUser = null;
 let cachedClaims = { role: 'user', plan: 'free' };
 let cachedProfile = { username: null, displayName: null };
+const FIREBASE_PROFILE_CACHE_KEY = 'nodal_firebase_profile_cache_v1';
+
+function readCachedFirebaseProfile(uid) {
+    if (!uid || typeof localStorage === 'undefined') return null;
+    try {
+        const raw = localStorage.getItem(FIREBASE_PROFILE_CACHE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.uid === uid) {
+            return {
+                username: parsed.username || null,
+                displayName: parsed.displayName || null
+            };
+        }
+    } catch {}
+    return null;
+}
+
+function writeCachedFirebaseProfile(uid, profile) {
+    if (!uid || typeof localStorage === 'undefined') return;
+    try {
+        localStorage.setItem(FIREBASE_PROFILE_CACHE_KEY, JSON.stringify({
+            uid,
+            username: profile?.username || null,
+            displayName: profile?.displayName || null,
+            updatedAt: Date.now()
+        }));
+    } catch {}
+}
+
+function clearCachedFirebaseProfile() {
+    if (typeof localStorage === 'undefined') return;
+    try {
+        localStorage.removeItem(FIREBASE_PROFILE_CACHE_KEY);
+    } catch {}
+}
 
 export function encodeFirestoreDocId(key) {
     return encodeURIComponent(String(key ?? '')).replace(/\./g, '%2E');
@@ -576,19 +612,35 @@ export const firebaseAdapter = {
             cachedClaims = { role: 'user', plan: 'free' };
         }
         if (!currentFirebaseUser.isAnonymous && (!cachedProfile.username || !cachedProfile.displayName)) {
+            const localCached = readCachedFirebaseProfile(currentFirebaseUser.uid);
+            if (localCached) {
+                cachedProfile = {
+                    username: cachedProfile.username || localCached.username || null,
+                    displayName: cachedProfile.displayName || localCached.displayName || currentFirebaseUser.displayName || null
+                };
+            }
+        }
+        const isBrowserOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+        if (!currentFirebaseUser.isAnonymous && !isBrowserOffline && (!cachedProfile.username || !cachedProfile.displayName)) {
             try {
                 const [db, { doc, getDoc }] = await Promise.all([getFirebaseFirestore(), fsMod()]);
-                const snap = await getDoc(doc(db, 'users', currentFirebaseUser.uid));
-                if (snap.exists()) {
+                const snap = await Promise.race([
+                    getDoc(doc(db, 'users', currentFirebaseUser.uid)),
+                    new Promise((_, reject) => setTimeout(() => reject(new Error('profile_timeout')), 2000))
+                ]);
+                if (snap && snap.exists()) {
                     const data = snap.data() || {};
                     cachedProfile = {
                         username: data.username || cachedProfile.username || null,
                         displayName: data.displayName || currentFirebaseUser.displayName || cachedProfile.displayName || null
                     };
+                    writeCachedFirebaseProfile(currentFirebaseUser.uid, cachedProfile);
                 }
             } catch {
-                // Non-fatal if offline or permissions not yet ready
+                // Non-fatal if offline, timed out, or permissions not yet ready
             }
+        } else if (!currentFirebaseUser.isAnonymous && (cachedProfile.username || cachedProfile.displayName)) {
+            writeCachedFirebaseProfile(currentFirebaseUser.uid, cachedProfile);
         }
         return normalizeFirebaseUser(currentFirebaseUser, cachedClaims, cachedProfile);
     },
@@ -677,6 +729,7 @@ export const firebaseAdapter = {
         });
 
         cachedProfile = { ...cachedProfile, username: normalized };
+        writeCachedFirebaseProfile(uid, cachedProfile);
         return normalized;
     },
 
@@ -766,6 +819,7 @@ export const firebaseAdapter = {
             username: resolvedUsername || cachedProfile.username || null,
             displayName: existingDisplayName || user.displayName || cachedProfile.displayName || null
         };
+        writeCachedFirebaseProfile(user.uid, cachedProfile);
     },
 
     async changeUsername(newRawUsername) {
@@ -797,6 +851,7 @@ export const firebaseAdapter = {
             { merge: true }
         );
         cachedProfile = { ...cachedProfile, displayName: cleanName };
+        writeCachedFirebaseProfile(auth.currentUser.uid, cachedProfile);
         currentFirebaseUser = auth.currentUser;
         return this.getCurrentUser();
     },
@@ -1075,6 +1130,7 @@ export const firebaseAdapter = {
         currentFirebaseUser = null;
         cachedClaims = { role: 'user', plan: 'free' };
         cachedProfile = { username: null, displayName: null };
+        clearCachedFirebaseProfile();
     },
 
     async loadUserLibraryPage(uid, { pageSize = 10, cursor = null } = {}) {
@@ -1138,6 +1194,30 @@ export const firebaseAdapter = {
             nextCursor: hasMore ? nextOffset : null,
             hasMore
         };
+    },
+
+    async loadQuizzesByKeys(uid, quizKeys = []) {
+        const targetUid = uid || currentFirebaseUser?.uid;
+        const keys = Array.isArray(quizKeys) ? Array.from(new Set(quizKeys.filter(Boolean))) : [];
+        if (!targetUid || keys.length === 0) return { items: {}, missingKeys: [] };
+        const [db, { doc, getDoc }] = await Promise.all([getFirebaseFirestore(), fsMod()]);
+        const items = {};
+        const missingKeys = [];
+        await Promise.all(keys.map(async (quizKey) => {
+            try {
+                const snap = await getDoc(doc(db, 'users', targetUid, 'quizzes', encodeFirestoreDocId(quizKey)));
+                if (snap.exists()) {
+                    const raw = snap.data() || {};
+                    const clean = { ...raw };
+                    delete clean._quizKey;
+                    delete clean.updatedAt;
+                    items[raw._quizKey || quizKey] = clean;
+                } else {
+                    missingKeys.push(quizKey);
+                }
+            } catch {}
+        }));
+        return { items, missingKeys };
     },
 
     async loadTakesForKeys(uid, quizKeys = []) {
