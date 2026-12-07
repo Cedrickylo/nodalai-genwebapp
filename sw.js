@@ -1,5 +1,5 @@
-// Incremented to v120 for Wave 2 offline overlay positioning, download-only offline storage, session history, and scroll anchoring
-const CACHE_NAME = 'nodal-ai-cache-v120';
+// Incremented to v121 to fix concurrent render duplication on History and Downloads offline refresh
+const CACHE_NAME = 'nodal-ai-cache-v121';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode

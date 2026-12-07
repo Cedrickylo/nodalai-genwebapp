@@ -370,6 +370,7 @@ let historyAutoLoadScrollHandler = null;
 let isLoadingMoreHistory = false;
 let autoLoadCooldownUntil = 0;
 let autoLoadMinScrollY = 0;
+let historyRenderSeq = 0;
 
 function disconnectHistoryLoadMoreObserver() {
     if (historyLoadMoreObserver) {
@@ -525,6 +526,9 @@ function buildHistoryQuizRow(key, data, { signedIn, online, cachedDownloads }) {
 }
 
 export async function showAllHistoryFullScreen(pushHash = true, { resetPagination = pushHash, restoreScrollY = null } = {}) {
+    const renderSeq = ++historyRenderSeq;
+    const isStaleRender = () => renderSeq !== historyRenderSeq || getActiveViewId() !== 'history-fullscreen';
+
     disconnectHistoryLoadMoreObserver();
     isLoadingMoreHistory = false;
     autoLoadCooldownUntil = 0;
@@ -559,7 +563,7 @@ export async function showAllHistoryFullScreen(pushHash = true, { resetPaginatio
             state.initialAuthBootstrapPromise.catch(() => null),
             new Promise((resolve) => setTimeout(resolve, 3500))
         ]);
-        if (getActiveViewId() !== 'history-fullscreen') return;
+        if (isStaleRender()) return;
     }
 
     pruneExpiredOfflineDownloads();
@@ -575,6 +579,7 @@ export async function showAllHistoryFullScreen(pushHash = true, { resetPaginatio
         }
         if (!isAppOnline()) {
             await hydrateDownloadedQuizzesFromServiceWorker().catch(() => {});
+            if (isStaleRender()) return;
         }
     }
 
@@ -586,6 +591,7 @@ export async function showAllHistoryFullScreen(pushHash = true, { resetPaginatio
         if (fullSkeleton) fullSkeleton.classList.remove('hidden');
         container.classList.add('hidden');
         await loadMoreCloudQuizHistory(HISTORY_PAGE_SIZE).catch(() => {});
+        if (isStaleRender()) return;
         sorted = getSortedHistory();
     }
 
@@ -597,6 +603,7 @@ export async function showAllHistoryFullScreen(pushHash = true, { resetPaginatio
         while (state.cloudHistoryPaging?.hasMore && sorted.length <= historyVisibleCount && safetySteps < 5) {
             safetySteps++;
             await loadMoreCloudQuizHistory(HISTORY_PAGE_SIZE).catch(() => ({ hasMore: false }));
+            if (isStaleRender()) return;
             sorted = getSortedHistory();
         }
     };
@@ -607,6 +614,7 @@ export async function showAllHistoryFullScreen(pushHash = true, { resetPaginatio
             container.classList.add('hidden');
         }
         await ensureNextPageStatus();
+        if (isStaleRender()) return;
     }
 
     const signedIn = isPuterSignedIn();
@@ -643,6 +651,7 @@ export async function showAllHistoryFullScreen(pushHash = true, { resetPaginatio
 
     if (fullSkeleton) fullSkeleton.classList.add('hidden');
     container.classList.remove('hidden');
+    container.innerHTML = '';
 
     const getPartitionedData = () => {
         sorted = getSortedHistory();
@@ -761,7 +770,7 @@ export async function showAllHistoryFullScreen(pushHash = true, { resetPaginatio
         const sentinelEl = wrap.querySelector('#history-load-more-sentinel');
 
         const triggerLoadMoreHistory = async ({ fromAutoScroll = false } = {}) => {
-            if (isLoadingMoreHistory || getActiveViewId() !== 'history-fullscreen') return;
+            if (isLoadingMoreHistory || isStaleRender()) return;
 
             const currentlyOnline = isAppOnline();
             const partNow = getPartitionedData();

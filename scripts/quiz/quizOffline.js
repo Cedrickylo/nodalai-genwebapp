@@ -1002,11 +1002,16 @@ export function hideDownloadsSkeleton() {
     if (list) list.classList.remove('hidden');
 }
 
+let downloadsRenderSeq = 0;
+
 /**
  * Renders the full Downloads page (#downloads-view) with active offline quizzes.
  * @param {boolean} pushHash - Whether to push the #downloads hash to browser history
  */
 export async function renderDownloadsView(pushHash = true, options = {}) {
+    const renderSeq = ++downloadsRenderSeq;
+    const isStaleRender = () => renderSeq !== downloadsRenderSeq || getActiveViewId() !== 'downloads';
+
     const { restoreScrollY = null } = options || {};
     const container = elements.downloadsList || document.getElementById('downloads-list');
     if (!container) return;
@@ -1019,7 +1024,7 @@ export async function renderDownloadsView(pushHash = true, options = {}) {
             state.initialAuthBootstrapPromise.catch(() => null),
             new Promise((resolve) => setTimeout(resolve, 3500))
         ]);
-        if (getActiveViewId() !== 'downloads') return;
+        if (isStaleRender()) return;
     }
 
     pruneExpiredOfflineDownloads();
@@ -1098,6 +1103,7 @@ export async function renderDownloadsView(pushHash = true, options = {}) {
     }
 
     await hydrateDownloadedQuizzesFromServiceWorker().catch(() => {});
+    if (isStaleRender()) return;
 
     const cachedDownloads = getOfflineDownloads();
     const cachedTakesDb = getQuizTakes() || {};
