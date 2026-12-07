@@ -5275,6 +5275,8 @@ export function initLiveMultiplayer() {
     const hostedMoreWrap = document.getElementById('live-hub-hosted-more-card-wrap');
     const liveTakenBackBtn = document.getElementById('live-taken-back-btn');
     const liveHostedBackBtn = document.getElementById('live-hosted-back-btn');
+    const liveTakenCrumbHub = document.getElementById('live-taken-crumb-hub');
+    const liveHostedCrumbHub = document.getElementById('live-hosted-crumb-hub');
     const liveTakenRefreshBtn = document.getElementById('live-taken-refresh-btn');
     const liveHostedRefreshBtn = document.getElementById('live-hosted-refresh-btn');
     const liveTakenList = document.getElementById('live-taken-list');
@@ -5315,6 +5317,12 @@ export function initLiveMultiplayer() {
     }
     if (liveHostedBackBtn) {
         liveHostedBackBtn.onclick = () => showView('live-hub', true, { restoreScrollY: state.liveHubScrollY ?? 0 });
+    }
+    if (liveTakenCrumbHub) {
+        liveTakenCrumbHub.onclick = () => showView('live-hub', true, { restoreScrollY: state.liveHubScrollY ?? 0 });
+    }
+    if (liveHostedCrumbHub) {
+        liveHostedCrumbHub.onclick = () => showView('live-hub', true, { restoreScrollY: state.liveHubScrollY ?? 0 });
     }
 
     document.querySelectorAll('.live-offline-retry-btn').forEach((btn) => {

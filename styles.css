@@ -316,9 +316,13 @@
             top: 0.75rem;
             z-index: 20;
             display: grid;
-            grid-template-columns: 1fr auto 1fr;
+            grid-template-columns: var(--header-side-expanded, minmax(0, auto)) minmax(0, 1fr) var(--header-side-expanded, minmax(0, auto));
             align-items: center;
             gap: 0.75rem;
+            width: 100%;
+            max-width: 100%;
+            min-width: 0;
+            box-sizing: border-box;
             padding: 0.7rem 0.85rem;
             border: 1px solid rgba(75, 85, 99, 0.82);
             border-radius: 1rem;
@@ -327,9 +331,15 @@
             box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
         }
 
+        .page-sticky-header.is-stuck {
+            grid-template-columns: var(--header-side-compact, var(--header-side-expanded, minmax(0, auto))) minmax(0, 1fr) var(--header-side-compact, var(--header-side-expanded, minmax(0, auto)));
+        }
+
         .page-sticky-header > :first-child:not(h2):not(.sticky-title-stack) {
             grid-column: 1;
             justify-self: start;
+            min-width: 0;
+            max-width: 100%;
         }
 
         .page-sticky-header h2,
@@ -345,6 +355,8 @@
         .page-sticky-header > :last-child:not(h2):not(.sticky-title-stack) {
             grid-column: 3;
             justify-self: end;
+            min-width: 0;
+            max-width: 100%;
         }
 
         .scroll-reactive-header {
@@ -394,15 +406,16 @@
         .page-sticky-header .sticky-title-stack {
             position: relative;
             display: block;
-            width: var(--title-w-expanded, auto);
+            width: 100%;
             max-width: 100%;
             min-height: 1.5rem;
             height: var(--title-h-expanded, 1.8rem);
-            transition: height 0.3s ease-in-out, width 0.3s ease-in-out;
+            transition: height 0.3s ease-in-out;
         }
 
         .page-sticky-header.is-stuck .sticky-title-stack {
-            width: var(--title-w-compact, auto);
+            width: 100%;
+            max-width: 100%;
             min-height: 1.25rem;
             height: var(--title-h-compact, 1.45rem);
         }
@@ -413,8 +426,9 @@
             left: 50%;
             top: 50%;
             transform: translate(-50%, -50%) translateZ(0);
-            width: max-content;
-            max-width: min(72vw, 32rem);
+            width: 100%;
+            max-width: 100%;
+            box-sizing: border-box;
             text-align: center;
             margin: 0;
             font-weight: 700;
@@ -428,7 +442,7 @@
         }
 
         .page-sticky-header .sticky-title-expanded {
-            font-size: 1.5rem !important;
+            font-size: clamp(1.125rem, 2.2vw, 1.5rem) !important;
             line-height: 1.2 !important;
             opacity: 1;
             pointer-events: auto;
@@ -436,7 +450,7 @@
         }
 
         .page-sticky-header .sticky-title-compact {
-            font-size: 1.15rem !important;
+            font-size: clamp(0.95rem, 1.6vw, 1.15rem) !important;
             line-height: 1.25 !important;
             opacity: 0;
             pointer-events: none;

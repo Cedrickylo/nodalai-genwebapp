@@ -4160,35 +4160,32 @@ function measureStickyTitleStack(header, options = {}) {
     const isMobile = window.innerWidth <= 640;
     const isStuck = header.classList.contains('is-stuck');
 
-    if (isMobile) {
-        if (!options.skipSideMeasure) {
-            const leftEl = header.querySelector(':scope > :first-child:not(h2):not(.sticky-title-stack)');
-            const rightEl = header.querySelector(':scope > :last-child:not(h2):not(.sticky-title-stack)');
-            const getSideWidth = (el) => {
-                if (!el || el.classList.contains('header-spacer') || el.getAttribute('aria-hidden') === 'true') return 0;
-                const cs = window.getComputedStyle(el);
-                if (cs.display === 'none' || cs.visibility === 'hidden') return 0;
-                return el.getBoundingClientRect().width;
-            };
-            const headerRect = header.getBoundingClientRect();
-            const headerStyle = window.getComputedStyle(header);
-            const padX = (parseFloat(headerStyle.paddingLeft) || 0) + (parseFloat(headerStyle.paddingRight) || 0);
-            const colGap = parseFloat(headerStyle.columnGap || headerStyle.gap) || 8;
-            const innerWidth = headerRect.width - padX;
-            if (innerWidth > 0) {
-                const rawSide = Math.ceil(Math.max(getSideWidth(leftEl), getSideWidth(rightEl)));
-                const maxSafeSide = Math.max(0, Math.floor((innerWidth - 2 * colGap - 80) / 2));
-                const sideCol = Math.min(rawSide, maxSafeSide);
-                if (isStuck) {
-                    header.style.setProperty('--header-side-compact', `${sideCol}px`);
-                } else {
-                    header.style.setProperty('--header-side-expanded', `${sideCol}px`);
-                }
+    if (!options.skipSideMeasure) {
+        const leftEl = header.querySelector(':scope > :first-child:not(h2):not(.sticky-title-stack)');
+        const rightEl = header.querySelector(':scope > :last-child:not(h2):not(.sticky-title-stack)');
+        const getSideWidth = (el) => {
+            if (!el || el.classList.contains('header-spacer') || el.getAttribute('aria-hidden') === 'true') return 0;
+            const cs = window.getComputedStyle(el);
+            if (cs.display === 'none' || cs.visibility === 'hidden') return 0;
+            return el.getBoundingClientRect().width;
+        };
+        const headerRect = header.getBoundingClientRect();
+        const headerStyle = window.getComputedStyle(header);
+        const padX = (parseFloat(headerStyle.paddingLeft) || 0) + (parseFloat(headerStyle.paddingRight) || 0);
+        const colGap = parseFloat(headerStyle.columnGap || headerStyle.gap) || 8;
+        const innerWidth = headerRect.width - padX;
+        if (innerWidth > 0) {
+            const rawSide = Math.ceil(Math.max(getSideWidth(leftEl), getSideWidth(rightEl)));
+            const minTitleWidth = isMobile ? 80 : 120;
+            const maxSafeSide = Math.max(0, Math.floor((innerWidth - 2 * colGap - minTitleWidth) / 2));
+            const sideCol = Math.min(rawSide, maxSafeSide);
+            if (isStuck) {
+                header.style.setProperty('--header-side-compact', `${sideCol}px`);
+            } else {
+                header.style.setProperty('--header-side-expanded', `${sideCol}px`);
             }
+            header._lastMeasuredWidth = Math.round(headerRect.width);
         }
-    } else {
-        header.style.removeProperty('--header-side-expanded');
-        header.style.removeProperty('--header-side-compact');
     }
 
     const expRect = expandedEl.getBoundingClientRect();
@@ -4196,13 +4193,11 @@ function measureStickyTitleStack(header, options = {}) {
     if (expRect.height >= 12 && expRect.width >= 12) {
         if (!isMobile || !isStuck || !stack.style.getPropertyValue('--title-h-expanded')) {
             stack.style.setProperty('--title-h-expanded', `${Math.ceil(expRect.height)}px`);
-            stack.style.setProperty('--title-w-expanded', `${Math.ceil(expRect.width)}px`);
         }
     }
     if (compRect.height >= 12 && compRect.width >= 12) {
         if (!isMobile || isStuck || !stack.style.getPropertyValue('--title-h-compact')) {
             stack.style.setProperty('--title-h-compact', `${Math.ceil(compRect.height)}px`);
-            stack.style.setProperty('--title-w-compact', `${Math.ceil(compRect.width)}px`);
         }
     }
 }
@@ -4249,11 +4244,18 @@ function ensureStickyTitleCrossfade(header) {
     }
 
     if (!header._sideResizeObserver && typeof ResizeObserver !== 'undefined') {
-        const sideResizeObserver = new ResizeObserver(() => {
-            if (!header._isTransitioningStuck) {
-                measureStickyTitleStack(header);
+        const sideResizeObserver = new ResizeObserver((entries) => {
+            if (header._isTransitioningStuck) return;
+            const headerEntry = entries.find((e) => e.target === header);
+            if (headerEntry && entries.length === 1) {
+                const nextW = Math.round(headerEntry.contentRect?.width || header.getBoundingClientRect().width);
+                if (typeof header._lastMeasuredWidth === 'number' && Math.abs(nextW - header._lastMeasuredWidth) < 1) {
+                    return;
+                }
             }
+            measureStickyTitleStack(header);
         });
+        sideResizeObserver.observe(header);
         const leftEl = header.querySelector(':scope > :first-child:not(h2):not(.sticky-title-stack)');
         const rightEl = header.querySelector(':scope > :last-child:not(h2):not(.sticky-title-stack)');
         [leftEl, rightEl].forEach((el) => {

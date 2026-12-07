@@ -1175,7 +1175,7 @@
                 <div class="page-shell-glow page-shell-glow-right"></div>
                 <div class="live-offline-content-wrap relative z-10 pt-0 sm:pt-0">
                     <div id="live-taken-header-sentinel" class="h-px" aria-hidden="true"></div>
-                    <div class="page-sticky-header scroll-reactive-header mb-4 sm:mb-5">
+                    <div class="page-sticky-header scroll-reactive-header mb-3 sm:mb-4">
                         <button id="live-taken-back-btn" type="button" class="inline-flex items-center gap-1.5 w-fit text-sm text-gray-300 bg-gray-700/30 hover:bg-gray-700 px-3 py-1.5 rounded-lg transition-colors duration-200 cursor-pointer" title="Back to Live Quizzes" aria-label="Back to Live Quizzes">
                             <svg class="w-4 h-4 flex-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                 <polyline points="15 18 9 12 15 6"></polyline>
@@ -1188,6 +1188,16 @@
                             <span class="hidden sm:inline">Refresh</span>
                         </button>
                     </div>
+
+                    <!-- Breadcrumbs Bar: Live Quizzes / Recently Taken -->
+                    <nav id="live-taken-breadcrumbs" aria-label="Breadcrumb" class="breadcrumb-nav mb-5 pb-2.5 border-b border-gray-700/50 flex items-center gap-2 text-xs sm:text-sm text-gray-400">
+                        <button type="button" id="live-taken-crumb-hub" class="text-blue-400 hover:text-blue-300 hover:underline transition-colors flex items-center gap-1 font-medium bg-transparent border-0 p-0 cursor-pointer">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"></path><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"></path><circle cx="12" cy="12" r="2"></circle><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"></path><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"></path></svg>
+                            <span>Live Quizzes</span>
+                        </button>
+                        <span class="text-gray-500 font-semibold" aria-hidden="true">/</span>
+                        <span class="text-gray-200 font-semibold" aria-current="page">Recently Taken</span>
+                    </nav>
 
                     <div class="space-y-5">
                     <div class="flex items-center justify-between gap-2 flex-wrap">
@@ -1280,7 +1290,7 @@
                 <div class="page-shell-glow page-shell-glow-right"></div>
                 <div class="live-offline-content-wrap relative z-10 pt-0 sm:pt-0">
                     <div id="live-hosted-header-sentinel" class="h-px" aria-hidden="true"></div>
-                    <div class="page-sticky-header scroll-reactive-header mb-4 sm:mb-5">
+                    <div class="page-sticky-header scroll-reactive-header mb-3 sm:mb-4">
                         <button id="live-hosted-back-btn" type="button" class="inline-flex items-center gap-1.5 w-fit text-sm text-gray-300 bg-gray-700/30 hover:bg-gray-700 px-3 py-1.5 rounded-lg transition-colors duration-200 cursor-pointer" title="Back to Live Quizzes" aria-label="Back to Live Quizzes">
                             <svg class="w-4 h-4 flex-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                 <polyline points="15 18 9 12 15 6"></polyline>
@@ -1293,6 +1303,16 @@
                             <span class="hidden sm:inline">Refresh</span>
                         </button>
                     </div>
+
+                    <!-- Breadcrumbs Bar: Live Quizzes / Hosted Live Quizzes -->
+                    <nav id="live-hosted-breadcrumbs" aria-label="Breadcrumb" class="breadcrumb-nav mb-5 pb-2.5 border-b border-gray-700/50 flex items-center gap-2 text-xs sm:text-sm text-gray-400">
+                        <button type="button" id="live-hosted-crumb-hub" class="text-purple-400 hover:text-purple-300 hover:underline transition-colors flex items-center gap-1 font-medium bg-transparent border-0 p-0 cursor-pointer">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"></path><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"></path><circle cx="12" cy="12" r="2"></circle><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"></path><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"></path></svg>
+                            <span>Live Quizzes</span>
+                        </button>
+                        <span class="text-gray-500 font-semibold" aria-hidden="true">/</span>
+                        <span class="text-gray-200 font-semibold" aria-current="page">Hosted Live Quizzes</span>
+                    </nav>
 
                     <div class="space-y-5">
                     <div class="flex items-center justify-between gap-2 flex-wrap">
