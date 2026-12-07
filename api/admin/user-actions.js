@@ -156,6 +156,7 @@ export async function handleAdminUserActions(req, res, deps = {}) {
                 role
             };
             await setCustomUserClaimsFn(targetUid, nextClaims);
+            await revokeAuthUserSessionsFn(targetUid);
             await patchFirestoreDocFn(`users/${targetUid}`, {
                 role,
                 updatedAt: nowIso

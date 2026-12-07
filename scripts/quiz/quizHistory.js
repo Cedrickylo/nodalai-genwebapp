@@ -455,6 +455,7 @@ function buildHistoryQuizRow(key, data, { signedIn, online, cachedDownloads }) {
     ` : '';
 
     const safeTitle = escapeHtml(data.fileName || 'Untitled');
+    const safeKey = escapeHtml(key);
     const titleHtml = `
         <div class="flex items-center gap-2 min-w-0 mb-1 w-full">
             <div class="quiz-marquee-wrapper font-semibold text-sm min-w-0" title="${safeTitle}">
@@ -479,21 +480,21 @@ function buildHistoryQuizRow(key, data, { signedIn, online, cachedDownloads }) {
         </div>
         <!-- Mobile 2-button layout: 3-dot Options (Submenu) and Load -->
         <div class="flex md:hidden flex-shrink-0 gap-1.5 items-center">
-            <button class="h-7 w-7 bg-gray-700/90 hover:bg-gray-700 text-gray-200 rounded-lg inline-flex items-center justify-center border border-gray-600/60 transition-colors" data-key="${key}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
+            <button class="h-7 w-7 bg-gray-700/90 hover:bg-gray-700 text-gray-200 rounded-lg inline-flex items-center justify-center border border-gray-600/60 transition-colors" data-key="${safeKey}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
                     <circle cx="12" cy="5" r="2"/>
                     <circle cx="12" cy="12" r="2"/>
                     <circle cx="12" cy="19" r="2"/>
                 </svg>
             </button>
-            <button class="h-7 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-2.5 rounded-lg inline-flex items-center justify-center gap-1 transition-colors border border-blue-500/50" data-key="${key}" data-action="load" title="Load Quiz">
+            <button class="h-7 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-2.5 rounded-lg inline-flex items-center justify-center gap-1 transition-colors border border-blue-500/50" data-key="${safeKey}" data-action="load" title="Load Quiz">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
                 <span>Load</span>
             </button>
         </div>
         <!-- Desktop buttons: Option, Edit, Load -->
         <div class="quiz-card-desktop-actions hidden md:flex flex-shrink-0 gap-1 sm:gap-2"> 
-            <button class="bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs font-bold py-1 px-2.5 sm:px-3 rounded inline-flex items-center justify-center gap-1.5 border border-gray-600/60 transition-colors cursor-pointer" data-key="${key}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
+            <button class="bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs font-bold py-1 px-2.5 sm:px-3 rounded inline-flex items-center justify-center gap-1.5 border border-gray-600/60 transition-colors cursor-pointer" data-key="${safeKey}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
                     <circle cx="12" cy="5" r="2"/>
                     <circle cx="12" cy="12" r="2"/>
@@ -501,11 +502,11 @@ function buildHistoryQuizRow(key, data, { signedIn, online, cachedDownloads }) {
                 </svg>
                 <span class="quiz-action-label">Option</span>
             </button>
-            <button class="bg-yellow-600 hover:bg-yellow-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer" data-key="${key}" data-action="customize" title="Edit" aria-label="Edit">
+            <button class="bg-yellow-600 hover:bg-yellow-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer" data-key="${safeKey}" data-action="customize" title="Edit" aria-label="Edit">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19.5 3 21l1.5-4L16.5 3.5z"/></svg>
                 <span class="quiz-action-label">Edit</span>
             </button>
-            <button class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer" data-key="${key}" data-action="load" title="Load">
+            <button class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer" data-key="${safeKey}" data-action="load" title="Load">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
                 <span>Load</span>
             </button>
@@ -518,7 +519,7 @@ function buildHistoryQuizRow(key, data, { signedIn, online, cachedDownloads }) {
             <div class="flex justify-between items-center gap-2 w-full min-w-0 opacity-45 select-none" inert>
                 ${rowInnerHtml}
             </div>
-            <button type="button" data-key="${key}" data-action="offline-locked" class="absolute inset-0 z-10 w-full h-full rounded-lg bg-gray-900/65 backdrop-blur-[1.5px] hover:bg-gray-900/55 border border-gray-600/50 flex items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400" aria-label="Unavailable Offline — ${safeTitle}">
+            <button type="button" data-key="${safeKey}" data-action="offline-locked" class="absolute inset-0 z-10 w-full h-full rounded-lg bg-gray-900/65 backdrop-blur-[1.5px] hover:bg-gray-900/55 border border-gray-600/50 flex items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400" aria-label="Unavailable Offline — ${safeTitle}">
                 <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gray-900/90 border border-gray-600/80 text-xs font-semibold text-gray-200 shadow-md">
                     <svg class="w-3.5 h-3.5 text-amber-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="m2 2 20 20"></path>

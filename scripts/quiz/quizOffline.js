@@ -25,7 +25,8 @@ import {
     getActiveViewId,
     openAccountAsModal,
     refreshHistory,
-    syncHistoryWithCloud
+    syncHistoryWithCloud,
+    escapeHtml
 } from '../helpers.js';
 import { handleHistoryClick } from './quizHistory.js';
 import { logAuditEvent } from '../auditLogger.js';
@@ -1207,11 +1208,13 @@ export async function renderDownloadsView(pushHash = true, options = {}) {
             </span>
         `;
 
+        const safeTitle = escapeHtml(quiz.fileName || 'Untitled');
+        const safeKey = escapeHtml(key);
         const titleHtml = `
             <div class="offline-header-row mb-1">
-                <div class="quiz-marquee-wrapper offline-quiz-title font-semibold text-sm flex-shrink min-w-0 text-white" title="${quiz.fileName || 'Untitled'}">
+                <div class="quiz-marquee-wrapper offline-quiz-title font-semibold text-sm flex-shrink min-w-0 text-white" title="${safeTitle}">
                     <div class="quiz-marquee-track">
-                        <span class="quiz-marquee-text">${quiz.fileName || 'Untitled'}</span>
+                        <span class="quiz-marquee-text">${safeTitle}</span>
                     </div>
                 </div>
                 <div class="offline-chips-group">
@@ -1234,11 +1237,11 @@ export async function renderDownloadsView(pushHash = true, options = {}) {
             </div>
             <!-- Mobile 2-button layout: Stacked Load on top, Option button with text below -->
             <div class="flex flex-col md:hidden flex-shrink-0 gap-1.5 items-stretch min-w-[70px]">
-                <button class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-1.5 px-2.5 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer w-full" data-key="${key}" data-action="load" title="Load Quiz">
+                <button class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-1.5 px-2.5 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer w-full" data-key="${safeKey}" data-action="load" title="Load Quiz">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
                     <span>Load</span>
                 </button>
-                <button class="bg-gray-700/90 hover:bg-gray-700 text-gray-200 text-xs font-semibold py-1 px-2 rounded inline-flex items-center justify-center gap-1 border border-gray-600/60 transition-colors cursor-pointer w-full" data-key="${key}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
+                <button class="bg-gray-700/90 hover:bg-gray-700 text-gray-200 text-xs font-semibold py-1 px-2 rounded inline-flex items-center justify-center gap-1 border border-gray-600/60 transition-colors cursor-pointer w-full" data-key="${safeKey}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
                         <circle cx="12" cy="5" r="2"/>
                         <circle cx="12" cy="12" r="2"/>
@@ -1249,7 +1252,7 @@ export async function renderDownloadsView(pushHash = true, options = {}) {
             </div>
             <!-- Desktop buttons: Option, Edit, Load -->
             <div class="quiz-card-desktop-actions hidden md:flex flex-shrink-0 gap-1 sm:gap-2">
-                <button class="bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs font-bold py-1 px-2.5 sm:px-3 rounded inline-flex items-center justify-center gap-1.5 border border-gray-600/60 transition-colors cursor-pointer" data-key="${key}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
+                <button class="bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs font-bold py-1 px-2.5 sm:px-3 rounded inline-flex items-center justify-center gap-1.5 border border-gray-600/60 transition-colors cursor-pointer" data-key="${safeKey}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
                         <circle cx="12" cy="5" r="2"/>
                         <circle cx="12" cy="12" r="2"/>
@@ -1257,11 +1260,11 @@ export async function renderDownloadsView(pushHash = true, options = {}) {
                     </svg>
                     <span class="quiz-action-label">Option</span>
                 </button>
-                <button class="bg-yellow-600 hover:bg-yellow-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer" data-key="${key}" data-action="customize" title="Edit" aria-label="Edit">
+                <button class="bg-yellow-600 hover:bg-yellow-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer" data-key="${safeKey}" data-action="customize" title="Edit" aria-label="Edit">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19.5 3 21l1.5-4L16.5 3.5z"/></svg>
                     <span class="quiz-action-label">Edit</span>
                 </button>
-                <button class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer" data-key="${key}" data-action="load" title="Load">
+                <button class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer" data-key="${safeKey}" data-action="load" title="Load">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
                     <span>Load</span>
                 </button>

@@ -11,7 +11,8 @@ import {
     formatTime,
     validateCustomInstruction,
     getGenerateQuizUnavailableReason,
-    customAlert
+    customAlert,
+    escapeHtml
 } from '../helpers.js';
 
 const {
@@ -403,12 +404,13 @@ export async function startNodalAiGeneration(config, fileName) {
             ? `Custom (${config.customTypeShort || 'MIX'})`
             : `${(config.difficulty || 'Easy').charAt(0).toUpperCase() + (config.difficulty || 'Easy').slice(1)}`;
         
+        const safeFileName = escapeHtml(fileName || 'Quiz');
         elements.loadingSummaryBadges.innerHTML = `
-            <span class="px-2.5 py-1 bg-blue-500/20 text-blue-300 border border-blue-500/30 rounded-lg font-semibold">${config.count || 10} Questions</span>
-            <span class="px-2.5 py-1 bg-purple-500/20 text-purple-300 border border-purple-500/30 rounded-lg font-medium">${typeBadge}</span>
-            <span class="px-2.5 py-1 bg-gray-700 text-gray-300 border border-gray-600 rounded-lg">${mcCount} MC • ${tfCount} T/F • ${idCount} ID • ${enCount} EN</span>
-            <span class="px-2.5 py-1 bg-gray-700 text-gray-300 border border-gray-600 rounded-lg">${timeBadge}</span>
-            <span class="px-2.5 py-1 bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 rounded-lg truncate max-w-[200px]" title="${fileName || 'Quiz'}">${fileName || 'Quiz'}</span>
+            <span class="px-2.5 py-1 bg-blue-500/20 text-blue-300 border border-blue-500/30 rounded-lg font-semibold">${escapeHtml(config.count || 10)} Questions</span>
+            <span class="px-2.5 py-1 bg-purple-500/20 text-purple-300 border border-purple-500/30 rounded-lg font-medium">${escapeHtml(typeBadge)}</span>
+            <span class="px-2.5 py-1 bg-gray-700 text-gray-300 border border-gray-600 rounded-lg">${escapeHtml(mcCount)} MC • ${escapeHtml(tfCount)} T/F • ${escapeHtml(idCount)} ID • ${escapeHtml(enCount)} EN</span>
+            <span class="px-2.5 py-1 bg-gray-700 text-gray-300 border border-gray-600 rounded-lg">${escapeHtml(timeBadge)}</span>
+            <span class="px-2.5 py-1 bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 rounded-lg truncate max-w-[200px]" title="${safeFileName}">${safeFileName}</span>
         `;
     }
 

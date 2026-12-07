@@ -134,7 +134,7 @@ async function getFirebasePublicKeys(forceRefresh = false) {
  * Verifies a Firebase Auth ID token using Web Crypto RS256 and Google's public JWKS.
  * Accepts either a raw JWT string or an HTTP Request with `Authorization: Bearer <token>`.
  */
-export async function verifyIdToken(tokenOrReq, env = null) {
+export async function verifyIdToken(tokenOrReq, env = null, options = {}) {
     let token = typeof tokenOrReq === 'string' ? tokenOrReq : null;
     if (!token && tokenOrReq && tokenOrReq.headers) {
         const authHeader = typeof tokenOrReq.headers.get === 'function'
@@ -159,8 +159,22 @@ export async function verifyIdToken(tokenOrReq, env = null) {
     }
 
     const [headerB64, payloadB64, sigB64] = parts;
-    const header = decodeBase64UrlJson(headerB64);
-    const payload = decodeBase64UrlJson(payloadB64);
+    let header;
+    let payload;
+    try {
+        header = decodeBase64UrlJson(headerB64);
+        payload = decodeBase64UrlJson(payloadB64);
+    } catch {
+        const err = new Error('Malformed Firebase ID token encoding.');
+        err.status = 401;
+        throw err;
+    }
+
+    if (!header || typeof header !== 'object' || !payload || typeof payload !== 'object') {
+        const err = new Error('Malformed Firebase ID token structure.');
+        err.status = 401;
+        throw err;
+    }
 
     if (header.alg !== 'RS256' || !header.kid) {
         const err = new Error('Unsupported token algorithm or missing key ID.');
@@ -237,6 +251,42 @@ export async function verifyIdToken(tokenOrReq, env = null) {
         throw err;
     }
 
+    const checkRevoked = Boolean(options?.checkRevoked);
+    const getAuthUserFn = options?.getAuthUser || getAuthUser;
+    if (checkRevoked && isFirebaseServerConfigured(env)) {
+        const authUser = await getAuthUserFn(payload.sub, env);
+        if (!authUser || authUser.disabled) {
+            const err = new Error('Account is disabled or no longer exists.');
+            err.status = 401;
+            err.revoked = true;
+            throw err;
+        }
+        const validSinceSec = Number(authUser.validSince || 0);
+        const authTimeSec = Number(payload.auth_time || payload.iat || 0);
+        if (validSinceSec > 0 && authTimeSec < validSinceSec) {
+            const err = new Error('Session has been revoked. Please sign in again.');
+            err.status = 401;
+            err.revoked = true;
+            throw err;
+        }
+        let liveClaims = {};
+        if (authUser.customAttributes) {
+            try {
+                liveClaims = typeof authUser.customAttributes === 'object'
+                    ? authUser.customAttributes
+                    : (JSON.parse(authUser.customAttributes) || {});
+            } catch {
+                liveClaims = {};
+            }
+        }
+        return {
+            ...payload,
+            uid: payload.sub,
+            role: liveClaims.role || 'user',
+            plan: liveClaims.plan || 'free'
+        };
+    }
+
     return {
         ...payload,
         uid: payload.sub,
@@ -245,12 +295,12 @@ export async function verifyIdToken(tokenOrReq, env = null) {
     };
 }
 
-export async function requireAuth(req, env = null) {
-    return verifyIdToken(req, env);
+export async function requireAuth(req, env = null, options = {}) {
+    return verifyIdToken(req, env, options);
 }
 
-export async function requireAdmin(req, env = null) {
-    const decoded = await verifyIdToken(req, env);
+export async function requireAdmin(req, env = null, options = {}) {
+    const decoded = await verifyIdToken(req, env, { ...options, checkRevoked: true });
     if (decoded.role !== 'admin') {
         const err = new Error('Forbidden: Admin privileges required.');
         err.status = 403;

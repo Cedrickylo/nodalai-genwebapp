@@ -5,7 +5,8 @@ import {
     saveInProgressQuiz,
     clearInProgressQuiz,
     initializeAudio,
-    closeModalWithAnimation
+    closeModalWithAnimation,
+    escapeHtml
 } from '../helpers.js';
 import { showResults, displayExplanation } from './quizResults.js';
 
@@ -827,7 +828,7 @@ export function displayCurrentQuestion() {
 
     } else if (questionType === 'identification') {
         const initialVal = savedAnswer || '';
-        answerAreaEl.innerHTML = `<input type="text" id="id-ans" class="w-full bg-gray-700 border border-gray-600 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-blue-500" value="${initialVal}" placeholder="Type your answer...">` +
+        answerAreaEl.innerHTML = `<input type="text" id="id-ans" class="w-full bg-gray-700 border border-gray-600 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-blue-500" value="${escapeHtml(initialVal)}" placeholder="Type your answer...">` +
             (!isSummaryOnly && !state.currentQuizConfig.allowChangeSelection ? `<button id="submit-btn" class="w-full mt-4 bg-gray-600 hover:bg-gray-500 text-white font-bold py-2 px-4 rounded-lg transition-colors">Submit</button>` : '');
         
         const idIn = document.getElementById('id-ans');
@@ -866,7 +867,7 @@ export function displayCurrentQuestion() {
 
     } else if (questionType === 'enumeration') {
         const initialVal = Array.isArray(savedAnswer) ? savedAnswer.join('\n') : (savedAnswer || '');
-        answerAreaEl.innerHTML = `<textarea id="en-ans" class="w-full bg-gray-700 border border-gray-600 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-blue-500" rows="4" placeholder="List items, one per line...">${initialVal}</textarea>` +
+        answerAreaEl.innerHTML = `<textarea id="en-ans" class="w-full bg-gray-700 border border-gray-600 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-blue-500" rows="4" placeholder="List items, one per line...">${escapeHtml(initialVal)}</textarea>` +
             (!isSummaryOnly && !state.currentQuizConfig.allowChangeSelection ? `<button id="submit-btn" class="w-full mt-4 bg-gray-600 hover:bg-gray-500 text-white font-bold py-2 px-4 rounded-lg transition-colors">Submit</button>` : '');
         
         const enIn = document.getElementById('en-ans');

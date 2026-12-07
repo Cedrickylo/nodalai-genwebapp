@@ -38,6 +38,16 @@ import {
     formatStorageStatus
 } from './_quotas.js';
 
+const GUEST_ALLOWED_AUDIT_ACTIONS = new Set([
+    'user_login_failed',
+    'share_link_opened',
+    'consent_updated',
+    'gemini_generate_failed',
+    'live_room_joined'
+]);
+
+const MAX_CLOUD_SYNC_BODY_BYTES = Math.floor(2.5 * 1024 * 1024);
+
 function buildQuotaExceededBody(tierInfo, usedBytes, projectedBytes) {
     return {
         error: `Cloud Storage Full (${tierInfo.maxStorageLabel})`,
@@ -84,11 +94,28 @@ export async function handleCloudSync(req, res, deps = {}) {
 
     // GET: Return authoritative server quota snapshot (Generation Cooldown + Cloud Storage Usage)
     if (req.method === 'GET') {
-        const caller = await resolveCallerQuotaTier(req, quotaDeps);
+        let caller;
+        try {
+            caller = await resolveCallerQuotaTier(req, quotaDeps);
+        } catch (authErr) {
+            return res.status(401).json({
+                error: 'Unauthorized',
+                message: authErr?.message || 'Session is invalid or has been revoked.'
+            });
+        }
         const now = Date.now();
 
         if (caller.uid && serverConfigured) {
             const forceReconcile = String(req.query?.reconcile || '') === '1';
+            if (forceReconcile) {
+                const reconcileRate = checkRateLimitFn(`reconcile_${caller.uid}`, 3, 60 * 1000);
+                if (!reconcileRate.allowed) {
+                    res.setHeader('Retry-After', String(reconcileRate.retryAfterSeconds));
+                    return res.status(429).json({
+                        error: 'Too many reconcile requests. Please wait before refreshing storage.'
+                    });
+                }
+            }
             const [cooldownDoc, ledger] = await Promise.all([
                 getFirestoreDocFn(`users/${caller.uid}/meta/cooldown`).catch(() => null),
                 forceReconcile
@@ -137,26 +164,29 @@ export async function handleCloudSync(req, res, deps = {}) {
     }
 
     const body = req.body && typeof req.body === 'object' ? req.body : {};
+    let rawBodyBytes = 0;
+    try {
+        rawBodyBytes = req.body ? JSON.stringify(req.body).length : 0;
+    } catch {
+        return res.status(400).json({ error: 'Invalid request body.' });
+    }
+    if (rawBodyBytes > MAX_CLOUD_SYNC_BODY_BYTES) {
+        return res.status(413).json({
+            error: 'Payload Too Large',
+            message: 'Request payload exceeds maximum permitted size.'
+        });
+    }
     const action = String(body.action || '').trim();
     const clientIp = getClientIp(req);
     const shortIpHash = (await hashClientIp(clientIp)).slice(0, 16);
 
-    // System-Wide Client Audit Ingestion (supports signed-in users, guests, admins, and offline-batched flushes)
+    // System-Wide Client Audit Ingestion (supports signed-in users, constrained guests, admins, and offline-batched flushes)
     if (action === 'auditLog' || action === 'auditLogBatch') {
-        const auditRate = checkRateLimitFn(`audit_${clientIp}`, 60, 60 * 1000);
-        if (!auditRate.allowed) {
-            res.setHeader('Retry-After', String(auditRate.retryAfterSeconds));
-            return res.status(429).json({ error: 'Too many audit events.' });
-        }
-        if (!serverConfigured) {
-            return res.status(200).json({ ok: true, accepted: 0, skipped: true });
-        }
-
         let tokenActor = null;
         try {
             const authHdr = req.headers?.authorization || req.headers?.Authorization || '';
             if (String(authHdr).toLowerCase().startsWith('bearer ')) {
-                const tok = await verifyIdTokenFn(req);
+                const tok = await verifyIdTokenFn(req, null, { checkRevoked: true });
                 if (tok?.uid && !tok?.isAnonymous && String(tok?.firebase?.sign_in_provider || '').toLowerCase() !== 'anonymous') {
                     tokenActor = {
                         uid: tok.uid,
@@ -165,50 +195,77 @@ export async function handleCloudSync(req, res, deps = {}) {
                     };
                 }
             }
-        } catch {}
+        } catch (authErr) {
+            if (authErr?.revoked) {
+                return res.status(401).json({ error: 'Unauthorized: Session has been revoked or disabled.' });
+            }
+        }
 
+        const auditMaxPerMin = tokenActor ? 60 : 20;
+        const auditRate = checkRateLimitFn(`audit_${tokenActor ? tokenActor.uid : clientIp}`, auditMaxPerMin, 60 * 1000);
+        if (!auditRate.allowed) {
+            res.setHeader('Retry-After', String(auditRate.retryAfterSeconds));
+            return res.status(429).json({ error: 'Too many audit events.' });
+        }
+        if (!serverConfigured) {
+            return res.status(200).json({ ok: true, accepted: 0, skipped: true });
+        }
+
+        const maxBatch = tokenActor ? 50 : 10;
         const rawEvents = action === 'auditLogBatch'
-            ? (Array.isArray(body.events) ? body.events.slice(0, 50) : [])
+            ? (Array.isArray(body.events) ? body.events.slice(0, maxBatch) : [])
             : (body.event && typeof body.event === 'object' ? [body.event] : []);
 
         if (action === 'auditLog') {
             const singleAction = String(rawEvents[0]?.action || '').trim().toLowerCase();
-            if (!ALLOWED_CLIENT_AUDIT_ACTIONS[singleAction]) {
+            const singleMeta = ALLOWED_CLIENT_AUDIT_ACTIONS[singleAction];
+            if (!singleMeta) {
                 return res.status(400).json({ error: 'Unsupported audit action.' });
+            }
+            if (singleMeta.category === 'admin' && tokenActor?.actorType !== 'admin') {
+                return res.status(403).json({ error: 'Forbidden: Admin privileges required for admin audit events.' });
+            }
+            if (!tokenActor && !GUEST_ALLOWED_AUDIT_ACTIONS.has(singleAction)) {
+                return res.status(401).json({ error: 'Unauthorized: Authentication required for this audit action.' });
             }
         }
 
+        const nowMs = Date.now();
+        const oneDayMs = 24 * 60 * 60 * 1000;
         const writeTasks = [];
         for (const ev of rawEvents) {
             if (!ev || typeof ev !== 'object') continue;
             const evAction = String(ev.action || '').trim().toLowerCase();
             const meta = ALLOWED_CLIENT_AUDIT_ACTIONS[evAction];
             if (!meta) continue;
+            if (meta.category === 'admin' && tokenActor?.actorType !== 'admin') continue;
+            if (!tokenActor && !GUEST_ALLOWED_AUDIT_ACTIONS.has(evAction)) continue;
 
-            const requestedSeverity = ['info', 'warning', 'error', 'critical'].includes(ev.severity)
-                ? ev.severity
-                : meta.defaultSeverity;
             const cleanDetails = sanitizeAuditDetails(ev.details || {});
-            const emailFallback = (!tokenActor && typeof ev.details?.email === 'string')
-                ? ev.details.email.trim().slice(0, 180)
-                : null;
+            let clampedCreatedAtMs = null;
+            if (tokenActor && ev.clientCreatedAtMs !== undefined && ev.clientCreatedAtMs !== null) {
+                const rawClientMs = Number(ev.clientCreatedAtMs);
+                if (Number.isFinite(rawClientMs) && rawClientMs >= (nowMs - oneDayMs) && rawClientMs <= (nowMs + 5 * 60 * 1000)) {
+                    clampedCreatedAtMs = Math.floor(rawClientMs);
+                }
+            }
 
             writeTasks.push(
                 writeSystemAuditLogFn({
                     category: meta.category,
                     action: evAction,
-                    severity: requestedSeverity,
+                    severity: meta.defaultSeverity,
                     actorType: tokenActor ? tokenActor.actorType : 'guest',
                     actorUid: tokenActor ? tokenActor.uid : null,
-                    actorEmail: tokenActor ? tokenActor.email : emailFallback,
-                    actorUsername: ev.actorUsername ? String(ev.actorUsername).slice(0, 64) : null,
-                    targetUid: ev.targetUid ? String(ev.targetUid).slice(0, 128) : (tokenActor ? tokenActor.uid : null),
+                    actorEmail: tokenActor ? tokenActor.email : null,
+                    actorUsername: null,
+                    targetUid: tokenActor ? tokenActor.uid : null,
                     targetId: ev.targetId ? String(ev.targetId).slice(0, 160) : null,
-                    summary: ev.summary ? String(ev.summary).slice(0, 280) : meta.label,
+                    summary: meta.label,
                     details: cleanDetails,
                     source: 'client',
                     ipHash: shortIpHash,
-                    createdAtMs: ev.clientCreatedAtMs || null
+                    createdAtMs: clampedCreatedAtMs
                 }).catch(() => null)
             );
         }
@@ -220,7 +277,7 @@ export async function handleCloudSync(req, res, deps = {}) {
     // All remaining POST writes require a verified, non-anonymous, non-admin Firebase Auth user
     let decoded;
     try {
-        decoded = await verifyIdTokenFn(req);
+        decoded = await verifyIdTokenFn(req, null, { checkRevoked: true });
     } catch (authErr) {
         return res.status(401).json({
             error: 'Unauthorized',
@@ -619,7 +676,7 @@ export async function handleCloudSync(req, res, deps = {}) {
         console.error('[cloud-sync] Server sync failure:', err);
         return res.status(500).json({
             error: 'Cloud Sync Error',
-            message: err?.message || 'Failed to persist cloud changes.'
+            message: 'Failed to persist cloud changes.'
         });
     }
 }

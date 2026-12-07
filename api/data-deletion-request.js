@@ -58,31 +58,39 @@ export async function handleDataDeletionRequest(req, res, deps = {}) {
     const authHeader = req.headers?.authorization || req.headers?.Authorization || '';
     if (String(authHeader).toLowerCase().startsWith('bearer ')) {
         try {
-            const decoded = await verifyIdTokenFn(req);
+            const decoded = await verifyIdTokenFn(req, null, { checkRevoked: true });
             if (decoded?.uid && !decoded?.isAnonymous) {
                 verifiedUid = decoded.uid;
-                verifiedEmail = String(decoded.email || '').trim();
+                verifiedEmail = String(decoded.email || '').trim().slice(0, 180);
             }
-        } catch {}
+        } catch (authErr) {
+            if (authErr?.revoked) {
+                return res.status(401).json({ error: 'Unauthorized: Session has been revoked or disabled.' });
+            }
+        }
     }
 
     const body = parseBody(req.body);
-    const email = String(body.email || verifiedEmail || '').trim().slice(0, 180);
+    // Authenticated callers are strictly bound to their verified token email
+    const email = verifiedUid
+        ? verifiedEmail
+        : String(body.email || '').trim().slice(0, 180);
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
         return res.status(400).json({ error: 'A valid account email address is required.' });
     }
 
     const username = body.username ? String(body.username).trim().replace(/^@+/, '').slice(0, 48) : null;
     const reason = String(body.reason || '').trim().slice(0, 1000);
-    const rawReceipt = String(body.receiptId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
-    const receiptId = rawReceipt && rawReceipt.startsWith('REQ-DEL-')
-        ? rawReceipt.slice(0, 48)
-        : `REQ-DEL-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+    const randomSuffix = typeof globalThis.crypto?.randomUUID === 'function'
+        ? globalThis.crypto.randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase()
+        : Math.random().toString(36).slice(2, 10).toUpperCase();
+    const receiptId = `REQ-DEL-${Date.now().toString(36).toUpperCase()}-${randomSuffix}`;
 
     const nowIso = new Date().toISOString();
     const record = {
         receiptId,
         uid: verifiedUid || null,
+        identityVerified: Boolean(verifiedUid),
         email,
         username,
         reason,
@@ -93,7 +101,7 @@ export async function handleDataDeletionRequest(req, res, deps = {}) {
 
     try {
         await createFirestoreDocFn('dataDeletionRequests', record, receiptId);
-        logSecurityEvent('DATA_DELETION_REQUESTED', { receiptId, uid: verifiedUid || 'anonymous', email });
+        logSecurityEvent('DATA_DELETION_REQUESTED', { receiptId, uid: verifiedUid || 'anonymous', identityVerified: Boolean(verifiedUid), email });
         writeSystemAuditLogFn({
             category: 'data',
             action: 'data_deletion_requested',
@@ -105,13 +113,13 @@ export async function handleDataDeletionRequest(req, res, deps = {}) {
             targetUid: verifiedUid || null,
             targetId: receiptId,
             summary: `Submitted GDPR/CCPA data deletion request ${receiptId}`,
-            details: { receiptId, email, username },
+            details: { receiptId, email, username, identityVerified: Boolean(verifiedUid) },
             source: 'server'
         }).catch(() => {});
-        return res.status(201).json({ ok: true, receiptId, status: 'pending' });
+        return res.status(201).json({ ok: true, receiptId, status: 'pending', identityVerified: Boolean(verifiedUid) });
     } catch (err) {
         console.error('[api/data-deletion-request] Error:', err);
-        return res.status(500).json({ error: err?.message || 'Failed to record deletion request.' });
+        return res.status(500).json({ error: 'Failed to record deletion request.' });
     }
 }
 

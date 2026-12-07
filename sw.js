@@ -1,5 +1,5 @@
-// Incremented to v124 for system-wide audit logs & offline audit queue caching
-const CACHE_NAME = 'nodal-ai-cache-v124';
+// Incremented to v125 for PDF.js 4.10.38, CryptoJS 4.2.0, SRI, and DOM XSS security fixes
+const CACHE_NAME = 'nodal-ai-cache-v125';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode

@@ -6,6 +6,7 @@ import {
     listFirestoreCollection as defaultListFirestoreCollection,
     getFirestoreDoc as defaultGetFirestoreDoc,
     patchFirestoreDoc as defaultPatchFirestoreDoc,
+    getAuthUser as defaultGetAuthUser,
     getAuthUserByEmail as defaultGetAuthUserByEmail,
     deleteUserFirestoreTree as defaultDeleteUserFirestoreTree,
     deleteAuthUser as defaultDeleteAuthUser,
@@ -39,6 +40,7 @@ export async function handleAdminDeletionRequests(req, res, deps = {}) {
     const listFirestoreCollectionFn = deps.listFirestoreCollection || defaultListFirestoreCollection;
     const getFirestoreDocFn = deps.getFirestoreDoc || defaultGetFirestoreDoc;
     const patchFirestoreDocFn = deps.patchFirestoreDoc || defaultPatchFirestoreDoc;
+    const getAuthUserFn = deps.getAuthUser || defaultGetAuthUser;
     const getAuthUserByEmailFn = deps.getAuthUserByEmail || defaultGetAuthUserByEmail;
     const deleteUserFirestoreTreeFn = deps.deleteUserFirestoreTree || defaultDeleteUserFirestoreTree;
     const deleteAuthUserFn = deps.deleteAuthUser || defaultDeleteAuthUser;
@@ -90,6 +92,12 @@ export async function handleAdminDeletionRequests(req, res, deps = {}) {
         let deletedAccount = false;
 
         if (action === 'approve_and_delete') {
+            const isVerifiedReq = Boolean(reqDoc.uid || reqDoc.identityVerified);
+            if (!isVerifiedReq && body.confirmUnverifiedIdentity !== true) {
+                return res.status(400).json({
+                    error: 'This request was submitted without authentication. Verify email ownership out-of-band before purging.'
+                });
+            }
             if (!resolvedUid && reqDoc.email) {
                 const authUser = await getAuthUserByEmailFn(reqDoc.email).catch(() => null);
                 resolvedUid = authUser?.localId || authUser?.uid || null;
@@ -98,6 +106,20 @@ export async function handleAdminDeletionRequests(req, res, deps = {}) {
                 return res.status(400).json({ error: 'You cannot approve a deletion request for your own active admin account.' });
             }
             if (resolvedUid) {
+                const targetAuth = await getAuthUserFn(resolvedUid).catch(() => null);
+                let targetClaims = {};
+                if (targetAuth?.customAttributes) {
+                    try {
+                        targetClaims = typeof targetAuth.customAttributes === 'object'
+                            ? targetAuth.customAttributes
+                            : (JSON.parse(targetAuth.customAttributes) || {});
+                    } catch {}
+                }
+                if (targetClaims.role === 'admin') {
+                    return res.status(403).json({
+                        error: 'Admin accounts cannot be purged via the deletion request queue. Demote the admin first.'
+                    });
+                }
                 await deleteUserFirestoreTreeFn(resolvedUid, reqDoc.username || null).catch(() => null);
                 await deleteAuthUserFn(resolvedUid).catch(() => null);
                 deletedAccount = true;
@@ -113,11 +135,11 @@ export async function handleAdminDeletionRequests(req, res, deps = {}) {
                 updatedAt: nowIso
             });
             await writeAdminAuditLogFn({
-                adminUid: admin.uid,
-                adminEmail: admin.email,
+                actorUid: admin.uid,
+                actorEmail: admin.email || null,
                 action: 'approve_deletion_request',
                 targetUid: resolvedUid || requestId,
-                details: { requestId, email: reqDoc.email || null, deletedAccount }
+                details: { requestId, email: reqDoc.email || null, deletedAccount, identityVerified: isVerifiedReq }
             }).catch(() => {});
             return res.status(200).json({ ok: true, status: 'completed', deletedAccount, deletedUid: resolvedUid });
         }
@@ -132,8 +154,8 @@ export async function handleAdminDeletionRequests(req, res, deps = {}) {
                 updatedAt: nowIso
             });
             await writeAdminAuditLogFn({
-                adminUid: admin.uid,
-                adminEmail: admin.email,
+                actorUid: admin.uid,
+                actorEmail: admin.email || null,
                 action: 'complete_deletion_request',
                 targetUid: reqDoc.uid || requestId,
                 details: { requestId, email: reqDoc.email || null }
@@ -150,8 +172,8 @@ export async function handleAdminDeletionRequests(req, res, deps = {}) {
             updatedAt: nowIso
         });
         await writeAdminAuditLogFn({
-            adminUid: admin.uid,
-            adminEmail: admin.email,
+            actorUid: admin.uid,
+            actorEmail: admin.email || null,
             action: 'reject_deletion_request',
             targetUid: reqDoc.uid || requestId,
             details: { requestId, email: reqDoc.email || null, note: note || null }

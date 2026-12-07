@@ -200,7 +200,7 @@ export async function resolveCallerQuotaTier(req, deps = {}) {
     }
 
     try {
-        const decoded = await verifyIdTokenFn(req);
+        const decoded = await verifyIdTokenFn(req, null, { checkRevoked: true });
         const signInProv = String(decoded?.firebase?.sign_in_provider || '').toLowerCase();
         if (!decoded?.uid || signInProv === 'anonymous' || decoded?.isAnonymous) {
             return {
@@ -230,7 +230,10 @@ export async function resolveCallerQuotaTier(req, deps = {}) {
             role: decoded.role || 'user',
             decoded
         };
-    } catch {
+    } catch (err) {
+        if (err?.revoked === true) {
+            throw err;
+        }
         return {
             uid: null,
             tier: 'guest',

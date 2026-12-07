@@ -1,5 +1,5 @@
 import { elements, state, constants } from '../state.js';
-import { showView, getQuizTakes } from '../helpers.js';
+import { showView, getQuizTakes, escapeHtml } from '../helpers.js';
 import { updateStatisticsOfflineBar } from './quizOffline.js';
 
 /**
@@ -144,7 +144,7 @@ export function renderQuizStatistics(quizKey) {
                     <span>Latest Session</span>
                     <svg class="w-4 h-4 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
                 </div>
-                <div class="text-sm font-semibold text-white truncate mt-1" title="${latestDate}">${latestDate}</div>
+                <div class="text-sm font-semibold text-white truncate mt-1" title="${escapeHtml(latestDate)}">${escapeHtml(latestDate)}</div>
                 <div class="text-[11px] text-gray-400 mt-1">Last completed</div>
             </div>
         `;
@@ -181,27 +181,29 @@ export function renderQuizStatistics(quizKey) {
             const scoreDisplay = `${take.score || 0} / ${take.totalQuestions || 0}`;
             const dateDisplay = take.formattedDate || (take.completedAt ? new Date(take.completedAt).toLocaleString() : 'N/A');
 
+            const safeTakeId = escapeHtml(take.id);
+            const safeTakeNum = escapeHtml(take.takeNumber || 1);
             return `
-                <div class="p-3.5 sm:p-4 hover:bg-gray-800/60 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3" data-take-id="${take.id}">
+                <div class="p-3.5 sm:p-4 hover:bg-gray-800/60 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3" data-take-id="${safeTakeId}">
                     <div class="flex items-center gap-3 min-w-0">
                         <div class="w-10 h-10 rounded-xl bg-blue-600/20 border border-blue-500/30 text-blue-400 flex items-center justify-center font-bold text-xs sm:text-sm flex-shrink-0">
-                            #${take.takeNumber || 1}
+                            #${safeTakeNum}
                         </div>
                         <div class="min-w-0">
                             <div class="flex items-center gap-2">
-                                <span class="text-sm font-semibold text-white">Take #${take.takeNumber || 1}</span>
+                                <span class="text-sm font-semibold text-white">Take #${safeTakeNum}</span>
                                 <span class="text-xs font-semibold px-2 py-0.5 rounded-full ${percBadgeClass}">${perc}%</span>
                             </div>
-                            <p class="text-xs text-gray-400 mt-0.5">${dateDisplay}</p>
+                            <p class="text-xs text-gray-400 mt-0.5">${escapeHtml(dateDisplay)}</p>
                         </div>
                     </div>
 
                     <div class="flex items-center justify-between sm:justify-end gap-3 sm:gap-4 pl-13 sm:pl-0">
                         <div class="text-right">
                             <span class="text-xs text-gray-400 block sm:hidden">Score:</span>
-                            <span class="text-sm font-mono font-bold text-gray-200">${scoreDisplay}</span>
+                            <span class="text-sm font-mono font-bold text-gray-200">${escapeHtml(scoreDisplay)}</span>
                         </div>
-                        <button class="review-take-btn bg-teal-600/90 hover:bg-teal-600 text-white text-xs font-bold py-1.5 px-3 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer shadow-sm" data-take-id="${take.id}">
+                        <button class="review-take-btn bg-teal-600/90 hover:bg-teal-600 text-white text-xs font-bold py-1.5 px-3 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer shadow-sm" data-take-id="${safeTakeId}">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path>
@@ -291,12 +293,12 @@ export function renderTestReview(takeData) {
             <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                 <div class="space-y-1">
                     <div class="flex items-center gap-2 flex-wrap">
-                        <span class="px-2.5 py-0.5 rounded-md bg-blue-500/20 text-blue-300 font-bold text-xs border border-blue-500/30">Take #${takeNum}</span>
-                        <h3 class="text-base sm:text-lg font-bold text-white leading-tight">${quizName}</h3>
+                        <span class="px-2.5 py-0.5 rounded-md bg-blue-500/20 text-blue-300 font-bold text-xs border border-blue-500/30">Take #${escapeHtml(takeNum)}</span>
+                        <h3 class="text-base sm:text-lg font-bold text-white leading-tight">${escapeHtml(quizName)}</h3>
                     </div>
                     <p class="text-xs text-gray-400 flex items-center gap-1.5">
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-                        <span>Completed on ${dateStr}</span>
+                        <span>Completed on ${escapeHtml(dateStr)}</span>
                     </p>
                 </div>
 
@@ -390,7 +392,7 @@ export function renderTestReview(takeData) {
 
                             return `
                                 <div class="review-choice ${choiceClass}">
-                                    <span class="font-medium">${opt}</span>
+                                    <span class="font-medium">${escapeHtml(opt)}</span>
                                     ${badgeHtml}
                                 </div>
                             `;
@@ -405,12 +407,12 @@ export function renderTestReview(takeData) {
                     <div class="mt-3.5 space-y-2.5">
                         <div class="p-3 rounded-lg border ${isCorrect ? 'border-emerald-500/60 bg-emerald-950/20' : 'border-rose-500/60 bg-rose-950/20'}">
                             <span class="text-xs text-gray-400 block mb-1">Your Answer:</span>
-                            <span class="font-mono text-sm font-semibold ${isCorrect ? 'text-emerald-300' : 'text-rose-300'}">${userText}</span>
+                            <span class="font-mono text-sm font-semibold ${isCorrect ? 'text-emerald-300' : 'text-rose-300'}">${escapeHtml(userText)}</span>
                         </div>
                         ${!isCorrect ? `
                             <div class="p-3 rounded-lg border border-emerald-500/50 bg-emerald-950/20">
                                 <span class="text-xs text-gray-400 block mb-1">Correct Answer:</span>
-                                <span class="font-mono text-sm font-semibold text-emerald-300">${corrText}</span>
+                                <span class="font-mono text-sm font-semibold text-emerald-300">${escapeHtml(corrText)}</span>
                             </div>
                         ` : ''}
                     </div>
@@ -425,7 +427,7 @@ export function renderTestReview(takeData) {
                             <span class="text-xs text-gray-400 block mb-1">Your Answers:</span>
                             <div class="flex flex-wrap gap-1.5 mt-1">
                                 ${userList.length > 0 ? userList.map(item => `
-                                    <span class="px-2 py-0.5 rounded text-xs font-mono font-medium ${isCorrect ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-rose-500/20 text-rose-300 border border-rose-500/30'}">${item}</span>
+                                    <span class="px-2 py-0.5 rounded text-xs font-mono font-medium ${isCorrect ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-rose-500/20 text-rose-300 border border-rose-500/30'}">${escapeHtml(item)}</span>
                                 `).join('') : '<span class="text-xs text-gray-400 italic">No answers provided</span>'}
                             </div>
                         </div>
@@ -434,7 +436,7 @@ export function renderTestReview(takeData) {
                                 <span class="text-xs text-gray-400 block mb-1">Expected Answers:</span>
                                 <div class="flex flex-wrap gap-1.5 mt-1">
                                     ${corrList.map(item => `
-                                        <span class="px-2 py-0.5 rounded text-xs font-mono font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">${item}</span>
+                                        <span class="px-2 py-0.5 rounded text-xs font-mono font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">${escapeHtml(item)}</span>
                                     `).join('')}
                                 </div>
                             </div>
@@ -450,7 +452,7 @@ export function renderTestReview(takeData) {
                         <svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
                         <span>Explanation</span>
                     </div>
-                    <p class="text-xs sm:text-sm text-gray-300 leading-relaxed">${qData.explanation}</p>
+                    <p class="text-xs sm:text-sm text-gray-300 leading-relaxed">${escapeHtml(qData.explanation)}</p>
                 </div>
             ` : '';
 
@@ -476,7 +478,7 @@ export function renderTestReview(takeData) {
                         </div>
                     </div>
 
-                    <p class="text-sm sm:text-base font-semibold text-gray-200 mt-2">${qData.question}</p>
+                    <p class="text-sm sm:text-base font-semibold text-gray-200 mt-2">${escapeHtml(qData.question)}</p>
 
                     ${choicesHtml}
                     ${explanationHtml}

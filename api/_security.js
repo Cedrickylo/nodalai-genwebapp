@@ -1,13 +1,46 @@
 // api/_security.js
 // Shared Security Helpers for Nodal AI Vercel Serverless Functions
 
-// Allowed CORS origins: production domains, vercel preview deployments, localhost
-const ALLOWED_ORIGIN_PATTERNS = [
-    /^https:\/\/nodal-gamma\.vercel\.app$/,
-    /^https:\/\/.*\.vercel\.app$/,
-    /^http:\/\/localhost(:\d+)?$/,
-    /^http:\/\/127\.0\.0\.1(:\d+)?$/
-];
+function escapeRegexLiteral(str) {
+    return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function getAllowedOriginPatterns() {
+    const isProd = process.env.VERCEL_ENV === 'production';
+    const patterns = [
+        /^https:\/\/nodal-gamma\.vercel\.app$/
+    ];
+
+    if (process.env.VERCEL_URL) {
+        patterns.push(new RegExp(`^https://${escapeRegexLiteral(String(process.env.VERCEL_URL).trim())}$`));
+    }
+
+    if (process.env.ALLOWED_ORIGINS) {
+        for (const raw of String(process.env.ALLOWED_ORIGINS).split(',')) {
+            const origin = raw.trim();
+            if (origin) {
+                patterns.push(new RegExp(`^${escapeRegexLiteral(origin)}$`));
+            }
+        }
+    }
+
+    if (!isProd) {
+        patterns.push(/^http:\/\/localhost(:\d+)?$/);
+        patterns.push(/^http:\/\/127\.0\.0\.1(:\d+)?$/);
+    }
+
+    return patterns;
+}
+
+/**
+ * Checks whether an Origin string is explicitly permitted.
+ * @param {string} origin
+ * @returns {boolean}
+ */
+export function isAllowedOrigin(origin) {
+    if (!origin || typeof origin !== 'string') return false;
+    return getAllowedOriginPatterns().some((pattern) => pattern.test(origin));
+}
 
 /**
  * Validates and locks down CORS headers based on request origin
@@ -25,7 +58,7 @@ export function applyCors(req, res) {
         return true;
     }
 
-    const isAllowed = ALLOWED_ORIGIN_PATTERNS.some(pattern => pattern.test(origin));
+    const isAllowed = isAllowedOrigin(origin);
 
     if (isAllowed) {
         res.setHeader('Access-Control-Allow-Origin', origin);
@@ -84,11 +117,18 @@ export function checkRateLimit(key, maxRequests, windowMs) {
  * @returns {string}
  */
 export function getClientIp(req) {
+    const vercelIp = req.headers['x-vercel-forwarded-for'] || req.headers['x-real-ip'];
+    if (vercelIp) {
+        return String(vercelIp).split(',')[0].trim();
+    }
     const forwarded = req.headers['x-forwarded-for'];
     if (forwarded) {
-        return String(forwarded).split(',')[0].trim();
+        const hops = String(forwarded).split(',').map((s) => s.trim()).filter(Boolean);
+        if (hops.length > 0) {
+            return hops[hops.length - 1];
+        }
     }
-    return req.headers['x-real-ip'] || req.socket?.remoteAddress || '127.0.0.1';
+    return req.socket?.remoteAddress || '127.0.0.1';
 }
 
 // Common prompt injection keywords and adversarial jailbreak patterns
@@ -169,18 +209,29 @@ export function validateCsrf(req) {
         return true;
     }
 
+    const origin = req.headers.origin;
+    if (origin && !isAllowedOrigin(origin)) {
+        return false;
+    }
+    if (!origin && req.headers.referer) {
+        try {
+            const refOrigin = new URL(req.headers.referer).origin;
+            if (!isAllowedOrigin(refOrigin)) {
+                return false;
+            }
+        } catch {
+            return false;
+        }
+    }
+
     const csrfHeader = req.headers['x-csrf-token'];
     const customRequestedWith = req.headers['x-requested-with'];
-    
-    // Accept valid custom anti-CSRF header or standard application/json header
-    if (csrfHeader && csrfHeader.length >= 8) {
+
+    // Require explicit custom anti-CSRF header on state-changing requests
+    if (csrfHeader && String(csrfHeader).length >= 8) {
         return true;
     }
-    if (customRequestedWith && customRequestedWith.toLowerCase() === 'xmlhttprequest') {
-        return true;
-    }
-    const contentType = req.headers['content-type'];
-    if (contentType && contentType.includes('application/json')) {
+    if (customRequestedWith && String(customRequestedWith).toLowerCase() === 'xmlhttprequest') {
         return true;
     }
 

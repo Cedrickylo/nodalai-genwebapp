@@ -26,7 +26,8 @@ import {
     resetFileNameDisplay,
     getAllQuizTakesDb,
     persistQuizHistoryState,
-    persistQuizTakesDb
+    persistQuizTakesDb,
+    escapeHtml
 } from '../helpers.js';
 import { isAppOnline, withTimeout, reportNetworkFailure } from '../networkStatus.js';
 import { getActiveAuthProvider, isAnyCloudAccountSignedIn } from '../authProvider.js';
@@ -292,7 +293,13 @@ async function extractTextFromFile(file) {
         txt = res.value;
     } else if (ext === 'pdf') {
         const ab = await file.arrayBuffer();
-        const pdf = await pdfjsLib.getDocument(ab).promise;
+        const pdfLib = (typeof window !== 'undefined' && window.pdfjsLib)
+            ? window.pdfjsLib
+            : (typeof pdfjsLib !== 'undefined' ? pdfjsLib : null);
+        if (!pdfLib) {
+            throw new Error('PDF parser is not available.');
+        }
+        const pdf = await pdfLib.getDocument({ data: ab, isEvalSupported: false }).promise;
         for (let i = 1; i <= pdf.numPages; i++) {
             const page = await pdf.getPage(i);
             const tc = await page.getTextContent();
@@ -321,10 +328,11 @@ export function renderSelectedFilesList() {
     }
     selectedFilesListLocal.innerHTML = state.currentFiles
         .map((f, idx) => {
+            const safeName = escapeHtml(f.name);
             return `<li class="flex items-start gap-2 group w-full min-w-0 py-1.5 border-b border-gray-700/40 last:border-b-0">
                 <button class="delete-file-btn text-red-400 hover:text-red-300 font-bold text-lg transition flex-shrink-0 leading-none mt-0.5" data-file-index="${idx}" title="Delete this file">×</button>
                 <div class="min-w-0 flex-1 py-0.5">
-                    <span class="text-gray-300 text-xs break-words whitespace-normal block leading-relaxed" title="${f.name}">• ${f.name}</span>
+                    <span class="text-gray-300 text-xs break-words whitespace-normal block leading-relaxed" title="${safeName}">• ${safeName}</span>
                 </div>
             </li>`;
         })
@@ -1098,7 +1106,12 @@ export async function loadSharedQuiz(shareRef, forcedSource = 'auto') {
                 data = await withTimeout(firebaseAdapter.getSharedQuiz(shareId), 6000, 'firebase');
                 if (!data) throw new Error('Link is invalid or has been removed.');
             } else {
-                const response = await withTimeout(fetch(trimmedRef), 6000, 'puter');
+                const parsedShareUrl = new URL(trimmedRef);
+                const ALLOWED_LEGACY_SHARE_HOSTS = /(^|\.)puter\.(com|site)$/i;
+                if (parsedShareUrl.protocol !== 'https:' || !ALLOWED_LEGACY_SHARE_HOSTS.test(parsedShareUrl.hostname)) {
+                    throw new Error('Untrusted shared quiz URL.');
+                }
+                const response = await withTimeout(fetch(parsedShareUrl.href), 6000, 'puter');
                 if (!response.ok) throw new Error('Link is invalid or has been removed.');
                 data = await response.json();
             }

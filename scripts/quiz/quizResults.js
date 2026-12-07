@@ -8,7 +8,8 @@ import {
     pushSubState,
     clearSubState,
     closeModalWithAnimation,
-    syncHistoryWithCloud
+    syncHistoryWithCloud,
+    escapeHtml
 } from '../helpers.js';
 
 const {
@@ -67,9 +68,9 @@ export function displayExplanation(qData, isCorrect) {
 
         if (!isCorrect) {
             const corrAns = Array.isArray(qData.answer) ? qData.answer.join(', ') : qData.answer;
-            ansDisp = `<p class="text-sm text-gray-400 mt-2">Correct: <strong class="font-semibold text-white">${corrAns || 'N/A'}</strong></p>`;
+            ansDisp = `<p class="text-sm text-gray-400 mt-2">Correct: <strong class="font-semibold text-white">${escapeHtml(corrAns || 'N/A')}</strong></p>`;
         }
-        explanationDisp = `<p class="mt-2 text-gray-300">${qData.explanation || 'No explanation.'}</p>`;
+        explanationDisp = `<p class="mt-2 text-gray-300">${escapeHtml(qData.explanation || 'No explanation.')}</p>`;
 
         explanationAreaEl.innerHTML = `<div class="bg-gray-900/50 p-4 rounded-lg"><h3 class="font-bold text-lg ${resCol}">${resTxt}</h3>${ansDisp}${explanationDisp}</div>`;
         explanationAreaEl.classList.remove('hidden');
@@ -141,9 +142,9 @@ export async function showResults() {
         const corrAnsTxt = Array.isArray(qData.answer) ? qData.answer.join(', ') : qData.answer;
         
         item.innerHTML = `
-            <p class="font-semibold text-gray-300 break-words whitespace-normal leading-snug">Q${displayIdx + 1}: ${qData.question}</p>
-            <p class="text-sm mt-2 break-words whitespace-normal">You: <span class="font-mono text-gray-400 break-words">${userAnsTxt}</span></p>
-            ${!isCorrect ? `<p class="text-sm break-words whitespace-normal mt-1">Correct: <span class="font-mono text-green-400 break-words">${corrAnsTxt || 'N/A'}</span></p>` : ''}
+            <p class="font-semibold text-gray-300 break-words whitespace-normal leading-snug">Q${displayIdx + 1}: ${escapeHtml(qData.question)}</p>
+            <p class="text-sm mt-2 break-words whitespace-normal">You: <span class="font-mono text-gray-400 break-words">${escapeHtml(userAnsTxt)}</span></p>
+            ${!isCorrect ? `<p class="text-sm break-words whitespace-normal mt-1">Correct: <span class="font-mono text-green-400 break-words">${escapeHtml(corrAnsTxt || 'N/A')}</span></p>` : ''}
         `;
         
         summaryCont.appendChild(item);

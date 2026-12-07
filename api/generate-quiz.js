@@ -31,6 +31,13 @@ import {
     hashClientIp
 } from './_quotas.js';
 
+const ALLOWED_GEMINI_MODELS = new Set([
+    'gemini-3.5-flash-lite',
+    'gemini-3.5-flash',
+    'gemini-2.5-flash-lite',
+    'gemini-2.5-flash'
+]);
+
 export async function handleGenerateQuiz(req, res, deps = {}) {
     // 1. Enforce strict CORS
     const corsAllowed = applyCors(req, res);
@@ -158,7 +165,15 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
         setFirestoreDoc: setFirestoreDocFn,
         listFirestoreCollection: listFirestoreCollectionFn
     };
-    const caller = await resolveCallerQuotaTier(req, quotaDeps);
+    let caller;
+    try {
+        caller = await resolveCallerQuotaTier(req, quotaDeps);
+    } catch (authErr) {
+        return res.status(401).json({
+            error: 'Unauthorized',
+            message: authErr?.message || 'Session is invalid or has been revoked.'
+        });
+    }
     resolvedCaller = caller;
     const uid = caller.uid;
     const tier = caller.tier;
@@ -168,13 +183,30 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
     let storageLedger = null;
     let guestRateDocId = null;
 
-    // 4. Authoritative server-side quota checks BEFORE calling Gemini
+    const persistCooldownTimestamps = async (timestamps, refNow = Date.now()) => {
+        if (!serverConfigured) return;
+        const targetPath = uid ? `users/${uid}/meta/cooldown` : guestRateDocId;
+        if (!targetPath) return;
+        const docBody = {
+            timestamps,
+            updatedAt: new Date(refNow).toISOString()
+        };
+        if (setFirestoreDocFn) {
+            await setFirestoreDocFn(targetPath, docBody);
+        } else {
+            await patchFirestoreDocFn(targetPath, docBody);
+        }
+    };
+
+    // 4. Authoritative server-side quota checks BEFORE calling Gemini (fail closed + optimistic slot reservation)
     const now = Date.now();
+    let slotReserved = false;
+    let reservedTimestamps = [];
     if (uid && serverConfigured) {
         try {
             const [ledger, cooldownDoc] = await Promise.all([
-                getOrReconcileUserStorageLedger(uid, quotaDeps).catch(() => null),
-                getFirestoreDocFn(`users/${uid}/meta/cooldown`).catch(() => null)
+                getOrReconcileUserStorageLedger(uid, quotaDeps),
+                getFirestoreDocFn(`users/${uid}/meta/cooldown`)
             ]);
             storageLedger = ledger;
 
@@ -243,12 +275,23 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
                     message: `Only ${shortTermLimit} quiz generation${shortTermLimit === 1 ? ' is' : 's are'} allowed every 3 minutes. Please wait before trying again.`
                 });
             }
-        } catch {}
+
+            reservedTimestamps = [...existingCooldownTimestamps, now]
+                .filter((ts) => (now - ts) < GENERATION_WINDOW_MS);
+            await persistCooldownTimestamps(reservedTimestamps, now);
+            slotReserved = true;
+        } catch (quotaErr) {
+            console.error('[api/generate-quiz] Authoritative user quota check failed:', quotaErr);
+            return res.status(503).json({
+                error: 'Quota Service Unavailable',
+                message: 'Unable to verify generation quota right now. Please try again shortly.'
+            });
+        }
     } else if (!uid && serverConfigured) {
         try {
             const ipHash = await hashClientIp(clientIp);
             guestRateDocId = `serverRateLimits/guest_gen_${ipHash}`;
-            const guestDoc = await getFirestoreDocFn(guestRateDocId).catch(() => null);
+            const guestDoc = await getFirestoreDocFn(guestRateDocId);
             const evalGuest = evaluateGenerationTimestamps(guestDoc?.timestamps || [], tierInfo, now);
             existingCooldownTimestamps = evalGuest.timestamps;
 
@@ -271,7 +314,21 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
                     message: 'Guest sessions can generate 1 quiz every 3 hours. Sign in for free to unlock 5 generations every 3 hours (1 per 3 minutes) and 50 MB of cloud storage.'
                 });
             }
-        } catch {}
+
+            reservedTimestamps = [...existingCooldownTimestamps, now]
+                .filter((ts) => (now - ts) < GENERATION_WINDOW_MS);
+            await persistCooldownTimestamps(reservedTimestamps, now);
+            slotReserved = true;
+        } catch (quotaErr) {
+            console.error('[api/generate-quiz] Authoritative guest quota check failed:', quotaErr);
+            return res.status(503).json({
+                error: 'Quota Service Unavailable',
+                message: 'Unable to verify generation quota right now. Please try again shortly.'
+            });
+        }
+    } else {
+        reservedTimestamps = [...existingCooldownTimestamps, now]
+            .filter((ts) => (now - ts) < GENERATION_WINDOW_MS);
     }
 
     const effectiveShortTermLimit = tierInfo.shortTermMax || SHORT_TERM_LIMIT;
@@ -320,10 +377,16 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
             });
         }
 
-        // Prioritized list of model candidates to guarantee high availability
+        // Prioritized list of server-approved model candidates to guarantee high availability
+        const normalizeAllowedModel = (raw) => {
+            if (typeof raw !== 'string') return null;
+            const cleaned = raw.trim().replace(/^models\//, '');
+            return ALLOWED_GEMINI_MODELS.has(cleaned) ? cleaned : null;
+        };
+
         const candidateModels = [
-            model,
-            process.env.GEMINI_MODEL,
+            normalizeAllowedModel(model),
+            normalizeAllowedModel(process.env.GEMINI_MODEL),
             'gemini-3.5-flash-lite',
             'gemini-3.5-flash',
             'gemini-2.5-flash-lite',
@@ -337,9 +400,8 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
         let successfulData = null;
         let usedModel = null;
 
-        for (const modelCandidate of modelsToTry) {
-            const cleanModel = modelCandidate.replace(/^models\//, '');
-            const url = `https://generativelanguage.googleapis.com/v1beta/models/${cleanModel}:generateContent?key=${apiKey}`;
+        for (const cleanModel of modelsToTry) {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent`;
 
             try {
                 const response = await fetchFn(url, {
@@ -400,34 +462,9 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
             }
         }
 
-        // 5. Persist generation timestamp server-side & return trimmed AI response
+        // 5. Return trimmed AI response (quota slot was already reserved atomically before calling Gemini)
         if (successfulData) {
             const doneNow = Date.now();
-            const updatedTimestamps = [...existingCooldownTimestamps, doneNow]
-                .filter((ts) => (doneNow - ts) < GENERATION_WINDOW_MS);
-
-            if (uid && serverConfigured) {
-                const writeDoc = {
-                    timestamps: updatedTimestamps,
-                    updatedAt: new Date(doneNow).toISOString()
-                };
-                if (setFirestoreDocFn) {
-                    await setFirestoreDocFn(`users/${uid}/meta/cooldown`, writeDoc).catch(() => null);
-                } else {
-                    await patchFirestoreDocFn(`users/${uid}/meta/cooldown`, writeDoc).catch(() => null);
-                }
-            } else if (!uid && guestRateDocId && serverConfigured) {
-                const writeGuest = {
-                    timestamps: updatedTimestamps,
-                    updatedAt: new Date(doneNow).toISOString()
-                };
-                if (setFirestoreDocFn) {
-                    await setFirestoreDocFn(guestRateDocId, writeGuest).catch(() => null);
-                } else {
-                    await patchFirestoreDocFn(guestRateDocId, writeGuest).catch(() => null);
-                }
-            }
-
             const rawText = successfulData?.candidates?.[0]?.content?.parts?.[0]?.text || '';
             logGeminiAudit({
                 category: 'ai',
@@ -450,18 +487,30 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
                     label: tierInfo.label,
                     hasCloudStorage: Boolean(tierInfo.hasCloudStorage),
                     storage: storageLedger ? formatStorageStatus(storageLedger, tierInfo) : null,
-                    generation: evaluateGenerationTimestamps(updatedTimestamps, tierInfo, doneNow)
+                    generation: evaluateGenerationTimestamps(reservedTimestamps, tierInfo, doneNow)
                 }
             });
         }
 
+        // Roll back pre-reserved generation slot if all candidate models failed
+        if (slotReserved) {
+            await persistCooldownTimestamps(existingCooldownTimestamps, Date.now()).catch(() => null);
+        }
+
         // If all candidate models failed, check for model deprecation / retirement
         const googleMessage = lastError?.details?.error?.message 
-            || (typeof lastError?.details === 'string' ? lastError?.details : null)
+            || (typeof lastError?.details === 'string' ? lastError.details : null)
             || `Gemini API responded with status ${lastError?.status || 500}`;
 
         const isModelDeprecation = lastError?.status === 404 || 
             /deprecated|no longer available|shut down|retired|models\/.*is not found/i.test(googleMessage);
+
+        console.error('[api/generate-quiz] Upstream Gemini failure:', {
+            model: lastError?.model || null,
+            status: lastError?.status || 502,
+            isDeprecated: isModelDeprecation,
+            message: String(googleMessage).slice(0, 240)
+        });
 
         logGeminiAudit({
             category: 'ai',
@@ -480,19 +529,23 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
         return res.status(502).json({
             error: isModelDeprecation 
                 ? 'AI Provider Model Deprecated' 
-                : `Gemini API Error: ${googleMessage}`,
+                : 'Gemini API Error',
             message: isModelDeprecation
                 ? 'The built-in AI model is currently unavailable or has been retired by Google. Please contact the developer to update the AI model.'
-                : googleMessage,
+                : 'The AI generation service returned an error. Please try again shortly.',
             isDeprecated: isModelDeprecation,
             failedModel: lastError?.model,
             upstreamStatus: lastError?.status
         });
 
     } catch (error) {
+        if (slotReserved) {
+            await persistCooldownTimestamps(existingCooldownTimestamps, Date.now()).catch(() => null);
+        }
+        console.error('[api/generate-quiz] Unexpected error:', error);
         return res.status(500).json({
             error: 'Serverless Function Error',
-            message: error.message
+            message: 'An internal error occurred while generating the quiz.'
         });
     }
 }

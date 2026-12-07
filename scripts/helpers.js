@@ -67,7 +67,7 @@ function setButtonLoading(btn, isLoading, loadingText = 'Processing...') {
                 <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
                 <path class="opacity-90" fill="currentColor" d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z"></path>
             </svg>
-            <span>${loadingText}</span>
+            <span>${escapeHtml(loadingText)}</span>
         `;
     } else {
         if (btn.dataset.originalHtml) {
@@ -337,6 +337,13 @@ export function closeModalWithAnimation(modal, onClosed) {
     }, 180);
 }
 
+function formatSafeDialogHtml(message) {
+    return escapeHtml(String(message ?? ''))
+        .replace(/&lt;(\/?)(strong|b|em)&gt;/gi, '<$1$2>')
+        .replace(/&lt;br\s*\/?&gt;/gi, '<br>')
+        .replace(/\n/g, '<br>');
+}
+
 export function customConfirm(message, title = 'Confirm', acceptText = 'OK', cancelText = 'Cancel', isDestructive = false) {
     return new Promise((resolve) => {
         const inputContainer = confirmInputContainer || document.getElementById('confirm-input-container');
@@ -345,8 +352,8 @@ export function customConfirm(message, title = 'Confirm', acceptText = 'OK', can
         acceptConfirmBtn.classList.remove('opacity-50', 'cursor-not-allowed');
 
         confirmTitle.textContent = title;
-        // Replace newlines with <br> for HTML rendering
-        confirmMessage.innerHTML = message.replace(/\n/g, '<br>'); 
+        // Safely allow basic emphasis and line breaks while encoding untrusted HTML
+        confirmMessage.innerHTML = formatSafeDialogHtml(message);
         
         acceptConfirmBtn.textContent = acceptText;
         if (!cancelText) {
@@ -386,8 +393,8 @@ export function customConfirm(message, title = 'Confirm', acceptText = 'OK', can
 export function customTypingConfirm(message, title = 'Confirm Action', expectedText = 'CONFIRM', acceptText = 'Proceed', cancelText = 'Cancel') {
     return new Promise((resolve) => {
         confirmTitle.textContent = title;
-        // Replace newlines with <br> for HTML rendering
-        confirmMessage.innerHTML = message.replace(/\n/g, '<br>');
+        // Safely allow basic emphasis and line breaks while encoding untrusted HTML
+        confirmMessage.innerHTML = formatSafeDialogHtml(message);
 
         acceptConfirmBtn.textContent = acceptText;
         if (!cancelText) {
@@ -480,7 +487,7 @@ export function customAlert(message, title = 'Alert', acceptText = 'OK') {
         acceptConfirmBtn.classList.remove('opacity-50', 'cursor-not-allowed');
 
         confirmTitle.textContent = title;
-        confirmMessage.innerHTML = message.replace(/\n/g, '<br>'); 
+        confirmMessage.innerHTML = formatSafeDialogHtml(message); 
         acceptConfirmBtn.textContent = acceptText;
 
         // Hide cancel button for single-action alert dialog
@@ -3917,9 +3924,9 @@ export function showLoadingOverlay(title = 'Please wait...', message = 'Processi
     if (titleEl) titleEl.textContent = title;
     if (msgEl) {
         if (typeof message === 'string' && (message.includes('<') || message.includes('\n'))) {
-            msgEl.innerHTML = message.replace(/\n/g, '<br>');
+            msgEl.innerHTML = formatSafeDialogHtml(message);
         } else {
-            msgEl.textContent = message;
+            msgEl.textContent = String(message ?? '');
         }
     }
     if (overlay) {
@@ -5845,6 +5852,7 @@ export function refreshHistory() {
         ` : '';
 
         const safeTitle = escapeHtml(data.fileName || 'Untitled');
+        const safeKey = escapeHtml(key);
         const innerHtml = `
             <div class="flex-grow min-w-0 mr-4 overflow-hidden">
                 <div class="flex items-center gap-2 min-w-0 mb-1 w-full">
@@ -5865,21 +5873,21 @@ export function refreshHistory() {
             </div>
             <!-- Mobile 2-button layout: 3-dot Options (Submenu) and Load -->
             <div class="flex md:hidden flex-shrink-0 gap-1.5 items-center">
-                <button class="h-7 w-7 bg-gray-700/90 hover:bg-gray-700 text-gray-200 rounded-lg inline-flex items-center justify-center border border-gray-600/60 transition-colors" data-key="${key}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
+                <button class="h-7 w-7 bg-gray-700/90 hover:bg-gray-700 text-gray-200 rounded-lg inline-flex items-center justify-center border border-gray-600/60 transition-colors" data-key="${safeKey}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
                         <circle cx="12" cy="5" r="2"/>
                         <circle cx="12" cy="12" r="2"/>
                         <circle cx="12" cy="19" r="2"/>
                     </svg>
                 </button>
-                <button class="h-7 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-2.5 rounded-lg inline-flex items-center justify-center gap-1 transition-colors border border-blue-500/50" data-key="${key}" data-action="load" title="Load Quiz">
+                <button class="h-7 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-2.5 rounded-lg inline-flex items-center justify-center gap-1 transition-colors border border-blue-500/50" data-key="${safeKey}" data-action="load" title="Load Quiz">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
                     <span>Load</span>
                 </button>
             </div>
             <!-- Desktop buttons: Option, Edit, Load -->
             <div class="quiz-card-desktop-actions hidden md:flex flex-shrink-0 gap-1 sm:gap-2"> 
-                <button class="bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs font-bold py-1 px-2.5 sm:px-3 rounded inline-flex items-center justify-center gap-1.5 border border-gray-600/60 transition-colors cursor-pointer" data-key="${key}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
+                <button class="bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs font-bold py-1 px-2.5 sm:px-3 rounded inline-flex items-center justify-center gap-1.5 border border-gray-600/60 transition-colors cursor-pointer" data-key="${safeKey}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
                         <circle cx="12" cy="5" r="2"/>
                         <circle cx="12" cy="12" r="2"/>
@@ -5887,11 +5895,11 @@ export function refreshHistory() {
                     </svg>
                     <span class="quiz-action-label">Option</span>
                 </button>
-                <button class="bg-yellow-600 hover:bg-yellow-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer" data-key="${key}" data-action="customize" title="Edit" aria-label="Edit">
+                <button class="bg-yellow-600 hover:bg-yellow-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer" data-key="${safeKey}" data-action="customize" title="Edit" aria-label="Edit">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19.5 3 21l1.5-4L16.5 3.5z"/></svg>
                     <span class="quiz-action-label">Edit</span>
                 </button>
-                <button class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer" data-key="${key}" data-action="load" title="Load">
+                <button class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer" data-key="${safeKey}" data-action="load" title="Load">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
                     <span>Load</span>
                 </button>
@@ -5905,7 +5913,7 @@ export function refreshHistory() {
                 <div class="flex justify-between items-center gap-2 w-full min-w-0 opacity-45 select-none" inert>
                     ${innerHtml}
                 </div>
-                <button type="button" data-key="${key}" data-action="offline-locked" class="absolute inset-0 z-10 w-full h-full rounded-lg bg-gray-900/65 backdrop-blur-[1.5px] hover:bg-gray-900/55 border border-gray-600/50 flex items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400" aria-label="Unavailable Offline — ${safeTitle}">
+                <button type="button" data-key="${safeKey}" data-action="offline-locked" class="absolute inset-0 z-10 w-full h-full rounded-lg bg-gray-900/65 backdrop-blur-[1.5px] hover:bg-gray-900/55 border border-gray-600/50 flex items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400" aria-label="Unavailable Offline — ${safeTitle}">
                     <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gray-900/90 border border-gray-600/80 text-xs font-semibold text-gray-200 shadow-md">
                         <svg class="w-3.5 h-3.5 text-amber-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="m2 2 20 20"></path>
@@ -6126,17 +6134,17 @@ export function setupCustomizeView(config, name) {
     summaryBanner.innerHTML = `
         <div class="flex flex-col px-2">
             <span class="text-xs text-gray-400 font-medium tracking-wide uppercase">Questions Count</span>
-            <span class="text-base font-bold text-blue-400 mt-0.5">${qCount} Items</span>
+            <span class="text-base font-bold text-blue-400 mt-0.5">${escapeHtml(qCount)} Items</span>
         </div>
         <div class="h-8 w-px bg-gray-700/50 hidden sm:block"></div>
         <div class="flex flex-col px-2">
             <span class="text-xs text-gray-400 font-medium tracking-wide uppercase">Difficulty Mode</span>
-            <span class="text-base font-bold text-indigo-400 mt-0.5">${capitalizedDiff}</span>
+            <span class="text-base font-bold text-indigo-400 mt-0.5">${escapeHtml(capitalizedDiff)}</span>
         </div>
         <div class="h-8 w-px bg-gray-700/50 hidden sm:block"></div>
         <div class="flex flex-col px-2">
             <span class="text-xs text-gray-400 font-medium tracking-wide uppercase">Question Structure</span>
-            <span class="text-base font-bold text-purple-400 mt-0.5">${typeText}</span>
+            <span class="text-base font-bold text-purple-400 mt-0.5">${escapeHtml(typeText)}</span>
         </div>
     `;
 
@@ -6563,8 +6571,8 @@ export function validateAllInputs() {
 // ==========================================
 
 export function escapeHtml(str) {
-    if (!str || typeof str !== 'string') return '';
-    return str
+    if (str === null || str === undefined) return '';
+    return String(str)
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
@@ -6877,13 +6885,14 @@ export async function openAiChoiceModal(config, fileName) {
             ? `Custom (${config.customTypeShort || 'MIX'})`
             : `${(config.difficulty || 'Easy').charAt(0).toUpperCase() + (config.difficulty || 'Easy').slice(1)}`;
         
+        const safeFileName = escapeHtml(fileName || 'Quiz');
         elements.aiChoiceSummaryBadges.innerHTML = `
-            <span class="px-2.5 py-1 bg-blue-500/20 text-blue-300 border border-blue-500/30 rounded-lg font-semibold">${config.count || 10} Questions</span>
-            <span class="px-2.5 py-1 bg-purple-500/20 text-purple-300 border border-purple-500/30 rounded-lg font-medium">${typeBadge}</span>
-            <span class="px-2.5 py-1 bg-gray-700 text-gray-300 border border-gray-600 rounded-lg">${mcCount} MC • ${tfCount} T/F • ${idCount} ID • ${enCount} EN</span>
-            <span class="px-2.5 py-1 bg-gray-700 text-gray-300 border border-gray-600 rounded-lg">${timeBadge}</span>
-            <span class="px-2.5 py-1 bg-gray-700 text-gray-300 border border-gray-600 rounded-lg">${attemptsBadge}</span>
-            <span class="px-2.5 py-1 bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 rounded-lg truncate max-w-[200px]" title="${fileName || 'Quiz'}">${fileName || 'Quiz'}</span>
+            <span class="px-2.5 py-1 bg-blue-500/20 text-blue-300 border border-blue-500/30 rounded-lg font-semibold">${escapeHtml(config.count || 10)} Questions</span>
+            <span class="px-2.5 py-1 bg-purple-500/20 text-purple-300 border border-purple-500/30 rounded-lg font-medium">${escapeHtml(typeBadge)}</span>
+            <span class="px-2.5 py-1 bg-gray-700 text-gray-300 border border-gray-600 rounded-lg">${escapeHtml(mcCount)} MC • ${escapeHtml(tfCount)} T/F • ${escapeHtml(idCount)} ID • ${escapeHtml(enCount)} EN</span>
+            <span class="px-2.5 py-1 bg-gray-700 text-gray-300 border border-gray-600 rounded-lg">${escapeHtml(timeBadge)}</span>
+            <span class="px-2.5 py-1 bg-gray-700 text-gray-300 border border-gray-600 rounded-lg">${escapeHtml(attemptsBadge)}</span>
+            <span class="px-2.5 py-1 bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 rounded-lg truncate max-w-[200px]" title="${safeFileName}">${safeFileName}</span>
             ${(config.customInstructions && config.customInstructions.trim()) ? `<span class="px-2.5 py-1 bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-lg truncate max-w-[220px]" title="Focus: ${escapeHtml(config.customInstructions)}">Focus: ${escapeHtml(config.customInstructions)}</span>` : ''}
         `;
     }
@@ -6899,7 +6908,7 @@ export async function openAiChoiceModal(config, fileName) {
                 badge.className = 'mt-1 p-2 bg-yellow-500/10 border border-yellow-500/30 rounded-lg text-yellow-300 text-[11px] font-medium flex items-center gap-1.5';
                 nodalBtn.appendChild(badge);
             }
-            badge.innerHTML = `<svg class="w-3.5 h-3.5 flex-shrink-0 text-yellow-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg><span>${cooldownWarning}</span>`;
+            badge.innerHTML = `<svg class="w-3.5 h-3.5 flex-shrink-0 text-yellow-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg><span>${escapeHtml(cooldownWarning)}</span>`;
             badge.classList.remove('hidden');
         } else if (badge) {
             badge.classList.add('hidden');
@@ -6950,13 +6959,14 @@ export async function openAiPromptModal(config, fileName, showNotice = false) {
             ? `Custom (${config.customTypeShort || 'MIX'})`
             : `${(config.difficulty || 'Easy').charAt(0).toUpperCase() + (config.difficulty || 'Easy').slice(1)}`;
         
+        const safeFileName = escapeHtml(fileName || 'Quiz');
         elements.aiPromptSummaryBadges.innerHTML = `
-            <span class="px-2.5 py-1 bg-blue-500/20 text-blue-300 border border-blue-500/30 rounded-lg font-semibold">${config.count || 10} Questions</span>
-            <span class="px-2.5 py-1 bg-purple-500/20 text-purple-300 border border-purple-500/30 rounded-lg font-medium">${typeBadge}</span>
-            <span class="px-2.5 py-1 bg-gray-700 text-gray-300 border border-gray-600 rounded-lg">${mcCount} MC • ${tfCount} T/F • ${idCount} ID • ${enCount} EN</span>
-            <span class="px-2.5 py-1 bg-gray-700 text-gray-300 border border-gray-600 rounded-lg">${timeBadge}</span>
-            <span class="px-2.5 py-1 bg-gray-700 text-gray-300 border border-gray-600 rounded-lg">${attemptsBadge}</span>
-            <span class="px-2.5 py-1 bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 rounded-lg truncate max-w-[200px]" title="${fileName || 'Quiz'}">${fileName || 'Quiz'}</span>
+            <span class="px-2.5 py-1 bg-blue-500/20 text-blue-300 border border-blue-500/30 rounded-lg font-semibold">${escapeHtml(config.count || 10)} Questions</span>
+            <span class="px-2.5 py-1 bg-purple-500/20 text-purple-300 border border-purple-500/30 rounded-lg font-medium">${escapeHtml(typeBadge)}</span>
+            <span class="px-2.5 py-1 bg-gray-700 text-gray-300 border border-gray-600 rounded-lg">${escapeHtml(mcCount)} MC • ${escapeHtml(tfCount)} T/F • ${escapeHtml(idCount)} ID • ${escapeHtml(enCount)} EN</span>
+            <span class="px-2.5 py-1 bg-gray-700 text-gray-300 border border-gray-600 rounded-lg">${escapeHtml(timeBadge)}</span>
+            <span class="px-2.5 py-1 bg-gray-700 text-gray-300 border border-gray-600 rounded-lg">${escapeHtml(attemptsBadge)}</span>
+            <span class="px-2.5 py-1 bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 rounded-lg truncate max-w-[200px]" title="${safeFileName}">${safeFileName}</span>
             ${(config.customInstructions && config.customInstructions.trim()) ? `<span class="px-2.5 py-1 bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-lg truncate max-w-[220px]" title="Focus: ${escapeHtml(config.customInstructions)}">Focus: ${escapeHtml(config.customInstructions)}</span>` : ''}
         `;
     }

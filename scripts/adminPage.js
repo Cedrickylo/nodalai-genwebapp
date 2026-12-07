@@ -886,7 +886,11 @@ function renderDeletionRequestsList() {
                 : 'bg-rose-500/20 text-rose-300 border-rose-500/30');
         const emailText = escapeHtml(reqItem.email || 'No email');
         const usernameText = reqItem.username ? `@${escapeHtml(reqItem.username)}` : 'Guest / Unlinked';
+        const isIdentityVerified = Boolean(reqItem.uid || reqItem.identityVerified);
         const uidText = reqItem.uid ? escapeHtml(reqItem.uid) : 'Unauthenticated lookup';
+        const verifiedBadge = isIdentityVerified
+            ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Signed-In Verified</span>'
+            : '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/35">Unverified Request</span>';
 
         return `
             <div class="bg-gray-800/80 border border-gray-700/70 rounded-2xl p-4 space-y-2.5 ${isBusy ? 'opacity-60 pointer-events-none' : ''}">
@@ -894,6 +898,7 @@ function renderDeletionRequestsList() {
                     <div class="flex flex-wrap items-center gap-2 min-w-0">
                         <span class="font-mono text-xs font-bold px-2.5 py-0.5 rounded-lg bg-blue-500/15 text-blue-300 border border-blue-500/30">${safeId}</span>
                         <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold uppercase border ${statusCls}">${escapeHtml(status)}</span>
+                        ${verifiedBadge}
                         <span class="text-xs sm:text-sm font-bold text-white truncate">${emailText}</span>
                         <span class="text-xs text-gray-400">${usernameText}</span>
                     </div>
@@ -904,7 +909,7 @@ function renderDeletionRequestsList() {
                 ${reqItem.resolutionNote ? `<p class="text-[11px] text-amber-200/90">Admin note: ${escapeHtml(reqItem.resolutionNote)}</p>` : ''}
                 ${isPending ? `
                 <div class="flex flex-wrap gap-2 pt-2 border-t border-gray-700/50">
-                    <button type="button" ${isBusy ? 'disabled' : ''} class="admin-del-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600/25 hover:bg-rose-600/40 text-rose-200 border border-rose-500/40 transition cursor-pointer" data-action="approve_and_delete" data-request-id="${safeId}" data-email="${emailText}">Approve &amp; Purge Account</button>
+                    <button type="button" ${isBusy ? 'disabled' : ''} class="admin-del-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600/25 hover:bg-rose-600/40 text-rose-200 border border-rose-500/40 transition cursor-pointer" data-action="approve_and_delete" data-request-id="${safeId}" data-email="${emailText}" data-verified="${isIdentityVerified ? '1' : '0'}">Approve &amp; Purge Account</button>
                     <button type="button" ${isBusy ? 'disabled' : ''} class="admin-del-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-200 border border-emerald-500/40 transition cursor-pointer" data-action="mark_completed" data-request-id="${safeId}" data-email="${emailText}">Mark Completed</button>
                     <button type="button" ${isBusy ? 'disabled' : ''} class="admin-del-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-600/20 hover:bg-amber-600/35 text-amber-200 border border-amber-500/40 transition cursor-pointer" data-action="reject_request" data-request-id="${safeId}" data-email="${emailText}">Reject</button>
                 </div>
@@ -931,15 +936,18 @@ async function loadAdminDeletionRequests({ silent = false } = {}) {
     }
 }
 
-async function executeDeletionRequestAction(action, requestId, email = '') {
+async function executeDeletionRequestAction(action, requestId, email = '', isVerified = true) {
     if (!requestId || busyDeletionIds.has(requestId)) return;
     let note = '';
 
     if (action === 'approve_and_delete') {
+        const unverifiedWarning = !isVerified
+            ? '<br><br><span class="text-amber-300 font-semibold">WARNING: This request was submitted WITHOUT authentication. Only proceed if you have verified ownership of this email address out-of-band.</span>'
+            : '';
         const ok = await showModal({
-            title: 'Approve & Purge Account',
-            messageHtml: `Approve deletion request <strong>${escapeHtml(requestId)}</strong> for <strong>${escapeHtml(email)}</strong> and permanently delete matching cloud account and quiz data?`,
-            confirmText: 'Approve & Purge',
+            title: isVerified ? 'Approve & Purge Account' : 'Approve Unverified Deletion Request',
+            messageHtml: `Approve deletion request <strong>${escapeHtml(requestId)}</strong> for <strong>${escapeHtml(email)}</strong> and permanently delete matching cloud account and quiz data?${unverifiedWarning}`,
+            confirmText: isVerified ? 'Approve & Purge' : 'I Verified Email — Purge Account',
             isDestructive: true
         });
         if (!ok) return;
@@ -960,7 +968,12 @@ async function executeDeletionRequestAction(action, requestId, email = '') {
     try {
         await fetchAdminJson('/api/admin/deletion-requests', {
             method: 'POST',
-            body: JSON.stringify({ action, requestId, ...(note ? { note } : {}) })
+            body: JSON.stringify({
+                action,
+                requestId,
+                ...(action === 'approve_and_delete' && !isVerified ? { confirmUnverifiedIdentity: true } : {}),
+                ...(note ? { note } : {})
+            })
         });
         showToast('Deletion request updated.', 'success');
         await loadAllDashboardData();
@@ -1324,7 +1337,12 @@ async function bootstrapAdminPage() {
         deletionsList.onclick = async (e) => {
             const btn = e.target.closest('.admin-del-action-btn');
             if (!btn || btn.disabled) return;
-            await executeDeletionRequestAction(btn.dataset.action, btn.dataset.requestId, btn.dataset.email || '');
+            await executeDeletionRequestAction(
+                btn.dataset.action,
+                btn.dataset.requestId,
+                btn.dataset.email || '',
+                btn.dataset.verified === '1'
+            );
         };
     }
 
