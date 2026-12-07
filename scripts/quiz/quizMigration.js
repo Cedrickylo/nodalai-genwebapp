@@ -17,6 +17,7 @@ import {
 } from '../helpers.js';
 import { getExportableOfflineDownloads } from './quizOffline.js';
 import { isAppOnline } from '../networkStatus.js';
+import { logAuditEvent } from '../auditLogger.js';
 
 // ==================================================================
 // CRYPTOGRAPHIC SPECIFICATIONS FOR .NODAL PROPRIETARY BACKUP FORMAT
@@ -441,6 +442,10 @@ export async function executeExport() {
 
         updateMigrationProgress(100, `Successfully exported to ${fileName}!`, true);
         showToast('Data exported successfully!', 3500, 'success');
+        logAuditEvent('backup_exported', {
+            fileName,
+            quizCount: Object.keys(exportPayload.quizzes || {}).length
+        }, { targetId: fileName }).catch(() => {});
     } catch (err) {
         console.error('[Migration] Export failure:', err);
         navigateToMigrationStep('export');
@@ -726,6 +731,7 @@ export async function executeImport() {
 
         updateMigrationProgress(100, `Successfully restored ${importedQuizzesCount} quizzes & history!`, true);
         showToast('Data imported successfully!', 3500, 'success');
+        logAuditEvent('backup_imported', { quizzesCount: importedQuizzesCount }).catch(() => {});
     } catch (err) {
         console.error('[Migration] Import failed:', err);
         navigateToMigrationStep('import');

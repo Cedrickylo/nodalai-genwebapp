@@ -17,7 +17,8 @@ import {
     getFirestoreDoc as defaultGetFirestoreDoc,
     setFirestoreDoc as defaultSetFirestoreDoc,
     patchFirestoreDoc as defaultPatchFirestoreDoc,
-    listFirestoreCollection as defaultListFirestoreCollection
+    listFirestoreCollection as defaultListFirestoreCollection,
+    writeSystemAuditLog as defaultWriteSystemAuditLog
 } from './_firebaseServer.js';
 import {
     GENERATION_WINDOW_MS,
@@ -72,7 +73,23 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
     const setFirestoreDocFn = deps.setFirestoreDoc || defaultSetFirestoreDoc;
     const patchFirestoreDocFn = deps.patchFirestoreDoc || defaultPatchFirestoreDoc;
     const listFirestoreCollectionFn = deps.listFirestoreCollection || defaultListFirestoreCollection;
+    const writeSystemAuditLogFn = deps.writeSystemAuditLog || defaultWriteSystemAuditLog;
     const fetchFn = deps.fetchImpl || fetch;
+    const genStartMs = Date.now();
+    const shortIpHash = (await hashClientIp(clientIp)).slice(0, 16);
+    let resolvedCaller = null;
+    const logGeminiAudit = (entry) => {
+        if (!isFirebaseServerConfiguredFn()) return;
+        writeSystemAuditLogFn({
+            actorType: resolvedCaller?.uid ? 'user' : 'guest',
+            actorUid: resolvedCaller?.uid || null,
+            actorEmail: resolvedCaller?.email || null,
+            targetUid: resolvedCaller?.uid || null,
+            source: 'server',
+            ipHash: shortIpHash,
+            ...entry
+        }).catch(() => {});
+    };
 
     // 2. Payload size & prompt validation BEFORE consuming quota
     const rawBodyLength = req.body ? JSON.stringify(req.body).length : 0;
@@ -88,6 +105,13 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
         const customCheck = validateCustomInstructionContent(customInstruction);
         if (!customCheck.allowed) {
             logSecurityEvent('CUSTOM_INSTRUCTION_REJECTED', { ip: clientIp, reason: customCheck.reason });
+            logGeminiAudit({
+                category: 'security',
+                action: 'gemini_security_blocked',
+                severity: 'warning',
+                summary: 'Gemini prompt blocked: prohibited custom instruction',
+                details: { reason: customCheck.reason || 'prohibited_custom_instruction' }
+            });
             return res.status(400).json({
                 error: 'Security Policy Violation',
                 message: customCheck.reason || 'Prohibited custom instruction content.'
@@ -112,6 +136,13 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
 
     if (containsPromptInjection(combinedPrompt)) {
         logSecurityEvent('PROMPT_INJECTION_DETECTED', { ip: clientIp, promptLength: combinedPrompt.length });
+        logGeminiAudit({
+            category: 'security',
+            action: 'gemini_security_blocked',
+            severity: 'warning',
+            summary: 'Gemini prompt blocked: injection pattern detected',
+            details: { promptLength: combinedPrompt.length }
+        });
         return res.status(400).json({
             error: 'Security Policy Violation',
             message: 'Your prompt contains prohibited instruction override or injection patterns.'
@@ -128,6 +159,7 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
         listFirestoreCollection: listFirestoreCollectionFn
     };
     const caller = await resolveCallerQuotaTier(req, quotaDeps);
+    resolvedCaller = caller;
     const uid = caller.uid;
     const tier = caller.tier;
     const tierInfo = caller.tierInfo;
@@ -172,6 +204,13 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
 
             if (evalResult.longTermActive) {
                 logSecurityEvent('QUOTA_EXCEEDED', { uid, tier, limit: windowLimit });
+                logGeminiAudit({
+                    category: 'ai',
+                    action: 'gemini_quota_exceeded',
+                    severity: 'warning',
+                    summary: `Gemini generation blocked by 3h quota (${tier})`,
+                    details: { tier, limit: windowLimit, retryAfter: evalResult.retryAfterSeconds }
+                });
                 res.setHeader('Retry-After', String(evalResult.retryAfterSeconds));
                 return res.status(429).json({
                     error: 'Generation Quota Reached',
@@ -186,6 +225,13 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
             const shortTermLimit = tierInfo.shortTermMax || SHORT_TERM_LIMIT;
             if (evalResult.shortTermActive) {
                 logSecurityEvent('SHORT_TERM_COOLDOWN', { uid, tier, limit: shortTermLimit });
+                logGeminiAudit({
+                    category: 'ai',
+                    action: 'gemini_quota_exceeded',
+                    severity: 'warning',
+                    summary: `Gemini generation blocked by 3m cooldown (${tier})`,
+                    details: { tier, limit: shortTermLimit, shortTerm: true, retryAfter: evalResult.retryAfterSeconds }
+                });
                 res.setHeader('Retry-After', String(evalResult.retryAfterSeconds));
                 return res.status(429).json({
                     error: 'Short-Term Cooldown Active',
@@ -208,6 +254,13 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
 
             if (!evalGuest.isAllowed) {
                 logSecurityEvent('GUEST_PERSISTENT_QUOTA_EXCEEDED', { ipHash, tier: 'guest' });
+                logGeminiAudit({
+                    category: 'ai',
+                    action: 'gemini_quota_exceeded',
+                    severity: 'warning',
+                    summary: 'Guest Gemini generation blocked by quota',
+                    details: { tier: 'guest', limit: windowLimit, retryAfter: evalGuest.retryAfterSeconds }
+                });
                 res.setHeader('Retry-After', String(evalGuest.retryAfterSeconds));
                 return res.status(429).json({
                     error: 'Guest Generation Quota Reached',
@@ -376,6 +429,19 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
             }
 
             const rawText = successfulData?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+            logGeminiAudit({
+                category: 'ai',
+                action: 'gemini_generate_success',
+                severity: 'info',
+                summary: `Triggered Gemini (${usedModel}) for ${tier} account`,
+                details: {
+                    model: usedModel,
+                    tier,
+                    promptLength: combinedPrompt.length,
+                    responseLength: rawText.length,
+                    latencyMs: Date.now() - genStartMs
+                }
+            });
             return res.status(200).json({
                 rawText,
                 model: usedModel,
@@ -396,6 +462,20 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
 
         const isModelDeprecation = lastError?.status === 404 || 
             /deprecated|no longer available|shut down|retired|models\/.*is not found/i.test(googleMessage);
+
+        logGeminiAudit({
+            category: 'ai',
+            action: 'gemini_generate_failed',
+            severity: 'error',
+            summary: `Gemini generation failed (${lastError?.model || 'unknown'}: HTTP ${lastError?.status || 502})`,
+            details: {
+                model: lastError?.model || null,
+                status: lastError?.status || 502,
+                tier,
+                isDeprecated: isModelDeprecation,
+                message: String(googleMessage).slice(0, 180)
+            }
+        });
 
         return res.status(502).json({
             error: isModelDeprecation 

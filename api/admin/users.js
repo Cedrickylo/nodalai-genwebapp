@@ -139,15 +139,64 @@ export async function handleAdminUsers(req, res, deps = {}) {
     const rawPageSize = Number(query.pageSize);
     const pageSize = Number.isFinite(rawPageSize) ? Math.min(100, Math.max(1, Math.floor(rawPageSize))) : 50;
     const pageToken = String(query.pageToken || '').trim();
+    const searchStr = String(query.search || '').trim();
+    const planFilter = String(query.plan || 'all').trim().toLowerCase();
+    const migrationFilter = String(query.migration || 'all').trim().toLowerCase();
+    const statusFilter = String(query.status || 'all').trim().toLowerCase();
+    const hasActiveFilter = Boolean(
+        searchStr ||
+        (planFilter && planFilter !== 'all') ||
+        (migrationFilter && migrationFilter !== 'all') ||
+        (statusFilter && statusFilter !== 'all')
+    );
 
     try {
-        const [authPage, fsPage] = await Promise.all([
-            listAuthUsersFn({ maxResults: pageSize, nextPageToken: pageToken }),
-            listFirestoreCollectionFn('users', { pageSize: 200 }).catch(() => ({ docs: [] }))
-        ]);
+        const fetchUsersDocs = async () => {
+            const page1 = await listFirestoreCollectionFn('users', { pageSize: 250 }).catch(() => ({ docs: [] }));
+            const docs = [...(page1?.docs || [])];
+            if (page1?.nextPageToken) {
+                const page2 = await listFirestoreCollectionFn('users', {
+                    pageSize: 250,
+                    pageToken: page1.nextPageToken
+                }).catch(() => ({ docs: [] }));
+                if (Array.isArray(page2?.docs)) docs.push(...page2.docs);
+            }
+            return docs;
+        };
 
-        const authUsers = Array.isArray(authPage?.users) ? authPage.users : [];
-        const fsDocs = Array.isArray(fsPage?.docs) ? [...fsPage.docs] : [];
+        let authUsers = [];
+        let lastNextPageToken = null;
+        let fsDocs = [];
+
+        if (hasActiveFilter && !pageToken) {
+            const [, firstAuthPage] = await Promise.all([
+                fetchUsersDocs().then((docs) => { fsDocs = docs; }),
+                listAuthUsersFn({ maxResults: 100, nextPageToken: '' })
+            ]);
+            authUsers = Array.isArray(firstAuthPage?.users) ? [...firstAuthPage.users] : [];
+            lastNextPageToken = firstAuthPage?.nextPageToken || null;
+
+            let pagesScanned = 1;
+            while (lastNextPageToken && pagesScanned < 5 && authUsers.length < 500) {
+                const nextAuth = await listAuthUsersFn({
+                    maxResults: 100,
+                    nextPageToken: lastNextPageToken
+                }).catch(() => null);
+                if (!nextAuth || !Array.isArray(nextAuth.users) || nextAuth.users.length === 0) break;
+                authUsers.push(...nextAuth.users);
+                lastNextPageToken = nextAuth.nextPageToken || null;
+                pagesScanned += 1;
+            }
+        } else {
+            const [authPage, docs] = await Promise.all([
+                listAuthUsersFn({ maxResults: pageSize, nextPageToken: pageToken }),
+                fetchUsersDocs()
+            ]);
+            authUsers = Array.isArray(authPage?.users) ? authPage.users : [];
+            lastNextPageToken = authPage?.nextPageToken || null;
+            fsDocs = docs;
+        }
+
         const knownIds = new Set(fsDocs.map((d) => d?._id || d?.uid).filter(Boolean));
 
         const missingUids = authUsers
@@ -164,15 +213,15 @@ export async function handleAdminUsers(req, res, deps = {}) {
         }
 
         const users = mergeAndFilterAdminUsers(authUsers, fsDocs, {
-            search: query.search,
-            plan: query.plan,
-            migration: query.migration,
-            status: query.status
+            search: searchStr,
+            plan: planFilter,
+            migration: migrationFilter,
+            status: statusFilter
         });
 
         res.status(200).json({
             users,
-            nextPageToken: authPage?.nextPageToken || null,
+            nextPageToken: lastNextPageToken,
             totalReturned: users.length
         });
     } catch (err) {

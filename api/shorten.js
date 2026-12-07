@@ -3,6 +3,7 @@
 // Hardened with CORS lockdown, rate limiting, and strict URL validation
 
 import { applyCors, checkRateLimit, getClientIp } from './_security.js';
+import { writeSystemAuditLog } from './_firebaseServer.js';
 
 export default async function handler(req, res) {
     // 1. Strict CORS validation
@@ -71,6 +72,15 @@ export default async function handler(req, res) {
             if (tinyRes.ok) {
                 const shortUrl = (await tinyRes.text()).trim();
                 if (shortUrl && shortUrl.startsWith('https://tinyurl.com/')) {
+                    writeSystemAuditLog({
+                        category: 'share',
+                        action: 'share_link_shortened',
+                        severity: 'info',
+                        actorType: 'system',
+                        summary: 'Shortened quiz share URL via tinyurl',
+                        details: { provider: 'tinyurl' },
+                        source: 'server'
+                    }).catch(() => {});
                     return res.status(200).json({
                         shortUrl,
                         provider: 'tinyurl',
@@ -98,6 +108,15 @@ export default async function handler(req, res) {
             if (cleanRes.ok) {
                 const cleanData = await cleanRes.json();
                 if (cleanData && cleanData.result_url) {
+                    writeSystemAuditLog({
+                        category: 'share',
+                        action: 'share_link_shortened',
+                        severity: 'info',
+                        actorType: 'system',
+                        summary: 'Shortened quiz share URL via cleanuri',
+                        details: { provider: 'cleanuri' },
+                        source: 'server'
+                    }).catch(() => {});
                     return res.status(200).json({
                         shortUrl: cleanData.result_url,
                         provider: 'cleanuri',

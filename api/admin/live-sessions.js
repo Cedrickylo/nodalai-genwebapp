@@ -152,6 +152,31 @@ export function mergeAdminLiveSessions(rtdbSessions = [], archivedReports = []) 
     });
 }
 
+export function filterAdminLiveSessions(sessions = [], { search = '' } = {}) {
+    const q = String(search || '').trim().toLowerCase();
+    const list = Array.isArray(sessions) ? sessions : [];
+    if (!q) return list;
+
+    return list.filter((session) => {
+        if (!session) return false;
+        const playerTerms = Array.isArray(session.players)
+            ? session.players.flatMap((p) => [p?.nickname, p?.uid])
+            : [];
+        const haystack = [
+            session.roomCode,
+            session.quizTitle,
+            session.hostName,
+            session.hostUid,
+            session.status,
+            ...playerTerms
+        ]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
+        return haystack.includes(q);
+    });
+}
+
 export async function handleAdminLiveSessions(req, res, deps = {}) {
     const guard = await guardAdminRequest(req, res, {
         allowedMethod: 'GET',
@@ -175,7 +200,8 @@ export async function handleAdminLiveSessions(req, res, deps = {}) {
             listGroupFn('liveReports', 150).catch(() => [])
         ]);
         const rtdbSessions = normalizeLiveSessionsMap(rawMap || {});
-        const sessions = mergeAdminLiveSessions(rtdbSessions, archivedDocs || []);
+        const allSessions = mergeAdminLiveSessions(rtdbSessions, archivedDocs || []);
+        const sessions = filterAdminLiveSessions(allSessions, { search: req.query?.search });
         const totalActiveRooms = sessions.filter((s) => s.status !== 'finished').length;
         const totalFinishedRooms = sessions.filter((s) => s.status === 'finished').length;
         const totalPlayers = sessions.reduce((acc, s) => acc + (s.status !== 'finished' ? s.playerCount : 0), 0);

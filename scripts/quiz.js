@@ -8,6 +8,7 @@ import { setEncryptedStorageItem } from './quiz/quizCrypto.js';
 import { isAppOnline } from './networkStatus.js';
 import { getActiveAuthProvider, isAnyCloudAccountSignedIn } from './authProvider.js';
 import { firebaseAdapter } from './adapters/firebaseAdapter.js';
+import { logAuditEvent } from './auditLogger.js';
 import { 
     showToast,
     showView,
@@ -505,10 +506,12 @@ export function attachQuizEventListeners() {
                 showLoadingOverlay('Revoking Link Access...', 'Removing shared quiz from cloud...');
                 
                 // Delete from active cloud store (Firestore or legacy Puter FS)
-                if (quiz.share.provider === 'firebase' || (getActiveAuthProvider() === 'firebase' && !String(quiz.share.shareId).endsWith('.json'))) {
-                    await firebaseAdapter.deleteSharedQuiz(quiz.share.shareId);
+                const revokedShareId = quiz.share.shareId;
+                const revokedProvider = quiz.share.provider || getActiveAuthProvider();
+                if (revokedProvider === 'firebase' || (getActiveAuthProvider() === 'firebase' && !String(revokedShareId).endsWith('.json'))) {
+                    await firebaseAdapter.deleteSharedQuiz(revokedShareId);
                 } else {
-                    await puter.fs.delete(quiz.share.shareId);
+                    await puter.fs.delete(revokedShareId);
                 }
                 
                 // Reset metadata
@@ -522,6 +525,11 @@ export function attachQuizEventListeners() {
                 hideLoadingOverlay();
                 closeShareModal(false);
                 showToast('Sharing disabled.', 3000, 'info');
+                logAuditEvent('share_link_disabled', {
+                    fileName: quiz.fileName || 'Quiz',
+                    shareId: revokedShareId,
+                    provider: revokedProvider
+                }, { targetId: state.currentShareQuizKey }).catch(() => {});
             } catch (err) {
                 console.error('Disable Error:', err);
                 const { hideLoadingOverlay } = await import('./helpers.js');

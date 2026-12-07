@@ -134,7 +134,10 @@
             <!-- Users Panel -->
             <section id="admin-users-panel" class="space-y-4">
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-                    <input id="admin-user-search" type="search" placeholder="Search email, @username, or UID..." class="lg:col-span-2 bg-gray-800/90 border border-gray-700 focus:border-purple-500 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-white placeholder-gray-400 outline-none transition">
+                    <div class="lg:col-span-2 flex gap-2">
+                        <input id="admin-user-search" type="search" placeholder="Search email, @username, or UID..." class="flex-1 bg-gray-800/90 border border-gray-700 focus:border-purple-500 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-white placeholder-gray-400 outline-none transition">
+                        <button id="admin-user-search-clear" type="button" class="px-3 py-2 rounded-xl text-xs font-semibold bg-gray-800 hover:bg-gray-700 text-gray-300 border border-gray-700 transition cursor-pointer shrink-0">Clear</button>
+                    </div>
                     <select id="admin-filter-plan" aria-label="Filter by plan" class="bg-gray-800/90 border border-gray-700 focus:border-purple-500 rounded-xl px-3 py-2 text-xs sm:text-sm text-white outline-none transition">
                         <option value="all">All Plans</option>
                         <option value="free">Free Plan</option>
@@ -184,6 +187,10 @@
                         <button id="admin-live-refresh-btn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-800 hover:bg-gray-700 text-gray-100 border border-gray-700 transition cursor-pointer">Reload Rooms</button>
                     </div>
                 </div>
+                <div class="flex gap-2">
+                    <input id="admin-live-search" type="search" placeholder="Search room code, quiz title, host, or player..." class="flex-1 bg-gray-800/90 border border-gray-700 focus:border-purple-500 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-white placeholder-gray-400 outline-none transition">
+                    <button id="admin-live-search-clear" type="button" class="px-3 py-2 rounded-xl text-xs font-semibold bg-gray-800 hover:bg-gray-700 text-gray-300 border border-gray-700 transition cursor-pointer shrink-0">Clear</button>
+                </div>
                 <div id="admin-live-skeleton" class="hidden space-y-3" aria-hidden="true">
                     <div class="h-28 rounded-2xl bg-gray-800/60 border border-gray-700/50 animate-pulse"></div>
                     <div class="h-28 rounded-2xl bg-gray-800/60 border border-gray-700/50 animate-pulse"></div>
@@ -206,6 +213,10 @@
                     </div>
                     <button id="admin-deletions-refresh-btn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-800 hover:bg-gray-700 text-gray-100 border border-gray-700 transition cursor-pointer">Reload Requests</button>
                 </div>
+                <div class="flex gap-2">
+                    <input id="admin-deletions-search" type="search" placeholder="Search email, @username, receipt ID, UID, or reason..." class="flex-1 bg-gray-800/90 border border-gray-700 focus:border-purple-500 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-white placeholder-gray-400 outline-none transition">
+                    <button id="admin-deletions-search-clear" type="button" class="px-3 py-2 rounded-xl text-xs font-semibold bg-gray-800 hover:bg-gray-700 text-gray-300 border border-gray-700 transition cursor-pointer shrink-0">Clear</button>
+                </div>
                 <div id="admin-deletions-skeleton" class="hidden space-y-3" aria-hidden="true">
                     <div class="h-24 rounded-2xl bg-gray-800/60 border border-gray-700/50 animate-pulse"></div>
                     <div class="h-24 rounded-2xl bg-gray-800/60 border border-gray-700/50 animate-pulse"></div>
@@ -216,15 +227,64 @@
 
             <!-- Audit Log Panel -->
             <section id="admin-audit-panel" class="hidden space-y-3">
-                <div class="flex items-center justify-between gap-2">
-                    <p class="text-xs text-gray-400">Immutable record of administrative actions.</p>
-                    <button id="admin-audit-refresh-btn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-800 hover:bg-gray-700 text-gray-100 border border-gray-700 transition cursor-pointer">Reload Log</button>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <p class="text-xs text-gray-300">System-wide immutable audit log across users, guests, AI, live rooms, sharing, and admin actions.</p>
+                        <p id="admin-audit-count" class="text-[11px] text-gray-400 mt-0.5"></p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button id="admin-audit-export-btn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-800 hover:bg-gray-700 text-gray-100 border border-gray-700 transition cursor-pointer">Export JSON</button>
+                        <button id="admin-audit-reset-btn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-800 hover:bg-gray-700 text-gray-300 border border-gray-700 transition cursor-pointer">Reset Filters</button>
+                        <button id="admin-audit-refresh-btn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-purple-600 hover:bg-purple-500 text-white transition cursor-pointer">Reload Log</button>
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
+                    <div class="lg:col-span-2 flex gap-2">
+                        <input id="admin-audit-search" type="search" placeholder="Search actor, email, @username, UID, action, summary, room..." class="flex-1 bg-gray-800/90 border border-gray-700 focus:border-purple-500 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-white placeholder-gray-400 outline-none transition">
+                        <button id="admin-audit-search-clear" type="button" class="px-3 py-2 rounded-xl text-xs font-semibold bg-gray-800 hover:bg-gray-700 text-gray-300 border border-gray-700 transition cursor-pointer shrink-0">Clear</button>
+                    </div>
+                    <select id="admin-audit-category" aria-label="Filter logs by category" class="bg-gray-800/90 border border-gray-700 focus:border-purple-500 rounded-xl px-3 py-2 text-xs sm:text-sm text-white outline-none transition">
+                        <option value="all">All Categories</option>
+                        <option value="auth">Auth</option>
+                        <option value="account">Account</option>
+                        <option value="quiz">Quiz</option>
+                        <option value="ai">Gemini / AI</option>
+                        <option value="live">Live Rooms</option>
+                        <option value="share">Sharing</option>
+                        <option value="offline">Offline</option>
+                        <option value="data">Data / Sync</option>
+                        <option value="security">Security</option>
+                        <option value="admin">Admin</option>
+                    </select>
+                    <select id="admin-audit-actor-type" aria-label="Filter logs by actor type" class="bg-gray-800/90 border border-gray-700 focus:border-purple-500 rounded-xl px-3 py-2 text-xs sm:text-sm text-white outline-none transition">
+                        <option value="all">All Actors</option>
+                        <option value="user">Signed-In Users</option>
+                        <option value="guest">Guests</option>
+                        <option value="admin">Admins</option>
+                        <option value="system">System</option>
+                    </select>
+                    <select id="admin-audit-severity" aria-label="Filter logs by severity" class="bg-gray-800/90 border border-gray-700 focus:border-purple-500 rounded-xl px-3 py-2 text-xs sm:text-sm text-white outline-none transition">
+                        <option value="all">All Severities</option>
+                        <option value="info">Info</option>
+                        <option value="warning">Warning</option>
+                        <option value="error">Error</option>
+                        <option value="critical">Critical</option>
+                    </select>
+                    <select id="admin-audit-range" aria-label="Filter logs by time range" class="bg-gray-800/90 border border-gray-700 focus:border-purple-500 rounded-xl px-3 py-2 text-xs sm:text-sm text-white outline-none transition">
+                        <option value="all">All Time</option>
+                        <option value="1h">Last 1 Hour</option>
+                        <option value="24h">Last 24 Hours</option>
+                        <option value="7d">Last 7 Days</option>
+                        <option value="30d">Last 30 Days</option>
+                    </select>
                 </div>
                 <div id="admin-audit-skeleton" class="hidden space-y-2.5" aria-hidden="true">
                     <div class="h-16 rounded-xl bg-gray-800/60 border border-gray-700/50 animate-pulse"></div>
                     <div class="h-16 rounded-xl bg-gray-800/60 border border-gray-700/50 animate-pulse"></div>
                 </div>
                 <div id="admin-audit-list" class="space-y-2.5"></div>
+                <div id="admin-audit-empty" class="hidden text-center py-8 text-xs sm:text-sm text-gray-400 bg-gray-800/50 border border-gray-700/50 rounded-2xl">No audit log entries match the current filters.</div>
+                <button id="admin-audit-load-more-btn" type="button" class="hidden w-full bg-gray-800 hover:bg-gray-700 text-gray-100 font-semibold py-2.5 px-4 rounded-xl text-xs sm:text-sm border border-gray-700 transition cursor-pointer">Load More Logs</button>
             </section>
         </main>
     </div>

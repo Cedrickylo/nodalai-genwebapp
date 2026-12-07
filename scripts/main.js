@@ -1,6 +1,7 @@
 import { initializeAudio, initializeAppState, attachAuthHandlers, updateAuthUI, prepareSavedProgress, initWelcomeModal, initRouter, isCustomizingQuizGeneration, initComplianceAndGovernance, refreshHistory, populateAccountData, getActiveViewId, initAutoReduceMotionCheck, shouldBypassServiceWorker, cleanupWebsiteServiceWorkerCacheOnly, shouldReloadOnServiceWorkerControllerChange } from './helpers.js';
 import { attachQuizEventListeners, loadSharedQuiz } from './quiz.js';
 import { showToast, syncHistoryWithCloud, validateAllInputs, setSyncing, cleanupExpiredSharedQuizzes, flushPendingDataDeletionRequests, customAlert, openAccountAsModal, hasLegacyOrBloatedSiteData, runUpdateSiteDataCleanup } from './helpers.js';
+import { flushPendingAuditLogs } from './auditLogger.js';
 import { constants, elements, state } from './state.js';
 import { syncTutorialStateFromCloud } from './tutorial.js';
 import { initNetlifyMigrationBannerAndNotice } from './quiz/quizMigration.js';
@@ -141,6 +142,7 @@ async function initApp() {
                 }
                 syncHistoryWithCloud(false).catch(() => {});
                 flushPendingDataDeletionRequests().catch(() => {});
+                flushPendingAuditLogs().catch(() => {});
                 validateAllInputs();
                 refreshHistory();
             } else {
@@ -294,6 +296,7 @@ async function initApp() {
 
                 if (isAppOnline()) {
                     flushPendingDataDeletionRequests().catch(() => {});
+                    flushPendingAuditLogs().catch(() => {});
                 }
 
                 cleanupExpiredSharedQuizzes().catch((cleanupErr) => {

@@ -13,6 +13,7 @@ import { reportNetworkFailure } from './networkStatus.js';
 import { getActiveAuthProvider } from './authProvider.js';
 import { firebaseAdapter } from './adapters/firebaseAdapter.js';
 import { state } from './state.js';
+import { logAuditEvent } from './auditLogger.js';
 
 /**
  * Sends prompt exclusively to the Vercel serverless function (/api/generate-quiz)
@@ -52,6 +53,10 @@ export async function requestQuizFromVercel(systemPrompt, userPrompt = '', signa
     } catch (fetchErr) {
         if (fetchErr?.name !== 'AbortError') {
             reportNetworkFailure('api', 'fetch_error');
+            logAuditEvent('gemini_generate_failed', {
+                reason: 'network_unreachable',
+                message: fetchErr?.message || 'Network error'
+            }).catch(() => {});
         }
         throw fetchErr;
     }

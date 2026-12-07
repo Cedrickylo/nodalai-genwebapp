@@ -28,6 +28,7 @@ import {
     syncHistoryWithCloud
 } from '../helpers.js';
 import { handleHistoryClick } from './quizHistory.js';
+import { logAuditEvent } from '../auditLogger.js';
 
 /**
  * Checks if the current user is signed into any cloud provider (Firebase or Legacy Puter).
@@ -367,7 +368,7 @@ export function registerAutoOfflineDownload(quizKey) {
  * @param {(progress: number) => void} [onProgress]
  * @returns {Promise<{ quizKey: string, expiresAt: number, sizeBytes: number }>}
  */
-export async function downloadQuizForOffline(quizKey, onProgress) {
+export async function downloadQuizForOffline(quizKey, onProgress, { auditAction = 'offline_quiz_downloaded' } = {}) {
     if (!isPuterSignedIn()) {
         showToast('Offline downloading is not available when signed out. Your quizzes are already stored locally.', 4000, 'info');
         throw new Error('Offline downloading is disabled for signed-out accounts.');
@@ -418,6 +419,11 @@ export async function downloadQuizForOffline(quizKey, onProgress) {
     setProg(100);
     await new Promise((r) => setTimeout(r, 100));
 
+    logAuditEvent(auditAction, {
+        fileName: quiz.fileName || 'Untitled Quiz',
+        sizeBytes: storageInfo.totalBytes
+    }, { targetId: quizKey }).catch(() => {});
+
     return record;
 }
 
@@ -427,6 +433,8 @@ export async function downloadQuizForOffline(quizKey, onProgress) {
  */
 export async function removeQuizFromOffline(quizKey) {
     const downloads = getOfflineDownloads();
+    const wasActive = Boolean(downloads[quizKey] && !downloads[quizKey].isOptedOut);
+    const removedTitle = downloads[quizKey]?.fileName || state.quizHistory?.[quizKey]?.fileName || quizKey;
     // Mark opted-out so auto 7-day window doesn't immediately bring it back
     downloads[quizKey] = {
         quizKey,
@@ -434,6 +442,9 @@ export async function removeQuizFromOffline(quizKey) {
         expiresAt: 0
     };
     saveOfflineDownloads(downloads);
+    if (wasActive) {
+        logAuditEvent('offline_quiz_removed', { fileName: removedTitle }, { targetId: quizKey }).catch(() => {});
+    }
 
     const dlQuizzes = getOfflineDownloadedQuizzes();
     if (dlQuizzes[quizKey] && dlQuizzes[quizKey].syncedAt) {
@@ -717,7 +728,7 @@ export async function renewQuizOfflineAccess(quizKey) {
         throw delErr;
     }
 
-    return downloadQuizForOffline(quizKey);
+    return downloadQuizForOffline(quizKey, null, { auditAction: 'offline_quiz_renewed' });
 }
 
 /**

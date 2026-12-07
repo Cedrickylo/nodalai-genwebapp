@@ -5,7 +5,8 @@ import { applyCors, checkRateLimit as defaultCheckRateLimit, getClientIp, valida
 import {
     verifyIdToken as defaultVerifyIdToken,
     isFirebaseServerConfigured as defaultIsFirebaseServerConfigured,
-    createFirestoreDoc as defaultCreateFirestoreDoc
+    createFirestoreDoc as defaultCreateFirestoreDoc,
+    writeSystemAuditLog as defaultWriteSystemAuditLog
 } from './_firebaseServer.js';
 
 function parseBody(rawBody) {
@@ -50,6 +51,7 @@ export async function handleDataDeletionRequest(req, res, deps = {}) {
 
     const verifyIdTokenFn = deps.verifyIdToken || defaultVerifyIdToken;
     const createFirestoreDocFn = deps.createFirestoreDoc || defaultCreateFirestoreDoc;
+    const writeSystemAuditLogFn = deps.writeSystemAuditLog || defaultWriteSystemAuditLog;
 
     let verifiedUid = null;
     let verifiedEmail = '';
@@ -92,6 +94,20 @@ export async function handleDataDeletionRequest(req, res, deps = {}) {
     try {
         await createFirestoreDocFn('dataDeletionRequests', record, receiptId);
         logSecurityEvent('DATA_DELETION_REQUESTED', { receiptId, uid: verifiedUid || 'anonymous', email });
+        writeSystemAuditLogFn({
+            category: 'data',
+            action: 'data_deletion_requested',
+            severity: 'warning',
+            actorType: verifiedUid ? 'user' : 'guest',
+            actorUid: verifiedUid || null,
+            actorEmail: email,
+            actorUsername: username,
+            targetUid: verifiedUid || null,
+            targetId: receiptId,
+            summary: `Submitted GDPR/CCPA data deletion request ${receiptId}`,
+            details: { receiptId, email, username },
+            source: 'server'
+        }).catch(() => {});
         return res.status(201).json({ ok: true, receiptId, status: 'pending' });
     } catch (err) {
         console.error('[api/data-deletion-request] Error:', err);

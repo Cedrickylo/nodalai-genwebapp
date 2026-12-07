@@ -19,6 +19,13 @@ let busyDeletionIds = new Set();
 let livePollInterval = null;
 let activeLiveFilter = 'all'; // 'all' | 'running' | 'finished'
 let activeDeletionFilter = 'all'; // 'all' | 'pending' | 'completed' | 'rejected'
+let liveSearchQuery = '';
+let deletionsSearchQuery = '';
+let auditNextBeforeMs = null;
+let auditHasMore = false;
+let auditTotalMatched = 0;
+let userSearchDebounce = null;
+let auditSearchDebounce = null;
 let toastTimer = null;
 
 function escapeHtml(str) {
@@ -45,6 +52,7 @@ export function buildAdminAuthHeaders(idToken, includeJson = false) {
 
 export function formatAdminActionMeta(action) {
     const map = {
+        // Admin governance
         disable_user: { label: 'Account Disabled', badgeClass: 'bg-red-500/20 text-red-300 border-red-500/30' },
         enable_user: { label: 'Account Enabled', badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' },
         revoke_sessions: { label: 'Sessions Revoked', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
@@ -66,10 +74,66 @@ export function formatAdminActionMeta(action) {
         delete_room: { label: 'Room Deleted', badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/30' },
         approve_deletion_request: { label: 'Deletion Approved', badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/30' },
         complete_deletion_request: { label: 'Deletion Completed', badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' },
-        reject_deletion_request: { label: 'Deletion Rejected', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30' }
+        reject_deletion_request: { label: 'Deletion Rejected', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
+        admin_login: { label: 'Admin Signed In', badgeClass: 'bg-purple-500/20 text-purple-300 border-purple-500/30' },
+        admin_logout: { label: 'Admin Signed Out', badgeClass: 'bg-gray-700/70 text-gray-300 border-gray-600/60' },
+        admin_access_denied: { label: 'Admin Access Denied', badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/30' },
+        // Auth
+        user_signup: { label: 'User Signed Up', badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' },
+        user_login: { label: 'User Signed In', badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' },
+        user_login_failed: { label: 'Sign-In Failed', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
+        user_logout: { label: 'User Signed Out', badgeClass: 'bg-gray-700/70 text-gray-300 border-gray-600/60' },
+        password_reset_requested: { label: 'Password Reset Sent', badgeClass: 'bg-blue-500/20 text-blue-300 border-blue-500/30' },
+        email_verification_sent: { label: 'Verification Email Sent', badgeClass: 'bg-blue-500/20 text-blue-300 border-blue-500/30' },
+        email_verified: { label: 'Email Verified', badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' },
+        // Account changes
+        username_changed: { label: 'Username Changed', badgeClass: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30' },
+        display_name_changed: { label: 'Display Name Changed', badgeClass: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30' },
+        email_change_requested: { label: 'Email Change Requested', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
+        email_changed: { label: 'Email Changed', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
+        password_changed: { label: 'Password Changed', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
+        password_added: { label: 'Password Added', badgeClass: 'bg-blue-500/20 text-blue-300 border-blue-500/30' },
+        oauth_linked: { label: 'OAuth Linked', badgeClass: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30' },
+        oauth_unlinked: { label: 'OAuth Unlinked', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
+        puter_migration_completed: { label: 'Puter Migrated to Nodal', badgeClass: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30' },
+        consent_updated: { label: 'Privacy Consent Updated', badgeClass: 'bg-gray-700/70 text-gray-300 border-gray-600/60' },
+        // Quiz & Data
+        quiz_created: { label: 'Quiz Created', badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' },
+        quiz_modified: { label: 'Quiz Modified', badgeClass: 'bg-blue-500/20 text-blue-300 border-blue-500/30' },
+        quiz_deleted: { label: 'Quiz Deleted', badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/30' },
+        quiz_taken: { label: 'Quiz Completed', badgeClass: 'bg-purple-500/20 text-purple-300 border-purple-500/30' },
+        quiz_imported: { label: 'Quiz Imported', badgeClass: 'bg-blue-500/20 text-blue-300 border-blue-500/30' },
+        quiz_exported: { label: 'Quiz Exported', badgeClass: 'bg-gray-700/70 text-gray-300 border-gray-600/60' },
+        backup_exported: { label: 'Backup Exported', badgeClass: 'bg-gray-700/70 text-gray-300 border-gray-600/60' },
+        backup_imported: { label: 'Backup Imported', badgeClass: 'bg-blue-500/20 text-blue-300 border-blue-500/30' },
+        history_cleared: { label: 'History Cleared', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
+        cloud_sync_completed: { label: 'Cloud Sync Completed', badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' },
+        data_deletion_requested: { label: 'Data Deletion Requested', badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/30' },
+        account_deleted: { label: 'Account Data Deleted', badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/30' },
+        storage_quota_exceeded: { label: 'Storage Quota Reached', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
+        // AI
+        gemini_generate_success: { label: 'Gemini AI Generated', badgeClass: 'bg-purple-500/20 text-purple-300 border-purple-500/30' },
+        gemini_generate_failed: { label: 'Gemini AI Failed', badgeClass: 'bg-red-500/20 text-red-300 border-red-500/30' },
+        gemini_quota_exceeded: { label: 'Gemini Quota Exceeded', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
+        gemini_security_blocked: { label: 'Gemini Prompt Blocked', badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/30' },
+        ai_puter_generate: { label: 'Puter AI Triggered', badgeClass: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30' },
+        // Live & Sharing & Offline
+        live_room_created: { label: 'Live Room Created', badgeClass: 'bg-purple-500/20 text-purple-300 border-purple-500/30' },
+        live_room_started: { label: 'Live Quiz Started', badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' },
+        live_room_joined: { label: 'Live Room Joined', badgeClass: 'bg-blue-500/20 text-blue-300 border-blue-500/30' },
+        live_room_ended: { label: 'Live Session Ended', badgeClass: 'bg-gray-700/70 text-gray-300 border-gray-600/60' },
+        live_room_host_action: { label: 'Host Room Action', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
+        live_session_archived: { label: 'Live Report Archived', badgeClass: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30' },
+        share_link_created: { label: 'Share Link Created', badgeClass: 'bg-blue-500/20 text-blue-300 border-blue-500/30' },
+        share_link_disabled: { label: 'Share Link Disabled', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
+        share_link_opened: { label: 'Shared Quiz Opened', badgeClass: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30' },
+        share_link_shortened: { label: 'Share Link Shortened', badgeClass: 'bg-blue-500/20 text-blue-300 border-blue-500/30' },
+        offline_quiz_downloaded: { label: 'Offline Quiz Saved', badgeClass: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30' },
+        offline_quiz_renewed: { label: 'Offline Quiz Renewed', badgeClass: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30' },
+        offline_quiz_removed: { label: 'Offline Quiz Removed', badgeClass: 'bg-gray-700/70 text-gray-300 border-gray-600/60' }
     };
     return map[action] || {
-        label: String(action || 'Admin Action').replace(/_/g, ' '),
+        label: String(action || 'System Event').replace(/_/g, ' '),
         badgeClass: 'bg-gray-700/70 text-gray-300 border-gray-600/60'
     };
 }
@@ -402,6 +466,11 @@ function renderUsersList() {
                         data-action="set_role" data-role="${toggleRoleTarget}" data-uid="${uidSafe}" data-email="${emailText}">
                         ${toggleRoleLabel}
                     </button>
+                    <button type="button"
+                        class="admin-view-logs-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-700/60 hover:bg-gray-700 text-purple-200 border border-purple-500/40 transition cursor-pointer"
+                        data-uid="${uidSafe}">
+                        View Logs
+                    </button>
                     <button type="button" ${isSelf ? 'disabled title="Cannot delete your own admin account"' : disabledAttr}
                         class="admin-user-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-600/20 hover:bg-red-600/30 text-red-200 border border-red-500/40 transition cursor-pointer ml-auto ${isSelf ? 'opacity-40 cursor-not-allowed' : ''}"
                         data-action="delete_user" data-uid="${uidSafe}" data-email="${emailText}">
@@ -413,32 +482,111 @@ function renderUsersList() {
     }).join('');
 }
 
+function getAuditSeverityBadgeClass(severity) {
+    switch (String(severity || 'info').toLowerCase()) {
+        case 'critical':
+            return 'bg-rose-500/20 text-rose-300 border-rose-500/40';
+        case 'error':
+            return 'bg-red-500/20 text-red-300 border-red-500/30';
+        case 'warning':
+            return 'bg-amber-500/20 text-amber-300 border-amber-500/30';
+        default:
+            return 'bg-blue-500/15 text-blue-300 border-blue-500/30';
+    }
+}
+
+function getAuditActorBadgeClass(actorType) {
+    switch (String(actorType || 'guest').toLowerCase()) {
+        case 'admin':
+            return 'bg-purple-500/20 text-purple-200 border-purple-500/35';
+        case 'user':
+            return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
+        case 'system':
+            return 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30';
+        default:
+            return 'bg-gray-700/70 text-gray-300 border-gray-600/60';
+    }
+}
+
 function renderAuditLogs() {
     const listEl = document.getElementById('admin-audit-list');
+    const emptyEl = document.getElementById('admin-audit-empty');
+    const countEl = document.getElementById('admin-audit-count');
+    const loadMoreBtn = document.getElementById('admin-audit-load-more-btn');
+
+    if (countEl) {
+        countEl.textContent = loadedLogs.length
+            ? `Showing ${loadedLogs.length} of ${Math.max(loadedLogs.length, auditTotalMatched)} matching events`
+            : 'No matching events';
+    }
+    if (loadMoreBtn) {
+        loadMoreBtn.classList.toggle('hidden', !auditHasMore || !auditNextBeforeMs);
+    }
     if (!listEl) return;
 
     if (!loadedLogs.length) {
-        listEl.innerHTML = '<div class="text-center py-8 text-xs sm:text-sm text-gray-400 bg-gray-800/50 border border-gray-700/50 rounded-2xl">No audit log entries recorded yet.</div>';
+        listEl.innerHTML = '';
+        if (emptyEl) emptyEl.classList.remove('hidden');
         return;
     }
+    if (emptyEl) emptyEl.classList.add('hidden');
 
     listEl.innerHTML = loadedLogs.map((entry) => {
         const meta = formatAdminActionMeta(entry.action);
-        const actor = escapeHtml(entry.actorEmail || entry.actorUid || 'system');
-        const target = escapeHtml(entry.targetUid || '—');
+        const category = escapeHtml(String(entry.category || 'data').toUpperCase());
+        const severity = String(entry.severity || 'info').toLowerCase();
+        const actorType = String(entry.actorType || (entry.actorUid ? 'user' : 'guest')).toLowerCase();
+        const actorTypeLabel = actorType.charAt(0).toUpperCase() + actorType.slice(1);
         const when = escapeHtml(formatDateTime(entry.createdAtMs || entry.timestamp));
-        const detailText = entry.details && Object.keys(entry.details).length > 0
-            ? escapeHtml(JSON.stringify(entry.details))
-            : '';
+        const summary = escapeHtml(entry.summary || meta.label);
+
+        const chips = [];
+        if (entry.actorEmail) {
+            const safe = escapeHtml(entry.actorEmail);
+            chips.push(`<button type="button" class="admin-audit-chip px-2 py-0.5 rounded bg-gray-900/80 hover:bg-gray-700 border border-gray-700 text-gray-200 font-mono text-[11px] cursor-pointer" data-audit-filter-value="${safe}" title="Filter logs by ${safe}">${safe}</button>`);
+        }
+        if (entry.actorUsername) {
+            const safe = escapeHtml(entry.actorUsername);
+            chips.push(`<button type="button" class="admin-audit-chip px-2 py-0.5 rounded bg-gray-900/80 hover:bg-gray-700 border border-gray-700 text-blue-300 font-mono text-[11px] cursor-pointer" data-audit-filter-value="${safe}" title="Filter logs by @${safe}">@${safe}</button>`);
+        }
+        if (entry.actorUid) {
+            const safe = escapeHtml(entry.actorUid);
+            chips.push(`<button type="button" class="admin-audit-chip px-2 py-0.5 rounded bg-gray-900/80 hover:bg-gray-700 border border-gray-700 text-purple-300 font-mono text-[11px] cursor-pointer" data-audit-filter-value="${safe}" title="Filter logs by UID ${safe}">Actor UID: ${safe}</button>`);
+        } else if (actorType === 'guest') {
+            chips.push('<span class="px-2 py-0.5 rounded bg-gray-900/60 border border-gray-700/60 text-gray-400 text-[11px]">Unauthenticated Guest</span>');
+        }
+        if (entry.targetUid && entry.targetUid !== entry.actorUid) {
+            const safe = escapeHtml(entry.targetUid);
+            chips.push(`<button type="button" class="admin-audit-chip px-2 py-0.5 rounded bg-gray-900/80 hover:bg-gray-700 border border-gray-700 text-cyan-300 font-mono text-[11px] cursor-pointer" data-audit-filter-value="${safe}" title="Filter logs by Target UID ${safe}">Target UID: ${safe}</button>`);
+        }
+        if (entry.targetId) {
+            const safe = escapeHtml(entry.targetId);
+            chips.push(`<button type="button" class="admin-audit-chip px-2 py-0.5 rounded bg-gray-900/80 hover:bg-gray-700 border border-gray-700 text-amber-300 font-mono text-[11px] cursor-pointer" data-audit-filter-value="${safe}" title="Filter logs by Target ${safe}">Target: ${safe}</button>`);
+        }
+
+        const hasDetails = entry.details && typeof entry.details === 'object' && Object.keys(entry.details).length > 0;
+        const prettyDetails = hasDetails ? escapeHtml(JSON.stringify(entry.details, null, 2)) : '';
 
         return `
-            <div class="bg-gray-800/70 border border-gray-700/60 rounded-xl p-3.5 space-y-1.5">
+            <div class="bg-gray-800/75 border border-gray-700/60 rounded-xl p-3.5 space-y-2">
                 <div class="flex items-center justify-between gap-2 flex-wrap">
-                    <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${meta.badgeClass}">${escapeHtml(meta.label)}</span>
-                    <span class="text-[11px] text-gray-400">${when}</span>
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                        <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${meta.badgeClass}">${escapeHtml(meta.label)}</span>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wide border bg-gray-900/80 text-gray-300 border-gray-700">${category}</span>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold border ${getAuditActorBadgeClass(actorType)}">${escapeHtml(actorTypeLabel)}</span>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase border ${getAuditSeverityBadgeClass(severity)}">${escapeHtml(severity)}</span>
+                        ${entry.source === 'client' ? '<span class="px-1.5 py-0.5 rounded text-[10px] bg-gray-900/60 text-gray-400 border border-gray-700/50">Client</span>' : ''}
+                    </div>
+                    <span class="text-[11px] text-gray-400 shrink-0">${when}</span>
                 </div>
-                <p class="text-xs text-gray-300 break-all">Actor: <span class="text-white font-medium">${actor}</span> <span class="text-gray-500 mx-1">&rarr;</span> Target UID: <span class="font-mono text-purple-300">${target}</span></p>
-                ${detailText ? `<p class="text-[11px] font-mono text-gray-400 break-all">${detailText}</p>` : ''}
+                <p class="text-xs text-gray-100 font-medium break-words">${summary}</p>
+                ${chips.length ? `<div class="flex flex-wrap items-center gap-1.5">${chips.join('')}</div>` : ''}
+                ${hasDetails ? `
+                    <details class="text-[11px]">
+                        <summary class="text-gray-400 hover:text-gray-200 cursor-pointer select-none">View details</summary>
+                        <pre class="mt-1.5 p-2.5 rounded-lg bg-gray-950/70 border border-gray-800 font-mono text-[11px] text-gray-300 overflow-x-auto whitespace-pre-wrap break-all">${prettyDetails}</pre>
+                    </details>
+                ` : ''}
             </div>
         `;
     }).join('');
@@ -485,19 +633,41 @@ function renderLiveSessionsList() {
     if (badgeEl) badgeEl.textContent = String(loadedLiveSessions.length);
     if (!listEl) return;
 
+    const q = liveSearchQuery.trim().toLowerCase();
     const filteredSessions = loadedLiveSessions.filter((room) => {
         const isFin = room.status === 'finished';
-        if (activeLiveFilter === 'running') return !isFin;
-        if (activeLiveFilter === 'finished') return isFin;
+        if (activeLiveFilter === 'running' && isFin) return false;
+        if (activeLiveFilter === 'finished' && !isFin) return false;
+        if (q) {
+            const playerTerms = Array.isArray(room.players)
+                ? room.players.flatMap((p) => [p?.nickname, p?.uid])
+                : [];
+            const haystack = [
+                room.roomCode,
+                room.quizTitle,
+                room.hostName,
+                room.hostUid,
+                room.status,
+                ...playerTerms
+            ]
+                .filter(Boolean)
+                .join(' ')
+                .toLowerCase();
+            if (!haystack.includes(q)) return false;
+        }
         return true;
     });
 
     if (!filteredSessions.length) {
         listEl.innerHTML = '';
         if (emptyEl) {
-            emptyEl.textContent = activeLiveFilter === 'running'
-                ? 'No running live quiz sessions right now.'
-                : (activeLiveFilter === 'finished' ? 'No finished live quiz sessions yet.' : 'No live quiz sessions recorded yet.');
+            if (q) {
+                emptyEl.textContent = 'No live quiz sessions match your search.';
+            } else {
+                emptyEl.textContent = activeLiveFilter === 'running'
+                    ? 'No running live quiz sessions right now.'
+                    : (activeLiveFilter === 'finished' ? 'No finished live quiz sessions yet.' : 'No live quiz sessions recorded yet.');
+            }
             emptyEl.classList.remove('hidden');
         }
         return;
@@ -564,7 +734,10 @@ function renderLiveSessionsList() {
                         <p class="text-xs text-gray-300">Host: <span class="text-white font-medium">${hostSafe}</span> <span class="text-gray-500 mx-1">•</span> ${qLabel} (${room.questionDurationSec}s) <span class="text-gray-500 mx-1">•</span> Players: <strong>${room.connectedCount}</strong>/${room.playerCount} online <span class="text-gray-500 mx-1">•</span> Created ${escapeHtml(formatDateTime(room.createdAt))}</p>
                         ${room.adminNotice?.message ? `<p class="text-[11px] text-blue-300 bg-blue-950/40 border border-blue-500/30 rounded-lg px-2.5 py-1">Active Notice: ${escapeHtml(room.adminNotice.message)}</p>` : ''}
                     </div>
-                    <button type="button" class="admin-copy-room-btn self-start px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-gray-700 hover:bg-gray-600 text-gray-200 border border-gray-600 transition cursor-pointer shrink-0" data-room="${codeSafe}">Copy Code</button>
+                    <div class="flex items-center gap-2 self-start shrink-0">
+                        <button type="button" class="admin-room-logs-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-gray-800 hover:bg-gray-700 text-purple-200 border border-purple-500/40 transition cursor-pointer" data-room="${codeSafe}">Room Logs</button>
+                        <button type="button" class="admin-copy-room-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-gray-700 hover:bg-gray-600 text-gray-200 border border-gray-600 transition cursor-pointer" data-room="${codeSafe}">Copy Code</button>
+                    </div>
                 </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">${playersHtml}</div>
@@ -669,9 +842,28 @@ function renderDeletionRequestsList() {
     }
     if (!listEl) return;
 
+    const q = deletionsSearchQuery.trim().toLowerCase();
     const filtered = loadedDeletionRequests.filter((r) => {
-        if (activeDeletionFilter === 'all') return true;
-        return (r.status || 'pending') === activeDeletionFilter;
+        if (activeDeletionFilter !== 'all' && (r.status || 'pending') !== activeDeletionFilter) {
+            return false;
+        }
+        if (q) {
+            const haystack = [
+                r.requestId,
+                r._id,
+                r.email,
+                r.username,
+                r.uid,
+                r.reason,
+                r.resolutionNote,
+                r.status
+            ]
+                .filter(Boolean)
+                .join(' ')
+                .toLowerCase();
+            if (!haystack.includes(q)) return false;
+        }
+        return true;
     });
 
     if (!filtered.length) {
@@ -785,19 +977,85 @@ async function executeDeletionRequestAction(action, requestId, email = '') {
     }
 }
 
-async function loadAdminAuditLogs() {
+async function loadAdminAuditLogs({ append = false } = {}) {
     const skel = document.getElementById('admin-audit-skeleton');
     const listEl = document.getElementById('admin-audit-list');
-    if (skel) skel.classList.remove('hidden');
-    if (listEl) listEl.classList.add('hidden');
+    if (!append) {
+        auditNextBeforeMs = null;
+        auditHasMore = false;
+        if (skel) skel.classList.remove('hidden');
+        if (listEl) listEl.classList.add('hidden');
+    }
+
+    const search = (document.getElementById('admin-audit-search')?.value || '').trim();
+    const category = document.getElementById('admin-audit-category')?.value || 'all';
+    const actorType = document.getElementById('admin-audit-actor-type')?.value || 'all';
+    const severity = document.getElementById('admin-audit-severity')?.value || 'all';
+    const range = document.getElementById('admin-audit-range')?.value || 'all';
+
+    const params = new URLSearchParams({
+        limit: '50',
+        category,
+        actorType,
+        severity,
+        range
+    });
+    if (search) params.set('search', search);
+    if (append && auditNextBeforeMs) params.set('beforeMs', String(auditNextBeforeMs));
+
     try {
-        const data = await fetchAdminJson('/api/admin/audit-logs?limit=40');
-        loadedLogs = Array.isArray(data?.logs) ? data.logs : [];
+        const data = await fetchAdminJson(`/api/admin/audit-logs?${params.toString()}`);
+        const pageLogs = Array.isArray(data?.logs) ? data.logs : [];
+        loadedLogs = append ? [...loadedLogs, ...pageLogs] : pageLogs;
+        auditHasMore = Boolean(data?.hasMore);
+        auditNextBeforeMs = data?.nextBeforeMs || null;
+        if (!append) {
+            auditTotalMatched = Number(data?.totalMatched) || loadedLogs.length;
+        }
         renderAuditLogs();
     } finally {
         if (skel) skel.classList.add('hidden');
         if (listEl) listEl.classList.remove('hidden');
     }
+}
+
+async function sendAdminPortalAuditEvent(action, details = {}, userOverride = null) {
+    const user = userOverride || currentAdminUser;
+    if (!user) return;
+    try {
+        const idToken = await user.getIdToken();
+        if (!idToken) return;
+        await fetch('/api/cloud-sync', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'x-csrf-token': 'nodal-cloud-sync',
+                Authorization: `Bearer ${idToken}`
+            },
+            body: JSON.stringify({
+                action: 'auditLog',
+                event: {
+                    action,
+                    details,
+                    clientCreatedAtMs: Date.now()
+                }
+            })
+        }).catch(() => {});
+    } catch {}
+}
+
+function openAuditLogsWithSearch(query = '') {
+    const searchEl = document.getElementById('admin-audit-search');
+    const catEl = document.getElementById('admin-audit-category');
+    const actorEl = document.getElementById('admin-audit-actor-type');
+    const sevEl = document.getElementById('admin-audit-severity');
+    const rangeEl = document.getElementById('admin-audit-range');
+    if (catEl) catEl.value = 'all';
+    if (actorEl) actorEl.value = 'all';
+    if (sevEl) sevEl.value = 'all';
+    if (rangeEl) rangeEl.value = 'all';
+    if (searchEl) searchEl.value = String(query || '').trim();
+    setAdminTab('audit');
 }
 
 async function loadAllDashboardData() {
@@ -982,16 +1240,31 @@ async function bootstrapAdminPage() {
     const tabAudit = document.getElementById('admin-tab-audit');
     const searchBtn = document.getElementById('admin-search-btn');
     const searchInput = document.getElementById('admin-user-search');
+    const searchClearBtn = document.getElementById('admin-user-search-clear');
     const filterPlan = document.getElementById('admin-filter-plan');
     const filterMigration = document.getElementById('admin-filter-migration');
     const filterStatus = document.getElementById('admin-filter-status');
     const loadMoreBtn = document.getElementById('admin-load-more-btn');
     const liveRefreshBtn = document.getElementById('admin-live-refresh-btn');
     const liveAutoRefresh = document.getElementById('admin-live-autorefresh');
+    const liveSearchInput = document.getElementById('admin-live-search');
+    const liveSearchClearBtn = document.getElementById('admin-live-search-clear');
     const liveList = document.getElementById('admin-live-list');
     const deletionsRefreshBtn = document.getElementById('admin-deletions-refresh-btn');
+    const deletionsSearchInput = document.getElementById('admin-deletions-search');
+    const deletionsSearchClearBtn = document.getElementById('admin-deletions-search-clear');
     const deletionsList = document.getElementById('admin-deletions-list');
     const auditRefreshBtn = document.getElementById('admin-audit-refresh-btn');
+    const auditResetBtn = document.getElementById('admin-audit-reset-btn');
+    const auditExportBtn = document.getElementById('admin-audit-export-btn');
+    const auditSearchInput = document.getElementById('admin-audit-search');
+    const auditSearchClearBtn = document.getElementById('admin-audit-search-clear');
+    const auditCategorySelect = document.getElementById('admin-audit-category');
+    const auditActorSelect = document.getElementById('admin-audit-actor-type');
+    const auditSeveritySelect = document.getElementById('admin-audit-severity');
+    const auditRangeSelect = document.getElementById('admin-audit-range');
+    const auditLoadMoreBtn = document.getElementById('admin-audit-load-more-btn');
+    const auditList = document.getElementById('admin-audit-list');
     const usersList = document.getElementById('admin-users-list');
 
     if (passwordToggleBtn && passwordInput) {
@@ -1032,6 +1305,20 @@ async function bootstrapAdminPage() {
             }
         };
     }
+    if (deletionsSearchInput) {
+        deletionsSearchInput.oninput = () => {
+            deletionsSearchQuery = deletionsSearchInput.value || '';
+            renderDeletionRequestsList();
+        };
+    }
+    if (deletionsSearchClearBtn && deletionsSearchInput) {
+        deletionsSearchClearBtn.onclick = () => {
+            deletionsSearchInput.value = '';
+            deletionsSearchQuery = '';
+            renderDeletionRequestsList();
+            deletionsSearchInput.focus();
+        };
+    }
 
     if (deletionsList) {
         deletionsList.onclick = async (e) => {
@@ -1066,8 +1353,28 @@ async function bootstrapAdminPage() {
     if (liveAutoRefresh) {
         liveAutoRefresh.onchange = () => updateLivePollingTimer();
     }
+    if (liveSearchInput) {
+        liveSearchInput.oninput = () => {
+            liveSearchQuery = liveSearchInput.value || '';
+            renderLiveSessionsList();
+        };
+    }
+    if (liveSearchClearBtn && liveSearchInput) {
+        liveSearchClearBtn.onclick = () => {
+            liveSearchInput.value = '';
+            liveSearchQuery = '';
+            renderLiveSessionsList();
+            liveSearchInput.focus();
+        };
+    }
     if (liveList) {
         liveList.onclick = async (e) => {
+            const roomLogsBtn = e.target.closest('.admin-room-logs-btn');
+            if (roomLogsBtn) {
+                const code = roomLogsBtn.dataset.room || '';
+                if (code) openAuditLogsWithSearch(code);
+                return;
+            }
             const copyBtn = e.target.closest('.admin-copy-room-btn');
             if (copyBtn) {
                 const code = copyBtn.dataset.room || '';
@@ -1101,10 +1408,22 @@ async function bootstrapAdminPage() {
     };
 
     if (searchBtn) searchBtn.onclick = triggerFilterLoad;
+    if (searchClearBtn && searchInput) {
+        searchClearBtn.onclick = () => {
+            searchInput.value = '';
+            triggerFilterLoad();
+            searchInput.focus();
+        };
+    }
     if (searchInput) {
+        searchInput.oninput = () => {
+            if (userSearchDebounce) clearTimeout(userSearchDebounce);
+            userSearchDebounce = setTimeout(triggerFilterLoad, 300);
+        };
         searchInput.onkeydown = (e) => {
             if (e.key === 'Enter') {
                 e.preventDefault();
+                if (userSearchDebounce) clearTimeout(userSearchDebounce);
                 triggerFilterLoad();
             }
         };
@@ -1120,11 +1439,81 @@ async function bootstrapAdminPage() {
         };
     }
     if (refreshBtn) refreshBtn.onclick = () => loadAllDashboardData();
-    if (auditRefreshBtn) {
-        auditRefreshBtn.onclick = () => {
-            if (currentAdminUser) {
-                loadAdminAuditLogs().catch(() => {});
+
+    const triggerAuditFilterLoad = () => {
+        if (currentAdminUser) {
+            loadAdminAuditLogs({ append: false }).catch((err) => {
+                showStatusBanner(err?.message || 'Unable to filter audit logs.');
+            });
+        }
+    };
+
+    if (auditRefreshBtn) auditRefreshBtn.onclick = triggerAuditFilterLoad;
+    if (auditCategorySelect) auditCategorySelect.onchange = triggerAuditFilterLoad;
+    if (auditActorSelect) auditActorSelect.onchange = triggerAuditFilterLoad;
+    if (auditSeveritySelect) auditSeveritySelect.onchange = triggerAuditFilterLoad;
+    if (auditRangeSelect) auditRangeSelect.onchange = triggerAuditFilterLoad;
+    if (auditSearchInput) {
+        auditSearchInput.oninput = () => {
+            if (auditSearchDebounce) clearTimeout(auditSearchDebounce);
+            auditSearchDebounce = setTimeout(triggerAuditFilterLoad, 300);
+        };
+        auditSearchInput.onkeydown = (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                if (auditSearchDebounce) clearTimeout(auditSearchDebounce);
+                triggerAuditFilterLoad();
             }
+        };
+    }
+    if (auditSearchClearBtn && auditSearchInput) {
+        auditSearchClearBtn.onclick = () => {
+            auditSearchInput.value = '';
+            triggerAuditFilterLoad();
+            auditSearchInput.focus();
+        };
+    }
+    if (auditResetBtn) {
+        auditResetBtn.onclick = () => {
+            if (auditSearchInput) auditSearchInput.value = '';
+            if (auditCategorySelect) auditCategorySelect.value = 'all';
+            if (auditActorSelect) auditActorSelect.value = 'all';
+            if (auditSeveritySelect) auditSeveritySelect.value = 'all';
+            if (auditRangeSelect) auditRangeSelect.value = 'all';
+            triggerAuditFilterLoad();
+        };
+    }
+    if (auditExportBtn) {
+        auditExportBtn.onclick = () => {
+            const payload = JSON.stringify(loadedLogs || [], null, 2);
+            const blob = new Blob([payload], { type: 'application/json;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+            a.href = url;
+            a.download = `nodal-audit-logs-${stamp}.json`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+            showToast('Audit logs exported as JSON.', 'success');
+        };
+    }
+    if (auditLoadMoreBtn) {
+        auditLoadMoreBtn.onclick = () => {
+            if (currentAdminUser && auditHasMore && auditNextBeforeMs) {
+                loadAdminAuditLogs({ append: true }).catch(() => {});
+            }
+        };
+    }
+    if (auditList && auditSearchInput) {
+        auditList.onclick = (e) => {
+            const chip = e.target.closest('.admin-audit-chip');
+            if (!chip) return;
+            const val = chip.dataset.auditFilterValue || '';
+            if (!val) return;
+            auditSearchInput.value = val;
+            triggerAuditFilterLoad();
         };
     }
 
@@ -1137,6 +1526,12 @@ async function bootstrapAdminPage() {
                     await navigator.clipboard.writeText(uid).catch(() => {});
                     showToast('Copied UID', 'success');
                 }
+                return;
+            }
+            const viewLogsBtn = e.target.closest('.admin-view-logs-btn');
+            if (viewLogsBtn) {
+                const uid = viewLogsBtn.dataset.uid || '';
+                if (uid) openAuditLogsWithSearch(uid);
                 return;
             }
             const editQuotaBtn = e.target.closest('.admin-edit-quota-btn');
@@ -1232,6 +1627,11 @@ async function bootstrapAdminPage() {
 
         if (signOutBtn) {
             signOutBtn.onclick = async () => {
+                if (currentAdminUser) {
+                    await sendAdminPortalAuditEvent('admin_logout', {
+                        uid: currentAdminUser.uid || ''
+                    }, currentAdminUser).catch(() => {});
+                }
                 await signOut(auth).catch(() => {});
                 currentAdminUser = null;
                 loadedUsers = [];
@@ -1273,6 +1673,7 @@ async function bootstrapAdminPage() {
                         await signOut(auth).catch(() => {});
                         throw Object.assign(new Error(), { code: 'admin/not-authorized' });
                     }
+                    sendAdminPortalAuditEvent('admin_login', { method: 'email' }, cred.user).catch(() => {});
                     if (passwordInput) passwordInput.value = '';
                 } catch (err) {
                     showLoginError(formatAdminLoginError(err));

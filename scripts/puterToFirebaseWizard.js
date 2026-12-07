@@ -23,6 +23,7 @@ import {
 } from './quiz/quizCrypto.js';
 import { downloadNodalSafetyBackup } from './quiz/quizMigration.js';
 import { isAppOnline, withTimeout, checkServerReachability } from './networkStatus.js';
+import { logAuditEvent } from './auditLogger.js';
 import {
     showToast,
     customAlert,
@@ -554,6 +555,11 @@ async function runUploadAndCutover(fbUser) {
         setWizardStep(5);
         setWizardAuthButtonsDisabled(false);
         showToast('Migration to Nodal Account complete!', 3500, 'success');
+        logAuditEvent('puter_migration_completed', {
+            migratedQuizzes: result.verifiedQuizCount,
+            migratedTakes: result.verifiedTakeCount,
+            puterCleared: Boolean(puterCleanup?.cleared)
+        }).catch(() => {});
     } catch (err) {
         console.error('[Stage2] Migration upload error:', err);
         isWizardBusy = false;

@@ -43,6 +43,7 @@ import {
 } from './quiz/quizOffline.js';
 import { attachBottomSheetGestures } from './bottomSheet.js';
 import { initializeAudio as initNativeAudio } from './quizAudio.js';
+import { logAuditEvent, flushPendingAuditLogs, hasPendingOfflineAuditLogs, PENDING_AUDIT_LOGS_KEY } from './auditLogger.js';
 import { isAppOnline, withTimeout, reportNetworkFailure, checkServerReachability, onConnectivityChange } from './networkStatus.js';
 import { onViewChanged, initTutorialSystem } from './tutorial.js';
 
@@ -582,6 +583,12 @@ export async function handleLogout() {
             }
         }
 
+        const logoutProvider = getActiveAuthProvider();
+        const logoutToken = logoutProvider === 'firebase'
+            ? await firebaseAdapter.getIdToken(false).catch(() => null)
+            : null;
+        logAuditEvent('user_logout', { provider: logoutProvider }, { idToken: logoutToken }).catch(() => {});
+
         await signOutActiveProvider();
         setAccountPasswordUiState('none');
         setAccountGoogleLinkUiState('guest', null);
@@ -863,6 +870,7 @@ export async function clearHistory() {
         }
         refreshHistory();
         syncHistoryWithCloud();
+        logAuditEvent('history_cleared', { provider: getActiveAuthProvider() }).catch(() => {});
     }
 }
 
@@ -1793,6 +1801,15 @@ export function saveQuizTake(quizKey, takeData) {
         try {
             syncOfflineDownloadSnapshot(quizKey);
         } catch {}
+        if (!isAnyCloudAccountSignedIn() || getActiveAuthProvider() === 'puter' || !isAppOnline()) {
+            const quizTitle = state.quizHistory?.[quizKey]?.fileName || state.currentFileName || 'Quiz';
+            logAuditEvent('quiz_taken', {
+                fileName: quizTitle,
+                score: takeData.score,
+                total: takeData.totalQuestions || takeData.total || 0,
+                provider: getActiveAuthProvider()
+            }, { targetId: quizKey }).catch(() => {});
+        }
     } catch (e) {
         console.error('Failed to save quiz take:', e);
     }
@@ -1852,6 +1869,12 @@ export async function deleteQuizPermanently(key) {
     refreshHistory();
 
     await syncHistoryWithCloud();
+    if (!isAnyCloudAccountSignedIn() || getActiveAuthProvider() === 'puter' || !isAppOnline()) {
+        logAuditEvent('quiz_deleted', {
+            fileName: quiz?.fileName || key,
+            provider: getActiveAuthProvider()
+        }, { targetId: key }).catch(() => {});
+    }
 }
 
 export function pruneGenerationLog(log = [], now = Date.now()) {
@@ -3564,6 +3587,7 @@ export async function saveDisplayName() {
             if (updated) state.currentUser = updated;
             setSyncing('synced');
             showToast(`Display name updated to: ${newName}`, 2500, 'success');
+            logAuditEvent('display_name_changed', { displayName: newName, provider: 'firebase' }).catch(() => {});
             await updateAuthUI();
         } catch (err) {
             setSyncing('offline');
@@ -3577,6 +3601,7 @@ export async function saveDisplayName() {
         await puter.kv.set('custom_display_name', newName);
         setSyncing(false);
         showToast(`Display name updated to: ${newName}`);
+        logAuditEvent('display_name_changed', { displayName: newName, provider: 'puter' }).catch(() => {});
         updateAuthUI();
     }
 }
@@ -5482,6 +5507,13 @@ export function saveQuizToDB(key, data) {
 
         refreshCloudStorageQuotaUI();
         syncHistoryWithCloud();
+        if (!isAnyCloudAccountSignedIn() || getActiveAuthProvider() === 'puter' || !isAppOnline()) {
+            logAuditEvent(isNewQuiz ? 'quiz_created' : 'quiz_modified', {
+                fileName: finalName,
+                questionCount: Array.isArray(candidateEntry.questions) ? candidateEntry.questions.length : 0,
+                provider: getActiveAuthProvider()
+            }, { targetId: key }).catch(() => {});
+        }
         return true;
     } catch (e) {
         console.error('Save DB fail', e);
@@ -7055,6 +7087,7 @@ export async function loginToPuter() {
                 await updateAuthUI().catch(() => {});
                 signedIn = false;
                 blockReason = 'no_nodal_data';
+                logAuditEvent('user_login_failed', { method: 'puter', reason: 'no_nodal_data' }).catch(() => {});
             } else {
                 // Returning Nodal AI Puter user verified — load account & sync quizzes
                 showLoadingOverlay(
@@ -7070,6 +7103,7 @@ export async function loginToPuter() {
                 await updateAuthUI();
                 await syncHistoryWithCloud(false).catch(() => {});
                 await populateAccountData();
+                logAuditEvent('user_login', { method: 'puter', provider: 'puter' }).catch(() => {});
             }
         }
     } finally {
@@ -7495,15 +7529,27 @@ export function attachAuthHandlers() {
                     startCooldownButton(verifyResendBtn, 60, 'Resend Verification Link');
                     await populateAccountData();
                     showToast('Verification link sent! Check your inbox.', 3500, 'success');
+                    logAuditEvent('user_signup', {
+                        method: 'email',
+                        hasUsername: Boolean(normalizedUsername),
+                        username: normalizedUsername || null
+                    }).catch(() => {});
                 } else {
                     await firebaseAdapter.signInWithEmail(email, password);
                     if (passwordInput) passwordInput.value = '';
                     resetPasswordToggle('firebase-password-input');
                     await completeFirebaseAuthFlow('Signed in successfully!');
+                    logAuditEvent('user_login', { method: 'email', provider: 'firebase' }).catch(() => {});
                 }
             } catch (err) {
                 if (isSignUp) {
                     state.pendingEmailVerification = null;
+                } else if (err?.code !== 'auth/admin-only-portal') {
+                    logAuditEvent('user_login_failed', {
+                        method: 'email',
+                        email,
+                        code: err?.code || 'unknown'
+                    }).catch(() => {});
                 }
                 pendingPopup = err?.code === 'auth/admin-only-portal'
                     ? { isAdminOnly: true }
@@ -7544,7 +7590,14 @@ export function attachAuthHandlers() {
                 await firebaseAdapter.signInWithOAuthProvider(providerKey);
                 showLoadingOverlay('Signing In...', `Connecting your ${label} account and loading your data.`);
                 await completeFirebaseAuthFlow(`Signed in with ${label}!`);
+                logAuditEvent('user_login', { method: providerKey, provider: 'firebase' }).catch(() => {});
             } catch (err) {
+                if (err?.code !== 'auth/admin-only-portal') {
+                    logAuditEvent('user_login_failed', {
+                        method: providerKey,
+                        code: err?.code || 'unknown'
+                    }).catch(() => {});
+                }
                 pendingPopup = err?.code === 'auth/admin-only-portal'
                     ? { isAdminOnly: true }
                     : {
@@ -7590,6 +7643,7 @@ export function attachAuthHandlers() {
                     throw Object.assign(new Error(), { code: 'firebase/not-configured' });
                 }
                 await firebaseAdapter.sendPasswordReset(email);
+                logAuditEvent('password_reset_requested', { email }).catch(() => {});
                 pendingPopup = {
                     msg: `Password reset email sent to ${email}. Check your inbox.`,
                     type: 'success',
@@ -7662,6 +7716,7 @@ export function attachAuthHandlers() {
             let pendingPopup = null;
             try {
                 await firebaseAdapter.sendVerificationEmail();
+                logAuditEvent('email_verification_sent', { source: 'verify_gate' }).catch(() => {});
                 startCooldownButton(verifyResendBtn, 60, 'Resend Verification Link');
                 pendingPopup = {
                     msg: 'Verification link resent! Please check your inbox and spam folder.',
@@ -7742,6 +7797,7 @@ export function attachAuthHandlers() {
             setAllAuthActionButtonsDisabled(true);
             try {
                 await firebaseAdapter.sendVerificationEmail();
+                logAuditEvent('email_verification_sent', { source: 'account_panel' }).catch(() => {});
                 startCooldownButton(accountResendVerifyBtn, 60, 'Resend Link', 'Resend');
                 showToast('Verification link sent! Check your inbox.', 3500, 'success');
             } catch (err) {
@@ -7951,6 +8007,7 @@ export function attachAuthHandlers() {
             let pendingPopup = null;
             try {
                 await firebaseAdapter.requestEmailChange(newEmail);
+                logAuditEvent('email_change_requested', { newEmail }).catch(() => {});
                 pendingChangeEmailTarget = newEmail;
                 if (changeEmailPendingTarget) changeEmailPendingTarget.textContent = newEmail;
                 setChangeEmailFeedback('');
@@ -8128,6 +8185,7 @@ export function attachAuthHandlers() {
             try {
                 await firebaseAdapter.changePassword(oldPwd, newPwd);
                 didUpdate = true;
+                logAuditEvent('password_changed', { provider: 'firebase' }).catch(() => {});
                 pendingPopup = {
                     msg: 'Your password has been updated successfully.',
                     type: 'success',
@@ -8246,6 +8304,7 @@ export function attachAuthHandlers() {
                 await syncActiveProviderState();
                 await populateAccountData();
                 didLink = true;
+                logAuditEvent('password_added', { provider: 'firebase' }).catch(() => {});
                 pendingPopup = {
                     msg: 'Password added! You can now sign in with Google or your email & password.',
                     type: 'success',
@@ -8303,6 +8362,7 @@ export function attachAuthHandlers() {
                     await syncActiveProviderState();
                     await populateAccountData();
                     didLink = true;
+                    logAuditEvent('oauth_linked', { oauthProvider: meta.key }).catch(() => {});
                     pendingPopup = {
                         msg: `${meta.label} account linked! You can now sign in with ${meta.label} on this Nodal Account.`,
                         type: 'success',
@@ -8375,6 +8435,7 @@ export function attachAuthHandlers() {
                     await syncActiveProviderState();
                     await populateAccountData();
                     didUnlink = true;
+                    logAuditEvent('oauth_unlinked', { oauthProvider: meta.key }).catch(() => {});
                     pendingPopup = {
                         msg: `${meta.label} account unlinked. ${remainingText}`,
                         type: 'success',
@@ -8541,6 +8602,7 @@ export function attachAuthHandlers() {
             try {
                 const updated = await firebaseAdapter.changeUsername(check.normalized);
                 if (updated) state.currentUser = updated;
+                logAuditEvent('username_changed', { username: check.normalized }).catch(() => {});
                 await syncActiveProviderState();
                 await updateAuthUI();
                 await populateAccountData();
@@ -9488,6 +9550,7 @@ export function initComplianceAndGovernance() {
             try { localStorage.setItem(COOKIE_CONSENT_KEY, JSON.stringify(consentObj)); } catch (e) {}
             if (cookieBanner) cookieBanner.classList.add('hidden');
             showToast('Storage preferences saved: All enabled.', 3000, 'success');
+            logAuditEvent('consent_updated', { type: 'cookie', essential: true, preferences: true }).catch(() => {});
         };
     }
 
@@ -9497,6 +9560,7 @@ export function initComplianceAndGovernance() {
             try { localStorage.setItem(COOKIE_CONSENT_KEY, JSON.stringify(consentObj)); } catch (e) {}
             if (cookieBanner) cookieBanner.classList.add('hidden');
             showToast('Non-essential storage rejected.', 3000, 'neutral');
+            logAuditEvent('consent_updated', { type: 'cookie', essential: true, preferences: false }).catch(() => {});
         };
     }
 
@@ -9520,6 +9584,7 @@ export function initComplianceAndGovernance() {
             cookiePrefsModal.classList.add('hidden');
             if (cookieBanner) cookieBanner.classList.add('hidden');
             showToast(`Preferences updated: ${isPref ? 'Full storage active' : 'Strictly necessary only'}`, 3000, 'info');
+            logAuditEvent('consent_updated', { type: 'cookie', essential: true, preferences: isPref }).catch(() => {});
         };
     }
 
@@ -9861,6 +9926,7 @@ export function initComplianceAndGovernance() {
                 localStorage.setItem(AGE_CONSENT_KEY, JSON.stringify(record));
                 persistAgeConsentToCloud(record);
                 updateAgeConsentUI(record);
+                logAuditEvent('consent_updated', { type: 'age', bracket: 'under13' }).catch(() => {});
                 showToast('Parental consent recorded successfully. Cloud features activated.', 4000, 'success');
             } else if (bracket === 'minor') {
                 const mChecked = minorConsentCheckbox?.checked;
@@ -9876,6 +9942,7 @@ export function initComplianceAndGovernance() {
                 localStorage.setItem(AGE_CONSENT_KEY, JSON.stringify(record));
                 persistAgeConsentToCloud(record);
                 updateAgeConsentUI(record);
+                logAuditEvent('consent_updated', { type: 'age', bracket: 'minor' }).catch(() => {});
                 showToast('Minor consent recorded successfully.', 3500, 'success');
             } else {
                 const record = {
@@ -9885,6 +9952,7 @@ export function initComplianceAndGovernance() {
                 localStorage.setItem(AGE_CONSENT_KEY, JSON.stringify(record));
                 persistAgeConsentToCloud(record);
                 updateAgeConsentUI(record);
+                logAuditEvent('consent_updated', { type: 'age', bracket: 'adult' }).catch(() => {});
                 showToast('Age verification recorded.', 3000, 'success');
             }
         };
@@ -9988,7 +10056,7 @@ function hasPendingUnsavedLocalWork() {
             hasPendingDeletionRequests = Array.isArray(arr) && arr.length > 0;
         }
     } catch {}
-    return hasUnsyncedQuiz || hasPendingTakes || hasPendingDeletes || hasPendingDeletionRequests;
+    return hasUnsyncedQuiz || hasPendingTakes || hasPendingDeletes || hasPendingDeletionRequests || hasPendingOfflineAuditLogs();
 }
 
 let inFlightUpdateCleanup = null;
@@ -10025,7 +10093,13 @@ export async function runUpdateSiteDataCleanup({ showProgress = null, force = fa
         const wasSignedIn = isAnyCloudAccountSignedIn();
         const previousProvider = getActiveAuthProvider();
 
-        // Step A: Sync all unsaved data first if signed in
+        // Step A: Sync all unsaved data first if signed in (plus any offline audit log queue for any user/guest)
+        if (isAppOnline() && hasPendingOfflineAuditLogs()) {
+            try {
+                await flushPendingAuditLogs();
+            } catch {}
+        }
+
         if (wasSignedIn) {
             if (!isAppOnline()) {
                 if (hasPendingUnsavedLocalWork()) {
@@ -10038,6 +10112,7 @@ export async function runUpdateSiteDataCleanup({ showProgress = null, force = fa
                 try {
                     await syncHistoryWithCloud(false);
                     await flushPendingDataDeletionRequests();
+                    await flushPendingAuditLogs();
                 } catch (syncErr) {
                     console.warn('[UpdateCleanup] Pre-cleanup sync failed, deferring site data wipe:', syncErr);
                     return { ran: false, deferred: true, reason: 'sync_failed', reloginRequired: false };
@@ -10087,7 +10162,7 @@ export async function runUpdateSiteDataCleanup({ showProgress = null, force = fa
                 snapshot[k] = 'true';
                 continue;
             }
-            if (k === 'nodal_pending_data_deletion_requests_v1') {
+            if (k === 'nodal_pending_data_deletion_requests_v1' || k === PENDING_AUDIT_LOGS_KEY) {
                 try {
                     const parsed = JSON.parse(val);
                     if (Array.isArray(parsed) && parsed.length > 0) snapshot[k] = val;

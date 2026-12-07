@@ -86,6 +86,12 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Unified immutable system-wide audit logs: admins only read, backend writes only
+    match /systemAuditLogs/{logId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
     // Default deny fallback
     match /{document=**} {
       allow read, write: if false;

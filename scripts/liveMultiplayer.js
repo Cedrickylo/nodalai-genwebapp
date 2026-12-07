@@ -21,6 +21,7 @@ import { getEncryptedStorageItem, setEncryptedStorageItem } from './quiz/quizCry
 import { isAppOnline, checkServerReachability } from './networkStatus.js';
 import { playTone, resumeAudioContext } from './quizAudio.js';
 import { generateQrSvg } from './liveQr.js';
+import { logAuditEvent } from './auditLogger.js';
 import {
     showToast,
     customAlert,
@@ -1651,6 +1652,11 @@ async function executeJoinRoomAsPlayer(roomCode, nickname, uidOverride = null, p
         await subscribeToRoom(roomCode, 'player', uid);
         showView('live');
         showToast(`Joined Room ${roomCode}!`, 2500, 'success');
+        logAuditEvent('live_room_joined', {
+            roomCode,
+            quizTitle: room.quizTitle || 'Live Quiz',
+            nickname: cleanNick
+        }, { targetId: roomCode }).catch(() => {});
         return true;
     } finally {
         hideLoadingOverlay();
@@ -3143,6 +3149,11 @@ function renderHostView(room) {
                     console.warn('[Stage3] Failed to archive live report:', err);
                 });
             }
+            logAuditEvent('live_room_ended', {
+                roomCode: activeRoomCode,
+                quizTitle: room.quizTitle || 'Live Quiz',
+                participantCount: leaderboard.length
+            }, { targetId: activeRoomCode }).catch(() => {});
         }
     }
 }
@@ -3870,6 +3881,11 @@ async function startOrRematchSessionWithQuiz(quiz, options) {
 
     await subscribeToRoom(roomCode, 'host', user.uid);
     showView('live');
+    logAuditEvent('live_room_created', {
+        roomCode,
+        quizTitle: publicSession.quizTitle || 'Live Quiz',
+        pacingMode: publicSession.pacingMode || 'wait'
+    }, { targetId: roomCode, targetUid: user.uid }).catch(() => {});
     return roomCode;
 }
 
@@ -5669,11 +5685,16 @@ export function initLiveMultiplayer() {
     if (lockBtn) {
         lockBtn.onclick = async () => {
             if (activeMode !== 'host' || !activeRoomCode || !latestRoomData) return;
+            const nextLocked = !latestRoomData.locked;
             const [db, { ref, update }] = await Promise.all([getFirebaseRealtimeDb(), rtdbMod()]);
             await update(ref(db, `liveSessions/${activeRoomCode}`), {
-                locked: !latestRoomData.locked,
+                locked: nextLocked,
                 ...buildRoomActivityPatch()
             }).catch(() => {});
+            logAuditEvent('live_room_host_action', {
+                action: nextLocked ? 'lock_room' : 'unlock_room',
+                roomCode: activeRoomCode
+            }, { targetId: activeRoomCode }).catch(() => {});
         };
     }
 
@@ -5742,6 +5763,11 @@ export function initLiveMultiplayer() {
                 [pUid]: { kickedAt: Date.now(), nickname: kickedNickname }
             }).catch(() => {});
             showToast(`Removed ${kickedNickname} from lobby.`, 2200, 'info');
+            logAuditEvent('live_room_host_action', {
+                action: 'kick_player',
+                roomCode: activeRoomCode,
+                kickedNickname
+            }, { targetId: activeRoomCode, targetUid: pUid }).catch(() => {});
         };
     }
 
@@ -5789,6 +5815,12 @@ export function initLiveMultiplayer() {
                 remainingMsOnPause: null,
                 ...buildRoomActivityPatch(now)
             });
+            logAuditEvent('live_room_started', {
+                roomCode: activeRoomCode,
+                quizTitle: latestRoomData.quizTitle || 'Live Quiz',
+                pacingMode: latestRoomData.pacingMode || 'wait',
+                playerCount: Object.keys(latestRoomData.players || {}).length
+            }, { targetId: activeRoomCode }).catch(() => {});
         };
     }
 
@@ -5921,6 +5953,10 @@ export function initLiveMultiplayer() {
             a.remove();
             URL.revokeObjectURL(url);
             showToast('Live results exported as CSV!', 2500, 'success');
+            logAuditEvent('live_room_host_action', {
+                action: 'export_csv',
+                roomCode: activeRoomCode
+            }, { targetId: activeRoomCode }).catch(() => {});
         };
     }
 

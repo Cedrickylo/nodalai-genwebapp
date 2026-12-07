@@ -10,7 +10,8 @@ import {
 } from '../_security.js';
 import {
     requireAdmin as defaultRequireAdmin,
-    isFirebaseServerConfigured as defaultIsFirebaseServerConfigured
+    isFirebaseServerConfigured as defaultIsFirebaseServerConfigured,
+    writeSystemAuditLog as defaultWriteSystemAuditLog
 } from '../_firebaseServer.js';
 
 export async function guardAdminRequest(
@@ -27,6 +28,7 @@ export async function guardAdminRequest(
 ) {
     const requireAdminFn = deps.requireAdmin || defaultRequireAdmin;
     const isServerConfiguredFn = deps.isFirebaseServerConfigured || defaultIsFirebaseServerConfigured;
+    const writeSystemAuditLogFn = deps.writeSystemAuditLog || defaultWriteSystemAuditLog;
 
     const corsAllowed = applyCors(req, res);
     if (!corsAllowed) {
@@ -76,6 +78,17 @@ export async function guardAdminRequest(
             path: req.url || null,
             reason: err?.message || 'Unauthorized'
         });
+        if (isServerConfiguredFn()) {
+            writeSystemAuditLogFn({
+                category: 'security',
+                action: 'admin_access_denied',
+                severity: 'warning',
+                actorType: 'guest',
+                summary: `Unauthorized admin API access denied (${status})`,
+                details: { path: req.url || null, status, reason: err?.message || 'Unauthorized' },
+                source: 'server'
+            }).catch(() => {});
+        }
         res.status(status).json({ error: err?.message || (status === 403 ? 'Forbidden' : 'Unauthorized') });
         return { ok: false };
     }

@@ -31,6 +31,7 @@ import {
 import { isAppOnline, withTimeout, reportNetworkFailure } from '../networkStatus.js';
 import { getActiveAuthProvider, isAnyCloudAccountSignedIn } from '../authProvider.js';
 import { firebaseAdapter } from '../adapters/firebaseAdapter.js';
+import { logAuditEvent } from '../auditLogger.js';
 
 export const ALLOWED_DOCUMENT_EXTENSIONS = new Set([
     'pdf', 'docx', 'doc', 'pptx', 'ppt', 'txt', 'md', 'rtf', 'odt', 'csv', 'html'
@@ -733,6 +734,12 @@ export async function handleQuizImport(event) {
 
             hideLoadingOverlay();
             showToast(`Imported "${state.currentFileName}" successfully!`, 3000, 'success');
+            logAuditEvent('quiz_imported', {
+                source: 'file',
+                fileName: state.currentFileName,
+                questionCount: state.questions.length,
+                takesCount: Array.isArray(data.takes) ? data.takes.length : 0
+            }, { targetId: state.currentQuizKey }).catch(() => {});
             if (statusMessage) {
                 statusMessage.textContent = '';
                 statusMessage.classList.add('hidden');
@@ -947,6 +954,12 @@ export async function importQuizFromText(rawText) {
 
         hideLoadingOverlay();
         showToast(`Imported "${state.currentFileName}" successfully!`, 3000, 'success');
+        logAuditEvent('quiz_imported', {
+            source: 'paste',
+            fileName: state.currentFileName,
+            questionCount: state.questions.length,
+            takesCount: Array.isArray(takes) ? takes.length : 0
+        }, { targetId: state.currentQuizKey }).catch(() => {});
         if (statusMessage) {
             statusMessage.textContent = '';
             statusMessage.classList.add('hidden');
@@ -1173,6 +1186,11 @@ export async function loadSharedQuiz(shareRef, forcedSource = 'auto') {
 
         // 6. Open the shared quiz 3-option choice modal
         openSharedQuizModal();
+        logAuditEvent('share_link_opened', {
+            fileName: data.n || 'Shared Quiz',
+            shareId: effectiveShareId,
+            alreadySaved: Boolean(exactMatch)
+        }, { targetId: effectiveShareId }).catch(() => {});
 
     } catch (e) {
         console.error('Shared Link Error:', e);

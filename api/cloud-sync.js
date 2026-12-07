@@ -6,6 +6,7 @@ import {
     applyCors,
     validateCsrf,
     getClientIp,
+    checkRateLimit as defaultCheckRateLimit,
     logSecurityEvent
 } from './_security.js';
 import {
@@ -15,8 +16,13 @@ import {
     setFirestoreDoc as defaultSetFirestoreDoc,
     deleteFirestoreDoc as defaultDeleteFirestoreDoc,
     listFirestoreCollection as defaultListFirestoreCollection,
-    deleteUserFirestoreTree as defaultDeleteUserFirestoreTree
+    deleteUserFirestoreTree as defaultDeleteUserFirestoreTree,
+    writeSystemAuditLog as defaultWriteSystemAuditLog
 } from './_firebaseServer.js';
+import {
+    ALLOWED_CLIENT_AUDIT_ACTIONS,
+    sanitizeAuditDetails
+} from './_audit.js';
 import {
     TIER_LIMITS,
     GENERATION_WINDOW_MS,
@@ -64,6 +70,8 @@ export async function handleCloudSync(req, res, deps = {}) {
     const deleteFirestoreDocFn = deps.deleteFirestoreDoc || defaultDeleteFirestoreDoc;
     const listFirestoreCollectionFn = deps.listFirestoreCollection || defaultListFirestoreCollection;
     const deleteUserFirestoreTreeFn = deps.deleteUserFirestoreTree || defaultDeleteUserFirestoreTree;
+    const writeSystemAuditLogFn = deps.writeSystemAuditLog || defaultWriteSystemAuditLog;
+    const checkRateLimitFn = deps.checkRateLimit || defaultCheckRateLimit;
 
     const serverConfigured = Boolean(isFirebaseServerConfiguredFn());
     const quotaDeps = {
@@ -128,7 +136,88 @@ export async function handleCloudSync(req, res, deps = {}) {
         return res.status(403).json({ error: 'Forbidden: Missing or invalid CSRF authentication.' });
     }
 
-    // All POST writes require a verified, non-anonymous, non-admin Firebase Auth user
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const action = String(body.action || '').trim();
+    const clientIp = getClientIp(req);
+    const shortIpHash = (await hashClientIp(clientIp)).slice(0, 16);
+
+    // System-Wide Client Audit Ingestion (supports signed-in users, guests, admins, and offline-batched flushes)
+    if (action === 'auditLog' || action === 'auditLogBatch') {
+        const auditRate = checkRateLimitFn(`audit_${clientIp}`, 60, 60 * 1000);
+        if (!auditRate.allowed) {
+            res.setHeader('Retry-After', String(auditRate.retryAfterSeconds));
+            return res.status(429).json({ error: 'Too many audit events.' });
+        }
+        if (!serverConfigured) {
+            return res.status(200).json({ ok: true, accepted: 0, skipped: true });
+        }
+
+        let tokenActor = null;
+        try {
+            const authHdr = req.headers?.authorization || req.headers?.Authorization || '';
+            if (String(authHdr).toLowerCase().startsWith('bearer ')) {
+                const tok = await verifyIdTokenFn(req);
+                if (tok?.uid && !tok?.isAnonymous && String(tok?.firebase?.sign_in_provider || '').toLowerCase() !== 'anonymous') {
+                    tokenActor = {
+                        uid: tok.uid,
+                        email: tok.email || null,
+                        actorType: tok.role === 'admin' ? 'admin' : 'user'
+                    };
+                }
+            }
+        } catch {}
+
+        const rawEvents = action === 'auditLogBatch'
+            ? (Array.isArray(body.events) ? body.events.slice(0, 50) : [])
+            : (body.event && typeof body.event === 'object' ? [body.event] : []);
+
+        if (action === 'auditLog') {
+            const singleAction = String(rawEvents[0]?.action || '').trim().toLowerCase();
+            if (!ALLOWED_CLIENT_AUDIT_ACTIONS[singleAction]) {
+                return res.status(400).json({ error: 'Unsupported audit action.' });
+            }
+        }
+
+        const writeTasks = [];
+        for (const ev of rawEvents) {
+            if (!ev || typeof ev !== 'object') continue;
+            const evAction = String(ev.action || '').trim().toLowerCase();
+            const meta = ALLOWED_CLIENT_AUDIT_ACTIONS[evAction];
+            if (!meta) continue;
+
+            const requestedSeverity = ['info', 'warning', 'error', 'critical'].includes(ev.severity)
+                ? ev.severity
+                : meta.defaultSeverity;
+            const cleanDetails = sanitizeAuditDetails(ev.details || {});
+            const emailFallback = (!tokenActor && typeof ev.details?.email === 'string')
+                ? ev.details.email.trim().slice(0, 180)
+                : null;
+
+            writeTasks.push(
+                writeSystemAuditLogFn({
+                    category: meta.category,
+                    action: evAction,
+                    severity: requestedSeverity,
+                    actorType: tokenActor ? tokenActor.actorType : 'guest',
+                    actorUid: tokenActor ? tokenActor.uid : null,
+                    actorEmail: tokenActor ? tokenActor.email : emailFallback,
+                    actorUsername: ev.actorUsername ? String(ev.actorUsername).slice(0, 64) : null,
+                    targetUid: ev.targetUid ? String(ev.targetUid).slice(0, 128) : (tokenActor ? tokenActor.uid : null),
+                    targetId: ev.targetId ? String(ev.targetId).slice(0, 160) : null,
+                    summary: ev.summary ? String(ev.summary).slice(0, 280) : meta.label,
+                    details: cleanDetails,
+                    source: 'client',
+                    ipHash: shortIpHash,
+                    createdAtMs: ev.clientCreatedAtMs || null
+                }).catch(() => null)
+            );
+        }
+
+        await Promise.all(writeTasks);
+        return res.status(200).json({ ok: true, accepted: writeTasks.length });
+    }
+
+    // All remaining POST writes require a verified, non-anonymous, non-admin Firebase Auth user
     let decoded;
     try {
         decoded = await verifyIdTokenFn(req);
@@ -164,13 +253,25 @@ export async function handleCloudSync(req, res, deps = {}) {
 
     const caller = await resolveCallerQuotaTier(req, quotaDeps);
     const uid = caller.uid || decoded.uid;
+    const actorEmail = decoded.email || null;
     const tierInfo = caller.tierInfo;
-    const body = req.body && typeof req.body === 'object' ? req.body : {};
-    const action = String(body.action || '').trim();
 
     if (action === 'deleteAccountData') {
         await deleteUserFirestoreTreeFn(uid, null);
         logSecurityEvent('SERVER_ACCOUNT_TREE_DELETED', { uid });
+        writeSystemAuditLogFn({
+            category: 'account',
+            action: 'account_deleted_self',
+            severity: 'warning',
+            actorType: 'user',
+            actorUid: uid,
+            actorEmail,
+            targetUid: uid,
+            summary: `User deleted cloud account data (${actorEmail || uid})`,
+            details: { uid },
+            source: 'server',
+            ipHash: shortIpHash
+        }).catch(() => {});
         return res.status(200).json({ ok: true });
     }
 
@@ -201,6 +302,19 @@ export async function handleCloudSync(req, res, deps = {}) {
                 projectedBytes,
                 maxBytes: tierInfo.maxStorageBytes
             });
+            writeSystemAuditLogFn({
+                category: 'data',
+                action: 'storage_quota_exceeded',
+                severity: 'warning',
+                actorType: 'user',
+                actorUid: uid,
+                actorEmail,
+                targetUid: uid,
+                summary: `Cloud storage quota exceeded (${tierInfo.maxStorageLabel})`,
+                details: { tier: tierInfo.tier, usedBytes: ledger.totalBytes, projectedBytes, maxBytes: tierInfo.maxStorageBytes },
+                source: 'server',
+                ipHash: shortIpHash
+            }).catch(() => {});
             return buildQuotaExceededBody(tierInfo, ledger.totalBytes, projectedBytes);
         }
         return null;
@@ -222,6 +336,24 @@ export async function handleCloudSync(req, res, deps = {}) {
 
             await setFirestoreDocFn(`users/${uid}/quizzes/${docId}`, payload);
             const updatedLedger = await checkAndCommitLedger();
+            writeSystemAuditLogFn({
+                category: 'quiz',
+                action: 'quiz_modified',
+                severity: 'info',
+                actorType: 'user',
+                actorUid: uid,
+                actorEmail,
+                targetUid: uid,
+                targetId: quizId,
+                summary: `Saved quiz "${cleanQuiz.fileName || quizId}"`,
+                details: {
+                    quizId,
+                    fileName: cleanQuiz.fileName || null,
+                    questionCount: Array.isArray(cleanQuiz.questions) ? cleanQuiz.questions.length : 0
+                },
+                source: 'server',
+                ipHash: shortIpHash
+            }).catch(() => {});
             return res.status(200).json({ ok: true, storage: formatStorageStatus(updatedLedger, tierInfo) });
         }
 
@@ -239,6 +371,20 @@ export async function handleCloudSync(req, res, deps = {}) {
                 deleteFirestoreDocFn(`users/${uid}/takes/${docId}`).catch(() => {})
             ]);
             const updatedLedger = await checkAndCommitLedger();
+            writeSystemAuditLogFn({
+                category: 'quiz',
+                action: 'quiz_deleted',
+                severity: 'warning',
+                actorType: 'user',
+                actorUid: uid,
+                actorEmail,
+                targetUid: uid,
+                targetId: quizId,
+                summary: `Deleted quiz ${quizId} from cloud library`,
+                details: { quizId },
+                source: 'server',
+                ipHash: shortIpHash
+            }).catch(() => {});
             return res.status(200).json({ ok: true, storage: formatStorageStatus(updatedLedger, tierInfo) });
         }
 
@@ -257,6 +403,20 @@ export async function handleCloudSync(req, res, deps = {}) {
 
             await setFirestoreDocFn(`users/${uid}/takes/${docId}`, payload);
             const updatedLedger = await checkAndCommitLedger();
+            writeSystemAuditLogFn({
+                category: 'quiz',
+                action: 'quiz_taken',
+                severity: 'info',
+                actorType: 'user',
+                actorUid: uid,
+                actorEmail,
+                targetUid: uid,
+                targetId: quizId,
+                summary: `Recorded quiz take (${cleanItems.length} total takes)`,
+                details: { quizId, takeCount: cleanItems.length },
+                source: 'server',
+                ipHash: shortIpHash
+            }).catch(() => {});
             return res.status(200).json({ ok: true, storage: formatStorageStatus(updatedLedger, tierInfo) });
         }
 
@@ -279,6 +439,20 @@ export async function handleCloudSync(req, res, deps = {}) {
 
             await setFirestoreDocFn(`users/${uid}/liveReports/${sessionId}`, payload);
             const updatedLedger = await checkAndCommitLedger();
+            writeSystemAuditLogFn({
+                category: 'live',
+                action: 'live_report_archived',
+                severity: 'info',
+                actorType: 'user',
+                actorUid: uid,
+                actorEmail,
+                targetUid: uid,
+                targetId: reportData.roomCode || sessionId,
+                summary: `Archived hosted live quiz report (${reportData.roomCode || sessionId})`,
+                details: { roomCode: reportData.roomCode || null, sessionId, playerCount: reportData.playerCount || null },
+                source: 'server',
+                ipHash: shortIpHash
+            }).catch(() => {});
             return res.status(200).json({ ok: true, sessionId, storage: formatStorageStatus(updatedLedger, tierInfo) });
         }
 
@@ -301,6 +475,20 @@ export async function handleCloudSync(req, res, deps = {}) {
 
             await setFirestoreDocFn(`users/${uid}/liveJoinedHistory/${sessionId}`, payload);
             const updatedLedger = await checkAndCommitLedger();
+            writeSystemAuditLogFn({
+                category: 'live',
+                action: 'live_report_archived',
+                severity: 'info',
+                actorType: 'user',
+                actorUid: uid,
+                actorEmail,
+                targetUid: uid,
+                targetId: recordData.roomCode || sessionId,
+                summary: `Saved joined live quiz record (${recordData.roomCode || sessionId})`,
+                details: { roomCode: recordData.roomCode || null, sessionId },
+                source: 'server',
+                ipHash: shortIpHash
+            }).catch(() => {});
             return res.status(200).json({ ok: true, sessionId, storage: formatStorageStatus(updatedLedger, tierInfo) });
         }
 
@@ -362,6 +550,67 @@ export async function handleCloudSync(req, res, deps = {}) {
             ]);
 
             const updatedLedger = await checkAndCommitLedger();
+            if (quizWrites.length > 0 || takeWrites.length > 0 || deleteDocPaths.length > 0) {
+                const deletedCount = deleteKeys.filter((k) => !(k in items)).length;
+                if (quizWrites.length > 0) {
+                    writeSystemAuditLogFn({
+                        category: 'quiz',
+                        action: quizWrites.length === 1 ? 'quiz_modified' : 'quiz_synced',
+                        severity: 'info',
+                        actorType: 'user',
+                        actorUid: uid,
+                        actorEmail,
+                        targetUid: uid,
+                        targetId: quizWrites.length === 1 ? quizWrites[0].payload._quizKey : null,
+                        summary: quizWrites.length === 1
+                            ? `Synced quiz "${quizWrites[0].payload.fileName || quizWrites[0].payload._quizKey}"`
+                            : `Synced ${quizWrites.length} quizzes to cloud`,
+                        details: {
+                            quizCount: quizWrites.length,
+                            keys: quizWrites.slice(0, 5).map((w) => w.payload._quizKey)
+                        },
+                        source: 'server',
+                        ipHash: shortIpHash
+                    }).catch(() => {});
+                }
+                if (takeWrites.length > 0) {
+                    writeSystemAuditLogFn({
+                        category: 'quiz',
+                        action: 'quiz_taken',
+                        severity: 'info',
+                        actorType: 'user',
+                        actorUid: uid,
+                        actorEmail,
+                        targetUid: uid,
+                        targetId: takeWrites.length === 1 ? takeWrites[0].payload._quizKey : null,
+                        summary: `Synced quiz attempts for ${takeWrites.length} quiz${takeWrites.length === 1 ? '' : 'zes'}`,
+                        details: {
+                            quizCount: takeWrites.length,
+                            keys: takeWrites.slice(0, 5).map((w) => w.payload._quizKey)
+                        },
+                        source: 'server',
+                        ipHash: shortIpHash
+                    }).catch(() => {});
+                }
+                if (deletedCount > 0) {
+                    writeSystemAuditLogFn({
+                        category: 'quiz',
+                        action: 'quiz_deleted',
+                        severity: 'warning',
+                        actorType: 'user',
+                        actorUid: uid,
+                        actorEmail,
+                        targetUid: uid,
+                        summary: `Deleted ${deletedCount} quiz${deletedCount === 1 ? '' : 'zes'} during cloud sync`,
+                        details: {
+                            deletedCount,
+                            keys: deleteKeys.slice(0, 5)
+                        },
+                        source: 'server',
+                        ipHash: shortIpHash
+                    }).catch(() => {});
+                }
+            }
             return res.status(200).json({ ok: true, storage: formatStorageStatus(updatedLedger, tierInfo) });
         }
 

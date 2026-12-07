@@ -3,6 +3,8 @@
 // and native fetch(). Works identically on Vercel Serverless (Node 20+) and
 // Cloudflare Workers (Stage 7 portability) without firebase-admin/gRPC dependencies.
 
+import { buildSystemAuditRecord, inferAdminActionSeverity } from './_audit.js';
+
 const FIREBASE_JWKS_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 const GOOGLE_OAUTH_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const IDENTITY_TOOLKIT_BASE = 'https://identitytoolkit.googleapis.com/v1';
@@ -656,22 +658,37 @@ export async function countRtdbChildren(nodePath, env = null) {
     }
 }
 
+export async function writeSystemAuditLog(entry = {}, env = null) {
+    try {
+        if (!isFirebaseServerConfigured(env)) return null;
+        const record = buildSystemAuditRecord(entry);
+        return await createFirestoreDoc('systemAuditLogs', record, null, env);
+    } catch (err) {
+        console.warn('[SystemAudit] Failed to record audit log:', err?.message || err);
+        return null;
+    }
+}
+
 export async function writeAdminAuditLog(
     { actorUid, actorEmail = null, action, targetUid = null, details = {} },
     env = null
 ) {
-    return createFirestoreDoc(
-        'adminAuditLogs',
+    const cleanTargetId = details?.roomCode || details?.requestId || targetUid || null;
+    const label = String(action || 'admin_action').replace(/_/g, ' ');
+    return writeSystemAuditLog(
         {
+            category: 'admin',
+            action,
+            severity: inferAdminActionSeverity(action),
+            actorType: 'admin',
             actorUid: String(actorUid || 'unknown'),
             actorEmail: actorEmail || null,
-            action: String(action || ''),
             targetUid: targetUid ? String(targetUid) : null,
+            targetId: cleanTargetId ? String(cleanTargetId) : null,
+            summary: `Admin executed ${label}${cleanTargetId ? ` on ${cleanTargetId}` : ''}`,
             details: details && typeof details === 'object' ? details : {},
-            timestamp: new Date().toISOString(),
-            createdAtMs: Date.now()
+            source: 'server'
         },
-        null,
         env
     );
 }

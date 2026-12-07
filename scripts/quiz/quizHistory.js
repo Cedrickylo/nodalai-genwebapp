@@ -1,5 +1,6 @@
 import { elements, state, constants } from '../state.js';
 import { setEncryptedStorageItem, exportDecryptedQuizJSON } from './quizCrypto.js';
+import { logAuditEvent } from '../auditLogger.js';
 import {
     showView,
     showToast,
@@ -74,6 +75,11 @@ export function exportQuizFromHistory(data, key) {
         const takes = key ? (getQuizTakes(key) || []) : [];
         exportDecryptedQuizJSON(data, key, takes);
         showToast('Exported!');
+        logAuditEvent('quiz_exported', {
+            fileName: data?.fileName || 'Quiz',
+            format: 'json',
+            takesCount: Array.isArray(takes) ? takes.length : 0
+        }, { targetId: key || '' }).catch(() => {});
     } catch (e) {
         console.error('Export fail:', e);
         showToast('Export failed.', 3000, 'error');
@@ -203,6 +209,12 @@ export async function generateShareableLink(quizKey) {
         }
         navigateToShareStep('manage');
         showToast('Link generated!', 3000, 'success');
+        logAuditEvent('share_link_created', {
+            fileName: quiz.fileName || 'Quiz',
+            provider: quiz.share?.provider || provider,
+            shareId: quiz.share?.shareId || '',
+            expiryDays: days
+        }, { targetId: quizKey }).catch(() => {});
         
     } catch (err) {
         console.error('Generation Error:', err);

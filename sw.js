@@ -1,5 +1,5 @@
-// Incremented to v123 to fix SyntaxError in helpers.js and deliver localStorage cleanup migration
-const CACHE_NAME = 'nodal-ai-cache-v123';
+// Incremented to v124 for system-wide audit logs & offline audit queue caching
+const CACHE_NAME = 'nodal-ai-cache-v124';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode
@@ -22,6 +22,7 @@ const LOCAL_ASSETS_TO_CACHE = [
     '/scripts/liveQr.js',
     '/scripts/cloudStorage.js',
     '/scripts/networkStatus.js',
+    '/scripts/auditLogger.js',
     '/scripts/tutorial.js',
     '/scripts/aiService.js',
     '/scripts/quiz.js',
