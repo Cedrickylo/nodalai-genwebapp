@@ -367,13 +367,23 @@ export async function startNodalAiGeneration(config, fileName) {
     }
 
     const { buildQuizSystemPrompt } = await import('../helpers.js');
+    const { getActiveAuthProvider } = await import('../authProvider.js');
     const systemPrompt = buildQuizSystemPrompt(config, fileName, state.fileContent);
 
-    // Compute accurate time estimation:
-    // Gemini 3.5 Flash-Lite: ~3s base latency + 0.45s per question + prompt read overhead
+    const activeTier = state.serverQuota?.tier || (getActiveAuthProvider() === 'firebase' ? 'free' : 'guest');
     const count = config.count || 10;
+    const isSmartModeRoute = count < 35 && (
+        activeTier === 'pro' ||
+        config.difficulty === 'hard' ||
+        (activeTier !== 'guest' && Boolean(config.customInstructions && config.customInstructions.trim()))
+    );
+    const activeModelDisplayLabel = isSmartModeRoute ? 'Gemini 4 Smart AI' : 'Gemini Flash-Lite AI';
+
+    // Compute accurate time estimation based on smart vs. workhorse routing:
     const fileLen = (typeof state.fileContent === 'string') ? state.fileContent.length : 0;
-    const estimatedSec = Math.max(5, Math.round(3 + (count * 0.45) + Math.min(6, (fileLen / 25000) * 1.5)));
+    const baseSec = isSmartModeRoute ? 6 : 3;
+    const perQuestionSec = isSmartModeRoute ? 0.55 : 0.45;
+    const estimatedSec = Math.max(5, Math.round(baseSec + (count * perQuestionSec) + Math.min(6, (fileLen / 25000) * 1.5)));
     state.aiGenerationEstimatedSec = estimatedSec;
 
     // Reset abort controller
@@ -390,7 +400,7 @@ export async function startNodalAiGeneration(config, fileName) {
         elements.loadingTitle.textContent = 'Generating Quiz with Nodal AI...';
     }
     if (elements.loadingMessage) {
-        elements.loadingMessage.textContent = 'Connecting to Gemini 3.5 Flash-Lite...';
+        elements.loadingMessage.textContent = `Connecting to ${activeModelDisplayLabel}...`;
     }
 
     // Populate badges in loading screen
@@ -462,7 +472,7 @@ export async function startNodalAiGeneration(config, fileName) {
         // Dynamic stage messaging
         if (elements.loadingProgressStageText) {
             if (elapsedSec < 2) {
-                elements.loadingProgressStageText.textContent = 'Connecting to Gemini 3.5 Flash-Lite...';
+                elements.loadingProgressStageText.textContent = `Connecting to ${activeModelDisplayLabel}...`;
             } else if (elapsedSec < estimatedSec * 0.5) {
                 elements.loadingProgressStageText.textContent = 'Analyzing material & formulating questions...';
             } else if (elapsedSec < estimatedSec) {
@@ -498,32 +508,51 @@ export async function startNodalAiGeneration(config, fileName) {
         let parsedQuiz = null;
         let currentPrompt = systemPrompt;
         let jsonAttempt = 0;
-        const maxJsonAttempts = 2; // Up to 2 retries (total 3 attempts)
+        let transientAttempt = 0;
+        const maxJsonAttempts = 2; // Up to 2 retries for invalid JSON (total 3 attempts)
+        const maxTransientAttempts = 1; // At most 1 retry for transient 502/503/504 errors
+        const nonRetryableHttpStatuses = new Set([400, 401, 403, 413, 429]);
 
-        // --- STAGE 1: REQUEST & PARSE WITH AUTOMATED RETRY FOR INVALID JSON ---
-        while (jsonAttempt <= maxJsonAttempts) {
+        // --- STAGE 1: REQUEST & PARSE WITH SEPARATE HTTP VS. INVALID-JSON RETRIES ---
+        while (true) {
+            let rawResponseText;
             try {
-                const rawResponseText = await requestQuizFromVercel(
+                rawResponseText = await requestQuizFromVercel(
                     currentPrompt,
                     '',
                     state.aiGenerationAbortController.signal,
                     config.customInstructions || '',
                     { difficulty: config.difficulty, questionCount: targetCount }
                 );
-                parsedQuiz = cleanAndParseQuizJson(rawResponseText, fileName, config);
-                break; // Successfully parsed!
             } catch (err) {
-                // If user aborted or model is deprecated, do not retry
-                if (err.name === 'AbortError' || err.isDeprecated) {
+                if (err.name === 'AbortError' || err.isDeprecated || nonRetryableHttpStatuses.has(err.status)) {
                     throw err;
                 }
 
-                jsonAttempt++;
-                if (jsonAttempt > maxJsonAttempts) {
-                    throw err; // Retries exhausted, bubble up to main error handler
+                const isTransient = !err.status || err.status >= 500 || err.status === 408;
+                if (!isTransient || transientAttempt >= maxTransientAttempts) {
+                    throw err;
                 }
 
-                console.warn(`Attempt ${jsonAttempt} failed to return valid JSON. Retrying generation...`, err);
+                transientAttempt++;
+                console.warn(`Transient API error (Attempt ${transientAttempt}, HTTP ${err.status || 'network'}). Retrying with backup model...`, err);
+                if (elements.loadingProgressStageText) {
+                    elements.loadingProgressStageText.textContent = 'AI service was busy, retrying with backup model...';
+                }
+                showToast('AI service was busy, retrying with backup model...', 4000, 'warning');
+                continue;
+            }
+
+            try {
+                parsedQuiz = cleanAndParseQuizJson(rawResponseText, fileName, config);
+                break; // Successfully parsed!
+            } catch (parseErr) {
+                jsonAttempt++;
+                if (jsonAttempt > maxJsonAttempts) {
+                    throw parseErr; // Retries exhausted, bubble up to main error handler
+                }
+
+                console.warn(`Attempt ${jsonAttempt} failed to parse quiz JSON. Retrying generation...`, parseErr);
                 if (elements.loadingProgressStageText) {
                     elements.loadingProgressStageText.textContent = `AI returned an invalid format. Asking AI to regenerate valid quiz format (Attempt ${jsonAttempt + 1} of ${maxJsonAttempts + 1})...`;
                 }

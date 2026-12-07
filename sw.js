@@ -1,5 +1,5 @@
-// Incremented to v131 for Combo 2 Free-Tier multi-model routing hints
-const CACHE_NAME = 'nodal-ai-cache-v131';
+// Incremented to v133 for large-batch fast-lane routing & fallback telemetry
+const CACHE_NAME = 'nodal-ai-cache-v133';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode

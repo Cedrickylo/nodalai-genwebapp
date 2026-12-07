@@ -5,6 +5,7 @@
 import {
     applyCors,
     checkRateLimit as defaultCheckRateLimit,
+    rollbackRateLimit as defaultRollbackRateLimit,
     getClientIp,
     containsPromptInjection,
     validateCustomInstructionContent,
@@ -34,10 +35,13 @@ import {
     ALLOWED_GEMINI_MODELS,
     DEFAULT_GEMINI_MODEL,
     normalizeAllowedModel,
+    normalizeQuestionCount,
+    isSmartTierModel,
     markModelCooldown,
     buildModelCandidateChain,
     buildGenerateContentBody,
-    extractTextFromGeminiResponse
+    extractTextFromGeminiResponse,
+    isValidQuizJsonText
 } from './_modelRouter.js';
 
 export async function handleGenerateQuiz(req, res, deps = {}) {
@@ -77,6 +81,7 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
 
     const clientIp = getClientIp(req);
     const checkRateLimitFn = deps.checkRateLimit || defaultCheckRateLimit;
+    const rollbackRateLimitFn = deps.rollbackRateLimit || defaultRollbackRateLimit;
     const verifyIdTokenFn = deps.verifyIdToken || defaultVerifyIdToken;
     const isFirebaseServerConfiguredFn = deps.isFirebaseServerConfigured || defaultIsFirebaseServerConfigured;
     const getFirestoreDocFn = deps.getFirestoreDoc || defaultGetFirestoreDoc;
@@ -334,11 +339,29 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
             .filter((ts) => (now - ts) < GENERATION_WINDOW_MS);
     }
 
+    let consumedShortTermKey = null;
+    let consumedWindowKey = null;
+    let rolledBack = false;
+    const rollbackAllQuotas = async () => {
+        if (rolledBack) return;
+        rolledBack = true;
+        if (consumedShortTermKey) {
+            rollbackRateLimitFn(consumedShortTermKey);
+        }
+        if (consumedWindowKey) {
+            rollbackRateLimitFn(consumedWindowKey);
+        }
+        if (slotReserved) {
+            await persistCooldownTimestamps(existingCooldownTimestamps, Date.now()).catch(() => null);
+        }
+    };
+
     const effectiveShortTermLimit = tierInfo.shortTermMax || SHORT_TERM_LIMIT;
     if (tier !== 'guest' && windowLimit > effectiveShortTermLimit) {
         const shortTermKey = `quiz_gen_short_uid_${uid}`;
         const shortRateCheck = checkRateLimitFn(shortTermKey, effectiveShortTermLimit, SHORT_TERM_COOLDOWN_MS);
         if (!shortRateCheck.allowed) {
+            await rollbackAllQuotas();
             logSecurityEvent('SHORT_TERM_COOLDOWN', { ip: clientIp, uid, tier, limit: effectiveShortTermLimit });
             res.setHeader('Retry-After', String(shortRateCheck.retryAfterSeconds));
             return res.status(429).json({
@@ -351,11 +374,13 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
                 message: `Only ${effectiveShortTermLimit} quiz generation${effectiveShortTermLimit === 1 ? ' is' : 's are'} allowed every 3 minutes. Please wait before trying again.`
             });
         }
+        consumedShortTermKey = shortTermKey;
     }
 
     const rateKey = uid ? `quiz_gen_uid_${uid}` : `quiz_gen_guest_${clientIp}`;
     const rateCheck = checkRateLimitFn(rateKey, windowLimit, GENERATION_WINDOW_MS);
     if (!rateCheck.allowed) {
+        await rollbackAllQuotas();
         logSecurityEvent('RATE_LIMIT_TRIGGERED', { ip: clientIp, uid: uid || 'guest', tier });
         res.setHeader('Retry-After', String(rateCheck.retryAfterSeconds));
         const msg = tier === 'guest'
@@ -370,10 +395,12 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
             message: msg
         });
     }
+    consumedWindowKey = rateKey;
 
     try {
         const apiKey = process.env.GEMINI_API_KEY;
         if (!apiKey) {
+            await rollbackAllQuotas();
             return res.status(500).json({
                 error: 'Missing GEMINI_API_KEY environment variable on Vercel.',
                 hint: 'Please add GEMINI_API_KEY in your Vercel Project Settings -> Environment Variables and redeploy.'
@@ -381,34 +408,43 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
         }
 
         // Server-authoritative prioritized model candidate chain (Free-Tier Gemini + conditional Gemma 4 overflow)
+        const normQCount = normalizeQuestionCount(questionCount);
         const modelsToTry = buildModelCandidateChain({
             tier,
             difficulty,
-            questionCount,
+            questionCount: normQCount,
             hasCustomInstructions: Boolean(customInstruction && String(customInstruction).trim()),
             promptLength: combinedPrompt.length,
-            envModel: process.env.GEMINI_MODEL
+            envModel: process.env.GEMINI_MODEL,
+            forceEnvModel: process.env.GEMINI_FORCE_MODEL === 'true'
         });
 
-        const MAX_TOTAL_MS = 48_000;
+        const MAX_TOTAL_MS = 54_000;
         const attemptedModels = [];
+        const attemptErrors = [];
         let allRateLimited = true;
+        let skipRemainingSmartOnTimeout = false;
         let lastError = null;
         let successfulData = null;
         let successfulRawText = '';
         let usedModel = null;
 
         for (const cleanModel of modelsToTry) {
+            if (skipRemainingSmartOnTimeout && isSmartTierModel(cleanModel)) {
+                continue;
+            }
             const elapsedMs = Date.now() - genStartMs;
             const remainingMs = MAX_TOTAL_MS - elapsedMs;
             if (attemptedModels.length > 0 && remainingMs < 3_000) {
                 break;
             }
-            const attemptTimeoutMs = Math.max(3_000, Math.min(24_000, remainingMs));
+            const maxAttemptMs = isSmartTierModel(cleanModel) ? 18_000 : 28_000;
+            const attemptTimeoutMs = Math.max(3_000, Math.min(maxAttemptMs, remainingMs));
+            const attemptStartMs = Date.now();
             attemptedModels.push(cleanModel);
 
             const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent`;
-            const requestPayload = buildGenerateContentBody(cleanModel, combinedPrompt, { difficulty });
+            const requestPayload = buildGenerateContentBody(cleanModel, combinedPrompt, { difficulty, questionCount: normQCount });
             const attemptController = new AbortController();
             const attemptTimer = setTimeout(() => attemptController.abort(), attemptTimeoutMs);
 
@@ -426,18 +462,28 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
                 if (response.ok) {
                     const parsedJson = await response.json();
                     const extracted = extractTextFromGeminiResponse(parsedJson);
-                    if (extracted) {
+                    if (extracted && isValidQuizJsonText(extracted)) {
                         successfulData = parsedJson;
                         successfulRawText = extracted;
                         usedModel = cleanModel;
                         break;
                     }
+                    const reason = extracted ? 'invalid_json' : 'empty_response';
+                    attemptErrors.push({
+                        model: cleanModel,
+                        status: 502,
+                        reason,
+                        durationMs: Date.now() - attemptStartMs
+                    });
+                    console.warn(`Model ${cleanModel} returned ${reason}, attempting fallback candidate...`);
                     markModelCooldown(cleanModel, 502);
                     allRateLimited = false;
                     lastError = {
                         status: 502,
                         model: cleanModel,
-                        details: 'Model returned an empty response.'
+                        details: extracted
+                            ? 'Model returned malformed or incomplete quiz JSON.'
+                            : 'Model returned an empty response.'
                     };
                     continue;
                 }
@@ -461,6 +507,12 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
                     : response.headers?.['retry-after'];
 
                 if (response.status === 429) {
+                    attemptErrors.push({
+                        model: cleanModel,
+                        status: 429,
+                        reason: 'rate_limited',
+                        durationMs: Date.now() - attemptStartMs
+                    });
                     markModelCooldown(cleanModel, 429, rawRetryAfter);
                     console.warn(`Gemini model ${cleanModel} hit 429 rate limit, failing over to next candidate...`);
                     continue;
@@ -475,17 +527,41 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
                     response.status === 504 ||
                     (response.status === 400 && cleanModel.startsWith('gemma-'))
                 ) {
+                    attemptErrors.push({
+                        model: cleanModel,
+                        status: response.status,
+                        reason: `http_${response.status}`,
+                        durationMs: Date.now() - attemptStartMs
+                    });
                     markModelCooldown(cleanModel, response.status);
                     console.warn(`Model ${cleanModel} returned ${response.status}, attempting fallback candidate...`);
                     continue;
                 }
 
-                // For auth errors (401/403) or bad-prompt 400 on Gemini, stop immediately
+                // For auth errors (401/403) or bad-prompt 400 on Gemini, record reason and stop immediately
+                attemptErrors.push({
+                    model: cleanModel,
+                    status: response.status,
+                    reason: `http_${response.status}`,
+                    durationMs: Date.now() - attemptStartMs
+                });
                 break;
             } catch (networkErr) {
                 allRateLimited = false;
                 const isTimeout = networkErr?.name === 'AbortError';
+                const durationMs = Date.now() - attemptStartMs;
+                const reason = isTimeout ? 'timeout' : 'network_error';
+                attemptErrors.push({
+                    model: cleanModel,
+                    status: isTimeout ? 504 : 500,
+                    reason,
+                    durationMs
+                });
+                console.warn(`Model ${cleanModel} ${isTimeout ? `timed out after ${durationMs}ms` : `failed (${networkErr.message || 'network error'})`}, attempting fallback candidate...`);
                 markModelCooldown(cleanModel, isTimeout ? 408 : 503);
+                if (isTimeout && isSmartTierModel(cleanModel)) {
+                    skipRemainingSmartOnTimeout = true;
+                }
                 lastError = {
                     status: isTimeout ? 504 : 500,
                     model: cleanModel,
@@ -510,6 +586,7 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
                     model: usedModel,
                     tier,
                     attemptedModels,
+                    attemptErrors,
                     fallbackCount: Math.max(0, attemptedModels.length - 1),
                     promptLength: combinedPrompt.length,
                     responseLength: rawText.length,
@@ -529,10 +606,8 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
             });
         }
 
-        // Roll back pre-reserved generation slot if all candidate models failed
-        if (slotReserved) {
-            await persistCooldownTimestamps(existingCooldownTimestamps, Date.now()).catch(() => null);
-        }
+        // Roll back pre-reserved generation slot & in-memory cooldowns if all candidate models failed
+        await rollbackAllQuotas();
 
         if (allRateLimited && attemptedModels.length > 0) {
             logGeminiAudit({
@@ -544,6 +619,7 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
                     status: 429,
                     tier,
                     attemptedModels,
+                    attemptErrors,
                     fallbackCount: Math.max(0, attemptedModels.length - 1)
                 }
             });
@@ -580,6 +656,9 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
                 model: lastError?.model || null,
                 status: lastError?.status || 502,
                 tier,
+                attemptedModels,
+                attemptErrors,
+                fallbackCount: Math.max(0, attemptedModels.length - 1),
                 isDeprecated: isModelDeprecation,
                 message: String(googleMessage).slice(0, 180)
             }
@@ -598,9 +677,7 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
         });
 
     } catch (error) {
-        if (slotReserved) {
-            await persistCooldownTimestamps(existingCooldownTimestamps, Date.now()).catch(() => null);
-        }
+        await rollbackAllQuotas();
         console.error('[api/generate-quiz] Unexpected error:', error);
         return res.status(500).json({
             error: 'Serverless Function Error',

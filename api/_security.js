@@ -112,6 +112,20 @@ export function checkRateLimit(key, maxRequests, windowMs) {
 }
 
 /**
+ * Rolls back one in-memory rate-limit increment when an upstream generation attempt fails
+ * (e.g., 502 Bad Gateway / timeout) so client fallback retries are not blocked by cooldowns.
+ */
+export function rollbackRateLimit(key) {
+    if (!key) return;
+    const record = rateLimitMap.get(key);
+    if (!record) return;
+    record.count = Math.max(0, (record.count || 0) - 1);
+    if (record.count <= 0) {
+        rateLimitMap.delete(key);
+    }
+}
+
+/**
  * Extracts client IP from standard proxy headers
  * @param {import('http').IncomingMessage} req
  * @returns {string}

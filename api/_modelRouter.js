@@ -5,6 +5,7 @@
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 export const GEMMA_OVERFLOW_MAX_CHARS = 24000;
 export const GEMMA_OVERFLOW_MAX_QUESTIONS = 20;
+export const LARGE_QUIZ_FAST_LANE_THRESHOLD = 35;
 
 export const GEMINI_MODEL_SPECS = Object.freeze({
     'gemini-4-hydrogen': Object.freeze({
@@ -146,6 +147,11 @@ export function resetModelCooldowns() {
     modelCooldowns.clear();
 }
 
+export function isSmartTierModel(model) {
+    const clean = normalizeAllowedModel(model);
+    return Boolean(clean && GEMINI_MODEL_SPECS[clean]?.tierGroup === 'smart');
+}
+
 export function buildModelCandidateChain({
     tier = 'guest',
     difficulty = 'medium',
@@ -153,6 +159,7 @@ export function buildModelCandidateChain({
     hasCustomInstructions = false,
     promptLength = 0,
     envModel = null,
+    forceEnvModel = false,
     now = Date.now(),
     respectCooldowns = true
 } = {}) {
@@ -161,7 +168,8 @@ export function buildModelCandidateChain({
     const normCount = normalizeQuestionCount(questionCount);
     const safePromptLen = Math.max(0, Number(promptLength) || 0);
 
-    const useSmartFirst = (
+    const isLargeBatch = normCount >= LARGE_QUIZ_FAST_LANE_THRESHOLD;
+    const useSmartFirst = !isLargeBatch && (
         normTier === 'pro' ||
         normDiff === 'hard' ||
         (normTier !== 'guest' && Boolean(hasCustomInstructions))
@@ -169,7 +177,9 @@ export function buildModelCandidateChain({
 
     const ordered = [];
     const envPrimary = normalizeAllowedModel(envModel);
-    if (envPrimary) ordered.push(envPrimary);
+    if (envPrimary && (!useSmartFirst || forceEnvModel)) {
+        ordered.push(envPrimary);
+    }
 
     const baseOrder = useSmartFirst ? SMART_FIRST_GEMINI_ORDER : WORKHORSE_FIRST_GEMINI_ORDER;
     for (const candidate of baseOrder) {
@@ -206,9 +216,10 @@ export function buildModelCandidateChain({
     return coolingDown.slice(0, 2);
 }
 
-export function buildGenerateContentBody(model, combinedPrompt, { difficulty = 'medium' } = {}) {
+export function buildGenerateContentBody(model, combinedPrompt, { difficulty = 'medium', questionCount = 10 } = {}) {
     const spec = GEMINI_MODEL_SPECS[model] || GEMINI_MODEL_SPECS[DEFAULT_GEMINI_MODEL];
     const normDiff = normalizeDifficulty(difficulty);
+    const normCount = normalizeQuestionCount(questionCount);
     const generationConfig = {
         temperature: 0.2
     };
@@ -219,7 +230,14 @@ export function buildGenerateContentBody(model, combinedPrompt, { difficulty = '
 
     if (spec.supportsThinkingLevel) {
         const isPremiumThinkingModel = model === 'gemini-4-hydrogen' || model === 'gemini-3.8-flash';
-        const thinkingLevel = isPremiumThinkingModel && normDiff === 'hard' ? 'MEDIUM' : 'LOW';
+        let thinkingLevel;
+        if (model === 'gemini-3.5-flash-lite' || model === 'gemini-3.1-flash-lite') {
+            thinkingLevel = 'MINIMAL';
+        } else if (isPremiumThinkingModel && normDiff === 'hard' && normCount <= 25) {
+            thinkingLevel = 'MEDIUM';
+        } else {
+            thinkingLevel = 'LOW';
+        }
         generationConfig.thinkingConfig = { thinkingLevel };
     }
 
@@ -243,4 +261,28 @@ export function extractTextFromGeminiResponse(payload) {
         .map((p) => p.text)
         .join('')
         .trim();
+}
+
+export function isValidQuizJsonText(rawText) {
+    if (typeof rawText !== 'string') return false;
+    let cleaned = rawText.trim();
+    if (!cleaned) return false;
+
+    const firstFenceMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    if (firstFenceMatch) {
+        cleaned = firstFenceMatch[1].trim();
+    } else {
+        const firstBrace = cleaned.indexOf('{');
+        const lastBrace = cleaned.lastIndexOf('}');
+        if (firstBrace !== -1 && lastBrace > firstBrace) {
+            cleaned = cleaned.slice(firstBrace, lastBrace + 1);
+        }
+    }
+
+    try {
+        const parsed = JSON.parse(cleaned);
+        return Boolean(parsed && typeof parsed === 'object' && Array.isArray(parsed.questions) && parsed.questions.length > 0);
+    } catch {
+        return false;
+    }
 }
