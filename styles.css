@@ -291,9 +291,24 @@
             background: rgba(20, 184, 166, 0.35);
         }
 
-        .page-shell > *:not(.page-shell-glow) {
+        .page-shell > *:not(.page-shell-glow):not(.live-offline-overlay) {
             position: relative;
             z-index: 1;
+        }
+
+        .live-offline-overlay:not(.hidden) {
+            position: absolute;
+            inset: 0;
+            z-index: 30;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .page-shell.live-offline-active .live-offline-content-wrap {
+            max-height: 68vh;
+            overflow: hidden;
         }
 
         .page-sticky-header {
@@ -344,6 +359,10 @@
             border-color: rgba(75, 85, 99, 0.82);
             box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
             backdrop-filter: blur(12px);
+        }
+
+        #history-fullscreen-view #history-full-list {
+            overflow-anchor: none;
         }
 
         #history-fullscreen-view #history-full-list,

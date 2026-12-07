@@ -7,6 +7,10 @@ import {
     refreshHistory,
     syncHistoryWithCloud,
     getQuizTakes,
+    getAllQuizTakesDb,
+    persistQuizHistoryState,
+    persistQuizTakesDb,
+    getQuizDB,
     closeModalWithAnimation,
     handleDeleteProfile,
     customConfirm
@@ -298,18 +302,15 @@ export async function populateExportItemCounts() {
     // Calculate item counts
     let quizCount = 0;
     try {
-        const quizDb = state.quizHistory || {};
-        quizCount = Object.keys(quizDb).length;
-        if (quizCount === 0) {
-            quizCount = Object.keys(getEncryptedStorageItem(constants.DB_NAME, {})).length;
-        }
+        const quizDb = getQuizDB() || {};
+        quizCount = Math.max(Object.keys(quizDb).length, Number(state.cloudHistoryTotalCount) || 0);
     } catch (e) {
         quizCount = 0;
     }
 
     let takesCount = 0;
     try {
-        const takesDb = getEncryptedStorageItem(constants.QUIZ_ATTEMPTS_DB_KEY, {});
+        const takesDb = getAllQuizTakesDb() || {};
         takesCount = Object.values(takesDb).reduce((acc, arr) => acc + (Array.isArray(arr) ? arr.length : 0), 0);
     } catch (e) {
         takesCount = 0;
@@ -365,10 +366,7 @@ export async function executeExport() {
         };
 
         if (includeQuizzes) {
-            exportPayload.quizzes = state.quizHistory || {};
-            if (Object.keys(exportPayload.quizzes).length === 0) {
-                exportPayload.quizzes = getEncryptedStorageItem(constants.DB_NAME, {});
-            }
+            exportPayload.quizzes = getQuizDB() || {};
         }
 
         updateMigrationProgress(35, 'Compiling quiz takes and history...');
@@ -648,8 +646,7 @@ export async function executeImport() {
                 importedQuizzesCount++;
             }
 
-            setEncryptedStorageItem(constants.DB_NAME, state.quizHistory);
-            localStorage.setItem(`${constants.DB_NAME}_ts`, Date.now().toString());
+            persistQuizHistoryState();
         }
 
         // 2. Restore Takes & Statistics
@@ -657,7 +654,7 @@ export async function executeImport() {
             updateMigrationProgress(50, 'Restoring quiz takes and test statistics...');
             await new Promise(r => setTimeout(r, 180));
 
-            let currentTakes = getEncryptedStorageItem(constants.QUIZ_ATTEMPTS_DB_KEY, {});
+            let currentTakes = { ...(getAllQuizTakesDb() || {}) };
 
             for (const [quizKey, takesList] of Object.entries(stagedImportPayload.takes)) {
                 if (Array.isArray(takesList)) {
@@ -685,7 +682,7 @@ export async function executeImport() {
                 }
             }
 
-            setEncryptedStorageItem(constants.QUIZ_ATTEMPTS_DB_KEY, currentTakes);
+            persistQuizTakesDb(currentTakes);
         }
 
         // 3. Restore Offline Downloads
@@ -753,10 +750,7 @@ export function isNetlifyDeployment() {
  */
 export function autoExportMigrationBundle() {
     try {
-        let quizzes = state.quizHistory || {};
-        if (Object.keys(quizzes).length === 0) {
-            quizzes = getEncryptedStorageItem(constants.DB_NAME, {});
-        }
+        let quizzes = getQuizDB() || {};
 
         let takes = {};
         try { takes = getQuizTakes() || {}; } catch (e) {}
@@ -1210,9 +1204,7 @@ export async function downloadNodalSafetyBackup(snapshotOverride = null) {
     }
 
     const quizzes = snapshotOverride?.quizzes
-        || (state.quizHistory && Object.keys(state.quizHistory).length > 0
-            ? state.quizHistory
-            : getEncryptedStorageItem(constants.DB_NAME, {}))
+        || getQuizDB()
         || {};
 
     const takes = snapshotOverride?.takes || getQuizTakes() || {};

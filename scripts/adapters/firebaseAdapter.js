@@ -229,18 +229,21 @@ function decodeFirestoreRestValue(fv) {
 let cachedAuthModule = null;
 let cachedFirestoreModule = null;
 let currentFirebaseUser = null;
+let firebaseAuthStateResolved = false;
 let cachedClaims = { role: 'user', plan: 'free' };
 let cachedProfile = { username: null, displayName: null };
 const FIREBASE_PROFILE_CACHE_KEY = 'nodal_firebase_profile_cache_v1';
 
-function readCachedFirebaseProfile(uid) {
-    if (!uid || typeof localStorage === 'undefined') return null;
+function readCachedFirebaseProfile(uid = null) {
+    if (typeof localStorage === 'undefined') return null;
     try {
         const raw = localStorage.getItem(FIREBASE_PROFILE_CACHE_KEY);
         if (!raw) return null;
         const parsed = JSON.parse(raw);
-        if (parsed && parsed.uid === uid) {
+        if (parsed && parsed.uid && (!uid || parsed.uid === uid)) {
             return {
+                uid: parsed.uid,
+                email: parsed.email || null,
                 username: parsed.username || null,
                 displayName: parsed.displayName || null
             };
@@ -254,11 +257,56 @@ function writeCachedFirebaseProfile(uid, profile) {
     try {
         localStorage.setItem(FIREBASE_PROFILE_CACHE_KEY, JSON.stringify({
             uid,
+            email: profile?.email || currentFirebaseUser?.email || null,
             username: profile?.username || null,
             displayName: profile?.displayName || null,
             updatedAt: Date.now()
         }));
     } catch {}
+}
+
+function readPersistedFirebaseAuthUser() {
+    if (typeof localStorage === 'undefined') return null;
+    try {
+        const cfg = getFirebaseConfig?.();
+        const preferredKey = cfg?.apiKey ? `firebase:authUser:${cfg.apiKey}:[DEFAULT]` : null;
+        let raw = preferredKey ? localStorage.getItem(preferredKey) : null;
+        if (!raw) {
+            for (let i = 0; i < localStorage.length; i++) {
+                const k = localStorage.key(i);
+                if (k && k.startsWith('firebase:authUser:') && k.endsWith(':[DEFAULT]')) {
+                    raw = localStorage.getItem(k);
+                    if (raw) break;
+                }
+            }
+        }
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && parsed.uid && !parsed.isAnonymous) {
+                return {
+                    uid: parsed.uid,
+                    email: parsed.email || null,
+                    displayName: parsed.displayName || null,
+                    emailVerified: Boolean(parsed.emailVerified),
+                    providerData: Array.isArray(parsed.providerData) ? parsed.providerData : [],
+                    isAnonymous: false
+                };
+            }
+        }
+        // Fallback if Firebase used indexedDB persistence and CDN modules aren't cached offline
+        const prof = readCachedFirebaseProfile(null);
+        if (prof && prof.uid) {
+            return {
+                uid: prof.uid,
+                email: prof.email || null,
+                displayName: prof.displayName || prof.username || null,
+                emailVerified: true,
+                providerData: [],
+                isAnonymous: false
+            };
+        }
+    } catch {}
+    return null;
 }
 
 function clearCachedFirebaseProfile() {
@@ -572,32 +620,64 @@ export const firebaseAdapter = {
     },
 
     isSignedIn() {
-        return Boolean(isFirebaseConfigured() && currentFirebaseUser && !currentFirebaseUser.isAnonymous);
+        if (!isFirebaseConfigured()) return false;
+        if (currentFirebaseUser) {
+            return !currentFirebaseUser.isAnonymous;
+        }
+        if (firebaseAuthStateResolved) {
+            return false;
+        }
+        return Boolean(readPersistedFirebaseAuthUser());
     },
 
     getCurrentUserSync() {
-        return currentFirebaseUser && !currentFirebaseUser.isAnonymous
-            ? normalizeFirebaseUser(currentFirebaseUser, cachedClaims, cachedProfile)
-            : null;
+        if (currentFirebaseUser && !currentFirebaseUser.isAnonymous) {
+            return normalizeFirebaseUser(currentFirebaseUser, cachedClaims, cachedProfile);
+        }
+        if (!firebaseAuthStateResolved && isFirebaseConfigured()) {
+            const persisted = readPersistedFirebaseAuthUser();
+            if (persisted && !persisted.isAnonymous) {
+                const localProf = readCachedFirebaseProfile(persisted.uid) || cachedProfile;
+                return normalizeFirebaseUser(persisted, cachedClaims, localProf);
+            }
+        }
+        return null;
     },
 
     async waitForAuthReady() {
         if (!isFirebaseConfigured()) return null;
-        const auth = await getFirebaseAuth();
-        if (typeof auth.authStateReady === 'function') {
-            await auth.authStateReady();
+        try {
+            const auth = await getFirebaseAuth();
+            if (typeof auth.authStateReady === 'function') {
+                await auth.authStateReady();
+            }
+            firebaseAuthStateResolved = true;
+            currentFirebaseUser = auth.currentUser;
+            return currentFirebaseUser;
+        } catch (err) {
+            // Offline cold refresh without cached SDK CDN: preserve persisted session detection
+            return readPersistedFirebaseAuthUser();
         }
-        currentFirebaseUser = auth.currentUser;
-        return currentFirebaseUser;
     },
 
     async getCurrentUser(forceRefresh = false) {
         if (!isFirebaseConfigured()) return null;
-        const auth = await getFirebaseAuth();
-        if (!auth.currentUser && typeof auth.authStateReady === 'function') {
-            await auth.authStateReady();
+        let auth = null;
+        try {
+            auth = await getFirebaseAuth();
+            if (!auth.currentUser && typeof auth.authStateReady === 'function') {
+                await auth.authStateReady();
+            }
+            firebaseAuthStateResolved = true;
+            currentFirebaseUser = auth.currentUser;
+        } catch {
+            const persisted = readPersistedFirebaseAuthUser();
+            if (persisted && !persisted.isAnonymous) {
+                const localProf = readCachedFirebaseProfile(persisted.uid) || cachedProfile;
+                return normalizeFirebaseUser(persisted, cachedClaims, localProf);
+            }
+            return null;
         }
-        currentFirebaseUser = auth.currentUser;
         if (!currentFirebaseUser) {
             cachedProfile = { username: null, displayName: null };
             return null;
@@ -656,6 +736,7 @@ export const firebaseAdapter = {
         if (!isFirebaseConfigured()) return () => {};
         const [auth, { onAuthStateChanged }] = await Promise.all([getFirebaseAuth(), authMod()]);
         return onAuthStateChanged(auth, async (user) => {
+            firebaseAuthStateResolved = true;
             currentFirebaseUser = user || null;
             if (!user || user.isAnonymous) {
                 cachedClaims = { role: 'user', plan: 'free' };
@@ -1124,13 +1205,35 @@ export const firebaseAdapter = {
     },
 
     async signOut() {
-        if (!isFirebaseConfigured()) return;
-        const [auth, { signOut }] = await Promise.all([getFirebaseAuth(), authMod()]);
-        await signOut(auth);
+        firebaseAuthStateResolved = true;
         currentFirebaseUser = null;
         cachedClaims = { role: 'user', plan: 'free' };
         cachedProfile = { username: null, displayName: null };
         clearCachedFirebaseProfile();
+        if (!isFirebaseConfigured()) return;
+        const [auth, { signOut }] = await Promise.all([getFirebaseAuth(), authMod()]);
+        await signOut(auth);
+    },
+
+    async getUserLibraryCount(uid) {
+        const targetUid = uid || currentFirebaseUser?.uid;
+        if (!targetUid) return null;
+        try {
+            const [db, mod] = await Promise.all([getFirebaseFirestore(), fsMod()]);
+            const { collection, getCountFromServer, getDocs } = mod;
+            const colRef = collection(db, 'users', targetUid, 'quizzes');
+            if (typeof getCountFromServer === 'function') {
+                const snap = await getCountFromServer(colRef);
+                const count = snap?.data?.()?.count;
+                if (typeof count === 'number' && Number.isFinite(count)) {
+                    return count;
+                }
+            }
+            const snap = await getDocs(colRef);
+            return snap.size;
+        } catch {
+            return null;
+        }
     },
 
     async loadUserLibraryPage(uid, { pageSize = 10, cursor = null } = {}) {

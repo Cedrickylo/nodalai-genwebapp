@@ -32,6 +32,7 @@ import {
     autoBalanceMixedCounts,
     setHistoryVisibility,
     saveQuizToDB,
+    persistQuizHistoryState,
     closeHistoryActionsModal,
     openHistoryActionsModal,
     closeSharedQuizModal,
@@ -514,8 +515,7 @@ export function attachQuizEventListeners() {
                 quiz.share = { isShared: false };
                 quiz.timestamp = Date.now();
 
-                setEncryptedStorageItem(constants.DB_NAME, state.quizHistory);
-                localStorage.setItem(constants.DB_NAME + '_ts', Date.now().toString());
+                persistQuizHistoryState();
 
                 await syncHistoryWithCloud();
                 refreshHistory();

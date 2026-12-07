@@ -1303,8 +1303,12 @@ export function syncLiveOfflineOverlays({ refreshIfOnline = false } = {}) {
     for (const viewId of viewIds) {
         const viewEl = document.getElementById(viewId);
         if (!viewEl) continue;
+        const pageShell = viewEl.querySelector('.page-shell');
         const contentWrap = viewEl.querySelector('.live-offline-content-wrap');
         const overlayEl = viewEl.querySelector('.live-offline-overlay');
+        if (pageShell) {
+            pageShell.classList.toggle('live-offline-active', !online);
+        }
         if (overlayEl) {
             overlayEl.classList.toggle('hidden', online);
         }

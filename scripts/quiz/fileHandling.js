@@ -23,7 +23,10 @@ import {
     handleCustomTypeChange,
     closePasteJsonModal,
     closeImportChoiceModal,
-    resetFileNameDisplay
+    resetFileNameDisplay,
+    getAllQuizTakesDb,
+    persistQuizHistoryState,
+    persistQuizTakesDb
 } from '../helpers.js';
 import { isAppOnline, withTimeout, reportNetworkFailure } from '../networkStatus.js';
 import { getActiveAuthProvider, isAnyCloudAccountSignedIn } from '../authProvider.js';
@@ -699,8 +702,7 @@ export async function handleQuizImport(event) {
 
             // Restore takes and statistics if bundled in the imported JSON
             if (Array.isArray(data.takes) && data.takes.length > 0) {
-                const takesDbKey = constants.QUIZ_ATTEMPTS_DB_KEY || 'nodal_quiz_takes_v1';
-                const allTakes = getEncryptedStorageItem(takesDbKey, {});
+                const allTakes = { ...(getAllQuizTakesDb() || {}) };
                 const existing = Array.isArray(allTakes[state.currentQuizKey]) ? allTakes[state.currentQuizKey] : [];
                 const merged = [...existing];
                 data.takes.forEach(newTake => {
@@ -718,7 +720,7 @@ export async function handleQuizImport(event) {
                 merged.sort((a, b) => (a.completedAt || a.timestamp || 0) - (b.completedAt || b.timestamp || 0));
                 merged.forEach((t, idx) => { t.takeNumber = idx + 1; });
                 allTakes[state.currentQuizKey] = merged;
-                setEncryptedStorageItem(takesDbKey, allTakes);
+                persistQuizTakesDb(allTakes);
             }
             if (typeof puter !== 'undefined' && window.puter && puter.auth && puter.auth.isSignedIn() && isAppOnline()) {
                 try {
@@ -913,8 +915,7 @@ export async function importQuizFromText(rawText) {
         }
 
         if (Array.isArray(takes) && takes.length > 0) {
-            const takesDbKey = constants.QUIZ_ATTEMPTS_DB_KEY || 'nodal_quiz_takes_v1';
-            const allTakes = getEncryptedStorageItem(takesDbKey, {});
+            const allTakes = { ...(getAllQuizTakesDb() || {}) };
             const existing = Array.isArray(allTakes[state.currentQuizKey]) ? allTakes[state.currentQuizKey] : [];
             const merged = [...existing];
             takes.forEach(newTake => {
@@ -932,7 +933,7 @@ export async function importQuizFromText(rawText) {
             merged.sort((a, b) => (a.completedAt || a.timestamp || 0) - (b.completedAt || b.timestamp || 0));
             merged.forEach((t, idx) => { t.takeNumber = idx + 1; });
             allTakes[state.currentQuizKey] = merged;
-            setEncryptedStorageItem(takesDbKey, allTakes);
+            persistQuizTakesDb(allTakes);
         }
 
         if (typeof puter !== 'undefined' && window.puter && puter.auth && puter.auth.isSignedIn() && isAppOnline()) {
@@ -1130,8 +1131,7 @@ export async function loadSharedQuiz(shareRef, forcedSource = 'auto') {
                 localMatch.quiz.share = { isShared: false };
                 localMatch.quiz.timestamp = Date.now();
                 try {
-                    setEncryptedStorageItem(constants.DB_NAME, state.quizHistory);
-                    localStorage.setItem(constants.DB_NAME + '_ts', Date.now().toString());
+                    persistQuizHistoryState();
                 } catch (storageErr) {
                     console.warn('[Share] Failed to update local storage on expired link:', storageErr);
                 }

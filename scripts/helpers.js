@@ -31,9 +31,15 @@ import {
     isQuizAvailableOffline,
     isPuterSignedIn,
     getOfflineDownloads,
+    getOfflineDownloadedQuizzes,
+    saveOfflineDownloadedQuizzes,
+    getOfflineDownloadedTakes,
+    saveOfflineDownloadedTakes,
+    registerAutoOfflineDownload,
     syncOfflineDownloadSnapshot,
     syncAllActiveOfflineSnapshots,
-    removeQuizFromOffline
+    removeQuizFromOffline,
+    hydrateDownloadedQuizzesFromServiceWorker
 } from './quiz/quizOffline.js';
 import { attachBottomSheetGestures } from './bottomSheet.js';
 import { initializeAudio as initNativeAudio } from './quizAudio.js';
@@ -587,13 +593,27 @@ export async function handleLogout() {
         localStorage.removeItem(`${constants.DB_NAME}_ts`);
         localStorage.removeItem(constants.IN_PROGRESS_QUIZ_KEY);
         localStorage.removeItem(constants.QUIZ_ATTEMPTS_DB_KEY || 'nodal_quiz_takes_v1');
+        localStorage.removeItem(constants.OFFLINE_DOWNLOADS_DB_KEY || 'nodal_offline_downloads_v1');
+        localStorage.removeItem(constants.OFFLINE_DOWNLOADED_QUIZZES_KEY || 'nodal_offline_downloaded_quizzes_v1');
+        localStorage.removeItem(constants.OFFLINE_DOWNLOADED_TAKES_KEY || 'nodal_offline_downloaded_takes_v1');
+        localStorage.removeItem(constants.CLOUD_HISTORY_META_KEY || 'nodal_cloud_history_meta_v1');
+        localStorage.removeItem('nodal_pending_take_sync_keys_v1');
+        localStorage.removeItem('nodal_firebase_profile_cache_v1');
         localStorage.removeItem('nodal_deleted_quiz_keys');
         localStorage.removeItem('nodal_cached_username');
         localStorage.removeItem('nodal_cached_email');
         localStorage.removeItem('nodal_age_consent_v1');
 
         state.quizHistory = {};
+        state.sessionTakes = {};
+        state.cloudHistoryTotalCount = 0;
+        if (state.pendingTakeSyncKeys instanceof Set) {
+            state.pendingTakeSyncKeys.clear();
+        }
         state.deletedQuizKeys = {};
+        if (typeof caches !== 'undefined') {
+            caches.delete('nodal-offline-quizzes-v1').catch(() => {});
+        }
         state.authProvider = 'guest';
         state.currentUser = null;
         state.pendingEmailVerification = null;
@@ -831,8 +851,16 @@ export async function clearHistory() {
     const isConfirmed = await customConfirm('Are you sure you want to clear all history? This cannot be undone.', 'Clear History', 'Clear All', 'Cancel', true);
     if (isConfirmed) {
         localStorage.removeItem(DB_NAME);
+        localStorage.removeItem(constants.OFFLINE_DOWNLOADED_QUIZZES_KEY || 'nodal_offline_downloaded_quizzes_v1');
+        localStorage.removeItem(constants.OFFLINE_DOWNLOADS_DB_KEY || 'nodal_offline_downloads_v1');
+        localStorage.removeItem(constants.OFFLINE_DOWNLOADED_TAKES_KEY || 'nodal_offline_downloaded_takes_v1');
         state.quizHistory = {};
+        state.sessionTakes = {};
+        saveCloudHistoryTotalCount(0);
         localStorage.setItem(DB_NAME + '_ts', Date.now().toString());
+        if (typeof caches !== 'undefined') {
+            caches.delete('nodal-offline-quizzes-v1').catch(() => {});
+        }
         refreshHistory();
         syncHistoryWithCloud();
     }
@@ -1056,10 +1084,11 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
                 const extraSyncKeys = Array.from(new Set([...activeDownloadKeys, ...pendingTakeKeys]))
                     .filter((k) => k && !pageKeySet.has(k) && !state.deletedQuizKeys?.[k]);
 
-                const [fbTakes, fbDeletedMeta, extraQuizRes, extraTakesRes] = await withTimeout(
+                const [fbTakes, fbDeletedMeta, fbLibraryCount, extraQuizRes, extraTakesRes] = await withTimeout(
                     Promise.all([
                         firebaseAdapter.loadTakesForKeys(firebaseUid, pageKeys),
                         firebaseAdapter.loadMeta(firebaseUid, 'deletedKeys').catch(() => null),
+                        firebaseAdapter.getUserLibraryCount(firebaseUid).catch(() => null),
                         extraSyncKeys.length > 0
                             ? firebaseAdapter.loadQuizzesByKeys(firebaseUid, extraSyncKeys).catch(() => ({ items: {}, missingKeys: [] }))
                             : Promise.resolve({ items: {}, missingKeys: [] }),
@@ -1071,6 +1100,9 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
                     'firebase',
                     { reportFailure: false }
                 );
+                if (typeof fbLibraryCount === 'number' && Number.isFinite(fbLibraryCount)) {
+                    state.cloudHistoryTotalCount = Math.max(0, fbLibraryCount);
+                }
 
                 rawFirebaseItems = {
                     ...(pageRes?.items && typeof pageRes.items === 'object' ? pageRes.items : {}),
@@ -1175,8 +1207,10 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
         // Save updated deletedQuizKeys
         localStorage.setItem('nodal_deleted_quiz_keys', JSON.stringify(state.deletedQuizKeys));
 
-        // 4. Fetch current local system matrix
-        const localItems = getEncryptedStorageItem(DB_NAME, {});
+        // 4. Fetch current in-session & downloaded local system matrix (never re-persisting full cloud history to DB_NAME)
+        const downloadedQuizzes = getOfflineDownloadedQuizzes() || {};
+        const legacyLocalItems = getEncryptedStorageItem(DB_NAME, {});
+        const localItems = { ...legacyLocalItems, ...downloadedQuizzes, ...(state.quizHistory || {}) };
         const mergedItems = {};
 
         // Filter out any items in combinedCloudItems and localItems that have tombstones
@@ -1217,7 +1251,7 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
         }
 
         // 5b. Merge and re-index quiz retakes across devices chronologically
-        const localTakesDb = getQuizTakes() || {};
+        const localTakesDb = getAllQuizTakesDb() || {};
         const mergedTakesDb = {};
         const allTakeKeys = new Set([...Object.keys(combinedCloudTakes), ...Object.keys(localTakesDb), ...Object.keys(mergedItems)]);
 
@@ -1249,7 +1283,7 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
             }
         }
 
-        setEncryptedStorageItem(constants.QUIZ_ATTEMPTS_DB_KEY || 'nodal_quiz_takes_v1', mergedTakesDb);
+        persistQuizTakesDb(mergedTakesDb);
 
         const now = Date.now();
         const payloadItems = {};
@@ -1303,10 +1337,9 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
             }
         }
 
-        // 6. Push merged state locally before writing to cloud
+        // 6. Push merged state into session memory & download-only persistent store before writing to cloud
         state.quizHistory = mergedItems;
-        setEncryptedStorageItem(DB_NAME, mergedItems);
-        localStorage.setItem(DB_NAME + '_ts', now.toString());
+        persistQuizHistoryState();
 
         if (provider === 'firebase') {
             const dirtyTakesObj = firebaseDiff?.dirtyTakes || {};
@@ -1400,8 +1433,19 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
         }
 
         state.quizHistory = payloadItems;
-        setEncryptedStorageItem(DB_NAME, payloadItems);
-        localStorage.setItem(DB_NAME + '_ts', now.toString());
+        persistQuizHistoryState();
+
+        if (provider === 'firebase') {
+            const quotaCount = typeof state.serverQuota?.storage?.quizCount === 'number'
+                ? state.serverQuota.storage.quizCount
+                : null;
+            const resolvedCount = quotaCount !== null
+                ? quotaCount
+                : Math.max(Object.keys(payloadItems).length, Number(state.cloudHistoryTotalCount) || 0);
+            saveCloudHistoryTotalCount(resolvedCount, firebaseUid);
+        } else {
+            saveCloudHistoryTotalCount(Object.keys(payloadItems).length, 'puter');
+        }
 
         if (provider === 'firebase') {
             try {
@@ -1543,8 +1587,7 @@ export async function loadMoreCloudQuizHistory(pageSize = 10) {
         }
 
         if (Object.keys(pageTakes).length > 0) {
-            const dbKey = constants.QUIZ_ATTEMPTS_DB_KEY || 'nodal_quiz_takes_v1';
-            const localTakesDb = getQuizTakes() || {};
+            const localTakesDb = getAllQuizTakesDb() || {};
             const mergedTakesDb = { ...localTakesDb };
             for (const [qKey, cTakes] of Object.entries(pageTakes)) {
                 if (state.deletedQuizKeys[qKey]) continue;
@@ -1565,12 +1608,18 @@ export async function loadMoreCloudQuizHistory(pageSize = 10) {
                     mergedTakesDb[qKey] = unique;
                 }
             }
-            setEncryptedStorageItem(dbKey, mergedTakesDb);
+            persistQuizTakesDb(mergedTakesDb);
         }
 
         state.quizHistory = currentHistory;
-        setEncryptedStorageItem(DB_NAME, currentHistory);
-        localStorage.setItem(DB_NAME + '_ts', Date.now().toString());
+        persistQuizHistoryState();
+        const loadedTotal = Object.keys(currentHistory).length;
+        if (!pageRes?.hasMore || loadedTotal > (Number(state.cloudHistoryTotalCount) || 0)) {
+            saveCloudHistoryTotalCount(
+                !pageRes?.hasMore ? loadedTotal : Math.max(loadedTotal, Number(state.cloudHistoryTotalCount) || 0),
+                uid
+            );
+        }
 
         const hasMore = Boolean(pageRes?.hasMore);
         state.cloudHistoryPaging = {
@@ -1592,13 +1641,113 @@ export async function loadMoreCloudQuizHistory(pageSize = 10) {
 }
 
 // ==========================================
-// QUIZ TAKES & RETAKE PERSISTENCE HELPERS
+// QUIZ HISTORY, TAKES & METADATA PERSISTENCE
 // ==========================================
+
+export function getCloudHistoryMeta() {
+    try {
+        const key = constants.CLOUD_HISTORY_META_KEY || 'nodal_cloud_history_meta_v1';
+        const raw = localStorage.getItem(key);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        return (parsed && typeof parsed === 'object') ? parsed : null;
+    } catch {
+        return null;
+    }
+}
+
+export function saveCloudHistoryTotalCount(totalCount, uid = null) {
+    const safeCount = Math.max(0, Number(totalCount) || 0);
+    state.cloudHistoryTotalCount = safeCount;
+    try {
+        const key = constants.CLOUD_HISTORY_META_KEY || 'nodal_cloud_history_meta_v1';
+        const resolvedUid = uid || state.currentUser?.uid || state.authProvider || null;
+        localStorage.setItem(key, JSON.stringify({
+            uid: resolvedUid,
+            totalCount: safeCount,
+            updatedAt: Date.now()
+        }));
+    } catch {}
+    return safeCount;
+}
+
+/**
+ * Persists quiz history according to session type:
+ * - Guest (signed out): full encrypted history in localStorage[DB_NAME].
+ * - Cloud account: NEVER persists non-downloaded history to localStorage;
+ *   only downloaded quizzes (and unsynced local creations awaiting sync) are saved to disk.
+ */
+export function persistQuizHistoryState() {
+    const historyMap = state.quizHistory || {};
+    if (!isAnyCloudAccountSignedIn()) {
+        setEncryptedStorageItem(constants.DB_NAME, historyMap);
+        localStorage.setItem(`${constants.DB_NAME}_ts`, Date.now().toString());
+        return;
+    }
+
+    const downloads = getOfflineDownloads();
+    const persistentMap = {};
+    for (const [k, quiz] of Object.entries(historyMap)) {
+        if (!quiz || typeof quiz !== 'object') continue;
+        if (isQuizAvailableOffline(k, downloads).available || !quiz.syncedAt) {
+            persistentMap[k] = quiz;
+        }
+    }
+    saveOfflineDownloadedQuizzes(persistentMap);
+
+    // Ensure full cloud history is never persisted in legacy DB_NAME
+    try {
+        localStorage.removeItem(constants.DB_NAME);
+        localStorage.removeItem(`${constants.DB_NAME}_ts`);
+    } catch {}
+}
+
+export function getAllQuizTakesDb() {
+    try {
+        if (!isAnyCloudAccountSignedIn()) {
+            const dbKey = constants.QUIZ_ATTEMPTS_DB_KEY || 'nodal_quiz_takes_v1';
+            return getEncryptedStorageItem(dbKey, {}) || {};
+        }
+        if (state.sessionTakes && typeof state.sessionTakes === 'object' && Object.keys(state.sessionTakes).length > 0) {
+            return state.sessionTakes;
+        }
+        const dlTakes = getOfflineDownloadedTakes() || {};
+        state.sessionTakes = { ...dlTakes };
+        return state.sessionTakes;
+    } catch (e) {
+        console.warn('Failed to read quiz takes database:', e);
+        return {};
+    }
+}
+
+export function persistQuizTakesDb(takesDb = {}) {
+    const safeDb = (takesDb && typeof takesDb === 'object') ? takesDb : {};
+    if (!isAnyCloudAccountSignedIn()) {
+        const dbKey = constants.QUIZ_ATTEMPTS_DB_KEY || 'nodal_quiz_takes_v1';
+        setEncryptedStorageItem(dbKey, safeDb);
+        return;
+    }
+
+    state.sessionTakes = safeDb;
+    const downloads = getOfflineDownloads();
+    const pendingSet = state.pendingTakeSyncKeys instanceof Set ? state.pendingTakeSyncKeys : new Set();
+    const persistentTakes = {};
+    for (const [k, arr] of Object.entries(safeDb)) {
+        if (!Array.isArray(arr) || arr.length === 0) continue;
+        if (isQuizAvailableOffline(k, downloads).available || pendingSet.has(k)) {
+            persistentTakes[k] = arr;
+        }
+    }
+    saveOfflineDownloadedTakes(persistentTakes);
+
+    try {
+        localStorage.removeItem(constants.QUIZ_ATTEMPTS_DB_KEY || 'nodal_quiz_takes_v1');
+    } catch {}
+}
 
 export function getQuizTakes(quizKey) {
     try {
-        const dbKey = constants.QUIZ_ATTEMPTS_DB_KEY || 'nodal_quiz_takes_v1';
-        const db = getEncryptedStorageItem(dbKey, {});
+        const db = getAllQuizTakesDb();
         if (quizKey) {
             return Array.isArray(db[quizKey]) ? db[quizKey] : [];
         }
@@ -1612,13 +1761,11 @@ export function getQuizTakes(quizKey) {
 export function saveQuizTake(quizKey, takeData) {
     if (!quizKey || !takeData) return;
     try {
-        const dbKey = constants.QUIZ_ATTEMPTS_DB_KEY || 'nodal_quiz_takes_v1';
-        const db = getEncryptedStorageItem(dbKey, {});
+        const db = { ...(getAllQuizTakesDb() || {}) };
         if (!Array.isArray(db[quizKey])) {
             db[quizKey] = [];
         }
         db[quizKey].push(takeData);
-        setEncryptedStorageItem(dbKey, db);
         if (!(state.pendingTakeSyncKeys instanceof Set)) {
             state.pendingTakeSyncKeys = new Set();
         }
@@ -1626,6 +1773,7 @@ export function saveQuizTake(quizKey, takeData) {
         try {
             localStorage.setItem('nodal_pending_take_sync_keys_v1', JSON.stringify(Array.from(state.pendingTakeSyncKeys)));
         } catch {}
+        persistQuizTakesDb(db);
         try {
             syncOfflineDownloadSnapshot(quizKey);
         } catch {}
@@ -1637,11 +1785,10 @@ export function saveQuizTake(quizKey, takeData) {
 export function deleteQuizTakes(quizKey) {
     if (!quizKey) return;
     try {
-        const dbKey = constants.QUIZ_ATTEMPTS_DB_KEY || 'nodal_quiz_takes_v1';
-        const db = getEncryptedStorageItem(dbKey, {});
+        const db = { ...(getAllQuizTakesDb() || {}) };
         if (db[quizKey]) {
             delete db[quizKey];
-            setEncryptedStorageItem(dbKey, db);
+            persistQuizTakesDb(db);
         }
     } catch (e) {
         console.error('Failed to delete quiz takes:', e);
@@ -1673,8 +1820,11 @@ export async function deleteQuizPermanently(key) {
     }
 
     delete state.quizHistory[key];
-    setEncryptedStorageItem(DB_NAME, state.quizHistory);
-    localStorage.setItem(DB_NAME + '_ts', Date.now().toString());
+    if (isAnyCloudAccountSignedIn()) {
+        const currentTotal = Number(state.cloudHistoryTotalCount) || 0;
+        const nextTotal = Math.max(Object.keys(state.quizHistory).length, Math.max(0, currentTotal - 1));
+        saveCloudHistoryTotalCount(nextTotal);
+    }
     if (state.pendingTakeSyncKeys instanceof Set) {
         state.pendingTakeSyncKeys.delete(key);
         try {
@@ -1684,6 +1834,7 @@ export async function deleteQuizPermanently(key) {
     try {
         await removeQuizFromOffline(key);
     } catch {}
+    persistQuizHistoryState();
     refreshHistory();
 
     await syncHistoryWithCloud();
@@ -2035,8 +2186,13 @@ export function calculateCloudStorageUsageBytes(extraQuizData = null, replaceQui
     } catch {}
 
     // Measure only cloud-synced auxiliary records (exclude device-only offline downloads)
+    try {
+        const takesMap = getAllQuizTakesDb() || {};
+        if (Object.keys(takesMap).length > 0) {
+            totalBytes += measureUtf8Bytes(JSON.stringify(takesMap));
+        }
+    } catch {}
     const cloudSyncedKeys = [
-        constants.QUIZ_ATTEMPTS_DB_KEY || 'nodal_quiz_takes_v1',
         constants.LIVE_HOSTED_HISTORY_KEY || 'nodal_live_hosted_history_v1',
         constants.LIVE_JOINED_HISTORY_KEY || 'nodal_live_joined_history_v1'
     ];
@@ -2128,7 +2284,7 @@ export function refreshCloudStorageQuotaUI(options = {}) {
     const usedBytes = usedBytesOverride !== null ? usedBytesOverride : quota.usedBytes;
     const fileCount = typeof options.fileCount === 'number'
         ? options.fileCount
-        : (serverQuizCount !== null ? serverQuizCount : Object.keys(state.quizHistory || {}).length);
+        : (serverQuizCount !== null ? serverQuizCount : Math.max(Object.keys(state.quizHistory || {}).length, Number(state.cloudHistoryTotalCount) || 0));
     const maxBytes = quota.maxBytes || 1;
     const percentUsed = quota.hasCloudStorage
         ? Math.min(100, Math.round((usedBytes / maxBytes) * 100))
@@ -2541,12 +2697,16 @@ export async function updateAuthUI() {
         setSyncing('offline');
     }
 
-    // If currently viewing downloads, refresh view to update between signed-out notice and signed-in list
+    // Keep downloads, history, and Home updated when auth resolves (including offline startup hydration)
     try {
+        refreshHistory();
         const activeView = getActiveViewId();
         if (activeView === 'downloads' || window.location.hash === '#downloads') {
             const { renderDownloadsView } = await import('./quiz/quizOffline.js');
             renderDownloadsView(false);
+        } else if (activeView === 'history-fullscreen' || window.location.hash === '#history') {
+            const { showAllHistoryFullScreen } = await import('./quiz/quizHistory.js');
+            showAllHistoryFullScreen(false, { resetPagination: false });
         }
     } catch (e) {}
     try {
@@ -5238,6 +5398,9 @@ export async function initRouter() {
 
 export function getQuizDB() {
     try {
+        if (isAnyCloudAccountSignedIn()) {
+            return { ...(getOfflineDownloadedQuizzes() || {}), ...(state.quizHistory || {}) };
+        }
         return getEncryptedStorageItem(DB_NAME, {});
     } catch (e) {
         console.error('Read DB fail', e);
@@ -5281,15 +5444,27 @@ export function saveQuizToDB(key, data) {
             return false;
         }
 
+        const isNewQuiz = !(key in (state.quizHistory || {}));
+
         // MERGE: Keep old 'share' data, source share info, and update the rest
         state.quizHistory[key] = candidateEntry;
 
-        setEncryptedStorageItem(constants.DB_NAME, state.quizHistory);
-        localStorage.setItem(constants.DB_NAME + '_ts', Date.now().toString());
-        
-        try {
-            syncOfflineDownloadSnapshot(key);
-        } catch {}
+        if (isNewQuiz && isAnyCloudAccountSignedIn()) {
+            try {
+                registerAutoOfflineDownload(key);
+            } catch {}
+            const nextCount = Math.max(
+                Object.keys(state.quizHistory).length,
+                (Number(state.cloudHistoryTotalCount) || 0) + 1
+            );
+            saveCloudHistoryTotalCount(nextCount);
+        } else {
+            try {
+                syncOfflineDownloadSnapshot(key);
+            } catch {}
+        }
+
+        persistQuizHistoryState();
 
         refreshCloudStorageQuotaUI();
         syncHistoryWithCloud();
@@ -5479,6 +5654,35 @@ if (typeof window !== 'undefined') {
     }, { passive: true });
 }
 
+export function buildOfflinePlaceholderCard(slotKey = 'locked') {
+    const item = document.createElement('div');
+    item.className = 'quiz-marquee-card relative overflow-hidden p-2 sm:p-3 bg-gray-800/60 border border-gray-700/70 rounded-lg';
+    item.innerHTML = `
+        <div class="flex justify-between items-center gap-2 w-full min-w-0 opacity-40 select-none" inert>
+            <div class="flex-grow min-w-0 mr-4 space-y-2">
+                <div class="h-4 bg-gray-600/50 rounded w-3/5"></div>
+                <div class="h-3 bg-gray-600/35 rounded w-2/5"></div>
+            </div>
+            <div class="flex flex-shrink-0 gap-1.5 items-center">
+                <div class="h-7 w-7 md:w-16 bg-gray-600/40 rounded-lg"></div>
+                <div class="h-7 w-14 bg-blue-600/35 rounded-lg"></div>
+            </div>
+        </div>
+        <button type="button" data-key="${escapeHtml(slotKey)}" data-action="offline-locked" class="absolute inset-0 z-10 w-full h-full rounded-lg bg-gray-900/65 backdrop-blur-[1.5px] hover:bg-gray-900/55 border border-gray-600/50 flex items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400" aria-label="Unavailable Offline">
+            <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gray-900/90 border border-gray-600/80 text-xs font-semibold text-gray-200 shadow-md">
+                <svg class="w-3.5 h-3.5 text-amber-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="m2 2 20 20"></path>
+                    <path d="M5.782 5.782A7 7 0 0 0 4 14.9"></path>
+                    <path d="M21.5 13a4.5 4.5 0 0 0-4-5h-1.8a7 7 0 0 0-8.2-3.8"></path>
+                    <path d="M17.5 19H9a7 7 0 0 1-5-2.1"></path>
+                </svg>
+                <span>Unavailable Offline</span>
+            </span>
+        </button>
+    `;
+    return item;
+}
+
 export function refreshHistory() {
     const isRealCustomizeOpen = !state.isTutorialCustomizePreview && !document.getElementById('customize-content')?.classList.contains('hidden');
     const isCustomizing = state.isCustomizingHistory || (state.currentFiles && state.currentFiles.length > 0) || isRealCustomizeOpen;
@@ -5495,18 +5699,34 @@ export function refreshHistory() {
     const fullSkeleton = elements.historyFullSkeleton || document.getElementById('history-full-skeleton');
     if (fullSkeleton) fullSkeleton.classList.add('hidden');
 
-    const db = state.quizHistory;
-    const sorted = Object.entries(db).sort(([, a], [, b]) => b.timestamp - a.timestamp);
-    
+    const signedIn = isPuterSignedIn();
+    const online = isAppOnline();
+    const cachedDownloads = signedIn ? getOfflineDownloads() : null;
+
+    if (signedIn && !online) {
+        const persistentDownloads = getOfflineDownloadedQuizzes() || {};
+        for (const [k, q] of Object.entries(persistentDownloads)) {
+            if (!state.quizHistory[k] && isQuizAvailableOffline(k, cachedDownloads).available) {
+                state.quizHistory[k] = q;
+            }
+        }
+    }
+
+    const db = state.quizHistory || {};
+    const sorted = Object.entries(db).sort(([, a], [, b]) => (b?.timestamp || 0) - (a?.timestamp || 0));
+    const savedTotalCount = signedIn
+        ? Math.max(sorted.length, Number(state.cloudHistoryTotalCount) || 0)
+        : sorted.length;
+
     // 1. CLEAR BOTH CONTAINERS & REFRESH CLOUD QUOTA BAR
     refreshCloudStorageQuotaUI();
     if (elements.historyList) elements.historyList.innerHTML = '';
-    
+
     const fullContainer = elements.historyFullList || document.getElementById('history-full-list');
     if (fullContainer) fullContainer.innerHTML = '';
-    
+
     // Handle empty state
-    if (sorted.length === 0) {
+    if (savedTotalCount === 0) {
         const homeEmptyHTML = `
             <div class="text-center py-6 sm:py-8 px-4 space-y-2.5">
                 <div class="p-3 bg-blue-500/10 text-blue-400 rounded-full w-12 h-12 mx-auto flex items-center justify-center">
@@ -5538,19 +5758,15 @@ export function refreshHistory() {
     }
 
     // 2. MANAGE HOME SCREEN COMPACT LIST (Strictly 3 cards combined total)
-    const hasMoreCloudHistory = Boolean(state.cloudHistoryPaging?.hasMore);
+    const hasMoreCloudHistory = Boolean(state.cloudHistoryPaging?.hasMore) || (savedTotalCount > sorted.length);
     const compactLimit = 3;
     const topRecentItems = sorted.slice(0, compactLimit);
 
-    if (sorted.length > compactLimit || hasMoreCloudHistory) {
+    if (savedTotalCount > compactLimit || hasMoreCloudHistory) {
         elements.showAllHistoryBtn?.classList.remove('hidden');
     } else {
         elements.showAllHistoryBtn?.classList.add('hidden');
     }
-
-    const signedIn = isPuterSignedIn();
-    const online = isAppOnline();
-    const cachedDownloads = signedIn ? getOfflineDownloads() : null;
 
     // Helper function to build Home quiz card element (with full-card Unavailable Offline overlay when locked)
     function createCompactQuizCard(key, data) {
@@ -5662,16 +5878,19 @@ export function refreshHistory() {
         return item;
     }
 
-    // 3. RENDER COMPACT LIST (Homepage - 3 cards total combined, showing hidden downloaded quizzes first when offline)
+    // 3. RENDER COMPACT LIST (Homepage - 3 cards total combined, moving ALL downloaded cards to top Downloaded section when offline)
     if (elements.historyList) {
         if (!online && signedIn) {
-            const topRecentKeys = new Set(topRecentItems.map(([k]) => k));
-            const hiddenDownloaded = sorted.filter(([k]) => !topRecentKeys.has(k) && isQuizAvailableOffline(k, cachedDownloads).available);
-            if (hiddenDownloaded.length > 0) {
-                const homeDownloaded = hiddenDownloaded.slice(0, compactLimit);
-                const remainingSlots = Math.max(0, compactLimit - homeDownloaded.length);
-                const homeRecent = topRecentItems.slice(0, remainingSlots);
+            const allDownloaded = sorted.filter(([k]) => isQuizAvailableOffline(k, cachedDownloads).available);
+            const nonDownloadedSession = sorted.filter(([k]) => !isQuizAvailableOffline(k, cachedDownloads).available);
+            const missingCloudPlaceholders = Math.max(0, savedTotalCount - sorted.length);
 
+            const homeDownloaded = allDownloaded.slice(0, compactLimit);
+            const remainingSlots = Math.max(0, compactLimit - homeDownloaded.length);
+            const homeRecentSession = nonDownloadedSession.slice(0, remainingSlots);
+            const remainingPlaceholderSlots = Math.min(missingCloudPlaceholders, Math.max(0, remainingSlots - homeRecentSession.length));
+
+            if (homeDownloaded.length > 0) {
                 const dlHeader = document.createElement('div');
                 dlHeader.className = 'flex items-center justify-between gap-2 pb-1';
                 dlHeader.innerHTML = `
@@ -5682,7 +5901,7 @@ export function refreshHistory() {
                             <line x1="12" y1="15" x2="12" y2="3"></line>
                         </svg>
                         <span>Downloaded</span>
-                        <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/35">${hiddenDownloaded.length}</span>
+                        <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/35">${allDownloaded.length}</span>
                     </div>
                     <span class="text-[11px] text-gray-400">Offline mode</span>
                 `;
@@ -5690,20 +5909,21 @@ export function refreshHistory() {
                 homeDownloaded.forEach(([key, data]) => {
                     elements.historyList.appendChild(createCompactQuizCard(key, data));
                 });
+            }
 
-                if (homeRecent.length > 0) {
+            if (homeRecentSession.length > 0 || remainingPlaceholderSlots > 0) {
+                if (homeDownloaded.length > 0) {
                     const recentDivider = document.createElement('div');
                     recentDivider.className = 'flex items-center justify-between gap-2 pt-2 pb-0.5 border-t border-gray-700/60';
                     recentDivider.innerHTML = `<span class="text-[11px] font-semibold uppercase tracking-wider text-gray-400">Recent</span>`;
                     elements.historyList.appendChild(recentDivider);
-                    homeRecent.forEach(([key, data]) => {
-                        elements.historyList.appendChild(createCompactQuizCard(key, data));
-                    });
                 }
-            } else {
-                topRecentItems.forEach(([key, data]) => {
+                homeRecentSession.forEach(([key, data]) => {
                     elements.historyList.appendChild(createCompactQuizCard(key, data));
                 });
+                for (let idx = 0; idx < remainingPlaceholderSlots; idx++) {
+                    elements.historyList.appendChild(buildOfflinePlaceholderCard(`offline_home_${idx}`));
+                }
             }
         } else {
             topRecentItems.forEach(([key, data]) => {
@@ -6924,10 +7144,9 @@ export async function cleanupExpiredSharedQuizzes() {
 
     if (hasExpired) {
         try {
-            setEncryptedStorageItem(constants.DB_NAME, state.quizHistory);
-            localStorage.setItem(constants.DB_NAME + '_ts', Date.now().toString());
+            persistQuizHistoryState();
         } catch (storageErr) {
-            console.warn('[Cleanup] Failed to persist expired quiz state to localStorage:', storageErr);
+            console.warn('[Cleanup] Failed to persist expired quiz state:', storageErr);
         }
 
         refreshHistory();
@@ -8427,7 +8646,11 @@ export function initAppleDesignInteractions() {
 
 export function initializeAppState() {
     purgeLegacyLocalStorageKeys();
-    state.quizHistory = getEncryptedStorageItem(DB_NAME, state.quizHistory || {});
+    if (!state.quizHistory || Object.keys(state.quizHistory).length === 0) {
+        state.quizHistory = isAnyCloudAccountSignedIn()
+            ? (getOfflineDownloadedQuizzes() || {})
+            : getEncryptedStorageItem(DB_NAME, {});
+    }
     state.generationLog = getLocalGenerationLog();
     refreshHistory();
     handleDifficultyChange();

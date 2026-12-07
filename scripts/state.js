@@ -19,6 +19,9 @@ export const constants = {
     WELCOME_DISMISSED_KEY: 'nodal_welcome_dismissed_v1', // Cleaned up duplicate
     QUIZ_ATTEMPTS_DB_KEY: 'nodal_quiz_takes_v1',
     OFFLINE_DOWNLOADS_DB_KEY: 'nodal_offline_downloads_v1',
+    OFFLINE_DOWNLOADED_QUIZZES_KEY: 'nodal_offline_downloaded_quizzes_v1',
+    OFFLINE_DOWNLOADED_TAKES_KEY: 'nodal_offline_downloaded_takes_v1',
+    CLOUD_HISTORY_META_KEY: 'nodal_cloud_history_meta_v1',
     LIVE_HOSTED_HISTORY_KEY: 'nodal_live_hosted_history_v1',
     LIVE_JOINED_HISTORY_KEY: 'nodal_live_joined_history_v1',
     LIVE_ACTIVE_ROOMS_KEY: 'nodal_live_active_rooms_v1',
@@ -440,11 +443,10 @@ export const elements = {
     reduceMotionToggleLoggedOut: document.getElementById('reduce-motion-toggle-logged-out')
 };
 
-function getInitialQuizHistory() {
+function decodeEncryptedJsonSync(raw, fallback = {}) {
     try {
-        const raw = localStorage.getItem(constants.DB_NAME);
-        if (!raw) return {};
-        const trimmed = raw.trim();
+        if (!raw) return fallback;
+        const trimmed = String(raw).trim();
         if (typeof CryptoJS !== 'undefined' && CryptoJS.AES && (trimmed.startsWith('NODAL_ENC_v1:') || trimmed.startsWith('U2FsdGVkX1'))) {
             const ciphertext = trimmed.startsWith('NODAL_ENC_v1:') ? trimmed.slice('NODAL_ENC_v1:'.length) : trimmed;
             const bytes = CryptoJS.AES.decrypt(ciphertext, constants.STORAGE_ENCRYPTION_KEY);
@@ -452,10 +454,114 @@ function getInitialQuizHistory() {
             if (str) return JSON.parse(str);
         }
         return JSON.parse(trimmed);
+    } catch {
+        return fallback;
+    }
+}
+
+export function hasPersistedCloudSessionSync() {
+    try {
+        if (typeof puter !== 'undefined' && window.puter?.auth?.isSignedIn?.()) return true;
+        if (localStorage.getItem('nodal_firebase_profile_cache_v1')) return true;
+        for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && k.startsWith('firebase:authUser:') && k.endsWith(':[DEFAULT]')) {
+                const parsed = JSON.parse(localStorage.getItem(k) || 'null');
+                if (parsed && parsed.uid && !parsed.isAnonymous) return true;
+            }
+        }
+    } catch {}
+    return false;
+}
+
+function getActiveDownloadKeysSync() {
+    try {
+        const downloads = decodeEncryptedJsonSync(localStorage.getItem(constants.OFFLINE_DOWNLOADS_DB_KEY), {});
+        const now = Date.now();
+        const active = new Set();
+        for (const [k, rec] of Object.entries(downloads || {})) {
+            if (rec && !rec.isOptedOut && rec.expiresAt && rec.expiresAt > now) {
+                active.add(k);
+            }
+        }
+        return active;
+    } catch {
+        return new Set();
+    }
+}
+
+function getInitialQuizHistory() {
+    try {
+        if (hasPersistedCloudSessionSync()) {
+            const rawDownloaded = localStorage.getItem(constants.OFFLINE_DOWNLOADED_QUIZZES_KEY);
+            if (rawDownloaded !== null) {
+                return decodeEncryptedJsonSync(rawDownloaded, {});
+            }
+            // One-time upgrade path from legacy full DB_NAME: keep ONLY active downloaded or locally unsynced quizzes
+            const legacyRaw = localStorage.getItem(constants.DB_NAME);
+            if (!legacyRaw) return {};
+            const legacyDb = decodeEncryptedJsonSync(legacyRaw, {});
+            const activeKeys = getActiveDownloadKeysSync();
+            const filtered = {};
+            for (const [k, quiz] of Object.entries(legacyDb || {})) {
+                if (activeKeys.has(k) || (quiz && !quiz.syncedAt)) {
+                    filtered[k] = quiz;
+                }
+            }
+            return filtered;
+        }
+        const raw = localStorage.getItem(constants.DB_NAME);
+        if (!raw) return {};
+        return decodeEncryptedJsonSync(raw, {});
     } catch (e) {
         console.warn('Failed to parse initial quizHistory:', e);
         return {};
     }
+}
+
+function getInitialSessionTakes() {
+    try {
+        if (hasPersistedCloudSessionSync()) {
+            const rawDownloadedTakes = localStorage.getItem(constants.OFFLINE_DOWNLOADED_TAKES_KEY);
+            if (rawDownloadedTakes !== null) {
+                return decodeEncryptedJsonSync(rawDownloadedTakes, {});
+            }
+            const legacyTakes = decodeEncryptedJsonSync(localStorage.getItem(constants.QUIZ_ATTEMPTS_DB_KEY), {});
+            const activeKeys = getActiveDownloadKeysSync();
+            const pendingKeys = getInitialPendingTakeSyncKeys();
+            const filtered = {};
+            for (const [k, arr] of Object.entries(legacyTakes || {})) {
+                if ((activeKeys.has(k) || pendingKeys.has(k)) && Array.isArray(arr)) {
+                    filtered[k] = arr;
+                }
+            }
+            return filtered;
+        }
+        return decodeEncryptedJsonSync(localStorage.getItem(constants.QUIZ_ATTEMPTS_DB_KEY), {});
+    } catch {
+        return {};
+    }
+}
+
+function getInitialCloudHistoryTotalCount() {
+    try {
+        const raw = localStorage.getItem(constants.CLOUD_HISTORY_META_KEY);
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed.totalCount === 'number' && parsed.totalCount >= 0) {
+                return parsed.totalCount;
+            }
+        }
+        if (hasPersistedCloudSessionSync()) {
+            const legacyRaw = localStorage.getItem(constants.DB_NAME);
+            if (legacyRaw) {
+                const legacyDb = decodeEncryptedJsonSync(legacyRaw, {});
+                const legacyCount = Object.keys(legacyDb || {}).length;
+                if (legacyCount > 0) return legacyCount;
+            }
+        }
+    } catch {}
+    return 0;
 }
 
 function getInitialPendingTakeSyncKeys() {
@@ -494,6 +600,8 @@ export const state = {
     toastTimeout: null,
     quizTimerInterval: null,
     quizHistory: getInitialQuizHistory(),
+    sessionTakes: getInitialSessionTakes(),
+    cloudHistoryTotalCount: getInitialCloudHistoryTotalCount(),
     generationLog: [],
     savedProgress: null,
     timeRemaining: 0,

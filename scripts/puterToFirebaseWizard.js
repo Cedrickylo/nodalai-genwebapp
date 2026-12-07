@@ -27,6 +27,10 @@ import {
     showToast,
     customAlert,
     getQuizTakes,
+    getQuizDB,
+    persistQuizHistoryState,
+    persistQuizTakesDb,
+    saveCloudHistoryTotalCount,
     getLocalGenerationLog,
     saveLocalGenerationLog,
     refreshHistory,
@@ -501,13 +505,11 @@ async function runUploadAndCutover(fbUser) {
         }
         updateProgress(98, 'Finalizing switch to your Nodal Account...');
 
-        // Sync local encrypted caches cleanly to match verified Firebase state
+        // Sync session memory & download-only local storage cleanly to match verified Firebase state
         state.quizHistory = result.mergedQuizzes || activeSnapshot.quizzes || {};
-        setEncryptedStorageItem(constants.DB_NAME, state.quizHistory);
-        localStorage.setItem(`${constants.DB_NAME}_ts`, Date.now().toString());
-
-        const takesDbKey = constants.QUIZ_ATTEMPTS_DB_KEY || 'nodal_quiz_takes_v1';
-        setEncryptedStorageItem(takesDbKey, result.mergedTakes || activeSnapshot.takes || {});
+        persistQuizTakesDb(result.mergedTakes || activeSnapshot.takes || {});
+        persistQuizHistoryState();
+        saveCloudHistoryTotalCount(Object.keys(state.quizHistory).length, fbUser.uid);
 
         state.deletedQuizKeys = result.mergedDeleted || activeSnapshot.deletedKeys || {};
         localStorage.setItem('nodal_deleted_quiz_keys', JSON.stringify(state.deletedQuizKeys));
@@ -582,7 +584,7 @@ export async function openPuterToFirebaseWizard({ onComplete = null } = {}) {
     isWizardBusy = false;
     state.isPuterMigrationInProgress = false;
 
-    const localQuizzes = state.quizHistory || getEncryptedStorageItem(constants.DB_NAME, {});
+    const localQuizzes = getQuizDB() || {};
     const localTakes = getQuizTakes() || {};
     const qCount = Object.keys(localQuizzes).length;
     const tCount = Object.values(localTakes).reduce((s, a) => s + (Array.isArray(a) ? a.length : 0), 0);

@@ -10,6 +10,10 @@ import {
     customConfirm,
     formatTime,
     getQuizTakes,
+    getAllQuizTakesDb,
+    persistQuizHistoryState,
+    persistQuizTakesDb,
+    isStorageCacheAllowed,
     setupScrollReactiveHeader,
     pushSubState,
     replaceSubState,
@@ -70,6 +74,60 @@ export function saveOfflineDownloads(downloads) {
 }
 
 /**
+ * Retrieves persistently stored downloaded quiz payloads (for cloud-synced accounts).
+ * @returns {Record<string, any>}
+ */
+export function getOfflineDownloadedQuizzes() {
+    try {
+        const dbKey = constants.OFFLINE_DOWNLOADED_QUIZZES_KEY || 'nodal_offline_downloaded_quizzes_v1';
+        return getEncryptedStorageItem(dbKey, {});
+    } catch (e) {
+        console.error('[QuizOffline] Failed to parse downloaded quizzes:', e);
+        return {};
+    }
+}
+
+/**
+ * Persists downloaded quiz payloads to localStorage.
+ * @param {Record<string, any>} quizzesMap
+ */
+export function saveOfflineDownloadedQuizzes(quizzesMap) {
+    try {
+        const dbKey = constants.OFFLINE_DOWNLOADED_QUIZZES_KEY || 'nodal_offline_downloaded_quizzes_v1';
+        setEncryptedStorageItem(dbKey, quizzesMap || {});
+    } catch (e) {
+        console.error('[QuizOffline] Failed to save downloaded quizzes:', e);
+    }
+}
+
+/**
+ * Retrieves persistently stored takes belonging to downloaded quizzes.
+ * @returns {Record<string, Array>}
+ */
+export function getOfflineDownloadedTakes() {
+    try {
+        const dbKey = constants.OFFLINE_DOWNLOADED_TAKES_KEY || 'nodal_offline_downloaded_takes_v1';
+        return getEncryptedStorageItem(dbKey, {});
+    } catch (e) {
+        console.error('[QuizOffline] Failed to parse downloaded takes:', e);
+        return {};
+    }
+}
+
+/**
+ * Persists takes belonging to downloaded quizzes to localStorage.
+ * @param {Record<string, Array>} takesMap
+ */
+export function saveOfflineDownloadedTakes(takesMap) {
+    try {
+        const dbKey = constants.OFFLINE_DOWNLOADED_TAKES_KEY || 'nodal_offline_downloaded_takes_v1';
+        setEncryptedStorageItem(dbKey, takesMap || {});
+    } catch (e) {
+        console.error('[QuizOffline] Failed to save downloaded takes:', e);
+    }
+}
+
+/**
  * Formats a byte number to a human-readable KB or MB string.
  * @param {number} bytes
  * @returns {string}
@@ -91,7 +149,7 @@ export function formatBytes(bytes) {
  * @returns {{ totalBytes: number, quizBytes: number, takesBytes: number, totalFormatted: string, quizFormatted: string, takesFormatted: string }}
  */
 export function calculateQuizStorageBytes(quizKey, cachedTakes = null) {
-    const quiz = (state.quizHistory && state.quizHistory[quizKey]) || {};
+    const quiz = (state.quizHistory && state.quizHistory[quizKey]) || (getOfflineDownloadedQuizzes()?.[quizKey]) || {};
     const takes = cachedTakes !== null
         ? (Array.isArray(cachedTakes) ? cachedTakes : (cachedTakes[quizKey] || []))
         : (getQuizTakes(quizKey) || []);
@@ -156,39 +214,19 @@ export function isQuizAvailableOffline(quizKey, cachedDownloads = null) {
         return { available: false, remainingMs: 0 };
     }
 
-    // 1. Check if active manual download exists
+    // 1. Check if an active download record exists (manual or Option B device auto-download)
     if (record && record.expiresAt && record.expiresAt > now && !record.isOptedOut) {
         const remainingMs = record.expiresAt - now;
         return {
             available: true,
-            isManual: true,
-            isAuto: false,
+            isManual: record.isManual !== false,
+            isAuto: record.isManual === false,
             expiresAt: record.expiresAt,
             downloadedAt: record.downloadedAt,
             remainingMs,
             formattedTimeLeft: formatTimeLeft(remainingMs),
             sizeBytes: record.sizeBytes || 0
         };
-    }
-
-    // 2. Check 1-week auto-offline window (< 7 days from creation/import)
-    const quiz = state.quizHistory && state.quizHistory[quizKey];
-    if (quiz && quiz.timestamp) {
-        const expiryMs = constants.OFFLINE_EXPIRATION_MS || (7 * 24 * 60 * 60 * 1000);
-        const autoExpiresAt = quiz.timestamp + expiryMs;
-        if (autoExpiresAt > now) {
-            const remainingMs = autoExpiresAt - now;
-            return {
-                available: true,
-                isManual: false,
-                isAuto: true,
-                expiresAt: autoExpiresAt,
-                downloadedAt: quiz.timestamp,
-                remainingMs,
-                formattedTimeLeft: formatTimeLeft(remainingMs),
-                sizeBytes: record?.sizeBytes || 0
-            };
-        }
     }
 
     return { available: false, remainingMs: 0 };
@@ -214,6 +252,23 @@ export function pruneExpiredOfflineDownloads() {
 
     if (modified) {
         saveOfflineDownloads(downloads);
+        const dlQuizzes = getOfflineDownloadedQuizzes();
+        const dlTakes = getOfflineDownloadedTakes();
+        const pendingSet = state.pendingTakeSyncKeys instanceof Set ? state.pendingTakeSyncKeys : new Set();
+        let payloadsChanged = false;
+        let takesChanged = false;
+        for (const k of expiredKeys) {
+            if (dlQuizzes[k] && dlQuizzes[k].syncedAt) {
+                delete dlQuizzes[k];
+                payloadsChanged = true;
+            }
+            if (dlTakes[k] && !pendingSet.has(k)) {
+                delete dlTakes[k];
+                takesChanged = true;
+            }
+        }
+        if (payloadsChanged) saveOfflineDownloadedQuizzes(dlQuizzes);
+        if (takesChanged) saveOfflineDownloadedTakes(dlTakes);
         if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
             navigator.serviceWorker.controller.postMessage({
                 type: 'PRUNE_EXPIRED_QUIZZES',
@@ -223,6 +278,72 @@ export function pruneExpiredOfflineDownloads() {
     }
 
     return expiredKeys;
+}
+
+function writeQuizToPersistentOfflineStores(quizKey, quiz, takes, record) {
+    const downloads = getOfflineDownloads();
+    downloads[quizKey] = record;
+    saveOfflineDownloads(downloads);
+
+    const dlQuizzes = getOfflineDownloadedQuizzes();
+    dlQuizzes[quizKey] = quiz;
+    saveOfflineDownloadedQuizzes(dlQuizzes);
+
+    const dlTakes = getOfflineDownloadedTakes();
+    if (Array.isArray(takes) && takes.length > 0) {
+        dlTakes[quizKey] = takes;
+    } else {
+        delete dlTakes[quizKey];
+    }
+    saveOfflineDownloadedTakes(dlTakes);
+
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && navigator.serviceWorker.controller) {
+        navigator.serviceWorker.controller.postMessage({
+            type: 'CACHE_OFFLINE_QUIZ',
+            quizKey,
+            quizData: quiz,
+            takesData: takes,
+            expiresAt: record.expiresAt
+        });
+    }
+}
+
+/**
+ * Option B: Automatically runs newly created/imported quizzes on this device
+ * through the real offline download store for 7 days without UI blocking.
+ * @param {string} quizKey
+ * @returns {boolean}
+ */
+export function registerAutoOfflineDownload(quizKey) {
+    if (!quizKey || !isPuterSignedIn()) return false;
+    try {
+        if (!isStorageCacheAllowed()) return false;
+    } catch {
+        return false;
+    }
+    const downloads = getOfflineDownloads();
+    const existing = downloads[quizKey];
+    const now = Date.now();
+    if (existing && (existing.isOptedOut || (existing.expiresAt && existing.expiresAt > now))) {
+        return false;
+    }
+    const quiz = state.quizHistory && state.quizHistory[quizKey];
+    if (!quiz) return false;
+
+    const takes = getQuizTakes(quizKey) || [];
+    const storageInfo = calculateQuizStorageBytes(quizKey, takes);
+    const expiryMs = constants.OFFLINE_EXPIRATION_MS || (7 * 24 * 60 * 60 * 1000);
+    const record = {
+        quizKey,
+        fileName: quiz.fileName || 'Untitled Quiz',
+        downloadedAt: now,
+        expiresAt: now + expiryMs,
+        sizeBytes: storageInfo.totalBytes,
+        isManual: false,
+        isOptedOut: false
+    };
+    writeQuizToPersistentOfflineStores(quizKey, quiz, takes, record);
+    return true;
 }
 
 /**
@@ -277,20 +398,7 @@ export async function downloadQuizForOffline(quizKey, onProgress) {
         isOptedOut: false
     };
 
-    const downloads = getOfflineDownloads();
-    downloads[quizKey] = record;
-    saveOfflineDownloads(downloads);
-
-    // Send payload to Service Worker for dedicated offline caching
-    if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
-        navigator.serviceWorker.controller.postMessage({
-            type: 'CACHE_OFFLINE_QUIZ',
-            quizKey,
-            quizData: quiz,
-            takesData: takes,
-            expiresAt
-        });
-    }
+    writeQuizToPersistentOfflineStores(quizKey, quiz, takes, record);
 
     setProg(100);
     await new Promise((r) => setTimeout(r, 100));
@@ -311,6 +419,18 @@ export async function removeQuizFromOffline(quizKey) {
         expiresAt: 0
     };
     saveOfflineDownloads(downloads);
+
+    const dlQuizzes = getOfflineDownloadedQuizzes();
+    if (dlQuizzes[quizKey] && dlQuizzes[quizKey].syncedAt) {
+        delete dlQuizzes[quizKey];
+        saveOfflineDownloadedQuizzes(dlQuizzes);
+    }
+    const dlTakes = getOfflineDownloadedTakes();
+    const pendingSet = state.pendingTakeSyncKeys instanceof Set ? state.pendingTakeSyncKeys : new Set();
+    if (dlTakes[quizKey] && !pendingSet.has(quizKey)) {
+        delete dlTakes[quizKey];
+        saveOfflineDownloadedTakes(dlTakes);
+    }
 
     // Notify Service Worker to purge synthetic offline responses
     if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
@@ -342,6 +462,16 @@ export function syncOfflineDownloadSnapshot(quizKey) {
             delete downloads[quizKey];
             saveOfflineDownloads(downloads);
         }
+        const dlQuizzes = getOfflineDownloadedQuizzes();
+        if (dlQuizzes[quizKey]) {
+            delete dlQuizzes[quizKey];
+            saveOfflineDownloadedQuizzes(dlQuizzes);
+        }
+        const dlTakes = getOfflineDownloadedTakes();
+        if (dlTakes[quizKey]) {
+            delete dlTakes[quizKey];
+            saveOfflineDownloadedTakes(dlTakes);
+        }
         if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && navigator.serviceWorker.controller) {
             navigator.serviceWorker.controller.postMessage({
                 type: 'REMOVE_OFFLINE_QUIZ',
@@ -353,26 +483,19 @@ export function syncOfflineDownloadSnapshot(quizKey) {
 
     const takes = getQuizTakes(quizKey) || [];
     const storageInfo = calculateQuizStorageBytes(quizKey, takes);
-    const expiresAt = hasActiveManual ? record.expiresAt : (status.expiresAt || (now + (constants.OFFLINE_EXPIRATION_MS || (7 * 24 * 60 * 60 * 1000))));
+    const expiresAt = status.expiresAt || record?.expiresAt || (now + (constants.OFFLINE_EXPIRATION_MS || (7 * 24 * 60 * 60 * 1000)));
 
-    if (hasActiveManual) {
-        downloads[quizKey] = {
-            ...record,
-            fileName: quiz.fileName || record.fileName || 'Untitled Quiz',
-            sizeBytes: storageInfo.totalBytes
-        };
-        saveOfflineDownloads(downloads);
-    }
-
-    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && navigator.serviceWorker.controller) {
-        navigator.serviceWorker.controller.postMessage({
-            type: 'CACHE_OFFLINE_QUIZ',
-            quizKey,
-            quizData: quiz,
-            takesData: takes,
-            expiresAt
-        });
-    }
+    const updatedRecord = {
+        ...(record || {}),
+        quizKey,
+        fileName: quiz.fileName || record?.fileName || 'Untitled Quiz',
+        downloadedAt: record?.downloadedAt || quiz.timestamp || now,
+        expiresAt,
+        sizeBytes: storageInfo.totalBytes,
+        isManual: record ? record.isManual !== false : false,
+        isOptedOut: false
+    };
+    writeQuizToPersistentOfflineStores(quizKey, quiz, takes, updatedRecord);
     return true;
 }
 
@@ -396,7 +519,7 @@ export function syncAllActiveOfflineSnapshots() {
  * into memory (`state.quizHistory` / takes) when missing locally during offline use.
  */
 export async function hydrateDownloadedQuizzesFromServiceWorker() {
-    if (!isPuterSignedIn() || typeof caches === 'undefined') return 0;
+    if (!isPuterSignedIn()) return 0;
     const downloads = getOfflineDownloads();
     const now = Date.now();
     const activeKeys = Object.entries(downloads)
@@ -405,46 +528,74 @@ export async function hydrateDownloadedQuizzesFromServiceWorker() {
     if (activeKeys.length === 0) return 0;
 
     let restored = 0;
-    try {
-        const cache = await caches.open('nodal-offline-quizzes-v1');
-        const currentHistory = { ...(state.quizHistory || {}) };
-        const takesDbKey = constants.QUIZ_ATTEMPTS_DB_KEY || 'nodal_quiz_takes_v1';
-        let takesDb = null;
-        let takesModified = false;
+    const dlQuizzes = getOfflineDownloadedQuizzes();
+    const dlTakes = getOfflineDownloadedTakes();
+    const currentHistory = { ...(state.quizHistory || {}) };
+    const currentTakes = { ...(getAllQuizTakesDb() || {}) };
+    let dlQuizzesModified = false;
+    let dlTakesModified = false;
+    let sessionTakesModified = false;
 
-        for (const key of activeKeys) {
-            if (!currentHistory[key]) {
-                const match = await cache.match(`/api/offline-quiz/${encodeURIComponent(key)}`).catch(() => null);
-                if (match) {
-                    const data = await match.json().catch(() => null);
-                    if (data && Array.isArray(data.questions)) {
-                        currentHistory[key] = data;
-                        restored++;
+    for (const key of activeKeys) {
+        if (!currentHistory[key] && dlQuizzes[key] && Array.isArray(dlQuizzes[key].questions)) {
+            currentHistory[key] = dlQuizzes[key];
+            restored++;
+        }
+        if (Array.isArray(dlTakes[key]) && dlTakes[key].length > 0) {
+            if (!Array.isArray(currentTakes[key]) || dlTakes[key].length > currentTakes[key].length) {
+                currentTakes[key] = dlTakes[key];
+                sessionTakesModified = true;
+            }
+        }
+    }
+
+    if (typeof caches !== 'undefined') {
+        try {
+            const cache = await caches.open('nodal-offline-quizzes-v1');
+            for (const key of activeKeys) {
+                if (!currentHistory[key]) {
+                    const match = await cache.match(`/api/offline-quiz/${encodeURIComponent(key)}`).catch(() => null);
+                    if (match) {
+                        const data = await match.json().catch(() => null);
+                        if (data && Array.isArray(data.questions)) {
+                            currentHistory[key] = data;
+                            dlQuizzes[key] = data;
+                            dlQuizzesModified = true;
+                            restored++;
+                        }
+                    }
+                }
+                const takesMatch = await cache.match(`/api/offline-takes/${encodeURIComponent(key)}`).catch(() => null);
+                if (takesMatch) {
+                    const cachedTakes = await takesMatch.json().catch(() => null);
+                    if (Array.isArray(cachedTakes) && cachedTakes.length > 0) {
+                        if (!Array.isArray(currentTakes[key]) || cachedTakes.length > currentTakes[key].length) {
+                            currentTakes[key] = cachedTakes;
+                            sessionTakesModified = true;
+                        }
+                        if (!Array.isArray(dlTakes[key]) || cachedTakes.length > dlTakes[key].length) {
+                            dlTakes[key] = cachedTakes;
+                            dlTakesModified = true;
+                        }
                     }
                 }
             }
-            const takesMatch = await cache.match(`/api/offline-takes/${encodeURIComponent(key)}`).catch(() => null);
-            if (takesMatch) {
-                const cachedTakes = await takesMatch.json().catch(() => null);
-                if (Array.isArray(cachedTakes) && cachedTakes.length > 0) {
-                    if (takesDb === null) takesDb = getQuizTakes() || {};
-                    if (!Array.isArray(takesDb[key]) || cachedTakes.length > takesDb[key].length) {
-                        takesDb[key] = cachedTakes;
-                        takesModified = true;
-                    }
-                }
-            }
+        } catch (err) {
+            console.warn('[QuizOffline] SW cache hydration warning:', err);
         }
+    }
 
-        if (restored > 0) {
-            state.quizHistory = currentHistory;
-            setEncryptedStorageItem(constants.DB_NAME, currentHistory);
-        }
-        if (takesModified && takesDb) {
-            setEncryptedStorageItem(takesDbKey, takesDb);
-        }
-    } catch (err) {
-        console.warn('[QuizOffline] SW cache hydration warning:', err);
+    if (restored > 0) {
+        state.quizHistory = currentHistory;
+    }
+    if (dlQuizzesModified) {
+        saveOfflineDownloadedQuizzes(dlQuizzes);
+    }
+    if (dlTakesModified) {
+        saveOfflineDownloadedTakes(dlTakes);
+    }
+    if (sessionTakesModified) {
+        state.sessionTakes = currentTakes;
     }
     return restored;
 }
@@ -485,14 +636,13 @@ async function syncSingleQuizWithCloudBeforeRenew(quizKey) {
                         ...(state.quizHistory || {}),
                         [quizKey]: { ...cloudQuiz, syncedAt: cloudQuiz.syncedAt || Date.now() }
                     };
-                    setEncryptedStorageItem(constants.DB_NAME, state.quizHistory);
+                    persistQuizHistoryState();
                 }
             }
 
             const cloudTakes = Array.isArray(takesRes?.[quizKey]) ? takesRes[quizKey] : [];
             if (cloudTakes.length > 0) {
-                const takesDbKey = constants.QUIZ_ATTEMPTS_DB_KEY || 'nodal_quiz_takes_v1';
-                const allTakes = getQuizTakes() || {};
+                const allTakes = getAllQuizTakesDb() || {};
                 const localTakes = Array.isArray(allTakes[quizKey]) ? allTakes[quizKey] : [];
                 const seen = new Set();
                 const merged = [];
@@ -507,7 +657,7 @@ async function syncSingleQuizWithCloudBeforeRenew(quizKey) {
                 merged.sort((a, b) => (a.completedAt || 0) - (b.completedAt || 0));
                 merged.forEach((t, idx) => { t.takeNumber = idx + 1; });
                 allTakes[quizKey] = merged;
-                setEncryptedStorageItem(takesDbKey, allTakes);
+                persistQuizTakesDb(allTakes);
             }
         }
     } else if (provider === 'puter') {
@@ -545,7 +695,7 @@ export async function renewQuizOfflineAccess(quizKey) {
         await removeQuizFromOffline(quizKey);
         if (state.quizHistory && state.quizHistory[quizKey]) {
             delete state.quizHistory[quizKey];
-            setEncryptedStorageItem(constants.DB_NAME, state.quizHistory);
+            persistQuizHistoryState();
         }
         const delErr = new Error('This quiz was deleted from your cloud library and is no longer available.');
         delErr.code = 'QUIZ_DELETED_REMOTELY';
@@ -565,7 +715,9 @@ export function getExportableOfflineDownloads() {
     let quizDb = state.quizHistory;
     if (!quizDb || Object.keys(quizDb).length === 0) {
         try {
-            quizDb = getEncryptedStorageItem(constants.DB_NAME, {});
+            quizDb = isPuterSignedIn()
+                ? getOfflineDownloadedQuizzes()
+                : getEncryptedStorageItem(constants.DB_NAME, {});
         } catch (e) {}
     }
     quizDb = quizDb || {};
@@ -573,28 +725,15 @@ export function getExportableOfflineDownloads() {
     const rawDownloads = getOfflineDownloads();
     const activeDownloads = {};
     const now = Date.now();
-    const expiryMs = constants.OFFLINE_EXPIRATION_MS || (7 * 24 * 60 * 60 * 1000);
 
-    // 1. Include all explicitly registered downloads that are active and not opted out
+    // Include all explicitly registered / Option-B downloaded quizzes that are active and not opted out
     for (const [key, record] of Object.entries(rawDownloads)) {
         if (record && !record.isOptedOut && record.expiresAt && record.expiresAt > now) {
-            activeDownloads[key] = record;
-        }
-    }
-
-    // 2. Include all quizzes in history that are currently available offline
-    for (const [key, quiz] of Object.entries(quizDb)) {
-        const offlineInfo = isQuizAvailableOffline(key);
-        if (offlineInfo.available && !activeDownloads[key]) {
-            const storage = calculateQuizStorageBytes(key);
+            const quiz = quizDb[key];
+            const storage = quiz ? calculateQuizStorageBytes(key) : null;
             activeDownloads[key] = {
-                quizKey: key,
-                fileName: quiz.fileName || 'Untitled Quiz',
-                downloadedAt: offlineInfo.downloadedAt || quiz.timestamp || now,
-                expiresAt: offlineInfo.expiresAt || ((quiz.timestamp || now) + expiryMs),
-                sizeBytes: storage.totalBytes,
-                isManual: !!offlineInfo.isManual,
-                isOptedOut: false
+                ...record,
+                sizeBytes: storage ? storage.totalBytes : (record.sizeBytes || 0)
             };
         }
     }
@@ -867,13 +1006,23 @@ export function hideDownloadsSkeleton() {
  * Renders the full Downloads page (#downloads-view) with active offline quizzes.
  * @param {boolean} pushHash - Whether to push the #downloads hash to browser history
  */
-export function renderDownloadsView(pushHash = true, options = {}) {
+export async function renderDownloadsView(pushHash = true, options = {}) {
     const { restoreScrollY = null } = options || {};
     const container = elements.downloadsList || document.getElementById('downloads-list');
     if (!container) return;
 
-    pruneExpiredOfflineDownloads();
     showView('downloads', pushHash, { restoreScrollY });
+
+    if (!state.isInitialAuthHydrated && state.initialAuthBootstrapPromise) {
+        showDownloadsSkeleton();
+        await Promise.race([
+            state.initialAuthBootstrapPromise.catch(() => null),
+            new Promise((resolve) => setTimeout(resolve, 3500))
+        ]);
+        if (getActiveViewId() !== 'downloads') return;
+    }
+
+    pruneExpiredOfflineDownloads();
 
     const retentionInfo = document.getElementById('downloads-retention-info');
 
@@ -948,15 +1097,21 @@ export function renderDownloadsView(pushHash = true, options = {}) {
         retentionInfo.classList.remove('hidden');
     }
 
+    await hydrateDownloadedQuizzesFromServiceWorker().catch(() => {});
+
     const cachedDownloads = getOfflineDownloads();
     const cachedTakesDb = getQuizTakes() || {};
-    const db = state.quizHistory || {};
+    const persistentDownloadedQuizzes = getOfflineDownloadedQuizzes() || {};
+    const db = { ...persistentDownloadedQuizzes, ...(state.quizHistory || {}) };
     const offlineQuizzes = [];
     let totalBytesAll = 0;
 
     for (const [key, quiz] of Object.entries(db)) {
         const offlineInfo = isQuizAvailableOffline(key, cachedDownloads);
         if (offlineInfo.available) {
+            if (state.quizHistory && !state.quizHistory[key] && quiz) {
+                state.quizHistory[key] = quiz;
+            }
             const storage = calculateQuizStorageBytes(key, cachedTakesDb[key] || []);
             totalBytesAll += storage.totalBytes;
             offlineQuizzes.push({

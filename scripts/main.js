@@ -158,6 +158,9 @@ async function initApp() {
             if (currentView === 'history-fullscreen') {
                 const { showAllHistoryFullScreen } = await import('./quiz/quizHistory.js');
                 showAllHistoryFullScreen(false, { resetPagination: false });
+            } else if (currentView === 'downloads') {
+                const { renderDownloadsView } = await import('./quiz/quizOffline.js');
+                renderDownloadsView(false);
             } else if (currentView === 'account' || (elements.accountModalOverlay && !elements.accountModalOverlay.classList.contains('hidden'))) {
                 populateAccountData().catch(() => {});
             }
@@ -286,8 +289,18 @@ async function initApp() {
                 }
             } finally {
                 state.isInitialAuthHydrated = true;
-                if (getActiveViewId() === 'account' || (elements.accountModalOverlay && !elements.accountModalOverlay.classList.contains('hidden'))) {
+                refreshHistory();
+                const hydratedView = getActiveViewId();
+                if (hydratedView === 'account' || (elements.accountModalOverlay && !elements.accountModalOverlay.classList.contains('hidden'))) {
                     populateAccountData().catch(() => {});
+                } else if (hydratedView === 'history-fullscreen') {
+                    import('./quiz/quizHistory.js')
+                        .then(({ showAllHistoryFullScreen }) => showAllHistoryFullScreen(false, { resetPagination: false }))
+                        .catch(() => {});
+                } else if (hydratedView === 'downloads') {
+                    import('./quiz/quizOffline.js')
+                        .then(({ renderDownloadsView }) => renderDownloadsView(false))
+                        .catch(() => {});
                 }
                 const earlyUpdating = (sessionStorage.getItem('nodal_is_updating') === 'true');
                 if (!earlyUpdating) {

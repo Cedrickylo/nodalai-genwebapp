@@ -19,7 +19,9 @@ const ENCRYPTED_STORAGE_KEYS = [
     'AIQuizGeneratorDB_v4',
     'nodal_quiz_takes_v1',
     'AIQuizInProgress',
-    'nodal_offline_downloads_v1'
+    'nodal_offline_downloads_v1',
+    'nodal_offline_downloaded_quizzes_v1',
+    'nodal_offline_downloaded_takes_v1'
 ];
 
 // Historical unencrypted keys from older versions to be cleaned up

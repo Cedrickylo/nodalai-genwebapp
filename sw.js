@@ -1,5 +1,5 @@
-// Incremented to v119 for offline UX, account refresh, History infinite scroll, and download sync updates
-const CACHE_NAME = 'nodal-ai-cache-v119';
+// Incremented to v120 for Wave 2 offline overlay positioning, download-only offline storage, session history, and scroll anchoring
+const CACHE_NAME = 'nodal-ai-cache-v120';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode
@@ -56,12 +56,19 @@ const ALLOWED_CDN_ORIGINS = [
     'unpkg.com'
 ];
 
+// External Firebase SDK ES modules pre-cached best-effort so cold offline refreshes can hydrate auth state
+const FIREBASE_CDN_ASSETS_TO_CACHE = [
+    'https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js',
+    'https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js',
+    'https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js'
+];
+
 // 1. Install Event: Pre-cache local application framework files (wait cleanly for explicit SKIP_WAITING)
 self.addEventListener('install', (event) => {
     console.log('[Service Worker v99] Installing & Pre-caching Core Assets');
     event.waitUntil(
         caches.open(CACHE_NAME).then(async (cache) => {
-            for (const asset of LOCAL_ASSETS_TO_CACHE) {
+            for (const asset of [...LOCAL_ASSETS_TO_CACHE, ...FIREBASE_CDN_ASSETS_TO_CACHE]) {
                 try {
                     const res = await fetch(asset, { cache: 'reload' });
                     if (res && res.ok) {
