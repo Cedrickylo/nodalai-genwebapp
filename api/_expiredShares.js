@@ -2,6 +2,8 @@ import crypto from 'node:crypto';
 import { encodeFirestoreDocId } from './_quotas.js';
 
 export const SHARE_ID_REGEX = /^[a-zA-Z0-9_-]{6,32}$/;
+export const LIVE_ROOM_INACTIVITY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const LIVE_ROOM_CODE_REGEX = /^[A-Z0-9]{4,10}$/;
 
 export function isValidShareId(shareId) {
     return SHARE_ID_REGEX.test(String(shareId || '').trim());
@@ -199,6 +201,120 @@ export async function sweepExpiredSharedQuizzes(deps = {}, options = {}) {
         scanned,
         expiredDeleted,
         ownerQuizzesUpdated,
+        capped
+    };
+}
+
+export function isLiveRoomExpiredOnServer(room, now = Date.now()) {
+    if (!room || typeof room !== 'object') return false;
+    const explicitExpiry = Number(room.expiresAt) || 0;
+    const lastActivity = Number(room.lastActivityAt) || Number(room.settingsUpdatedAt) || Number(room.createdAt) || 0;
+    if (lastActivity > 0) {
+        return (now - lastActivity) > LIVE_ROOM_INACTIVITY_TTL_MS;
+    }
+    if (explicitExpiry > 0) {
+        return now > explicitExpiry;
+    }
+    return false;
+}
+
+export async function sweepExpiredLiveRooms(deps = {}, options = {}) {
+    const {
+        getRtdbJson,
+        deleteRtdbNode,
+        writeSystemAuditLog
+    } = deps;
+
+    if (typeof getRtdbJson !== 'function' || typeof deleteRtdbNode !== 'function') {
+        return {
+            ok: true,
+            skipped: true,
+            scanned: 0,
+            expiredDeleted: 0,
+            orphanedKeysDeleted: 0,
+            capped: false
+        };
+    }
+
+    const maxDeletes = Math.max(1, Number(options.maxDeletes) || 200);
+    const now = typeof deps.now === 'function' ? deps.now() : Date.now();
+
+    let rawSessions = null;
+    try {
+        rawSessions = await getRtdbJson('liveSessions');
+    } catch {
+        return {
+            ok: true,
+            skipped: true,
+            scanned: 0,
+            expiredDeleted: 0,
+            orphanedKeysDeleted: 0,
+            capped: false
+        };
+    }
+
+    const rawKeys = await getRtdbJson('liveSessionKeys', { shallow: true }).catch(() => null);
+    const sessionsMap = rawSessions && typeof rawSessions === 'object' ? rawSessions : {};
+    const keysMap = rawKeys && typeof rawKeys === 'object' ? rawKeys : {};
+
+    let scanned = 0;
+    let expiredDeleted = 0;
+    let orphanedKeysDeleted = 0;
+    let capped = false;
+    const activeCodes = new Set();
+    const deletedKeyCodes = new Set();
+
+    for (const [rawCode, room] of Object.entries(sessionsMap)) {
+        const code = String(rawCode || '').trim().toUpperCase();
+        scanned++;
+        if (LIVE_ROOM_CODE_REGEX.test(code) && isLiveRoomExpiredOnServer(room, now)) {
+            if (expiredDeleted + orphanedKeysDeleted >= maxDeletes) {
+                capped = true;
+                activeCodes.add(code);
+                continue;
+            }
+            await Promise.all([
+                deleteRtdbNode(`liveSessionKeys/${code}`).catch(() => {}),
+                deleteRtdbNode(`liveSessions/${code}`)
+            ]);
+            deletedKeyCodes.add(code);
+            expiredDeleted++;
+        } else if (code) {
+            activeCodes.add(code);
+        }
+    }
+
+    for (const rawCode of Object.keys(keysMap)) {
+        const code = String(rawCode || '').trim().toUpperCase();
+        if (!LIVE_ROOM_CODE_REGEX.test(code) || activeCodes.has(code) || deletedKeyCodes.has(code)) continue;
+        if (expiredDeleted + orphanedKeysDeleted >= maxDeletes) {
+            capped = true;
+            break;
+        }
+        await deleteRtdbNode(`liveSessionKeys/${code}`).catch(() => {});
+        orphanedKeysDeleted++;
+    }
+
+    if ((expiredDeleted > 0 || orphanedKeysDeleted > 0) && typeof writeSystemAuditLog === 'function') {
+        writeSystemAuditLog({
+            action: 'live_rooms_expired_sweep',
+            category: 'system',
+            actorType: 'system',
+            details: {
+                scanned,
+                expiredDeleted,
+                orphanedKeysDeleted,
+                capped
+            }
+        }).catch(() => {});
+    }
+
+    return {
+        ok: true,
+        skipped: false,
+        scanned,
+        expiredDeleted,
+        orphanedKeysDeleted,
         capped
     };
 }

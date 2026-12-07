@@ -19,13 +19,16 @@ import {
     deleteFirestoreDoc as defaultDeleteFirestoreDoc,
     listFirestoreCollection as defaultListFirestoreCollection,
     deleteUserFirestoreTree as defaultDeleteUserFirestoreTree,
+    getRtdbJson as defaultGetRtdbJson,
+    deleteRtdbNode as defaultDeleteRtdbNode,
     writeSystemAuditLog as defaultWriteSystemAuditLog
 } from './_firebaseServer.js';
 import {
     isValidShareId,
     verifyCronSecret as defaultVerifyCronSecret,
     resolveOrExpireSharedQuiz,
-    sweepExpiredSharedQuizzes
+    sweepExpiredSharedQuizzes,
+    sweepExpiredLiveRooms
 } from './_expiredShares.js';
 import {
     ALLOWED_CLIENT_AUDIT_ACTIONS,
@@ -91,6 +94,8 @@ export async function handleCloudSync(req, res, deps = {}) {
     const deleteFirestoreDocFn = deps.deleteFirestoreDoc || defaultDeleteFirestoreDoc;
     const listFirestoreCollectionFn = deps.listFirestoreCollection || defaultListFirestoreCollection;
     const deleteUserFirestoreTreeFn = deps.deleteUserFirestoreTree || defaultDeleteUserFirestoreTree;
+    const getRtdbJsonFn = deps.getRtdbJson || defaultGetRtdbJson;
+    const deleteRtdbNodeFn = deps.deleteRtdbNode || defaultDeleteRtdbNode;
     const writeSystemAuditLogFn = deps.writeSystemAuditLog || defaultWriteSystemAuditLog;
     const checkRateLimitFn = deps.checkRateLimit || defaultCheckRateLimit;
 
@@ -122,14 +127,25 @@ export async function handleCloudSync(req, res, deps = {}) {
             if (!serverConfigured) {
                 return res.status(503).json({ error: 'Firebase server credentials not configured.' });
             }
-            const summary = await sweepExpiredSharedQuizzes({
-                listFirestoreCollection: listFirestoreCollectionFn,
-                getFirestoreDoc: getFirestoreDocFn,
-                deleteFirestoreDoc: deleteFirestoreDocFn,
-                patchFirestoreDoc: patchFirestoreDocFn,
-                writeSystemAuditLog: writeSystemAuditLogFn
-            });
-            return res.status(200).json(summary);
+            const [summary, liveRooms] = await Promise.all([
+                sweepExpiredSharedQuizzes({
+                    listFirestoreCollection: listFirestoreCollectionFn,
+                    getFirestoreDoc: getFirestoreDocFn,
+                    deleteFirestoreDoc: deleteFirestoreDocFn,
+                    patchFirestoreDoc: patchFirestoreDocFn,
+                    writeSystemAuditLog: writeSystemAuditLogFn
+                }),
+                sweepExpiredLiveRooms({
+                    getRtdbJson: getRtdbJsonFn,
+                    deleteRtdbNode: deleteRtdbNodeFn,
+                    writeSystemAuditLog: writeSystemAuditLogFn
+                }).catch((err) => ({
+                    ok: false,
+                    skipped: false,
+                    error: err?.message || 'Live room sweep failed.'
+                }))
+            ]);
+            return res.status(200).json({ ...summary, liveRooms });
         }
 
         if (req.query?.sharedId !== undefined) {
