@@ -645,6 +645,7 @@ export const state = {
     questionTimerInterval: null,
     activeHistoryMenuKey: null,
     pendingSharedQuiz: null,
+    activeDeepLink: null,
     pendingImportedQuizKey: null,
     historyMenuOriginHash: '#history',
     historyMenuOriginView: 'history-fullscreen',

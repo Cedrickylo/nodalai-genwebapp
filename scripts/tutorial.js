@@ -108,10 +108,11 @@ export function shouldAutoShowTutorialPrompt({
     completedPages = {},
     isUpdating = false,
     isLoaderVisible = false,
-    hasOpenBlockingModal = false
+    hasOpenBlockingModal = false,
+    hasPendingDeepLink = false
 } = {}) {
     if (!viewId || EXCLUDED_VIEWS.has(viewId)) return false;
-    if (isUpdating || isLoaderVisible || hasOpenBlockingModal) return false;
+    if (isUpdating || isLoaderVisible || hasOpenBlockingModal || hasPendingDeepLink) return false;
     if (neverShow || sessionSkipped) return false;
     if (promptDismissed && !optedIn) return false;
     if (completedPages && completedPages[viewId]) return false;
@@ -878,6 +879,31 @@ function showStartupPrompt(targetViewId) {
     } catch (e) {}
 }
 
+export function deferTutorialPromptIfOpen() {
+    if (pendingOpenTimer) {
+        clearTimeout(pendingOpenTimer);
+        pendingOpenTimer = null;
+    }
+    const promptDialog = elements.tutorialPromptDialog || document.getElementById('tutorial-prompt-dialog');
+    if (promptDialog && promptDialog.open) {
+        try {
+            promptDialog.close('deferred');
+        } catch {}
+    }
+}
+
+function hasBlockingDeepLinkState() {
+    if (state.activeDeepLink) return true;
+    try {
+        if (sessionStorage.getItem('nodal_pending_deeplink_v1')) return true;
+    } catch {}
+    try {
+        const params = new URLSearchParams(window.location.search || '');
+        if (params.get('s') || params.get('share') || params.get('join')) return true;
+    } catch {}
+    return false;
+}
+
 function shouldAutoTriggerForView(viewId) {
     let isUpdating = false;
     try {
@@ -890,8 +916,9 @@ function shouldAutoTriggerForView(viewId) {
     );
 
     const promptDialog = elements.tutorialPromptDialog || document.getElementById('tutorial-prompt-dialog');
-    const openModal = document.querySelector('#custom-confirm-modal:not(.hidden), #data-deletion-modal:not(.hidden), #privacy-modal:not(.hidden), #terms-modal:not(.hidden), #cookie-prefs-modal:not(.hidden)');
+    const openModal = document.querySelector('#custom-confirm-modal:not(.hidden), #data-deletion-modal:not(.hidden), #privacy-modal:not(.hidden), #terms-modal:not(.hidden), #cookie-prefs-modal:not(.hidden), #shared-quiz-modal:not(.hidden), #live-join-modal:not(.hidden), #loading-overlay:not(.hidden), #account-modal-overlay:not(.hidden), #imported-quiz-modal:not(.hidden)');
     const hasOpenBlockingModal = Boolean(openModal || (promptDialog && promptDialog.open));
+    const hasPendingDeepLink = hasBlockingDeepLinkState();
 
     return shouldAutoShowTutorialPrompt({
         viewId,
@@ -902,7 +929,8 @@ function shouldAutoTriggerForView(viewId) {
         completedPages: getCompletedPages(),
         isUpdating,
         isLoaderVisible,
-        hasOpenBlockingModal
+        hasOpenBlockingModal,
+        hasPendingDeepLink
     });
 }
 
@@ -1040,6 +1068,10 @@ export function initTutorialSystem() {
         promptDialog.addEventListener('close', () => {
             const action = promptDialog.returnValue;
             promptDialog.returnValue = '';
+
+            if (action === 'deferred') {
+                return;
+            }
 
             const targetView = promptDialog.dataset.targetView || 'start';
 

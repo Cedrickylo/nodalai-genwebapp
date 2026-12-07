@@ -1,4 +1,4 @@
-import { initializeAudio, initializeAppState, attachAuthHandlers, updateAuthUI, prepareSavedProgress, initWelcomeModal, initRouter, isCustomizingQuizGeneration, initComplianceAndGovernance, refreshHistory, populateAccountData, getActiveViewId, initAutoReduceMotionCheck, shouldBypassServiceWorker, cleanupWebsiteServiceWorkerCacheOnly, shouldReloadOnServiceWorkerControllerChange } from './helpers.js';
+import { initializeAudio, initializeAppState, attachAuthHandlers, updateAuthUI, prepareSavedProgress, initWelcomeModal, initRouter, isCustomizingQuizGeneration, initComplianceAndGovernance, refreshHistory, populateAccountData, getActiveViewId, initAutoReduceMotionCheck, shouldBypassServiceWorker, cleanupWebsiteServiceWorkerCacheOnly, shouldReloadOnServiceWorkerControllerChange, capturePendingDeepLinkFromUrl, extractDeepLinkFromSearch, getPendingDeepLink, persistPendingDeepLink, clearPendingDeepLink, setActiveDeepLink } from './helpers.js';
 import { attachQuizEventListeners, loadSharedQuiz } from './quiz.js';
 import { showToast, syncHistoryWithCloud, validateAllInputs, setSyncing, cleanupExpiredSharedQuizzes, flushPendingDataDeletionRequests, customAlert, openAccountAsModal, hasLegacyOrBloatedSiteData, runUpdateSiteDataCleanup } from './helpers.js';
 import { flushPendingAuditLogs } from './auditLogger.js';
@@ -117,6 +117,9 @@ async function initApp() {
         }
     }
     try {
+        // Capture validated deep links (?s=, ?share=, ?join=) before any SW update or route cleanup
+        capturePendingDeepLinkFromUrl();
+
         // Bind user gesture to initialize and resume AudioContext (Tone.js)
         function bindUserGestureToStartAudio() {
             const resumeAudio = async () => {
@@ -416,6 +419,12 @@ async function initApp() {
                             swUpdateRequested = true;
                             window.__nodalStartupUpdateActive = true;
                             sessionStorage.setItem('nodal_is_updating', 'true');
+                            // Preserve any open or URL-specified deep link across update cleanup & reload
+                            if (state.activeDeepLink) {
+                                persistPendingDeepLink({ ...state.activeDeepLink, capturedAt: Date.now() });
+                            } else {
+                                capturePendingDeepLinkFromUrl();
+                            }
                             showAppLoader('Updating Nodal AI', 'Syncing unsaved data before cleanup...', 25000);
                             Promise.race([
                                 runUpdateSiteDataCleanup({
@@ -657,16 +666,27 @@ async function initApp() {
             }
         }, 5 * 60 * 1000);
 
-        const urlParams = new URLSearchParams(window.location.search);
-        const fbShareId = urlParams.get('s');
-        const legacyShareId = urlParams.get('share');
-
-        if (fbShareId) {
-            window.history.replaceState({}, document.title, window.location.pathname);
-            loadSharedQuiz(fbShareId, 'firebase');
-        } else if (legacyShareId) {
-            window.history.replaceState({}, document.title, window.location.pathname);
-            loadSharedQuiz(legacyShareId, 'auto');
+        // Unified, update-aware deep-link launcher (?s=, ?share=, ?join=)
+        const isUpdateReloadPending = Boolean(
+            earlyCheckResult?.updateFound ||
+            window.__nodalStartupUpdateActive ||
+            sessionStorage.getItem('nodal_is_updating') === 'true'
+        );
+        if (!isUpdateReloadPending) {
+            const deepLink = extractDeepLinkFromSearch() || getPendingDeepLink();
+            if (deepLink) {
+                const cleanUrl = `${window.location.pathname}${window.location.hash || '#home'}`;
+                window.history.replaceState(window.history.state, document.title, cleanUrl);
+                setActiveDeepLink(deepLink);
+                clearPendingDeepLink({ clearActive: false });
+                if (deepLink.type === 'share-firebase') {
+                    loadSharedQuiz(deepLink.value, 'firebase');
+                } else if (deepLink.type === 'share-legacy') {
+                    loadSharedQuiz(deepLink.value, 'auto');
+                } else if (deepLink.type === 'live-join') {
+                    liveMultiplayerModule.openJoinLiveModal?.(deepLink.value, { validateRoomFirst: true, lockRoomCode: true });
+                }
+            }
         }
                 
     } catch (error) {

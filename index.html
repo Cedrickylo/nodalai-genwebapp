@@ -171,6 +171,30 @@
     <script>
         // Startup & Update Gate: Check for updates before dismissing splash (online + active SW only)
         (function() {
+            // Capture validated deep links (?s=, ?share=, ?join=) before any SW update reload can strip or reload away query params
+            try {
+                var earlyParams = new URLSearchParams(window.location.search || '');
+                var earlyFbShare = (earlyParams.get('s') || '').trim();
+                var earlyLegacyShare = (earlyParams.get('share') || '').trim();
+                var earlyJoinCode = (earlyParams.get('join') || '').trim().toUpperCase();
+                var earlyDeepLink = null;
+                if (earlyFbShare && /^[a-zA-Z0-9_-]{6,32}$/.test(earlyFbShare)) {
+                    earlyDeepLink = { type: 'share-firebase', value: earlyFbShare, capturedAt: Date.now() };
+                } else if (earlyLegacyShare) {
+                    try {
+                        var parsedLegacy = new URL(earlyLegacyShare);
+                        if (parsedLegacy.protocol === 'https:' && /(^|\.)puter\.(com|site)$/i.test(parsedLegacy.hostname)) {
+                            earlyDeepLink = { type: 'share-legacy', value: parsedLegacy.href, capturedAt: Date.now() };
+                        }
+                    } catch(e) {}
+                } else if (earlyJoinCode && /^[A-Z0-9]{4,10}$/.test(earlyJoinCode)) {
+                    earlyDeepLink = { type: 'live-join', value: earlyJoinCode, capturedAt: Date.now() };
+                }
+                if (earlyDeepLink) {
+                    sessionStorage.setItem('nodal_pending_deeplink_v1', JSON.stringify(earlyDeepLink));
+                }
+            } catch(e) {}
+
             var isUpdating = false;
             var lastReloadAt = 0;
             try { isUpdating = sessionStorage.getItem('nodal_is_updating') === 'true'; } catch(e) {}

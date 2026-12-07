@@ -37,8 +37,11 @@ import {
     clearSubState,
     getActiveViewId,
     viewToHash,
-    initMetadataAutoScroll
+    initMetadataAutoScroll,
+    clearActiveDeepLink,
+    hasPendingOrActiveDeepLink
 } from './helpers.js';
+import { deferTutorialPromptIfOpen, onViewChanged } from './tutorial.js';
 
 export const LIVE_MODAL_HASHES = {
     picker: '#live-host-picker',
@@ -88,6 +91,7 @@ let lastPreVerifiedRoom = null;
 let lockedJoinRoomCode = null;
 let allowIntentionalReload = false;
 let handledDeepLinkJoin = false;
+let pendingLiveHubForceRefresh = false;
 let localSelfPacedSelections = {};
 let cachedHubJoinedRecords = [];
 let cachedHubHostedRecords = [];
@@ -1356,6 +1360,16 @@ export async function returnFromLiveSession() {
     showView('live-hub');
 }
 
+export function navigateToLiveHub({ forceCloudRefresh = true } = {}) {
+    state.liveOriginView = 'live-hub';
+    state.liveOriginScrollY = 0;
+    if (forceCloudRefresh) {
+        pendingLiveHubForceRefresh = true;
+    }
+    window.history.replaceState({ view: 'live-hub' }, '', '#live');
+    showView('live-hub', false);
+}
+
 export async function openHostLiveSetup(quizKey, { originView = null, originScrollY = null } = {}) {
     if (!isAppOnline()) {
         await customAlert('Live Quiz requires an active internet connection. Please reconnect and try again.', 'No Internet Connection', 'OK');
@@ -1645,6 +1659,7 @@ async function executeJoinRoomAsPlayer(roomCode, nickname, uidOverride = null, p
         });
 
         lockedJoinRoomCode = null;
+        clearActiveDeepLink();
         const joinModal = document.getElementById('live-join-modal');
         if (joinModal && !joinModal.classList.contains('hidden')) {
             closeLiveModalWithSubState(joinModal, LIVE_MODAL_HASHES.join, { skipHistoryBack: true });
@@ -1664,7 +1679,7 @@ async function executeJoinRoomAsPlayer(roomCode, nickname, uidOverride = null, p
 }
 
 export async function attemptAutoReconnectLiveSession() {
-    if (activeRoomCode || handledDeepLinkJoin) return false;
+    if (activeRoomCode || handledDeepLinkJoin || hasPendingOrActiveDeepLink()) return false;
     let saved = null;
     try {
         const raw = sessionStorage.getItem(ACTIVE_LIVE_SESSION_STORAGE_KEY);
@@ -1814,7 +1829,9 @@ export async function checkLiveRoomAvailability(rawCode) {
 }
 
 export async function openJoinLiveModal(prefillCode = '', { validateRoomFirst = false, lockRoomCode = false } = {}) {
+    deferTutorialPromptIfOpen();
     if (!isAppOnline()) {
+        clearActiveDeepLink();
         await customAlert('Joining a Live Quiz requires an active internet connection. Please reconnect and try again.', 'No Internet Connection', 'OK');
         return;
     }
@@ -1843,6 +1860,7 @@ export async function openJoinLiveModal(prefillCode = '', { validateRoomFirst = 
     if (validateRoomFirst && cleanPrefill) {
         const check = await checkLiveRoomAvailability(cleanPrefill);
         if (!check.ok) {
+            clearActiveDeepLink();
             if (!check.handled) {
                 await customAlert(escapeHtml(check.message || 'This live room is not available.'), check.title || 'Room Unavailable', 'OK');
             }
@@ -1850,6 +1868,7 @@ export async function openJoinLiveModal(prefillCode = '', { validateRoomFirst = 
         }
         identity = check.identity || (await resolveSignedInLiveIdentity());
         if (check.isHostReconnect) {
+            clearActiveDeepLink();
             try {
                 await reconnectAsHost(check.code, check.room, check.uid);
             } catch (err) {
@@ -1858,6 +1877,7 @@ export async function openJoinLiveModal(prefillCode = '', { validateRoomFirst = 
             return;
         }
         if (identity?.isSignedIn) {
+            clearActiveDeepLink();
             try {
                 await executeJoinRoomAsPlayer(check.code, identity.displayName, check.uid, check.room);
             } catch (err) {
@@ -1968,8 +1988,17 @@ export function closeLiveModalsOnPopState(targetHash = '') {
     const joinModal = document.getElementById('live-join-modal');
     if (joinModal && !joinModal.classList.contains('hidden') && targetHash !== LIVE_MODAL_HASHES.join) {
         lockedJoinRoomCode = null;
+        clearActiveDeepLink();
         clearSubState(LIVE_MODAL_HASHES.join);
-        closeModalWithAnimation(joinModal);
+        closeModalWithAnimation(joinModal, () => {
+            if (getActiveViewId() === 'start' && !hasPendingOrActiveDeepLink()) {
+                setTimeout(() => {
+                    if (getActiveViewId() === 'start' && !hasPendingOrActiveDeepLink()) {
+                        onViewChanged('start');
+                    }
+                }, 60);
+            }
+        });
     }
     const statsModal = document.getElementById('live-stats-modal');
     if (statsModal && !statsModal.classList.contains('hidden') && targetHash !== LIVE_MODAL_HASHES.hostStats && targetHash !== LIVE_MODAL_HASHES.myStats) {
@@ -3679,13 +3708,38 @@ async function subscribeToRoom(roomCode, mode, uid) {
         if (!snapshot.exists()) {
             const wasActive = Boolean(activeRoomCode);
             const prevSnapshotCode = activeRoomCode;
+            const prevRoom = latestRoomData;
+            const prevMode = activeMode;
+            const prevUid = activeUid;
+            const prevArchivedJoinedKey = archivedJoinedRoomCode;
             const wasSelfClose = isIntentionalSelfClose;
             isIntentionalSelfClose = false;
+
+            // Archive finished player results before session state is cleared if host closes immediately
+            if (prevMode === 'player' && prevRoom?.status === 'finished' && prevSnapshotCode && prevUid && prevRoom?.players?.[prevUid]) {
+                const finishKey = `${prevSnapshotCode}_r${Number(prevRoom?.rematchCount) || 0}`;
+                if (prevArchivedJoinedKey !== finishKey) {
+                    archivedJoinedRoomCode = finishKey;
+                    const leaderboard = buildSortedLeaderboard(prevRoom?.players || {});
+                    const joinedRecord = buildJoinedLiveRecord(prevRoom, prevSnapshotCode, prevUid, leaderboard);
+                    saveLocalLiveHistoryRecord(constants.LIVE_JOINED_HISTORY_KEY, joinedRecord);
+                    if (getActiveAuthProvider() === 'firebase') {
+                        firebaseAdapter.saveJoinedLiveRecord(prevUid, joinedRecord).catch((err) => {
+                            console.warn('[LiveHub] Failed to archive joined live record on host close:', err);
+                        });
+                    }
+                }
+            }
+
             if (prevSnapshotCode) untrackActiveLiveRoom(prevSnapshotCode);
             await cleanupActiveLiveSession({ cancelHostRoom: false });
             if (wasActive && !wasSelfClose) {
-                await returnFromLiveSession();
-                await customAlert('This live quiz room was ended by the host or an administrator.', 'Live Room Ended', 'OK');
+                navigateToLiveHub({ forceCloudRefresh: true });
+                if (prevRoom?.status === 'finished') {
+                    showToast('The host has closed the live quiz session.', 3500, 'info');
+                } else {
+                    await customAlert('This live quiz room was ended by the host or an administrator.', 'Live Room Ended', 'OK');
+                }
             }
             return;
         }
@@ -4531,6 +4585,8 @@ async function loadLiveHistorySnapshot({ forceCloudRefresh = false } = {}) {
 }
 
 export async function renderLiveHubView({ forceCloudRefresh = false } = {}) {
+    const effectiveForceRefresh = Boolean(forceCloudRefresh || pendingLiveHubForceRefresh);
+    pendingLiveHubForceRefresh = false;
     const activeSectionEl = document.getElementById('live-hub-active-section');
     const activeBadgeEl = document.getElementById('live-hub-active-badge');
     const activeListEl = document.getElementById('live-hub-active-list');
@@ -4556,7 +4612,7 @@ export async function renderLiveHubView({ forceCloudRefresh = false } = {}) {
     if (hostedEmptyEl) hostedEmptyEl.classList.add('hidden');
     if (hostedMoreWrapEl) hostedMoreWrapEl.classList.add('hidden');
 
-    const { joined, hosted, activeTrackerMap } = await loadLiveHistorySnapshot({ forceCloudRefresh });
+    const { joined, hosted, activeTrackerMap } = await loadLiveHistorySnapshot({ forceCloudRefresh: effectiveForceRefresh });
 
     // Verify tracked running rooms against RTDB and prune ended/deleted rooms
     if (activeSectionEl && activeListEl) {
@@ -5454,7 +5510,18 @@ export function initLiveMultiplayer() {
     if (joinCloseBtn && joinModal) {
         const dismissJoinModal = () => {
             lockedJoinRoomCode = null;
-            closeLiveModalWithSubState(joinModal, LIVE_MODAL_HASHES.join);
+            clearActiveDeepLink();
+            closeLiveModalWithSubState(joinModal, LIVE_MODAL_HASHES.join, {
+                onClosed: () => {
+                    if (getActiveViewId() === 'start' && !hasPendingOrActiveDeepLink()) {
+                        setTimeout(() => {
+                            if (getActiveViewId() === 'start' && !hasPendingOrActiveDeepLink()) {
+                                onViewChanged('start');
+                            }
+                        }, 60);
+                    }
+                }
+            });
         };
         joinCloseBtn.onclick = dismissJoinModal;
         joinModal.onclick = (e) => {
@@ -5646,22 +5713,24 @@ export function initLiveMultiplayer() {
 
     if (leaveBtn) {
         leaveBtn.onclick = async () => {
-            if (activeMode === 'host' && latestRoomData?.status !== 'finished') {
-                const confirmClose = await customConfirm(
-                    'Leaving now will close this live room for all connected participants. Continue?',
-                    'Close Live Room?',
-                    'Close Room',
-                    'Stay',
-                    true
-                );
-                if (!confirmClose) return;
+            if (activeMode === 'host') {
+                if (latestRoomData?.status !== 'finished') {
+                    const confirmClose = await customConfirm(
+                        'Leaving now will close this live room for all connected participants. Continue?',
+                        'Close Live Room?',
+                        'Close Room',
+                        'Stay',
+                        true
+                    );
+                    if (!confirmClose) return;
+                }
                 isIntentionalSelfClose = true;
                 await cleanupActiveLiveSession({ cancelHostRoom: true, deleteRoomNode: true });
                 isIntentionalSelfClose = false;
             } else {
                 await cleanupActiveLiveSession({ cancelHostRoom: false });
             }
-            await returnFromLiveSession();
+            navigateToLiveHub({ forceCloudRefresh: true });
         };
     }
 
@@ -6011,16 +6080,16 @@ export function initLiveMultiplayer() {
     if (hostEndDoneBtn) {
         hostEndDoneBtn.onclick = async () => {
             isIntentionalSelfClose = true;
-            await cleanupActiveLiveSession({ cancelHostRoom: true, deleteRoomNode: false });
+            await cleanupActiveLiveSession({ cancelHostRoom: true, deleteRoomNode: true });
             isIntentionalSelfClose = false;
-            await returnFromLiveSession();
+            navigateToLiveHub({ forceCloudRefresh: true });
         };
     }
 
     if (playerEndHomeBtn) {
         playerEndHomeBtn.onclick = async () => {
             await cleanupActiveLiveSession({ cancelHostRoom: false });
-            showView('live-hub');
+            navigateToLiveHub({ forceCloudRefresh: true });
         };
     }
 

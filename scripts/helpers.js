@@ -45,14 +45,139 @@ import { attachBottomSheetGestures } from './bottomSheet.js';
 import { initializeAudio as initNativeAudio } from './quizAudio.js';
 import { logAuditEvent, flushPendingAuditLogs, hasPendingOfflineAuditLogs, PENDING_AUDIT_LOGS_KEY } from './auditLogger.js';
 import { isAppOnline, withTimeout, reportNetworkFailure, checkServerReachability, onConnectivityChange } from './networkStatus.js';
-import { onViewChanged, initTutorialSystem } from './tutorial.js';
+import { onViewChanged, initTutorialSystem, deferTutorialPromptIfOpen } from './tutorial.js';
 
 let isAuthActionInFlight = false;
 let inFlightCloudSync = null;
 let lastFirebaseSyncTimeoutAt = 0;
 let accountPopulateSeq = 0;
+let fullHistoryRefreshTimer = null;
 const FIREBASE_SYNC_TIMEOUT_BACKOFF_MS = 45000;
 const buttonCooldownTimers = new WeakMap();
+
+export const PENDING_DEEPLINK_STORAGE_KEY = 'nodal_pending_deeplink_v1';
+export const PENDING_DEEPLINK_TTL_MS = 10 * 60 * 1000;
+const ALLOWED_LEGACY_SHARE_HOSTS = /(^|\.)puter\.(com|site)$/i;
+
+export function parseAndValidateDeepLink(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const type = typeof raw.type === 'string' ? raw.type.trim() : '';
+    const rawValue = typeof raw.value === 'string' ? raw.value.trim() : '';
+    const capturedAt = typeof raw.capturedAt === 'number' && Number.isFinite(raw.capturedAt)
+        ? raw.capturedAt
+        : Date.now();
+
+    if (Date.now() - capturedAt > PENDING_DEEPLINK_TTL_MS || capturedAt - Date.now() > 60000) {
+        return null;
+    }
+
+    if (type === 'share-firebase') {
+        if (!/^[a-zA-Z0-9_-]{6,32}$/.test(rawValue)) return null;
+        return { type, value: rawValue, capturedAt };
+    }
+
+    if (type === 'share-legacy') {
+        try {
+            const parsed = new URL(rawValue);
+            if (parsed.protocol !== 'https:' || !ALLOWED_LEGACY_SHARE_HOSTS.test(parsed.hostname)) {
+                return null;
+            }
+            return { type, value: parsed.href, capturedAt };
+        } catch {
+            return null;
+        }
+    }
+
+    if (type === 'live-join') {
+        const normalizedCode = rawValue.toUpperCase();
+        if (!/^[A-Z0-9]{4,10}$/.test(normalizedCode)) return null;
+        return { type, value: normalizedCode, capturedAt };
+    }
+
+    return null;
+}
+
+export function extractDeepLinkFromSearch(search = (typeof window !== 'undefined' ? window.location.search : '')) {
+    try {
+        const params = new URLSearchParams(search || '');
+        const fbShareId = (params.get('s') || '').trim();
+        if (fbShareId) {
+            return parseAndValidateDeepLink({ type: 'share-firebase', value: fbShareId, capturedAt: Date.now() });
+        }
+        const legacyShareUrl = (params.get('share') || '').trim();
+        if (legacyShareUrl) {
+            return parseAndValidateDeepLink({ type: 'share-legacy', value: legacyShareUrl, capturedAt: Date.now() });
+        }
+        const joinCode = (params.get('join') || '').trim().toUpperCase();
+        if (joinCode) {
+            return parseAndValidateDeepLink({ type: 'live-join', value: joinCode, capturedAt: Date.now() });
+        }
+    } catch {}
+    return null;
+}
+
+export function persistPendingDeepLink(entry) {
+    const validated = parseAndValidateDeepLink(entry);
+    if (!validated) return null;
+    try {
+        sessionStorage.setItem(PENDING_DEEPLINK_STORAGE_KEY, JSON.stringify(validated));
+    } catch {}
+    return validated;
+}
+
+export function capturePendingDeepLinkFromUrl() {
+    const entry = extractDeepLinkFromSearch();
+    if (!entry) return null;
+    return persistPendingDeepLink(entry);
+}
+
+export function getPendingDeepLink() {
+    try {
+        const raw = sessionStorage.getItem(PENDING_DEEPLINK_STORAGE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        const validated = parseAndValidateDeepLink(parsed);
+        if (!validated) {
+            sessionStorage.removeItem(PENDING_DEEPLINK_STORAGE_KEY);
+            return null;
+        }
+        return validated;
+    } catch {
+        try { sessionStorage.removeItem(PENDING_DEEPLINK_STORAGE_KEY); } catch {}
+        return null;
+    }
+}
+
+export function clearPendingDeepLink({ clearActive = false } = {}) {
+    try {
+        sessionStorage.removeItem(PENDING_DEEPLINK_STORAGE_KEY);
+    } catch {}
+    if (clearActive) {
+        state.activeDeepLink = null;
+    }
+}
+
+export function setActiveDeepLink(entry) {
+    state.activeDeepLink = parseAndValidateDeepLink(entry);
+    return state.activeDeepLink;
+}
+
+export function clearActiveDeepLink() {
+    state.activeDeepLink = null;
+}
+
+export function hasPendingOrActiveDeepLink() {
+    if (state.activeDeepLink) return true;
+    if (getPendingDeepLink()) return true;
+    if (extractDeepLinkFromSearch()) return true;
+    if (typeof document !== 'undefined') {
+        const sharedModal = document.getElementById('shared-quiz-modal');
+        if (sharedModal && !sharedModal.classList.contains('hidden')) return true;
+        const joinModal = document.getElementById('live-join-modal');
+        if (joinModal && !joinModal.classList.contains('hidden')) return true;
+    }
+    return false;
+}
 
 function setButtonLoading(btn, isLoading, loadingText = 'Processing...') {
     if (!btn) return;
@@ -5428,18 +5553,6 @@ export async function initRouter() {
     } else {
         await restoreRouteFromHash(initialHash);
     }
-
-    // Detect deep-link ?join=ROOMCODE for Live Multiplayer
-    try {
-        const params = new URLSearchParams(window.location.search || '');
-        const joinCode = (params.get('join') || '').trim().toUpperCase();
-        if (joinCode) {
-            const cleanUrl = `${window.location.pathname}${window.location.hash || '#home'}`;
-            window.history.replaceState(window.history.state, '', cleanUrl);
-            const { openJoinLiveModal } = await import('./liveMultiplayer.js');
-            await openJoinLiveModal(joinCode, { validateRoomFirst: true, lockRoomCode: true });
-        }
-    } catch {}
 }
 
 export function getQuizDB() {
@@ -5771,12 +5884,17 @@ export function refreshHistory() {
         ? Math.max(sorted.length, Number(state.cloudHistoryTotalCount) || 0)
         : sorted.length;
 
-    // 1. CLEAR BOTH CONTAINERS & REFRESH CLOUD QUOTA BAR
+    // 1. CLEAR HOME CONTAINER & REFRESH CLOUD QUOTA BAR
+    // Preserve #history-full-list while history-fullscreen is active so it isn't left blank;
+    // step 4 coalesces an in-place re-render below when needed.
+    const isFullHistoryActive = getActiveViewId() === 'history-fullscreen';
     refreshCloudStorageQuotaUI();
     if (elements.historyList) elements.historyList.innerHTML = '';
 
     const fullContainer = elements.historyFullList || document.getElementById('history-full-list');
-    if (fullContainer) fullContainer.innerHTML = '';
+    if (fullContainer && (savedTotalCount === 0 || !isFullHistoryActive)) {
+        fullContainer.innerHTML = '';
+    }
 
     // Handle empty state
     if (savedTotalCount === 0) {
@@ -5988,6 +6106,29 @@ export function refreshHistory() {
     }
 
     // 4. FULL SCREEN LIST IS RENDERED ON DEMAND ONLY WHEN VIEWED (do not eagerly render entire history on Home)
+    // If the user is actively viewing #history (e.g., creating/removing a share link), coalesce a live re-render in place.
+    if (isFullHistoryActive) {
+        if (fullHistoryRefreshTimer) {
+            clearTimeout(fullHistoryRefreshTimer);
+        }
+        fullHistoryRefreshTimer = setTimeout(() => {
+            fullHistoryRefreshTimer = null;
+            if (getActiveViewId() !== 'history-fullscreen') return;
+            const shareOpenOverFull = elements.shareModal &&
+                !elements.shareModal.classList.contains('hidden') &&
+                state.shareOriginView === 'history-fullscreen' &&
+                typeof state.shareOriginScrollY === 'number';
+            const restoreScrollY = shareOpenOverFull
+                ? state.shareOriginScrollY
+                : (window.scrollY || document.documentElement.scrollTop || 0);
+            import('./quiz/quizHistory.js')
+                .then(({ showAllHistoryFullScreen }) => {
+                    if (getActiveViewId() !== 'history-fullscreen') return;
+                    return showAllHistoryFullScreen(false, { resetPagination: false, restoreScrollY });
+                })
+                .catch(() => {});
+        }, 0);
+    }
 }
 
 export function getCustomizeState() {
@@ -9012,6 +9153,19 @@ export function closeShareModal(fromPopState = false) {
                 }
             }
         }
+        if (originView === 'history-fullscreen' && getActiveViewId() === 'history-fullscreen') {
+            const fullContainer = elements.historyFullList || document.getElementById('history-full-list');
+            const hasSavedQuizzes = Object.keys(state.quizHistory || {}).length > 0;
+            if (fullContainer && fullContainer.children.length === 0 && hasSavedQuizzes) {
+                import('./quiz/quizHistory.js')
+                    .then(({ showAllHistoryFullScreen }) => {
+                        if (getActiveViewId() === 'history-fullscreen') {
+                            return showAllHistoryFullScreen(false, { resetPagination: false, restoreScrollY: originScrollY });
+                        }
+                    })
+                    .catch(() => {});
+            }
+        }
     });
 }
 
@@ -9307,6 +9461,7 @@ export function findExistingQuizForSharedLink(shareId, shareUrl, questions = nul
 
 export function openSharedQuizModal() {
     if (!elements.sharedQuizModal || !state.pendingSharedQuiz) return;
+    deferTutorialPromptIfOpen();
     const { questions, config, fileName, isAlreadySaved, existingQuiz } = state.pendingSharedQuiz;
 
     // Determine which quiz data should be displayed.
@@ -9373,6 +9528,7 @@ export function closeSharedQuizModal(isFromPopState = false, popHistory = true) 
     if (!elements.sharedQuizModal || elements.sharedQuizModal.classList.contains('hidden')) return;
     clearSubState('#shared-quiz');
     state.pendingSharedQuiz = null;
+    clearActiveDeepLink();
 
     closeModalWithAnimation(elements.sharedQuizModal, () => {
         if (!isFromPopState && window.location.hash === '#shared-quiz') {
@@ -9381,6 +9537,13 @@ export function closeSharedQuizModal(isFromPopState = false, popHistory = true) 
             } else {
                 window.history.replaceState({ view: 'start' }, '', '#home');
             }
+        }
+        if (getActiveViewId() === 'start' && !isCustomizingQuizGeneration() && !state.customizingQuizData && !state.isQuizCompleted) {
+            setTimeout(() => {
+                if (getActiveViewId() === 'start' && !hasPendingOrActiveDeepLink()) {
+                    onViewChanged('start');
+                }
+            }, 60);
         }
     });
 }
@@ -10210,12 +10373,14 @@ export async function runUpdateSiteDataCleanup({ showProgress = null, force = fa
             }
         }
 
-        // Preserve reload-loop guard flags across sessionStorage clear
+        // Preserve reload-loop guard flags & pending deep link across sessionStorage clear
         let preservedUpdating = null;
         let preservedReloadAt = null;
+        let preservedPendingDeepLink = null;
         try {
             preservedUpdating = sessionStorage.getItem('nodal_is_updating');
             preservedReloadAt = sessionStorage.getItem('nodal_sw_last_reload_at');
+            preservedPendingDeepLink = sessionStorage.getItem(PENDING_DEEPLINK_STORAGE_KEY);
         } catch {}
 
         // Step C: Clear localStorage, non-essential sessionStorage, and stale Firestore IndexedDBs
@@ -10224,6 +10389,7 @@ export async function runUpdateSiteDataCleanup({ showProgress = null, force = fa
             sessionStorage.clear();
             if (preservedUpdating !== null) sessionStorage.setItem('nodal_is_updating', preservedUpdating);
             if (preservedReloadAt !== null) sessionStorage.setItem('nodal_sw_last_reload_at', preservedReloadAt);
+            if (preservedPendingDeepLink !== null) sessionStorage.setItem(PENDING_DEEPLINK_STORAGE_KEY, preservedPendingDeepLink);
         } catch {}
 
         try {

@@ -27,7 +27,8 @@ import {
     getAllQuizTakesDb,
     persistQuizHistoryState,
     persistQuizTakesDb,
-    escapeHtml
+    escapeHtml,
+    clearActiveDeepLink
 } from '../helpers.js';
 import { isAppOnline, withTimeout, reportNetworkFailure } from '../networkStatus.js';
 import { getActiveAuthProvider, isAnyCloudAccountSignedIn } from '../authProvider.js';
@@ -1051,6 +1052,7 @@ export async function resumeQuiz(savedData) {
 export async function loadSharedQuiz(shareRef, forcedSource = 'auto') {
     const { isNetlifyDeployment, showNetlifyFeatureDisabledModal } = await import('./quizMigration.js');
     if (isNetlifyDeployment()) {
+        clearActiveDeepLink();
         showNetlifyFeatureDisabledModal('sharing');
         return;
     }
@@ -1092,6 +1094,7 @@ export async function loadSharedQuiz(shareRef, forcedSource = 'auto') {
                 openSharedQuizModal();
                 return;
             } else {
+                clearActiveDeepLink();
                 showToast('You are offline or unable to reach servers. Cannot load new shared quizzes.', 4000, 'warning');
                 return;
             }
@@ -1124,6 +1127,7 @@ export async function loadSharedQuiz(shareRef, forcedSource = 'auto') {
                 }
             }
             hideLoadingOverlay();
+            clearActiveDeepLink();
             await customAlert('The link you opened is either incorrect or expired.', 'Link Expired or Invalid', 'OK');
             return;
         }
@@ -1168,12 +1172,14 @@ export async function loadSharedQuiz(shareRef, forcedSource = 'auto') {
             }
 
             hideLoadingOverlay();
+            clearActiveDeepLink();
             await customAlert('The link you opened is either incorrect or expired.', 'Link Expired or Invalid', 'OK');
             return;
         }
 
         if (!data || !data.q || !data.c) {
             hideLoadingOverlay();
+            clearActiveDeepLink();
             await customAlert('The link you opened is either incorrect or expired.', 'Link Expired or Invalid', 'OK');
             return;
         }
@@ -1208,6 +1214,7 @@ export async function loadSharedQuiz(shareRef, forcedSource = 'auto') {
     } catch (e) {
         console.error('Shared Link Error:', e);
         hideLoadingOverlay();
+        clearActiveDeepLink();
         const { customAlert } = await import('../helpers.js');
         await customAlert('The link you opened is either incorrect or expired.', 'Link Expired or Invalid', 'OK');
         if (elements.statusMessage) {
