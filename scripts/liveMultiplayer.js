@@ -16,12 +16,13 @@ import {
     checkFeatureAccess,
     getCurrentUser
 } from './authProvider.js';
-import { firebaseAdapter } from './adapters/firebaseAdapter.js';
+import { firebaseAdapter, encodeFirestoreDocId } from './adapters/firebaseAdapter.js';
 import { getEncryptedStorageItem, setEncryptedStorageItem } from './quiz/quizCrypto.js';
 import { isAppOnline, checkServerReachability } from './networkStatus.js';
 import { playTone, resumeAudioContext } from './quizAudio.js';
 import { generateQrSvg } from './liveQr.js';
 import { logAuditEvent } from './auditLogger.js';
+import { scheduleOptimisticDelete } from './deleteNotification.js';
 import {
     showToast,
     customAlert,
@@ -39,7 +40,9 @@ import {
     viewToHash,
     initMetadataAutoScroll,
     clearActiveDeepLink,
-    hasPendingOrActiveDeepLink
+    hasPendingOrActiveDeepLink,
+    adjustOptimisticServerQuotaStorage,
+    refreshCloudStorageQuotaUI
 } from './helpers.js';
 import { deferTutorialPromptIfOpen, onViewChanged } from './tutorial.js';
 
@@ -95,6 +98,7 @@ let pendingLiveHubForceRefresh = false;
 let localSelfPacedSelections = {};
 let cachedHubJoinedRecords = [];
 let cachedHubHostedRecords = [];
+let lastLiveActiveRooms = [];
 const ACTIVE_LIVE_SESSION_STORAGE_KEY = 'nodal_active_live_session_v1';
 export const LIVE_LIST_PAGE_SIZE = 10;
 export const LIVE_ROOM_INACTIVITY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -2100,14 +2104,28 @@ export async function cleanupActiveLiveSession({ cancelHostRoom = false, deleteR
 
     if (prevCode) {
         try {
-            const [db, { ref, update, remove }] = await Promise.all([getFirebaseRealtimeDb(), rtdbMod()]);
             if (cancelHostRoom && prevMode === 'host') {
-                await remove(ref(db, `liveSessionKeys/${prevCode}`)).catch(() => {});
-                if (deleteRoomNode) {
-                    await remove(ref(db, `liveSessions/${prevCode}`)).catch(() => {});
+                let serverDeleted = false;
+                if (deleteRoomNode && getActiveAuthProvider() === 'firebase' && isAppOnline()) {
+                    try {
+                        const res = await firebaseAdapter.deleteActiveLiveRoom(prevCode);
+                        if (res?.ok) serverDeleted = true;
+                    } catch (srvErr) {
+                        if (srvErr?.status !== 503 && srvErr?.code !== 'SERVER_NOT_CONFIGURED') {
+                            console.warn('[LiveHub] Server room archival delete fallback:', srvErr?.message || srvErr);
+                        }
+                    }
+                }
+                if (!serverDeleted) {
+                    const [db, { ref, remove }] = await Promise.all([getFirebaseRealtimeDb(), rtdbMod()]);
+                    await remove(ref(db, `liveSessionKeys/${prevCode}`)).catch(() => {});
+                    if (deleteRoomNode) {
+                        await remove(ref(db, `liveSessions/${prevCode}`)).catch(() => {});
+                    }
                 }
                 untrackActiveLiveRoom(prevCode);
             } else if (prevMode === 'player' && prevUid) {
+                const [db, { ref, update }] = await Promise.all([getFirebaseRealtimeDb(), rtdbMod()]);
                 await update(ref(db, `liveSessions/${prevCode}/players/${prevUid}`), {
                     connected: false
                 }).catch(() => {});
@@ -3715,16 +3733,29 @@ async function subscribeToRoom(roomCode, mode, uid) {
             const wasSelfClose = isIntentionalSelfClose;
             isIntentionalSelfClose = false;
 
-            // Archive finished player results before session state is cleared if host closes immediately
-            if (prevMode === 'player' && prevRoom?.status === 'finished' && prevSnapshotCode && prevUid && prevRoom?.players?.[prevUid]) {
+            // Archive participant results before session state is cleared if host closes/deletes the room
+            const prevPlayerState = prevUid ? prevRoom?.players?.[prevUid] : null;
+            const hasPlayActivity = Boolean(
+                prevRoom && (
+                    prevRoom.status === 'finished' ||
+                    prevRoom.status !== 'lobby' ||
+                    (Number(prevPlayerState?.answeredCount) || 0) > 0 ||
+                    (Number(prevPlayerState?.score) || 0) > 0
+                )
+            );
+            if (prevSnapshotCode && prevUid && prevPlayerState && hasPlayActivity) {
                 const finishKey = `${prevSnapshotCode}_r${Number(prevRoom?.rematchCount) || 0}`;
                 if (prevArchivedJoinedKey !== finishKey) {
                     archivedJoinedRoomCode = finishKey;
                     const leaderboard = buildSortedLeaderboard(prevRoom?.players || {});
                     const joinedRecord = buildJoinedLiveRecord(prevRoom, prevSnapshotCode, prevUid, leaderboard);
+                    if (prevMode === 'host') joinedRecord.hostedBySelf = true;
                     saveLocalLiveHistoryRecord(constants.LIVE_JOINED_HISTORY_KEY, joinedRecord);
                     if (getActiveAuthProvider() === 'firebase') {
-                        firebaseAdapter.saveJoinedLiveRecord(prevUid, joinedRecord).catch((err) => {
+                        await Promise.race([
+                            firebaseAdapter.saveJoinedLiveRecord(prevUid, joinedRecord),
+                            new Promise((resolve) => setTimeout(resolve, 2500))
+                        ]).catch((err) => {
                             console.warn('[LiveHub] Failed to archive joined live record on host close:', err);
                         });
                     }
@@ -4243,7 +4274,10 @@ export function openLiveStatsModal(kind, record, options = {}) {
                                 </div>
                                 <p class="text-xs text-gray-300">${Number(t.playerCount) || 0} participant${Number(t.playerCount) === 1 ? '' : 's'} • Class Accuracy: <strong class="text-emerald-300">${Number(t.classAccuracyPct) || 0}%</strong> • Top Score: <strong class="text-amber-300">${Number(t.topScore) || 0}</strong></p>
                             </div>
-                            <button type="button" class="live-stats-open-take-btn px-3 py-1.5 rounded-lg bg-purple-600/25 hover:bg-purple-600/40 text-purple-200 border border-purple-500/40 text-xs font-bold transition shrink-0 cursor-pointer" data-take-idx="${realIdx}">View Take ${t.takeNumber}</button>
+                            <div class="flex items-center gap-2 shrink-0">
+                                <button type="button" class="live-stats-open-take-btn px-3 py-1.5 rounded-lg bg-purple-600/25 hover:bg-purple-600/40 text-purple-200 border border-purple-500/40 text-xs font-bold transition shrink-0 cursor-pointer" data-take-idx="${realIdx}">View Take ${t.takeNumber}</button>
+                                <button type="button" class="live-stats-delete-take-btn px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 hover:text-rose-200 border border-rose-500/35 text-xs font-bold transition shrink-0 cursor-pointer" data-take-idx="${realIdx}" title="Delete Take ${t.takeNumber}" aria-label="Delete Take ${t.takeNumber}">Delete</button>
+                            </div>
                         </div>
                     `;
                 }
@@ -4283,11 +4317,36 @@ export function openLiveStatsModal(kind, record, options = {}) {
                 )
             );
             footerEl.innerHTML = `
+                ${isHostReport ? `<button id="live-stats-delete-all-hosted-btn" type="button" class="px-3.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 hover:text-rose-200 border border-rose-500/35 text-xs font-bold transition cursor-pointer">Delete All Takes</button>` : ''}
                 ${canHostAgain ? `<button id="live-stats-host-again-btn" type="button" class="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition cursor-pointer">Host Again</button>` : ''}
                 ${(isHostReport && hostPersonalMatch) ? `<button id="live-stats-view-my-stats-btn" type="button" class="px-3.5 py-2 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-200 border border-emerald-500/40 text-xs font-bold transition cursor-pointer">My Statistics</button>` : ''}
                 ${(!isHostReport && isOwnerHost && hostReportMatch) ? `<button id="live-stats-view-host-stats-btn" type="button" class="px-3.5 py-2 rounded-xl bg-purple-600/25 hover:bg-purple-600/40 text-purple-200 border border-purple-500/40 text-xs font-bold transition cursor-pointer">Host Statistics</button>` : ''}
                 <button id="live-stats-done-btn" type="button" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition cursor-pointer">Close</button>
             `;
+            footerEl.querySelector('#live-stats-delete-all-hosted-btn')?.addEventListener('click', async () => {
+                await optimisticDeleteHostedLiveReports(takes, {
+                    onBeforeBackground: () => {
+                        closeLiveModalWithSubState(modal, [LIVE_MODAL_HASHES.hostStats, LIVE_MODAL_HASHES.myStats]);
+                    }
+                });
+            });
+            bodyEl.querySelectorAll('.live-stats-delete-take-btn').forEach((delBtn) => {
+                delBtn.addEventListener('click', async () => {
+                    const idx = Math.max(0, Number(delBtn.dataset.takeIdx) || 0);
+                    const targetTake = takes[idx];
+                    if (!targetTake) return;
+                    const remaining = takes.filter((t) => t.sessionId !== targetTake.sessionId);
+                    await optimisticDeleteHostedLiveReports([targetTake], {
+                        onBeforeBackground: () => {
+                            if (remaining.length === 0) {
+                                closeLiveModalWithSubState(modal, [LIVE_MODAL_HASHES.hostStats, LIVE_MODAL_HASHES.myStats]);
+                            } else {
+                                openLiveStatsModal('hosted', remaining[remaining.length - 1], { historyMode: 'none' });
+                            }
+                        }
+                    });
+                });
+            });
             footerEl.querySelector('#live-stats-view-my-stats-btn')?.addEventListener('click', () => {
                 if (hostPersonalMatch?.personal) {
                     openLiveStatsModal('joined', hostPersonalMatch.personal, { historyMode: 'replace', hostParentRecord: hostPersonalMatch.parent });
@@ -4346,11 +4405,24 @@ export function openLiveStatsModal(kind, record, options = {}) {
                 const canHostAgain = Boolean(currentRec.sourceQuizKey && state.quizHistory?.[currentRec.sourceQuizKey]);
                 const hasHostPersonal = Boolean(currentRec.hostPersonalStats && typeof currentRec.hostPersonalStats === 'object');
                 footerEl.innerHTML = `
+                    <button id="live-stats-delete-hosted-btn" type="button" class="px-3.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 hover:text-rose-200 border border-rose-500/35 text-xs font-bold transition cursor-pointer">${hasMultiTakes ? 'Delete Take' : 'Delete Report'}</button>
                     ${canHostAgain ? `<button id="live-stats-host-again-btn" type="button" class="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition cursor-pointer">Host Again</button>` : ''}
                     <button id="live-stats-export-csv-btn" type="button" class="px-3.5 py-2 rounded-xl bg-gray-700 hover:bg-gray-600 text-white text-xs font-bold transition cursor-pointer">Export CSV</button>
                     ${hasHostPersonal ? `<button id="live-stats-view-my-stats-btn" type="button" class="px-3.5 py-2 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-200 border border-emerald-500/40 text-xs font-bold transition cursor-pointer">My Statistics</button>` : ''}
                     <button id="live-stats-done-btn" type="button" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition cursor-pointer">Close</button>
                 `;
+                footerEl.querySelector('#live-stats-delete-hosted-btn')?.addEventListener('click', async () => {
+                    const remaining = takes.filter((t) => t.sessionId !== currentRec.sessionId);
+                    await optimisticDeleteHostedLiveReports([currentRec], {
+                        onBeforeBackground: () => {
+                            if (remaining.length === 0) {
+                                closeLiveModalWithSubState(modal, [LIVE_MODAL_HASHES.hostStats, LIVE_MODAL_HASHES.myStats]);
+                            } else {
+                                openLiveStatsModal('hosted', remaining[remaining.length - 1], { historyMode: 'none' });
+                            }
+                        }
+                    });
+                });
                 footerEl.querySelector('#live-stats-export-csv-btn')?.addEventListener('click', () => downloadLiveRecordCsv(currentRec));
                 footerEl.querySelector('#live-stats-view-my-stats-btn')?.addEventListener('click', () => {
                     openLiveStatsModal('joined', currentRec.hostPersonalStats, { historyMode: 'replace', hostParentRecord: currentRec });
@@ -4530,9 +4602,534 @@ export function buildHostedSessionCardHtml(rec, quizHistoryMap = state.quizHisto
             <div class="live-session-card-actions flex flex-wrap items-center gap-2 shrink-0">
                 ${canHostAgain ? `<button type="button" class="live-hub-host-again-btn px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition cursor-pointer" data-quiz-key="${escapeHtml(rec.sourceQuizKey)}">Host Again</button>` : ''}
                 <button type="button" class="live-hub-host-stats-btn px-3.5 py-2 rounded-xl bg-purple-600/25 hover:bg-purple-600/40 text-purple-200 border border-purple-500/40 text-xs font-bold transition cursor-pointer" data-session-id="${escapeHtml(rec.sessionId)}" data-series-key="${escapeHtml(seriesKey)}">Host Statistics</button>
+                <button type="button" class="live-hub-delete-hosted-btn px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 hover:text-rose-200 border border-rose-500/35 text-xs font-bold transition inline-flex items-center justify-center gap-1.5 cursor-pointer" data-session-id="${escapeHtml(rec.sessionId)}" data-series-key="${escapeHtml(seriesKey)}" title="Delete hosted live quiz report" aria-label="Delete ${escapeHtml(rec.quizTitle || 'Live Quiz')}">
+                    <svg class="w-3.5 h-3.5 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="3 6 5 6 21 6"></polyline>
+                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                    </svg>
+                    <span>Delete</span>
+                </button>
             </div>
         </div>
     `;
+}
+
+function isLiveRecordPendingDelete(kind, rec) {
+    if (!rec || !(state.pendingOptimisticDeletes instanceof Set) || state.pendingOptimisticDeletes.size === 0) {
+        return false;
+    }
+    const prefix = kind === 'hosted' ? 'liveReport:' : 'liveJoined:';
+    const sid = String(rec.sessionId || '');
+    const id = String(rec.id || '');
+    return Boolean(
+        (sid && state.pendingOptimisticDeletes.has(`${prefix}${sid}`)) ||
+        (id && state.pendingOptimisticDeletes.has(`${prefix}${id}`))
+    );
+}
+
+function matchesLiveIdentifier(rec, idSet) {
+    if (!rec || !(idSet instanceof Set) || idSet.size === 0) return false;
+    const sid = rec.sessionId ? String(rec.sessionId) : '';
+    const id = rec.id ? String(rec.id) : '';
+    const encodedSid = sid ? encodeFirestoreDocId(sid) : '';
+    return Boolean(
+        (sid && idSet.has(sid)) ||
+        (id && idSet.has(id)) ||
+        (encodedSid && idSet.has(encodedSid))
+    );
+}
+
+function renderLiveHubActiveSection(cards = lastLiveActiveRooms) {
+    const activeSectionEl = document.getElementById('live-hub-active-section');
+    const activeBadgeEl = document.getElementById('live-hub-active-badge');
+    const activeListEl = document.getElementById('live-hub-active-list');
+    if (!activeSectionEl || !activeListEl) return;
+
+    const list = Array.isArray(cards) ? cards : [];
+    if (list.length === 0) {
+        activeSectionEl.classList.add('hidden');
+        activeListEl.innerHTML = '';
+        return;
+    }
+
+    list.sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
+    activeSectionEl.classList.remove('hidden');
+    if (activeBadgeEl) {
+        activeBadgeEl.textContent = `${list.length} running`;
+    }
+    activeListEl.innerHTML = list.map((item) => {
+        const statusLabel = item.status === 'lobby'
+            ? 'Lobby Open'
+            : (item.status === 'question' || item.status === 'active' ? 'In Progress' : item.status);
+        const roleBadge = item.isHost
+            ? '<span class="text-xs font-bold px-2 py-0.5 rounded bg-purple-500/25 text-purple-200 border border-purple-500/40">Hosting</span>'
+            : '<span class="text-xs font-bold px-2 py-0.5 rounded bg-blue-500/20 text-blue-200 border border-blue-500/35">Joined</span>';
+        const btnLabel = item.isHost ? 'Resume Hosting' : 'Rejoin Room';
+        const btnCls = item.isHost
+            ? 'bg-purple-600 hover:bg-purple-500 text-white'
+            : 'bg-emerald-600 hover:bg-emerald-500 text-white';
+        const deleteActiveBtn = item.isHost
+            ? `<button type="button" class="live-hub-delete-active-room-btn px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 hover:text-rose-200 border border-rose-500/35 text-xs font-bold transition inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer" data-room-code="${escapeHtml(item.roomCode)}" data-quiz-title="${escapeHtml(item.quizTitle)}" title="Delete active live room" aria-label="Delete live room ${escapeHtml(item.roomCode)}">
+                <svg class="w-3.5 h-3.5 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="3 6 5 6 21 6"></polyline>
+                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                </svg>
+                <span>Delete Room</span>
+            </button>`
+            : '';
+        return `
+            <div class="quiz-marquee-card live-session-card bg-emerald-950/25 border border-emerald-500/40 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3" data-active-room-code="${escapeHtml(item.roomCode)}">
+                <div class="min-w-0 flex-1 space-y-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="text-xs font-mono font-bold px-2 py-0.5 rounded bg-purple-500/20 text-purple-200 border border-purple-500/35">${escapeHtml(item.roomCode)}</span>
+                        ${roleBadge}
+                        <span class="text-xs font-semibold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-200 border border-emerald-500/35 uppercase">${escapeHtml(statusLabel)}</span>
+                    </div>
+                    <div class="quiz-marquee-wrapper text-sm sm:text-base font-bold text-white" title="${escapeHtml(item.quizTitle)}">
+                        <div class="quiz-marquee-track">
+                            <span class="quiz-marquee-text">${escapeHtml(item.quizTitle)}</span>
+                        </div>
+                    </div>
+                    <p class="text-xs text-gray-300">${item.playerCount}/${item.maxPlayers} participant${item.playerCount === 1 ? '' : 's'} connected</p>
+                </div>
+                <div class="live-session-card-actions flex flex-wrap items-center gap-2 shrink-0">
+                    <button type="button" class="live-hub-resume-room-btn px-4 py-2 rounded-xl ${btnCls} text-xs font-bold transition shadow-sm shrink-0 cursor-pointer" data-room-code="${escapeHtml(item.roomCode)}" data-role="${item.isHost ? 'host' : 'player'}" data-source-key="${escapeHtml(item.sourceQuizKey || '')}">${btnLabel}</button>
+                    ${deleteActiveBtn}
+                </div>
+            </div>
+        `;
+    }).join('');
+    initMetadataAutoScroll(activeListEl);
+}
+
+export function rerenderLiveViewsFromCache() {
+    const currentUid = state.currentUser?.uid || activeUid || null;
+    const joined = cachedHubJoinedRecords;
+    const hosted = cachedHubHostedRecords;
+
+    const consolidatedJoined = consolidateLiveHistorySeries(joined, { kind: 'joined', currentUid });
+    const consolidatedHosted = consolidateLiveHistorySeries(hosted, { kind: 'hosted', currentUid });
+
+    // 1. Live Hub Stats, Badges & Top-3 Lists
+    const hostedEl = document.getElementById('live-hub-stat-hosted');
+    const joinedEl = document.getElementById('live-hub-stat-joined');
+    const accEl = document.getElementById('live-hub-stat-accuracy');
+    const winsEl = document.getElementById('live-hub-stat-wins');
+    const joinedBadgeEl = document.getElementById('live-hub-joined-badge');
+    const hostedBadgeEl = document.getElementById('live-hub-hosted-badge');
+    const joinedListEl = document.getElementById('live-hub-joined-list');
+    const joinedEmptyEl = document.getElementById('live-hub-joined-empty');
+    const joinedMoreWrapEl = document.getElementById('live-hub-joined-more-card-wrap');
+    const hostedListEl = document.getElementById('live-hub-hosted-list');
+    const hostedEmptyEl = document.getElementById('live-hub-hosted-empty');
+    const hostedMoreWrapEl = document.getElementById('live-hub-hosted-more-card-wrap');
+
+    const winsCount = joined.filter((r) => Number(r.rank) === 1).length;
+    const avgAcc = joined.length > 0
+        ? Math.round(joined.reduce((sum, r) => sum + (Number(r.accuracyPct) || 0), 0) / joined.length)
+        : 0;
+
+    if (hostedEl) hostedEl.textContent = String(consolidatedHosted.length);
+    if (joinedEl) joinedEl.textContent = String(consolidatedJoined.length);
+    if (accEl) accEl.textContent = `${avgAcc}%`;
+    if (winsEl) winsEl.textContent = String(winsCount);
+
+    if (joinedBadgeEl) joinedBadgeEl.textContent = `${consolidatedJoined.length} session${consolidatedJoined.length === 1 ? '' : 's'}`;
+    if (hostedBadgeEl) hostedBadgeEl.textContent = `${consolidatedHosted.length} session${consolidatedHosted.length === 1 ? '' : 's'}`;
+
+    if (joinedListEl && joinedEmptyEl) {
+        if (consolidatedJoined.length === 0) {
+            joinedEmptyEl.classList.remove('hidden');
+            joinedListEl.classList.add('hidden');
+            joinedListEl.innerHTML = '';
+            if (joinedMoreWrapEl) {
+                joinedMoreWrapEl.classList.add('hidden');
+                joinedMoreWrapEl.innerHTML = '';
+            }
+        } else {
+            joinedEmptyEl.classList.add('hidden');
+            joinedListEl.classList.remove('hidden');
+            joinedListEl.innerHTML = consolidatedJoined.slice(0, 3).map((rec) => buildTakenSessionCardHtml(rec, joined, currentUid)).join('');
+            initMetadataAutoScroll(joinedListEl);
+            if (joinedMoreWrapEl) {
+                joinedMoreWrapEl.classList.remove('hidden');
+                joinedMoreWrapEl.innerHTML = `
+                    <button type="button" id="live-hub-taken-more-card-btn" class="w-full bg-gray-900/55 hover:bg-gray-800/80 border border-blue-500/30 hover:border-blue-400/50 rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3 text-left transition cursor-pointer group">
+                        <div class="min-w-0">
+                            <p class="text-xs sm:text-sm font-bold text-blue-200 group-hover:text-white transition">View All Recently Taken Live Quizzes</p>
+                            <p class="text-[11px] text-gray-400">Browse all ${consolidatedJoined.length} session${consolidatedJoined.length === 1 ? '' : 's'} &amp; personal statistics</p>
+                        </div>
+                        <span class="w-8 h-8 rounded-xl bg-blue-500/15 text-blue-300 flex items-center justify-center shrink-0">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                        </span>
+                    </button>
+                `;
+            }
+        }
+    }
+
+    if (hostedListEl && hostedEmptyEl) {
+        if (consolidatedHosted.length === 0) {
+            hostedEmptyEl.classList.remove('hidden');
+            hostedListEl.classList.add('hidden');
+            hostedListEl.innerHTML = '';
+            if (hostedMoreWrapEl) {
+                hostedMoreWrapEl.classList.add('hidden');
+                hostedMoreWrapEl.innerHTML = '';
+            }
+        } else {
+            hostedEmptyEl.classList.add('hidden');
+            hostedListEl.classList.remove('hidden');
+            hostedListEl.innerHTML = consolidatedHosted.slice(0, 3).map((rec) => buildHostedSessionCardHtml(rec, state.quizHistory, hosted)).join('');
+            initMetadataAutoScroll(hostedListEl);
+            if (hostedMoreWrapEl) {
+                hostedMoreWrapEl.classList.remove('hidden');
+                hostedMoreWrapEl.innerHTML = `
+                    <button type="button" id="live-hub-hosted-more-card-btn" class="w-full bg-gray-900/55 hover:bg-gray-800/80 border border-purple-500/30 hover:border-purple-400/50 rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3 text-left transition cursor-pointer group">
+                        <div class="min-w-0">
+                            <p class="text-xs sm:text-sm font-bold text-purple-200 group-hover:text-white transition">View All Hosted Live Quizzes</p>
+                            <p class="text-[11px] text-gray-400">Browse all ${consolidatedHosted.length} hosted quiz${consolidatedHosted.length === 1 ? '' : 'zes'} &amp; host reports</p>
+                        </div>
+                        <span class="w-8 h-8 rounded-xl bg-purple-500/15 text-purple-300 flex items-center justify-center shrink-0">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                        </span>
+                    </button>
+                `;
+            }
+        }
+    }
+
+    // 2. Fullscreen Recently Taken View
+    const takenListEl = document.getElementById('live-taken-list');
+    if (takenListEl) {
+        const takenEmptyEl = document.getElementById('live-taken-empty');
+        const takenBadgeEl = document.getElementById('live-taken-badge');
+        const takenLoadMoreWrap = document.getElementById('live-taken-load-more-wrap');
+        const takenLoadMoreMeta = document.getElementById('live-taken-load-more-meta');
+        const fullTakenConsolidated = consolidateLiveHistorySeries(takenListState.items, { kind: 'joined', currentUid });
+        if (takenBadgeEl) {
+            takenBadgeEl.textContent = `${fullTakenConsolidated.length}${takenListState.hasMoreCloud ? '+' : ''} session${fullTakenConsolidated.length === 1 && !takenListState.hasMoreCloud ? '' : 's'}`;
+        }
+        if (fullTakenConsolidated.length === 0) {
+            if (takenEmptyEl) takenEmptyEl.classList.remove('hidden');
+            takenListEl.classList.add('hidden');
+            takenListEl.innerHTML = '';
+            if (takenLoadMoreWrap) takenLoadMoreWrap.classList.add('hidden');
+        } else {
+            if (takenEmptyEl) takenEmptyEl.classList.add('hidden');
+            takenListEl.classList.remove('hidden');
+            const slice = fullTakenConsolidated.slice(0, takenListState.visibleCount);
+            takenListEl.innerHTML = slice.map((rec) => buildTakenSessionCardHtml(rec, takenListState.items, currentUid)).join('');
+            initMetadataAutoScroll(takenListEl);
+            const hasMoreLocal = fullTakenConsolidated.length > takenListState.visibleCount;
+            const canLoadMore = hasMoreLocal || takenListState.hasMoreCloud;
+            if (takenLoadMoreWrap) takenLoadMoreWrap.classList.toggle('hidden', !canLoadMore);
+            if (canLoadMore && takenLoadMoreMeta) {
+                takenLoadMoreMeta.textContent = takenListState.hasMoreCloud
+                    ? `Showing ${slice.length} sessions (more available in cloud)`
+                    : `Showing ${slice.length} of ${fullTakenConsolidated.length} sessions`;
+            }
+        }
+    }
+
+    // 3. Fullscreen Hosted Live Quizzes View
+    const fullHostedListEl = document.getElementById('live-hosted-list');
+    if (fullHostedListEl) {
+        const fullHostedEmptyEl = document.getElementById('live-hosted-empty');
+        const fullHostedBadgeEl = document.getElementById('live-hosted-badge');
+        const hostedLoadMoreWrap = document.getElementById('live-hosted-load-more-wrap');
+        const hostedLoadMoreMeta = document.getElementById('live-hosted-load-more-meta');
+        const fullHostedConsolidated = consolidateLiveHistorySeries(hostedListState.items, { kind: 'hosted', currentUid });
+        if (fullHostedBadgeEl) {
+            fullHostedBadgeEl.textContent = `${fullHostedConsolidated.length}${hostedListState.hasMoreCloud ? '+' : ''} session${fullHostedConsolidated.length === 1 && !hostedListState.hasMoreCloud ? '' : 's'}`;
+        }
+        if (fullHostedConsolidated.length === 0) {
+            if (fullHostedEmptyEl) fullHostedEmptyEl.classList.remove('hidden');
+            fullHostedListEl.classList.add('hidden');
+            fullHostedListEl.innerHTML = '';
+            if (hostedLoadMoreWrap) hostedLoadMoreWrap.classList.add('hidden');
+        } else {
+            if (fullHostedEmptyEl) fullHostedEmptyEl.classList.add('hidden');
+            fullHostedListEl.classList.remove('hidden');
+            const slice = fullHostedConsolidated.slice(0, hostedListState.visibleCount);
+            fullHostedListEl.innerHTML = slice.map((rec) => buildHostedSessionCardHtml(rec, state.quizHistory, hostedListState.items)).join('');
+            initMetadataAutoScroll(fullHostedListEl);
+            const hasMoreLocal = fullHostedConsolidated.length > hostedListState.visibleCount;
+            const canLoadMore = hasMoreLocal || hostedListState.hasMoreCloud;
+            if (hostedLoadMoreWrap) hostedLoadMoreWrap.classList.toggle('hidden', !canLoadMore);
+            if (canLoadMore && hostedLoadMoreMeta) {
+                hostedLoadMoreMeta.textContent = hostedListState.hasMoreCloud
+                    ? `Showing ${slice.length} sessions (more available in cloud)`
+                    : `Showing ${slice.length} of ${fullHostedConsolidated.length} sessions`;
+            }
+        }
+    }
+}
+
+export function evictLiveHistoryRecordsLocally(kind = 'hosted', identifiers = []) {
+    const idSet = new Set((Array.isArray(identifiers) ? identifiers : [identifiers]).filter(Boolean).map(String));
+    if (idSet.size === 0) return [];
+    const removedMap = new Map();
+    const collectAndFilter = (arr) => {
+        if (!Array.isArray(arr)) return [];
+        const kept = [];
+        for (const rec of arr) {
+            if (matchesLiveIdentifier(rec, idSet)) {
+                const key = String(rec.sessionId || rec.id || '');
+                if (key && !removedMap.has(key)) removedMap.set(key, rec);
+            } else {
+                kept.push(rec);
+            }
+        }
+        return kept;
+    };
+
+    if (kind === 'hosted') {
+        cachedHubHostedRecords = collectAndFilter(cachedHubHostedRecords);
+        hostedListState.items = collectAndFilter(hostedListState.items);
+        if (Array.isArray(sessionLiveHistoryCache[constants.LIVE_HOSTED_HISTORY_KEY])) {
+            sessionLiveHistoryCache[constants.LIVE_HOSTED_HISTORY_KEY] = collectAndFilter(sessionLiveHistoryCache[constants.LIVE_HOSTED_HISTORY_KEY]);
+        }
+    } else {
+        cachedHubJoinedRecords = collectAndFilter(cachedHubJoinedRecords);
+        takenListState.items = collectAndFilter(takenListState.items);
+        if (Array.isArray(sessionLiveHistoryCache[constants.LIVE_JOINED_HISTORY_KEY])) {
+            sessionLiveHistoryCache[constants.LIVE_JOINED_HISTORY_KEY] = collectAndFilter(sessionLiveHistoryCache[constants.LIVE_JOINED_HISTORY_KEY]);
+        }
+    }
+
+    rerenderLiveViewsFromCache();
+    return Array.from(removedMap.values());
+}
+
+export function restoreLiveHistoryRecordsLocally(kind = 'hosted', records = []) {
+    const valid = (Array.isArray(records) ? records : []).filter((r) => r && typeof r === 'object' && !isLiveRecordPendingDelete(kind, r));
+    if (valid.length === 0) return;
+
+    if (kind === 'hosted') {
+        cachedHubHostedRecords = mergeLiveHistoryLists(cachedHubHostedRecords, valid);
+        hostedListState.items = mergeLiveHistoryLists(hostedListState.items, valid);
+        if (Array.isArray(sessionLiveHistoryCache[constants.LIVE_HOSTED_HISTORY_KEY])) {
+            sessionLiveHistoryCache[constants.LIVE_HOSTED_HISTORY_KEY] = mergeLiveHistoryLists(sessionLiveHistoryCache[constants.LIVE_HOSTED_HISTORY_KEY], valid);
+        }
+    } else {
+        cachedHubJoinedRecords = mergeLiveHistoryLists(cachedHubJoinedRecords, valid);
+        takenListState.items = mergeLiveHistoryLists(takenListState.items, valid);
+        if (Array.isArray(sessionLiveHistoryCache[constants.LIVE_JOINED_HISTORY_KEY])) {
+            sessionLiveHistoryCache[constants.LIVE_JOINED_HISTORY_KEY] = mergeLiveHistoryLists(sessionLiveHistoryCache[constants.LIVE_JOINED_HISTORY_KEY], valid);
+        }
+    }
+
+    rerenderLiveViewsFromCache();
+}
+
+async function optimisticDeleteHostedLiveReports(recordsToDelete = [], { onBeforeBackground = null, onAfterRollback = null } = {}) {
+    const validRecords = (Array.isArray(recordsToDelete) ? recordsToDelete : [recordsToDelete])
+        .filter((r) => r && typeof r === 'object' && (r.sessionId || r.id));
+    if (validRecords.length === 0) return;
+
+    const sessionIds = Array.from(new Set(validRecords.map((r) => String(r.sessionId || r.id))));
+    const trackKeys = sessionIds.map((sid) => `liveReport:${sid}`);
+    if (!(state.pendingOptimisticDeletes instanceof Set)) {
+        state.pendingOptimisticDeletes = new Set();
+    }
+    if (trackKeys.some((tk) => state.pendingOptimisticDeletes.has(tk))) {
+        return;
+    }
+
+    const title = validRecords[0]?.quizTitle || 'Hosted Live Quiz';
+    const isMulti = sessionIds.length > 1;
+    const confirmed = await customConfirm(
+        isMulti
+            ? `Delete "${escapeHtml(title)}" and all ${sessionIds.length} hosted takes? This will remove them from your hosted history, while participants' joined quiz statistics remain available to them.`
+            : `Delete hosted live report for "${escapeHtml(title)}"? Your hosted report will be removed, while participants' joined quiz statistics remain available to them.`,
+        isMulti ? 'Delete Hosted Live Quiz' : 'Delete Hosted Report',
+        'Delete',
+        'Cancel',
+        true
+    );
+    if (!confirmed) return;
+
+    const matchIds = new Set();
+    validRecords.forEach((r) => {
+        if (r.sessionId) matchIds.add(String(r.sessionId));
+        if (r.id) matchIds.add(String(r.id));
+    });
+
+    let recordsForRestore = validRecords;
+    let breakdownRollback = { removedItems: [], removedBytes: 0 };
+
+    return scheduleOptimisticDelete({
+        title,
+        itemLabel: isMulti ? 'Hosted Quiz' : 'Hosted Report',
+        durationMs: 5000,
+        trackKeys,
+        applyOptimistic: async () => {
+            const removedRecords = evictLiveHistoryRecordsLocally('hosted', Array.from(matchIds));
+            recordsForRestore = removedRecords.length > 0 ? removedRecords : validRecords;
+
+            try {
+                const { removeStorageBreakdownItemsLocally } = await import('./storageBreakdown.js');
+                const encodedIds = new Set(Array.from(matchIds).map((id) => {
+                    try { return encodeURIComponent(id).replace(/\./g, '%2E'); } catch { return id; }
+                }));
+                breakdownRollback = removeStorageBreakdownItemsLocally((it) => {
+                    if (it?.category !== 'liveReport') return false;
+                    const docId = String(it.docId || '');
+                    return matchIds.has(docId) || encodedIds.has(docId) || matchIds.has(String(it.id || '').replace(/^liveReports\//, ''));
+                });
+            } catch {}
+
+            if (breakdownRollback.removedBytes > 0) {
+                adjustOptimisticServerQuotaStorage(-breakdownRollback.removedBytes, 0);
+            }
+
+            if (typeof onBeforeBackground === 'function') {
+                onBeforeBackground();
+            }
+        },
+        commit: async () => {
+            const provider = getActiveAuthProvider();
+            const uid = state.currentUser?.uid || activeUid || null;
+            if (provider === 'firebase' && uid) {
+                if (!isAppOnline()) {
+                    throw new Error('Offline — unable to delete cloud live report.');
+                }
+                // Ensure host's own personal joined stats (if host played) stay preserved independently
+                for (const rec of recordsForRestore) {
+                    if (rec?.hostPersonalStats && typeof rec.hostPersonalStats === 'object') {
+                        const pSid = String(rec.hostPersonalStats.sessionId || '');
+                        const alreadyInJoined = cachedHubJoinedRecords.some((jr) => String(jr?.sessionId || '') === pSid);
+                        if (!alreadyInJoined) {
+                            saveLocalLiveHistoryRecord(constants.LIVE_JOINED_HISTORY_KEY, rec.hostPersonalStats);
+                            await firebaseAdapter.saveJoinedLiveRecord(uid, rec.hostPersonalStats).catch(() => {});
+                        }
+                    }
+                }
+                const docIds = Array.from(new Set(validRecords.map((r) => r.id).filter(Boolean).map(String)));
+                await firebaseAdapter.deleteLiveReports(uid, { sessionIds, docIds });
+            }
+            refreshCloudStorageQuotaUI();
+        },
+        rollback: async () => {
+            restoreLiveHistoryRecordsLocally('hosted', recordsForRestore);
+
+            if (breakdownRollback.removedItems.length > 0) {
+                try {
+                    const { restoreStorageBreakdownItemsLocally } = await import('./storageBreakdown.js');
+                    restoreStorageBreakdownItemsLocally(breakdownRollback.removedItems);
+                } catch {}
+            }
+            if (breakdownRollback.removedBytes > 0) {
+                adjustOptimisticServerQuotaStorage(breakdownRollback.removedBytes, 0);
+            }
+            if (typeof onAfterRollback === 'function') {
+                onAfterRollback();
+            }
+        }
+    });
+}
+
+async function optimisticDeleteActiveHostedRoom(roomCode, quizTitle = 'Live Room') {
+    const code = String(roomCode || '').trim().toUpperCase();
+    if (!code) return;
+    const trackKey = `activeRoom:${code}`;
+    if (!(state.pendingOptimisticDeletes instanceof Set)) {
+        state.pendingOptimisticDeletes = new Set();
+    }
+    if (state.pendingOptimisticDeletes.has(trackKey)) return;
+
+    const confirmed = await customConfirm(
+        `Delete active live room ${escapeHtml(code)} ("${escapeHtml(quizTitle)}")? Connected participants will be disconnected, and any recorded participant statistics will remain available to them.`,
+        'Delete Active Live Room',
+        'Delete Room',
+        'Cancel',
+        true
+    );
+    if (!confirmed) return;
+
+    const trackerMap = loadActiveRoomsTrackerMap();
+    const prevTrackerEntry = trackerMap[code] ? { ...trackerMap[code] } : null;
+    const prevCards = [...lastLiveActiveRooms];
+    const prevCard = prevCards.find((c) => c?.roomCode === code) || null;
+
+    return scheduleOptimisticDelete({
+        title: quizTitle || `Room ${code}`,
+        itemLabel: 'Live Room',
+        durationMs: 5000,
+        trackKeys: [trackKey],
+        applyOptimistic: async () => {
+            lastLiveActiveRooms = prevCards.filter((c) => c?.roomCode !== code);
+            renderLiveHubActiveSection(lastLiveActiveRooms);
+        },
+        commit: async () => {
+            if (!isAppOnline()) {
+                throw new Error('Offline — unable to delete live room.');
+            }
+            await loadFirebaseConfig();
+            if (!isFirebaseConfigured()) {
+                throw new Error('Firebase configuration unavailable.');
+            }
+            const identity = await resolveSignedInLiveIdentity();
+            const uid = identity.uid || state.currentUser?.uid || null;
+            if (!uid) throw new Error('Sign in required to delete hosted room.');
+
+            let deletedViaServer = false;
+            if (getActiveAuthProvider() === 'firebase') {
+                try {
+                    const res = await firebaseAdapter.deleteActiveLiveRoom(code);
+                    if (res?.ok) deletedViaServer = true;
+                } catch (srvErr) {
+                    if (srvErr?.status !== 503 && srvErr?.code !== 'SERVER_NOT_CONFIGURED') {
+                        throw srvErr;
+                    }
+                }
+            }
+
+            if (!deletedViaServer) {
+                const [db, { ref, remove }] = await Promise.all([getFirebaseRealtimeDb(), rtdbMod()]);
+                await Promise.all([
+                    remove(ref(db, `liveSessionKeys/${code}`)),
+                    remove(ref(db, `liveSessions/${code}`))
+                ]);
+            }
+
+            const curMap = loadActiveRoomsTrackerMap();
+            if (code in curMap) {
+                delete curMap[code];
+                saveActiveRoomsTrackerMap(curMap);
+            }
+            if (getActiveAuthProvider() === 'firebase' && state.currentUser?.uid) {
+                await firebaseAdapter.saveActiveLiveRooms(state.currentUser.uid, loadActiveRoomsTrackerMap()).catch(() => {});
+            }
+            try {
+                const rawSnap = sessionStorage.getItem(ACTIVE_LIVE_SESSION_STORAGE_KEY);
+                if (rawSnap) {
+                    const parsed = JSON.parse(rawSnap);
+                    if (String(parsed?.roomCode || '').toUpperCase() === code) {
+                        sessionStorage.removeItem(ACTIVE_LIVE_SESSION_STORAGE_KEY);
+                    }
+                }
+            } catch {}
+
+            logAuditEvent('live_room_host_action', {
+                action: 'delete_room',
+                roomCode: code,
+                quizTitle
+            }, { targetId: code }).catch(() => {});
+        },
+        rollback: async () => {
+            const curMap = loadActiveRoomsTrackerMap();
+            if (prevTrackerEntry && !(code in curMap)) {
+                curMap[code] = prevTrackerEntry;
+                saveActiveRoomsTrackerMap(curMap);
+            }
+            if (prevCard && !lastLiveActiveRooms.some((c) => c?.roomCode === code)) {
+                lastLiveActiveRooms = [prevCard, ...lastLiveActiveRooms];
+            }
+            renderLiveHubActiveSection(lastLiveActiveRooms);
+        }
+    });
 }
 
 async function loadLiveHistorySnapshot({ forceCloudRefresh = false } = {}) {
@@ -4572,8 +5169,18 @@ async function loadLiveHistorySnapshot({ forceCloudRefresh = false } = {}) {
     const filteredLocalJoined = localJoined.filter((r) => r && r.didParticipate !== false && (!uid || !r.participantUid || r.participantUid === uid));
     const filteredCloudJoined = cloudJoined.filter((r) => r && r.didParticipate !== false && (!uid || !r.participantUid || r.participantUid === uid));
 
-    cachedHubJoinedRecords = mergeLiveHistoryLists(filteredLocalJoined, filteredCloudJoined);
-    cachedHubHostedRecords = mergeLiveHistoryLists(localHosted, cloudHosted);
+    cachedHubJoinedRecords = mergeLiveHistoryLists(filteredLocalJoined, filteredCloudJoined)
+        .filter((r) => !isLiveRecordPendingDelete('joined', r));
+    cachedHubHostedRecords = mergeLiveHistoryLists(localHosted, cloudHosted)
+        .filter((r) => !isLiveRecordPendingDelete('hosted', r));
+
+    if (state.pendingOptimisticDeletes instanceof Set) {
+        for (const code of Object.keys(activeTrackerMap || {})) {
+            if (state.pendingOptimisticDeletes.has(`activeRoom:${String(code).toUpperCase()}`)) {
+                delete activeTrackerMap[code];
+            }
+        }
+    }
 
     return {
         joined: cachedHubJoinedRecords,
@@ -4678,49 +5285,8 @@ export async function renderLiveHubView({ forceCloudRefresh = false } = {}) {
             } catch {}
         }
 
-        if (liveRunningCards.length === 0) {
-            activeSectionEl.classList.add('hidden');
-            activeListEl.innerHTML = '';
-        } else {
-            liveRunningCards.sort((a, b) => b.updatedAt - a.updatedAt);
-            activeSectionEl.classList.remove('hidden');
-            if (activeBadgeEl) {
-                activeBadgeEl.textContent = `${liveRunningCards.length} running`;
-            }
-            activeListEl.innerHTML = liveRunningCards.map((item) => {
-                const statusLabel = item.status === 'lobby'
-                    ? 'Lobby Open'
-                    : (item.status === 'question' || item.status === 'active' ? 'In Progress' : item.status);
-                const roleBadge = item.isHost
-                    ? '<span class="text-xs font-bold px-2 py-0.5 rounded bg-purple-500/25 text-purple-200 border border-purple-500/40">Hosting</span>'
-                    : '<span class="text-xs font-bold px-2 py-0.5 rounded bg-blue-500/20 text-blue-200 border border-blue-500/35">Joined</span>';
-                const btnLabel = item.isHost ? 'Resume Hosting' : 'Rejoin Room';
-                const btnCls = item.isHost
-                    ? 'bg-purple-600 hover:bg-purple-500 text-white'
-                    : 'bg-emerald-600 hover:bg-emerald-500 text-white';
-                return `
-                    <div class="quiz-marquee-card live-session-card bg-emerald-950/25 border border-emerald-500/40 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <div class="min-w-0 flex-1 space-y-1">
-                            <div class="flex flex-wrap items-center gap-2">
-                                <span class="text-xs font-mono font-bold px-2 py-0.5 rounded bg-purple-500/20 text-purple-200 border border-purple-500/35">${escapeHtml(item.roomCode)}</span>
-                                ${roleBadge}
-                                <span class="text-xs font-semibold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-200 border border-emerald-500/35 uppercase">${escapeHtml(statusLabel)}</span>
-                            </div>
-                            <div class="quiz-marquee-wrapper text-sm sm:text-base font-bold text-white" title="${escapeHtml(item.quizTitle)}">
-                                <div class="quiz-marquee-track">
-                                    <span class="quiz-marquee-text">${escapeHtml(item.quizTitle)}</span>
-                                </div>
-                            </div>
-                            <p class="text-xs text-gray-300">${item.playerCount}/${item.maxPlayers} participant${item.playerCount === 1 ? '' : 's'} connected</p>
-                        </div>
-                        <div class="live-session-card-actions flex flex-wrap items-center gap-2 shrink-0">
-                            <button type="button" class="live-hub-resume-room-btn px-4 py-2 rounded-xl ${btnCls} text-xs font-bold transition shadow-sm shrink-0 cursor-pointer" data-room-code="${escapeHtml(item.roomCode)}" data-role="${item.isHost ? 'host' : 'player'}" data-source-key="${escapeHtml(item.sourceQuizKey || '')}">${btnLabel}</button>
-                        </div>
-                    </div>
-                `;
-            }).join('');
-            initMetadataAutoScroll(activeListEl);
-        }
+        lastLiveActiveRooms = liveRunningCards;
+        renderLiveHubActiveSection(liveRunningCards);
     }
 
     const hostedEl = document.getElementById('live-hub-stat-hosted');
@@ -5191,6 +5757,15 @@ export function initLiveMultiplayer() {
 
     if (liveHubActiveList) {
         liveHubActiveList.onclick = async (e) => {
+            const delRoomBtn = e.target.closest('.live-hub-delete-active-room-btn');
+            if (delRoomBtn) {
+                const code = delRoomBtn.dataset.roomCode;
+                const title = delRoomBtn.dataset.quizTitle || 'Live Room';
+                if (code) {
+                    await optimisticDeleteActiveHostedRoom(code, title);
+                }
+                return;
+            }
             const btn = e.target.closest('.live-hub-resume-room-btn');
             if (!btn) return;
             const code = btn.dataset.roomCode;
@@ -5372,6 +5947,19 @@ export function initLiveMultiplayer() {
     };
 
     const handleHostedActionsClick = async (e) => {
+        const delBtn = e.target.closest('.live-hub-delete-hosted-btn');
+        if (delBtn) {
+            const pool = mergeLiveHistoryLists(hostedListState.items, cachedHubHostedRecords);
+            const sid = delBtn.dataset.sessionId;
+            const seriesKey = delBtn.dataset.seriesKey;
+            const anchorRec = pool.find((r) => r.sessionId === sid) || pool.find((r) => resolveLiveSeriesKey(r) === seriesKey);
+            if (!anchorRec) return;
+            const uid = state.currentUser?.uid || activeUid || null;
+            const bundle = buildLiveSeriesStatsBundle(pool, anchorRec, { kind: 'hosted', currentUid: uid });
+            const targetTakes = bundle.takes.length > 0 ? bundle.takes : [anchorRec];
+            await optimisticDeleteHostedLiveReports(targetTakes);
+            return;
+        }
         const statsBtn = e.target.closest('.live-hub-host-stats-btn');
         if (statsBtn) {
             const pool = mergeLiveHistoryLists(hostedListState.items, cachedHubHostedRecords);
@@ -5724,7 +6312,7 @@ export function initLiveMultiplayer() {
             if (activeMode === 'host') {
                 if (latestRoomData?.status !== 'finished') {
                     const confirmClose = await customConfirm(
-                        'Leaving now will close this live room for all connected participants. Continue?',
+                        'Leaving now will close this live room for all connected participants. Any recorded participant statistics will remain available to them. Continue?',
                         'Close Live Room?',
                         'Close Room',
                         'Stay',

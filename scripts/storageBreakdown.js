@@ -2,10 +2,13 @@
 // Dedicated Account Storage Breakdown view listing cloud files sorted largest-to-smallest
 // and guaranteed to total identically to the account's displayed cloud storage usage.
 
-import { elements, state } from './state.js';
-import { getActiveAuthProvider } from './authProvider.js';
+import { elements, state, constants } from './state.js';
+import { getActiveAuthProvider, isAnyCloudAccountSignedIn } from './authProvider.js';
 import { firebaseAdapter } from './adapters/firebaseAdapter.js';
+import { puterAdapter } from './adapters/puterAdapter.js';
 import { isAppOnline } from './networkStatus.js';
+import { logAuditEvent } from './auditLogger.js';
+import { scheduleOptimisticDelete } from './deleteNotification.js';
 import {
     showView,
     getActiveViewId,
@@ -13,14 +16,32 @@ import {
     clearSubState,
     closeModalWithAnimation,
     showToast,
+    customConfirm,
     escapeHtml,
     formatBytes,
     getAllQuizTakesDb,
+    persistQuizTakesDb,
+    deleteQuizTakes,
+    getQuizTakes,
+    persistQuizHistoryState,
+    saveCloudHistoryTotalCount,
+    refreshHistory,
     getActiveUserQuotaTier,
     refreshCloudStorageQuotaUI,
+    adjustOptimisticServerQuotaStorage,
     calculatePuterStorageUsage,
     calculateCloudStorageUsageBytes
 } from './helpers.js';
+import {
+    getOfflineDownloads,
+    saveOfflineDownloads,
+    getOfflineDownloadedQuizzes,
+    saveOfflineDownloadedQuizzes,
+    getOfflineDownloadedTakes,
+    saveOfflineDownloadedTakes,
+    removeQuizFromOffline,
+    syncOfflineDownloadSnapshot
+} from './quiz/quizOffline.js';
 
 let breakdownRequestSeq = 0;
 let handlersAttached = false;
@@ -94,6 +115,145 @@ function getCurrentBreakdownUid(provider) {
 
 function getEl(cached, id) {
     return cached || document.getElementById(id);
+}
+
+function decodeBreakdownDocId(docId) {
+    try {
+        return decodeURIComponent(String(docId ?? '').replace(/%2E/gi, '.'));
+    } catch {
+        return String(docId ?? '');
+    }
+}
+
+export function getBreakdownItemTrackKey(item) {
+    if (!item || typeof item !== 'object') return null;
+    const cat = String(item.category || '');
+    if (cat === 'quiz') {
+        const key = item.quizKey || decodeBreakdownDocId(item.docId || String(item.id || '').replace(/^quizzes\//, ''));
+        return key ? `quiz:${key}` : `breakdown:${item.id}`;
+    }
+    if (cat === 'takes') {
+        const key = item.quizKey || decodeBreakdownDocId(item.docId || String(item.id || '').replace(/^takes\//, ''));
+        return key ? `takes:${key}` : `breakdown:${item.id}`;
+    }
+    if (cat === 'liveReport') {
+        const sid = decodeBreakdownDocId(item.docId || String(item.id || '').replace(/^liveReports\//, ''));
+        return sid ? `liveReport:${sid}` : `breakdown:${item.id}`;
+    }
+    if (cat === 'liveJoined') {
+        const sid = decodeBreakdownDocId(item.docId || String(item.id || '').replace(/^liveJoinedHistory\//, ''));
+        return sid ? `liveJoined:${sid}` : `breakdown:${item.id}`;
+    }
+    if (cat === 'puterFile') {
+        return `puterFile:${item.name || item.id}`;
+    }
+    if (cat === 'puterKv') {
+        return `puterKv:${item.id}`;
+    }
+    return null;
+}
+
+export function isBreakdownItemDeletable(item) {
+    if (!item || typeof item !== 'object') return false;
+    const cat = String(item.category || '');
+    if (cat === 'puterFile' || cat === 'puterKv') return true;
+    if (['quiz', 'takes', 'liveReport', 'liveJoined'].includes(cat)) {
+        return Boolean((item.collection && item.docId) || item.quizKey);
+    }
+    return false;
+}
+
+function isBreakdownItemPendingDelete(item) {
+    if (!(state.pendingOptimisticDeletes instanceof Set) || state.pendingOptimisticDeletes.size === 0) {
+        return false;
+    }
+    const trackKey = getBreakdownItemTrackKey(item);
+    return Boolean(
+        (trackKey && state.pendingOptimisticDeletes.has(trackKey)) ||
+        (item?.id && state.pendingOptimisticDeletes.has(`breakdown:${item.id}`))
+    );
+}
+
+function filterPendingDeletesFromBreakdownPayload(payload) {
+    if (!payload || !Array.isArray(payload.items)) return payload;
+    let removedBytes = 0;
+    const kept = [];
+    for (const item of payload.items) {
+        if (isBreakdownItemPendingDelete(item)) {
+            removedBytes += Math.max(0, Number(item?.bytes) || 0);
+        } else {
+            kept.push(item);
+        }
+    }
+    if (removedBytes === 0 && kept.length === payload.items.length) return payload;
+    return {
+        ...payload,
+        items: kept,
+        totalBytes: Math.max(0, (Number(payload.totalBytes) || 0) - removedBytes)
+    };
+}
+
+export function removeStorageBreakdownItemsLocally(predicate) {
+    const cached = state.lastStorageBreakdown;
+    if (!cached || !Array.isArray(cached.items) || typeof predicate !== 'function') {
+        return { removedItems: [], removedBytes: 0 };
+    }
+    const removedItems = [];
+    const remainingItems = [];
+    let removedBytes = 0;
+
+    for (const item of cached.items) {
+        if (predicate(item)) {
+            removedItems.push(item);
+            removedBytes += Math.max(0, Number(item?.bytes) || 0);
+        } else {
+            remainingItems.push(item);
+        }
+    }
+
+    if (removedItems.length === 0) {
+        return { removedItems: [], removedBytes: 0 };
+    }
+
+    cached.items = remainingItems;
+    cached.totalBytes = Math.max(0, (Number(cached.totalBytes) || 0) - removedBytes);
+    cached.reconciledAt = Date.now();
+
+    if (getActiveViewId() === 'storage-breakdown') {
+        renderBreakdownData(cached);
+    }
+
+    return { removedItems, removedBytes };
+}
+
+export function restoreStorageBreakdownItemsLocally(itemsToRestore = []) {
+    const cached = state.lastStorageBreakdown;
+    if (!cached || !Array.isArray(cached.items) || !Array.isArray(itemsToRestore) || itemsToRestore.length === 0) {
+        return 0;
+    }
+    const existingIds = new Set(cached.items.map((it) => it?.id).filter(Boolean));
+    let restoredBytes = 0;
+    let restoredCount = 0;
+
+    for (const item of itemsToRestore) {
+        if (!item || !item.id) continue;
+        if (existingIds.has(item.id) || isBreakdownItemPendingDelete(item)) continue;
+        cached.items.push(item);
+        existingIds.add(item.id);
+        restoredBytes += Math.max(0, Number(item.bytes) || 0);
+        restoredCount++;
+    }
+
+    if (restoredCount > 0) {
+        cached.totalBytes = Math.max(0, (Number(cached.totalBytes) || 0) + restoredBytes);
+        cached.items.sort((a, b) => (Number(b?.bytes) || 0) - (Number(a?.bytes) || 0));
+        cached.reconciledAt = Date.now();
+        if (getActiveViewId() === 'storage-breakdown') {
+            renderBreakdownData(cached);
+        }
+    }
+
+    return restoredBytes;
 }
 
 function setBreakdownLoadingState(isLoading) {
@@ -391,8 +551,20 @@ function renderBreakdownData(payload) {
                 const shareLabel = sharePct > 0 && sharePct < 0.1 ? '<0.1%' : `${sharePct.toFixed(1)}%`;
                 const barWidth = Math.max(2, Math.min(100, sharePct));
                 const metaLine = [item.subtitle, `${shareLabel} of usage`].filter(Boolean).join(' • ');
+                const deletable = isBreakdownItemDeletable(item);
+                const online = isAppOnline();
+                const deleteBtnHtml = deletable ? `
+                    <button type="button" class="storage-breakdown-delete-btn shrink-0 w-8 h-8 rounded-lg inline-flex items-center justify-center border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/25 text-rose-300 hover:text-rose-200 transition-colors cursor-pointer ${online ? '' : 'opacity-45 cursor-not-allowed'}" data-item-id="${escapeHtml(item.id)}" title="${online ? 'Delete from cloud storage' : 'Connect to the internet to delete'}" aria-label="Delete ${escapeHtml(item.name)}" ${online ? '' : 'disabled'}>
+                        <svg class="w-4 h-4 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="3 6 5 6 21 6"></polyline>
+                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                            <line x1="10" y1="11" x2="10" y2="17"></line>
+                            <line x1="14" y1="11" x2="14" y2="17"></line>
+                        </svg>
+                    </button>
+                ` : '';
                 return `
-                    <div class="p-3.5 sm:px-5 sm:py-4 hover:bg-gray-800/40 transition-colors flex items-center justify-between gap-3 sm:gap-4">
+                    <div class="p-3.5 sm:px-5 sm:py-4 hover:bg-gray-800/40 transition-colors flex items-center justify-between gap-3 sm:gap-4" data-breakdown-id="${escapeHtml(item.id)}">
                         <div class="flex items-start gap-3 min-w-0 flex-1">
                             <span class="mt-0.5 inline-flex items-center justify-center min-w-[2rem] px-1.5 py-0.5 rounded-md text-[11px] font-bold bg-gray-800 text-gray-300 border border-gray-700/80 tabular-nums shrink-0">#${idx + 1}</span>
                             <div class="min-w-0 flex-1 space-y-1.5">
@@ -406,9 +578,12 @@ function renderBreakdownData(payload) {
                                 </div>
                             </div>
                         </div>
-                        <div class="text-right shrink-0">
-                            <p class="text-sm font-bold text-gray-100 tabular-nums">${escapeHtml(formatBreakdownSize(item.bytes))}</p>
-                            <p class="text-[11px] text-gray-400 font-mono tabular-nums">${item.bytes.toLocaleString()} B</p>
+                        <div class="flex items-center gap-2.5 sm:gap-3 shrink-0">
+                            <div class="text-right shrink-0">
+                                <p class="text-sm font-bold text-gray-100 tabular-nums">${escapeHtml(formatBreakdownSize(item.bytes))}</p>
+                                <p class="text-[11px] text-gray-400 font-mono tabular-nums">${item.bytes.toLocaleString()} B</p>
+                            </div>
+                            ${deleteBtnHtml}
                         </div>
                     </div>
                 `;
@@ -506,6 +681,7 @@ export async function renderStorageBreakdownView({ forceRefresh = false } = {}) 
                 );
             }
 
+            payload = filterPendingDeletesFromBreakdownPayload(payload);
             state.lastStorageBreakdown = payload;
             setBreakdownLoadingState(false);
             renderBreakdownData(payload);
@@ -535,7 +711,7 @@ export async function renderStorageBreakdownView({ forceRefresh = false } = {}) 
                 providerLabel: 'Legacy Puter Cloud'
             });
 
-            const payload = {
+            const rawPayload = {
                 uid: currentUid,
                 provider: 'puter',
                 providerLabel: 'Legacy Puter Cloud',
@@ -546,6 +722,7 @@ export async function renderStorageBreakdownView({ forceRefresh = false } = {}) 
                 items: Array.isArray(info?.items) ? info.items : [],
                 reconciledAt: Date.now()
             };
+            const payload = filterPendingDeletesFromBreakdownPayload(rawPayload);
             state.lastStorageBreakdown = payload;
             setBreakdownLoadingState(false);
             renderBreakdownData(payload);
@@ -613,6 +790,354 @@ export async function handleStorageBreakdownBack() {
     await openAccountAsView(true);
 }
 
+async function refreshVisibleViewsAfterBreakdownChange(category) {
+    if (category === 'quiz' || category === 'takes') {
+        refreshHistory();
+        if (getActiveViewId() === 'history-fullscreen') {
+            import('./quiz/quizHistory.js')
+                .then(({ showAllHistoryFullScreen }) => showAllHistoryFullScreen(false, { resetPagination: false }))
+                .catch(() => {});
+        }
+    }
+    if (getActiveViewId() === 'storage-breakdown' && state.lastStorageBreakdown) {
+        renderBreakdownData(state.lastStorageBreakdown);
+    }
+}
+
+async function handleStorageBreakdownDelete(itemId) {
+    if (!itemId) return;
+    if (!isAppOnline()) {
+        showToast('Connect to the internet to delete cloud files.', 3000, 'warning');
+        return;
+    }
+
+    const breakdown = state.lastStorageBreakdown;
+    const item = breakdown?.items?.find((it) => it.id === itemId);
+    if (!item || !isBreakdownItemDeletable(item)) return;
+
+    const trackKey = getBreakdownItemTrackKey(item);
+    if (!(state.pendingOptimisticDeletes instanceof Set)) {
+        state.pendingOptimisticDeletes = new Set();
+    }
+    if ((trackKey && state.pendingOptimisticDeletes.has(trackKey)) || state.pendingOptimisticDeletes.has(`breakdown:${item.id}`)) {
+        return;
+    }
+
+    const cat = String(item.category || '');
+    const provider = getActiveAuthProvider();
+    const docId = item.docId || null;
+    const resolvedQuizKey = item.quizKey || (docId ? decodeBreakdownDocId(docId) : null);
+
+    let companionTakesItem = null;
+    if (cat === 'quiz') {
+        const targetTakesId = docId ? `takes/${docId}` : (resolvedQuizKey ? `takes/${resolvedQuizKey}` : null);
+        companionTakesItem = breakdown.items.find((it) => (
+            it.category === 'takes' &&
+            ((targetTakesId && it.id === targetTakesId) || (resolvedQuizKey && it.quizKey === resolvedQuizKey))
+        )) || null;
+    }
+
+    let confirmTitle = 'Delete File';
+    let confirmMsg = `Delete "${escapeHtml(item.name)}" (${escapeHtml(formatBreakdownSize(item.bytes))}) from cloud storage? This action cannot be undone.`;
+    if (cat === 'quiz') {
+        confirmTitle = 'Delete Quiz';
+        confirmMsg = companionTakesItem
+            ? `Delete "${escapeHtml(item.name)}" (${escapeHtml(formatBreakdownSize(item.bytes))})? This will permanently delete the quiz, its retake history (${escapeHtml(formatBreakdownSize(companionTakesItem.bytes))}), and any shared link.`
+            : `Delete "${escapeHtml(item.name)}" (${escapeHtml(formatBreakdownSize(item.bytes))})? This will permanently delete the quiz and any shared link.`;
+    } else if (cat === 'takes') {
+        confirmTitle = 'Delete Retake History';
+        confirmMsg = `Delete retake history "${escapeHtml(item.name)}" (${escapeHtml(formatBreakdownSize(item.bytes))})? The quiz itself will remain saved.`;
+    } else if (cat === 'liveReport') {
+        confirmTitle = 'Delete Hosted Live Report';
+        confirmMsg = `Permanently delete hosted live report "${escapeHtml(item.name)}" (${escapeHtml(formatBreakdownSize(item.bytes))})?`;
+    } else if (cat === 'liveJoined') {
+        confirmTitle = 'Delete Joined Live Record';
+        confirmMsg = `Permanently delete joined live quiz record "${escapeHtml(item.name)}" (${escapeHtml(formatBreakdownSize(item.bytes))})?`;
+    } else if (cat === 'puterFile' || cat === 'puterKv') {
+        confirmTitle = 'Delete Legacy Puter Data';
+        confirmMsg = `Delete legacy Puter storage item "${escapeHtml(item.name)}" (${escapeHtml(formatBreakdownSize(item.bytes))})? This may remove synced legacy Puter data permanently.`;
+    }
+
+    const confirmed = await customConfirm(confirmMsg, confirmTitle, 'Delete', 'Cancel', true);
+    if (!confirmed) return;
+
+    const trackedKeys = new Set([`breakdown:${item.id}`]);
+    if (trackKey) trackedKeys.add(trackKey);
+    if (companionTakesItem) {
+        trackedKeys.add(`breakdown:${companionTakesItem.id}`);
+        const compKey = getBreakdownItemTrackKey(companionTakesItem);
+        if (compKey) trackedKeys.add(compKey);
+    }
+
+    const idsToRemove = new Set([item.id]);
+    if (companionTakesItem) idsToRemove.add(companionTakesItem.id);
+    const quizCountDelta = cat === 'quiz' ? -1 : 0;
+
+    let removedItems = [];
+    let removedBytes = 0;
+    let quizRollback = null;
+    let takesRollback = null;
+    let liveRollback = null;
+
+    if (cat === 'quiz' && resolvedQuizKey) {
+        const prevQuiz = state.quizHistory?.[resolvedQuizKey] || null;
+        const prevTakes = getQuizTakes(resolvedQuizKey);
+        const prevDeletedMap = state.deletedQuizKeys || JSON.parse(localStorage.getItem('nodal_deleted_quiz_keys') || '{}');
+        const prevHadDeletedAt = Object.prototype.hasOwnProperty.call(prevDeletedMap, resolvedQuizKey);
+        const prevDeletedAt = prevHadDeletedAt ? prevDeletedMap[resolvedQuizKey] : null;
+        const prevPendingTake = state.pendingTakeSyncKeys instanceof Set && state.pendingTakeSyncKeys.has(resolvedQuizKey);
+        const dlMap = getOfflineDownloads() || {};
+        const dlQuizzes = getOfflineDownloadedQuizzes() || {};
+        const dlTakes = getOfflineDownloadedTakes() || {};
+        quizRollback = {
+            quizKey: resolvedQuizKey,
+            prevQuiz,
+            prevTakes: Array.isArray(prevTakes) && prevTakes.length > 0 ? [...prevTakes] : null,
+            prevHadDeletedAt,
+            prevDeletedAt,
+            prevPendingTake,
+            prevCloudTotal: Number(state.cloudHistoryTotalCount) || 0,
+            prevOfflineRecord: dlMap[resolvedQuizKey] ? { ...dlMap[resolvedQuizKey] } : null,
+            prevOfflineQuiz: dlQuizzes[resolvedQuizKey] ? { ...dlQuizzes[resolvedQuizKey] } : null,
+            prevOfflineTakes: Array.isArray(dlTakes[resolvedQuizKey]) ? [...dlTakes[resolvedQuizKey]] : null
+        };
+    } else if (cat === 'takes' && resolvedQuizKey) {
+        const prevTakes = getQuizTakes(resolvedQuizKey);
+        const dlTakes = getOfflineDownloadedTakes() || {};
+        takesRollback = {
+            quizKey: resolvedQuizKey,
+            prevTakes: Array.isArray(prevTakes) ? [...prevTakes] : [],
+            prevOfflineTakes: Array.isArray(dlTakes[resolvedQuizKey]) ? [...dlTakes[resolvedQuizKey]] : null
+        };
+    }
+
+    return scheduleOptimisticDelete({
+        title: item.name,
+        itemLabel: item.categoryLabel || '',
+        durationMs: 5000,
+        trackKeys: Array.from(trackedKeys),
+        applyOptimistic: async () => {
+            const removed = removeStorageBreakdownItemsLocally((it) => idsToRemove.has(it.id));
+            removedItems = removed.removedItems;
+            removedBytes = removed.removedBytes;
+            adjustOptimisticServerQuotaStorage(-removedBytes, quizCountDelta);
+
+            if (quizRollback) {
+                if (state.quizHistory && (resolvedQuizKey in state.quizHistory)) {
+                    delete state.quizHistory[resolvedQuizKey];
+                }
+                if (state.sessionTakes && (resolvedQuizKey in state.sessionTakes)) {
+                    delete state.sessionTakes[resolvedQuizKey];
+                }
+                if (isAnyCloudAccountSignedIn()) {
+                    state.cloudHistoryTotalCount = Math.max(Object.keys(state.quizHistory || {}).length, Math.max(0, quizRollback.prevCloudTotal - 1));
+                }
+                if (state.pendingTakeSyncKeys instanceof Set) {
+                    state.pendingTakeSyncKeys.delete(resolvedQuizKey);
+                }
+                refreshVisibleViewsAfterBreakdownChange('quiz');
+            } else if (takesRollback) {
+                if (state.sessionTakes && (resolvedQuizKey in state.sessionTakes)) {
+                    delete state.sessionTakes[resolvedQuizKey];
+                }
+                refreshVisibleViewsAfterBreakdownChange('takes');
+            } else if (cat === 'liveReport' || cat === 'liveJoined') {
+                const decodedSid = docId ? decodeBreakdownDocId(docId) : String(item.id || '').replace(/^(liveReports|liveJoinedHistory)\//, '');
+                const liveKind = cat === 'liveReport' ? 'hosted' : 'joined';
+                try {
+                    const { evictLiveHistoryRecordsLocally } = await import('./liveMultiplayer.js');
+                    const removedRecs = evictLiveHistoryRecordsLocally(liveKind, [docId, decodedSid].filter(Boolean));
+                    liveRollback = { liveKind, removedRecs };
+                } catch {}
+            }
+        },
+        commit: async () => {
+            if (!isAppOnline()) {
+                throw new Error('Offline — unable to delete cloud files.');
+            }
+            const uid = state.currentUser?.uid || null;
+
+            if (quizRollback) {
+                deleteQuizTakes(resolvedQuizKey);
+                state.deletedQuizKeys = state.deletedQuizKeys || JSON.parse(localStorage.getItem('nodal_deleted_quiz_keys') || '{}');
+                state.deletedQuizKeys[resolvedQuizKey] = Date.now();
+                try {
+                    localStorage.setItem('nodal_deleted_quiz_keys', JSON.stringify(state.deletedQuizKeys));
+                } catch {}
+                if (isAnyCloudAccountSignedIn()) {
+                    saveCloudHistoryTotalCount(Math.max(Object.keys(state.quizHistory || {}).length, Math.max(0, quizRollback.prevCloudTotal - 1)));
+                }
+                const dlMap = getOfflineDownloads() || {};
+                if (dlMap[resolvedQuizKey]) {
+                    dlMap[resolvedQuizKey] = { quizKey: resolvedQuizKey, isOptedOut: true, expiresAt: 0 };
+                    saveOfflineDownloads(dlMap);
+                }
+                const dlQ = getOfflineDownloadedQuizzes() || {};
+                if (dlQ[resolvedQuizKey]) {
+                    delete dlQ[resolvedQuizKey];
+                    saveOfflineDownloadedQuizzes(dlQ);
+                }
+                const dlT = getOfflineDownloadedTakes() || {};
+                if (dlT[resolvedQuizKey]) {
+                    delete dlT[resolvedQuizKey];
+                    saveOfflineDownloadedTakes(dlT);
+                }
+                persistQuizHistoryState();
+            } else if (takesRollback) {
+                deleteQuizTakes(resolvedQuizKey);
+                const dlT = getOfflineDownloadedTakes() || {};
+                if (dlT[resolvedQuizKey]) {
+                    delete dlT[resolvedQuizKey];
+                    saveOfflineDownloadedTakes(dlT);
+                }
+                try {
+                    syncOfflineDownloadSnapshot(resolvedQuizKey);
+                } catch {}
+            }
+
+            if (provider === 'firebase') {
+                if (cat === 'quiz') {
+                    const shareId = quizRollback?.prevQuiz?.share?.shareId;
+                    const shareProvider = quizRollback?.prevQuiz?.share?.provider;
+                    await firebaseAdapter.deleteQuiz(uid, resolvedQuizKey || '', { docId });
+                    if (shareId && (shareProvider === 'firebase' || !String(shareId).endsWith('.json'))) {
+                        await firebaseAdapter.deleteSharedQuiz(shareId).catch(() => {});
+                    }
+                    if (resolvedQuizKey) {
+                        removeQuizFromOffline(resolvedQuizKey).catch(() => {});
+                    }
+                } else if (cat === 'takes') {
+                    await firebaseAdapter.deleteTakes(uid, { quizId: resolvedQuizKey || '', docId });
+                } else if (cat === 'liveReport') {
+                    if (liveRollback?.removedRecs?.length) {
+                        for (const rec of liveRollback.removedRecs) {
+                            if (rec?.hostPersonalStats && uid) {
+                                await firebaseAdapter.saveJoinedLiveRecord(uid, rec.hostPersonalStats).catch(() => {});
+                            }
+                        }
+                    }
+                    await firebaseAdapter.deleteLiveReports(uid, {
+                        docIds: docId ? [docId] : [],
+                        sessionIds: !docId && item.id ? [item.id.replace(/^liveReports\//, '')] : []
+                    });
+                } else if (cat === 'liveJoined') {
+                    await firebaseAdapter.deleteLiveJoinedRecords(uid, {
+                        docIds: docId ? [docId] : [],
+                        sessionIds: !docId && item.id ? [item.id.replace(/^liveJoinedHistory\//, '')] : []
+                    });
+                } else {
+                    throw new Error('Unsupported item category for Nodal Cloud.');
+                }
+            } else if (provider === 'puter') {
+                if (cat === 'puterFile') {
+                    await puterAdapter.deleteFile(item.name);
+                } else if (cat === 'puterKv') {
+                    const kvKey = String(item.id || '').replace(/^puter-kv\//, '');
+                    await puterAdapter.kvDelete(kvKey);
+                    logAuditEvent('quiz_deleted', {
+                        fileName: item.name,
+                        category: cat,
+                        provider: 'puter'
+                    }, { targetId: kvKey }).catch(() => {});
+                } else {
+                    throw new Error('Unsupported item category for Legacy Puter Cloud.');
+                }
+            } else {
+                throw new Error('Not signed in to a cloud account.');
+            }
+
+            refreshCloudStorageQuotaUI();
+        },
+        rollback: async () => {
+            restoreStorageBreakdownItemsLocally(removedItems);
+            adjustOptimisticServerQuotaStorage(removedBytes, -quizCountDelta);
+
+            if (quizRollback) {
+                const {
+                    quizKey: qk,
+                    prevQuiz,
+                    prevTakes,
+                    prevHadDeletedAt,
+                    prevDeletedAt,
+                    prevPendingTake,
+                    prevCloudTotal,
+                    prevOfflineRecord,
+                    prevOfflineQuiz,
+                    prevOfflineTakes
+                } = quizRollback;
+
+                if (prevQuiz) {
+                    state.quizHistory = state.quizHistory || {};
+                    state.quizHistory[qk] = prevQuiz;
+                }
+                if (prevTakes && prevTakes.length > 0) {
+                    const takesDb = { ...(getAllQuizTakesDb() || {}) };
+                    takesDb[qk] = prevTakes;
+                    persistQuizTakesDb(takesDb);
+                }
+                if (state.deletedQuizKeys) {
+                    if (prevHadDeletedAt) {
+                        state.deletedQuizKeys[qk] = prevDeletedAt;
+                    } else {
+                        delete state.deletedQuizKeys[qk];
+                    }
+                    try {
+                        if (Object.keys(state.deletedQuizKeys).length > 0) {
+                            localStorage.setItem('nodal_deleted_quiz_keys', JSON.stringify(state.deletedQuizKeys));
+                        } else {
+                            localStorage.removeItem('nodal_deleted_quiz_keys');
+                        }
+                    } catch {}
+                }
+                if (isAnyCloudAccountSignedIn()) {
+                    saveCloudHistoryTotalCount(Math.max(Object.keys(state.quizHistory || {}).length, prevCloudTotal));
+                }
+                if (prevPendingTake && state.pendingTakeSyncKeys instanceof Set) {
+                    state.pendingTakeSyncKeys.add(qk);
+                }
+                if (prevOfflineRecord) {
+                    const dlMap = getOfflineDownloads() || {};
+                    dlMap[qk] = prevOfflineRecord;
+                    saveOfflineDownloads(dlMap);
+                }
+                if (prevOfflineQuiz) {
+                    const dlQ = getOfflineDownloadedQuizzes() || {};
+                    dlQ[qk] = prevOfflineQuiz;
+                    saveOfflineDownloadedQuizzes(dlQ);
+                }
+                if (prevOfflineTakes) {
+                    const dlT = getOfflineDownloadedTakes() || {};
+                    dlT[qk] = prevOfflineTakes;
+                    saveOfflineDownloadedTakes(dlT);
+                }
+                persistQuizHistoryState();
+                refreshVisibleViewsAfterBreakdownChange('quiz');
+            } else if (takesRollback) {
+                const { quizKey: qk, prevTakes, prevOfflineTakes } = takesRollback;
+                if (Array.isArray(prevTakes) && prevTakes.length > 0) {
+                    const takesDb = { ...(getAllQuizTakesDb() || {}) };
+                    takesDb[qk] = prevTakes;
+                    persistQuizTakesDb(takesDb);
+                }
+                if (prevOfflineTakes) {
+                    const dlT = getOfflineDownloadedTakes() || {};
+                    dlT[qk] = prevOfflineTakes;
+                    saveOfflineDownloadedTakes(dlT);
+                }
+                try {
+                    syncOfflineDownloadSnapshot(qk);
+                } catch {}
+                refreshVisibleViewsAfterBreakdownChange('takes');
+            } else if (liveRollback && Array.isArray(liveRollback.removedRecs) && liveRollback.removedRecs.length > 0) {
+                try {
+                    const { restoreLiveHistoryRecordsLocally } = await import('./liveMultiplayer.js');
+                    restoreLiveHistoryRecordsLocally(liveRollback.liveKind, liveRollback.removedRecs);
+                } catch {}
+            }
+        }
+    });
+}
+
 export function attachStorageBreakdownHandlers() {
     if (handlersAttached) return;
     handlersAttached = true;
@@ -647,6 +1172,18 @@ export function attachStorageBreakdownHandlers() {
     if (refreshBtn) {
         refreshBtn.addEventListener('click', () => {
             renderStorageBreakdownView({ forceRefresh: true });
+        });
+    }
+
+    const listEl = getEl(elements.storageBreakdownList, 'storage-breakdown-list');
+    if (listEl) {
+        listEl.addEventListener('click', (e) => {
+            const deleteBtn = e.target.closest('.storage-breakdown-delete-btn');
+            if (!deleteBtn || deleteBtn.disabled) return;
+            const itemId = deleteBtn.dataset.itemId;
+            if (itemId) {
+                handleStorageBreakdownDelete(itemId);
+            }
         });
     }
 }

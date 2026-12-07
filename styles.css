@@ -1616,6 +1616,80 @@ body.has-netlify-banner .page-sticky-header {
 }
 
 /* ==================================================================
+   TOP-RIGHT OPTIMISTIC DELETE NOTIFICATIONS (5s UNDO COUNTDOWN)
+   ================================================================== */
+.optimistic-delete-toast-stack {
+    position: fixed;
+    top: 1rem;
+    right: 1rem;
+    z-index: 10000;
+    width: min(24rem, calc(100vw - 1.5rem));
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+    pointer-events: none;
+}
+
+@media (max-width: 639px) {
+    .optimistic-delete-toast-stack {
+        top: 0.75rem;
+        left: 0.75rem;
+        right: 0.75rem;
+        width: auto;
+    }
+}
+
+.optimistic-delete-toast {
+    pointer-events: auto;
+}
+
+@keyframes deleteNotifSlideIn {
+    from {
+        opacity: 0;
+        transform: translateX(115%) scale(0.97);
+    }
+    to {
+        opacity: 1;
+        transform: translateX(0) scale(1);
+    }
+}
+
+@keyframes deleteNotifSlideOut {
+    from {
+        opacity: 1;
+        transform: translateX(0) scale(1);
+    }
+    to {
+        opacity: 0;
+        transform: translateX(115%) scale(0.97);
+    }
+}
+
+@keyframes deleteNotifCountdown {
+    from {
+        transform: scaleX(1);
+    }
+    to {
+        transform: scaleX(0);
+    }
+}
+
+.optimistic-delete-toast.delete-toast-in {
+    animation: deleteNotifSlideIn 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.optimistic-delete-toast.delete-toast-out {
+    animation: deleteNotifSlideOut 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.delete-toast-progress-bar {
+    transform-origin: left center;
+    animation-name: deleteNotifCountdown;
+    animation-timing-function: linear;
+    animation-fill-mode: forwards;
+}
+
+/* ==================================================================
    GLOBAL REDUCE MOTION ACCESSIBILITY OVERRIDE
    Disables all animations and transitions website-wide instantly
    when toggled in Account settings or when OS prefers-reduced-motion is active.

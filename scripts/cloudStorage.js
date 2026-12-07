@@ -33,16 +33,34 @@ export async function saveQuiz(quizId, quizData) {
     return adapter.saveQuiz(getUid(), quizId, quizData);
 }
 
-export async function deleteQuiz(quizId) {
+export async function deleteQuiz(quizId, options = {}) {
     const adapter = getActiveStorageAdapter();
     if (!adapter) return false;
-    return adapter.deleteQuiz(getUid(), quizId);
+    return adapter.deleteQuiz(getUid(), quizId, options);
 }
 
 export async function saveTakes(quizId, takesArray) {
     const adapter = getActiveStorageAdapter();
     if (!adapter || typeof adapter.saveTakes !== 'function') return false;
     return adapter.saveTakes(getUid(), quizId, takesArray);
+}
+
+export async function deleteTakes(options = {}) {
+    const adapter = getActiveStorageAdapter();
+    if (!adapter || typeof adapter.deleteTakes !== 'function') return false;
+    return adapter.deleteTakes(getUid(), options);
+}
+
+export async function deleteLiveReports(options = {}) {
+    const adapter = getActiveStorageAdapter();
+    if (!adapter || typeof adapter.deleteLiveReports !== 'function') return false;
+    return adapter.deleteLiveReports(getUid(), options);
+}
+
+export async function deleteLiveJoinedRecords(options = {}) {
+    const adapter = getActiveStorageAdapter();
+    if (!adapter || typeof adapter.deleteLiveJoinedRecords !== 'function') return false;
+    return adapter.deleteLiveJoinedRecords(getUid(), options);
 }
 
 export async function loadMeta(docName) {

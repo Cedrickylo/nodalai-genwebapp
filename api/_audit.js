@@ -46,6 +46,7 @@ export const ALLOWED_CLIENT_AUDIT_ACTIONS = Object.freeze({
     quiz_created: { category: 'quiz', defaultSeverity: 'info', label: 'Quiz Created' },
     quiz_modified: { category: 'quiz', defaultSeverity: 'info', label: 'Quiz Modified' },
     quiz_deleted: { category: 'quiz', defaultSeverity: 'warning', label: 'Quiz Deleted' },
+    quiz_takes_deleted: { category: 'quiz', defaultSeverity: 'warning', label: 'Quiz Retake History Deleted' },
     quiz_taken: { category: 'quiz', defaultSeverity: 'info', label: 'Quiz Completed' },
     quiz_imported: { category: 'quiz', defaultSeverity: 'info', label: 'Quiz Imported' },
     quiz_exported: { category: 'quiz', defaultSeverity: 'info', label: 'Quiz Exported' },
@@ -63,6 +64,8 @@ export const ALLOWED_CLIENT_AUDIT_ACTIONS = Object.freeze({
     live_room_joined: { category: 'live', defaultSeverity: 'info', label: 'Live Room Joined' },
     live_room_ended: { category: 'live', defaultSeverity: 'info', label: 'Live Session Ended' },
     live_room_host_action: { category: 'live', defaultSeverity: 'warning', label: 'Host Room Action' },
+    live_report_deleted: { category: 'live', defaultSeverity: 'warning', label: 'Hosted Live Report Deleted' },
+    live_joined_deleted: { category: 'live', defaultSeverity: 'warning', label: 'Joined Live Record Deleted' },
 
     // Sharing
     share_link_created: { category: 'share', defaultSeverity: 'info', label: 'Share Link Created' },

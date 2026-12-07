@@ -699,6 +699,7 @@ export const state = {
     serverQuota: null,
     lastStorageBreakdown: null,
     storageBreakdownOpenedFromAccount: false,
+    pendingOptimisticDeletes: new Set(),
     cloudHistoryPaging: {
         cursor: null,
         hasMore: false,

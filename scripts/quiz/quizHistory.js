@@ -24,7 +24,7 @@ import {
     getActiveViewId,
     showLoadingOverlay,
     hideLoadingOverlay,
-    deleteQuizPermanently,
+    deleteQuizOptimistically,
     extractShareId,
     getQuizTakes,
     getQuizTypeLabel,
@@ -356,23 +356,7 @@ export async function handleHistoryClick(e) {
         );
         if (!confirmed) return;
 
-        showLoadingOverlay('Deleting Quiz...', 'Removing quiz permanently...');
-        try {
-            await deleteQuizPermanently(key);
-            showToast('Quiz deleted.', 3000, 'success');
-        } catch (err) {
-            console.error('Delete error:', err);
-            showToast('Failed to delete quiz.', 3000, 'error');
-        } finally {
-            hideLoadingOverlay();
-        }
-
-        // Re-render fullscreen or inline history depending on current view
-        if (getActiveViewId() === 'history-fullscreen') {
-            showAllHistoryFullScreen(false);
-        } else {
-            refreshHistory();
-        }
+        deleteQuizOptimistically(key);
     }
 }
 

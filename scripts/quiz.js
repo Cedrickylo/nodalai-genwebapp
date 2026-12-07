@@ -1099,27 +1099,17 @@ export function attachQuizEventListeners() {
         const keyToDelete = state.customizingQuizData.key;
         const returnToHistory = state.editOriginView === 'history-fullscreen';
 
-        const { deleteQuizPermanently, clearSubState, showLoadingOverlay, hideLoadingOverlay } = await import('./helpers.js');
+        const { deleteQuizOptimistically, clearSubState } = await import('./helpers.js');
         const { resetStartViewUI } = await import('./quiz/quizUtils.js');
 
-        showLoadingOverlay('Deleting Quiz...', 'Removing quiz permanently...');
         clearSubState('#edit');
         resetStartViewUI();
-
-        try {
-            await deleteQuizPermanently(keyToDelete);
-            showToast('Quiz deleted.', 3000, 'success');
-        } catch (err) {
-            console.error('Delete error:', err);
-            showToast('Failed to delete quiz.', 3000, 'error');
-        } finally {
-            hideLoadingOverlay();
-        }
+        deleteQuizOptimistically(keyToDelete);
 
         if (returnToHistory) {
             const { showAllHistoryFullScreen } = await import('./quiz/quizHistory.js');
             window.history.replaceState({ view: 'history-fullscreen' }, '', '#history');
-            showAllHistoryFullScreen();
+            showAllHistoryFullScreen(false, { resetPagination: false });
         } else {
             window.history.replaceState({ view: 'start' }, '', '#home');
             showView('start', false);

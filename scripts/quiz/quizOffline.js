@@ -30,6 +30,7 @@ import {
 } from '../helpers.js';
 import { handleHistoryClick } from './quizHistory.js';
 import { logAuditEvent } from '../auditLogger.js';
+import { scheduleOptimisticDelete } from '../deleteNotification.js';
 
 /**
  * Checks if the current user is signed into any cloud provider (Firebase or Legacy Puter).
@@ -1381,7 +1382,7 @@ export function initQuizOfflineListeners() {
 
             const status = isQuizAvailableOffline(key);
 
-            // If already downloaded: prompt with confirmation modal to remove from offline
+            // If already downloaded: prompt with confirmation modal to remove from offline (optimistic + 5s undo)
             if (status.available) {
                 const confirmed = await customConfirm(
                     'Remove this quiz and its statistics from offline use? It will no longer be accessible without an active internet connection.',
@@ -1392,12 +1393,7 @@ export function initQuizOfflineListeners() {
                 );
                 if (!confirmed) return;
 
-                await removeQuizFromOffline(key);
-                showToast('Removed from offline downloads.', 3000, 'info');
-                refreshOfflineModalContent(key);
-                updateHistorySubmenuOfflineButton(key);
-                updateStatisticsOfflineBar(key);
-                await refreshOfflineIndicatorViews();
+                scheduleOptimisticOfflineRemoval(key);
                 return;
             }
 
@@ -1504,12 +1500,69 @@ export function initQuizOfflineListeners() {
             );
             if (!confirmed) return;
 
-            await removeQuizFromOffline(key);
-            showToast('Quiz and statistics removed from offline storage.', 3000, 'info');
-            refreshOfflineModalContent(key);
-            updateHistorySubmenuOfflineButton(key);
-            updateStatisticsOfflineBar(key);
-            await refreshOfflineIndicatorViews();
+            scheduleOptimisticOfflineRemoval(key);
+        });
+    }
+
+    function scheduleOptimisticOfflineRemoval(key) {
+        const prevDownloads = getOfflineDownloads() || {};
+        const prevRecord = prevDownloads[key] ? { ...prevDownloads[key] } : null;
+        const prevQuizzes = getOfflineDownloadedQuizzes() || {};
+        const prevQuizSnapshot = prevQuizzes[key] ? { ...prevQuizzes[key] } : null;
+        const prevTakes = getOfflineDownloadedTakes() || {};
+        const prevTakesSnapshot = Array.isArray(prevTakes[key]) ? [...prevTakes[key]] : null;
+        const title = prevRecord?.fileName || state.quizHistory?.[key]?.fileName || 'Offline Quiz';
+
+        return scheduleOptimisticDelete({
+            title,
+            itemLabel: 'Offline',
+            durationMs: 5000,
+            trackKeys: [`offline:${key}`],
+            applyOptimistic: async () => {
+                const dlMap = getOfflineDownloads() || {};
+                dlMap[key] = { quizKey: key, isOptedOut: true, expiresAt: 0 };
+                saveOfflineDownloads(dlMap);
+                const dlQ = getOfflineDownloadedQuizzes() || {};
+                if (dlQ[key]?.syncedAt) {
+                    delete dlQ[key];
+                    saveOfflineDownloadedQuizzes(dlQ);
+                }
+                const dlT = getOfflineDownloadedTakes() || {};
+                const pendingSet = state.pendingTakeSyncKeys instanceof Set ? state.pendingTakeSyncKeys : new Set();
+                if (dlT[key] && !pendingSet.has(key)) {
+                    delete dlT[key];
+                    saveOfflineDownloadedTakes(dlT);
+                }
+
+                refreshOfflineModalContent(key);
+                updateHistorySubmenuOfflineButton(key);
+                updateStatisticsOfflineBar(key);
+                refreshOfflineIndicatorViews().catch(() => {});
+            },
+            commit: async () => {
+                await removeQuizFromOffline(key);
+            },
+            rollback: async () => {
+                if (prevRecord) {
+                    const d = getOfflineDownloads() || {};
+                    d[key] = prevRecord;
+                    saveOfflineDownloads(d);
+                }
+                if (prevQuizSnapshot) {
+                    const q = getOfflineDownloadedQuizzes() || {};
+                    q[key] = prevQuizSnapshot;
+                    saveOfflineDownloadedQuizzes(q);
+                }
+                if (prevTakesSnapshot) {
+                    const t = getOfflineDownloadedTakes() || {};
+                    t[key] = prevTakesSnapshot;
+                    saveOfflineDownloadedTakes(t);
+                }
+                refreshOfflineModalContent(key);
+                updateHistorySubmenuOfflineButton(key);
+                updateStatisticsOfflineBar(key);
+                refreshOfflineIndicatorViews().catch(() => {});
+            }
         });
     }
 

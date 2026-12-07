@@ -38,6 +38,7 @@ import {
     TIER_LIMITS,
     GENERATION_WINDOW_MS,
     encodeFirestoreDocId,
+    decodeFirestoreDocId,
     sanitizeForServerFirestore,
     measureUtf8Bytes,
     hashClientIp,
@@ -525,17 +526,29 @@ export async function handleCloudSync(req, res, deps = {}) {
         }
 
         if (action === 'deleteQuiz') {
-            const quizId = String(body.quizId || '');
-            if (!quizId) {
-                return res.status(400).json({ error: 'Missing quizId.' });
+            const rawQuizId = String(body.quizId || '').trim();
+            const rawDocId = String(body.docId || '').trim();
+            if (!rawQuizId && !rawDocId) {
+                return res.status(400).json({ error: 'Missing quizId or docId.' });
             }
-            const docId = encodeFirestoreDocId(quizId);
+            const docId = rawDocId || encodeFirestoreDocId(rawQuizId);
+            const resolvedQuizId = rawQuizId || decodeFirestoreDocId(docId);
             delete nextDocBytes[`quizzes/${docId}`];
             delete nextDocBytes[`takes/${docId}`];
 
+            const existingDeletedMeta = await getFirestoreDocFn(`users/${uid}/meta/deletedKeys`).catch(() => null);
+            const nextDeletedMap = {
+                ...(existingDeletedMeta?.map && typeof existingDeletedMeta.map === 'object' ? existingDeletedMeta.map : {}),
+                [resolvedQuizId]: Date.now()
+            };
+
             await Promise.all([
                 deleteFirestoreDocFn(`users/${uid}/quizzes/${docId}`),
-                deleteFirestoreDocFn(`users/${uid}/takes/${docId}`).catch(() => {})
+                deleteFirestoreDocFn(`users/${uid}/takes/${docId}`).catch(() => {}),
+                setFirestoreDocFn(`users/${uid}/meta/deletedKeys`, {
+                    map: sanitizeForServerFirestore(nextDeletedMap) || {},
+                    updatedAt: new Date().toISOString()
+                }).catch(() => {})
             ]);
             const updatedLedger = await checkAndCommitLedger();
             writeSystemAuditLogFn({
@@ -546,13 +559,302 @@ export async function handleCloudSync(req, res, deps = {}) {
                 actorUid: uid,
                 actorEmail,
                 targetUid: uid,
-                targetId: quizId,
-                summary: `Deleted quiz ${quizId} from cloud library`,
-                details: { quizId },
+                targetId: resolvedQuizId,
+                summary: `Deleted quiz ${resolvedQuizId} from cloud library`,
+                details: { quizId: resolvedQuizId, docId },
                 source: 'server',
                 ipHash: shortIpHash
             }).catch(() => {});
             return res.status(200).json({ ok: true, storage: formatStorageStatus(updatedLedger, tierInfo) });
+        }
+
+        if (action === 'deleteTakes') {
+            const rawQuizId = String(body.quizId || '').trim();
+            const rawDocId = String(body.docId || '').trim();
+            if (!rawQuizId && !rawDocId) {
+                return res.status(400).json({ error: 'Missing quizId or docId.' });
+            }
+            const docId = rawDocId || encodeFirestoreDocId(rawQuizId);
+            const resolvedQuizId = rawQuizId || decodeFirestoreDocId(docId);
+            delete nextDocBytes[`takes/${docId}`];
+
+            await deleteFirestoreDocFn(`users/${uid}/takes/${docId}`);
+            const updatedLedger = await checkAndCommitLedger();
+            writeSystemAuditLogFn({
+                category: 'quiz',
+                action: 'quiz_takes_deleted',
+                severity: 'warning',
+                actorType: 'user',
+                actorUid: uid,
+                actorEmail,
+                targetUid: uid,
+                targetId: resolvedQuizId,
+                summary: `Deleted retake history for ${resolvedQuizId}`,
+                details: { quizId: resolvedQuizId, docId },
+                source: 'server',
+                ipHash: shortIpHash
+            }).catch(() => {});
+            return res.status(200).json({ ok: true, storage: formatStorageStatus(updatedLedger, tierInfo) });
+        }
+
+        if (action === 'deleteLiveReports') {
+            const rawDocIds = Array.isArray(body.docIds) ? body.docIds : [];
+            const rawSessionIds = Array.isArray(body.sessionIds) ? body.sessionIds : [];
+            const targetDocIds = Array.from(new Set([
+                ...rawDocIds.map((id) => String(id || '').trim()),
+                ...rawSessionIds.map((sid) => String(sid || '').trim()).filter(Boolean).map((sid) => encodeFirestoreDocId(sid))
+            ].filter(Boolean))).slice(0, 50);
+
+            if (targetDocIds.length === 0) {
+                return res.status(400).json({ error: 'Missing sessionIds or docIds.' });
+            }
+
+            await Promise.all(targetDocIds.map(async (docId) => {
+                await deleteFirestoreDocFn(`users/${uid}/liveReports/${docId}`);
+                delete nextDocBytes[`liveReports/${docId}`];
+            }));
+            const updatedLedger = await checkAndCommitLedger();
+            writeSystemAuditLogFn({
+                category: 'live',
+                action: 'live_report_deleted',
+                severity: 'warning',
+                actorType: 'user',
+                actorUid: uid,
+                actorEmail,
+                targetUid: uid,
+                targetId: targetDocIds.length === 1 ? decodeFirestoreDocId(targetDocIds[0]) : null,
+                summary: targetDocIds.length === 1
+                    ? `Deleted hosted live report (${decodeFirestoreDocId(targetDocIds[0])})`
+                    : `Deleted ${targetDocIds.length} hosted live reports`,
+                details: { count: targetDocIds.length, docIds: targetDocIds.slice(0, 10) },
+                source: 'server',
+                ipHash: shortIpHash
+            }).catch(() => {});
+            return res.status(200).json({ ok: true, deletedDocIds: targetDocIds, storage: formatStorageStatus(updatedLedger, tierInfo) });
+        }
+
+        if (action === 'deleteLiveJoinedRecords') {
+            const rawDocIds = Array.isArray(body.docIds) ? body.docIds : [];
+            const rawSessionIds = Array.isArray(body.sessionIds) ? body.sessionIds : [];
+            const targetDocIds = Array.from(new Set([
+                ...rawDocIds.map((id) => String(id || '').trim()),
+                ...rawSessionIds.map((sid) => String(sid || '').trim()).filter(Boolean).map((sid) => encodeFirestoreDocId(sid))
+            ].filter(Boolean))).slice(0, 50);
+
+            if (targetDocIds.length === 0) {
+                return res.status(400).json({ error: 'Missing sessionIds or docIds.' });
+            }
+
+            await Promise.all(targetDocIds.map(async (docId) => {
+                await deleteFirestoreDocFn(`users/${uid}/liveJoinedHistory/${docId}`);
+                delete nextDocBytes[`liveJoinedHistory/${docId}`];
+            }));
+            const updatedLedger = await checkAndCommitLedger();
+            writeSystemAuditLogFn({
+                category: 'live',
+                action: 'live_joined_deleted',
+                severity: 'warning',
+                actorType: 'user',
+                actorUid: uid,
+                actorEmail,
+                targetUid: uid,
+                targetId: targetDocIds.length === 1 ? decodeFirestoreDocId(targetDocIds[0]) : null,
+                summary: targetDocIds.length === 1
+                    ? `Deleted joined live quiz record (${decodeFirestoreDocId(targetDocIds[0])})`
+                    : `Deleted ${targetDocIds.length} joined live quiz records`,
+                details: { count: targetDocIds.length, docIds: targetDocIds.slice(0, 10) },
+                source: 'server',
+                ipHash: shortIpHash
+            }).catch(() => {});
+            return res.status(200).json({ ok: true, deletedDocIds: targetDocIds, storage: formatStorageStatus(updatedLedger, tierInfo) });
+        }
+
+        if (action === 'deleteActiveLiveRoom') {
+            const roomCode = String(body.roomCode || '').trim().toUpperCase();
+            if (!/^[A-Z0-9]{4,10}$/.test(roomCode)) {
+                return res.status(400).json({ error: 'Invalid roomCode.' });
+            }
+
+            const [room, keyData] = await Promise.all([
+                getRtdbJsonFn(`liveSessions/${roomCode}`).catch(() => null),
+                getRtdbJsonFn(`liveSessionKeys/${roomCode}`).catch(() => null)
+            ]);
+
+            if (!room || typeof room !== 'object') {
+                return res.status(200).json({ ok: true, alreadyDeleted: true, archivedPlayers: 0 });
+            }
+
+            if (String(room.hostUid || '') !== String(uid)) {
+                return res.status(403).json({
+                    error: 'Forbidden: Only the room host can delete this live room.'
+                });
+            }
+
+            const playersMap = room.players && typeof room.players === 'object' ? room.players : {};
+            const playerEntries = Object.entries(playersMap).filter(([, p]) => p && typeof p === 'object');
+            const leaderboard = playerEntries
+                .map(([pUid, p]) => {
+                    const answeredCount = Number(p.answeredCount) || 0;
+                    const correctCount = Number(p.correctCount) || 0;
+                    return {
+                        uid: pUid,
+                        nickname: String(p.nickname || 'Player'),
+                        score: Number(p.score) || 0,
+                        streak: Number(p.streak) || 0,
+                        bestStreak: Number(p.bestStreak) || Number(p.streak) || 0,
+                        correctCount,
+                        answeredCount,
+                        accuracyPct: answeredCount > 0 ? Math.round((correctCount / answeredCount) * 100) : 0,
+                        currentStep: Number(p.currentStep) || 0,
+                        isHost: Boolean(p.isHost),
+                        connected: p.connected !== false,
+                        joinedAt: Number(p.joinedAt) || 0
+                    };
+                })
+                .sort((a, b) => (
+                    (b.score - a.score) ||
+                    (b.correctCount - a.correctCount) ||
+                    (b.bestStreak - a.bestStreak) ||
+                    (a.joinedAt - b.joinedAt)
+                ));
+
+            const rawQuestions = room.questionsPublic;
+            const questions = Array.isArray(rawQuestions)
+                ? rawQuestions
+                : (rawQuestions && typeof rawQuestions === 'object'
+                    ? Object.keys(rawQuestions).sort((a, b) => Number(a) - Number(b)).map((k) => rawQuestions[k])
+                    : []);
+            const totalQuestions = Number(room.totalQuestions) || questions.length;
+            const rematchNum = Number(room.rematchCount) || 0;
+            const createdAt = Number(room.createdAt) || Date.now();
+            const endedAt = Number(room.endedAt) || Date.now();
+            const sessionId = rematchNum > 0 ? `${roomCode}_${createdAt}_r${rematchNum}` : `${roomCode}_${createdAt}`;
+            const liveSeriesKey = (typeof room.liveSeriesKey === 'string' && room.liveSeriesKey.trim())
+                ? room.liveSeriesKey.trim()
+                : (room.sourceQuizKey
+                    ? `quiz:${room.hostUid || 'host'}:${String(room.sourceQuizKey).trim()}`
+                    : `room:${roomCode}_${createdAt}`);
+            const roomStarted = String(room.status || 'lobby') !== 'lobby';
+            const keyAnswers = keyData?.answers || {};
+
+            let archivedPlayers = 0;
+            const nowIso = new Date().toISOString();
+            const archiveTargets = playerEntries.filter(([, p]) => (
+                roomStarted || (Number(p.answeredCount) || 0) > 0 || (Number(p.score) || 0) > 0
+            ));
+
+            await Promise.all(archiveTargets.map(async ([playerUid, p]) => {
+                try {
+                    const userDoc = await getFirestoreDocFn(`users/${playerUid}`).catch(() => null);
+                    if (!userDoc) return; // Skip guest/anonymous UIDs without a Nodal user profile
+
+                    const docId = encodeFirestoreDocId(sessionId);
+                    const existingJoined = await getFirestoreDocFn(`users/${playerUid}/liveJoinedHistory/${docId}`).catch(() => null);
+                    if (existingJoined) return;
+
+                    const rankIdx = leaderboard.findIndex((entry) => entry.uid === playerUid);
+                    const rank = rankIdx >= 0 ? rankIdx + 1 : 0;
+                    const answeredCount = Number(p.answeredCount) || 0;
+                    const correctCount = Number(p.correctCount) || 0;
+                    const accuracyPct = answeredCount > 0 ? Math.round((correctCount / answeredCount) * 100) : 0;
+
+                    const answerReview = questions.map((_, step) => {
+                        const canonicalIdx = (room.questionOrderMode === 'per_player' && Array.isArray(p.questionOrder) && step < p.questionOrder.length)
+                            ? (Number.isFinite(Number(p.questionOrder[step])) ? Number(p.questionOrder[step]) : step)
+                            : step;
+                        const q = questions[canonicalIdx] || {};
+                        const ans = room.answers?.[canonicalIdx]?.[playerUid] || null;
+                        const rev = room.revealedAnswer?.[canonicalIdx]
+                            || room.revealedPerPlayer?.[step]?.[playerUid]
+                            || keyAnswers?.[canonicalIdx]
+                            || null;
+                        const correctAnswer = Array.isArray(rev?.correctAnswer)
+                            ? rev.correctAnswer.join(', ')
+                            : String(rev?.correctAnswer ?? '—');
+                        const userChoice = ans
+                            ? (Array.isArray(ans.choice) ? ans.choice.join(', ') : String(ans.choice))
+                            : 'No answer';
+                        return {
+                            step: step + 1,
+                            prompt: String(q?.prompt || ''),
+                            userChoice,
+                            correctAnswer,
+                            isCorrect: typeof ans?.isCorrect === 'boolean' ? ans.isCorrect : null,
+                            pointsAwarded: Number(ans?.pointsAwarded) || 0,
+                            explanation: String(rev?.explanation || '')
+                        };
+                    });
+
+                    const joinedPayload = sanitizeForServerFirestore({
+                        sessionId,
+                        roomCode,
+                        participantUid: String(playerUid),
+                        didParticipate: true,
+                        hostUid: String(room.hostUid || ''),
+                        sourceQuizKey: room.sourceQuizKey || null,
+                        liveSeriesKey,
+                        rematchCount: rematchNum,
+                        quizTitle: String(room.quizTitle || 'Live Quiz'),
+                        hostName: String(room.hostName || 'Host'),
+                        nickname: String(p.nickname || 'Participant'),
+                        totalQuestions,
+                        rank,
+                        playerCount: leaderboard.length,
+                        score: Number(p.score) || 0,
+                        correctCount,
+                        answeredCount,
+                        accuracyPct,
+                        bestStreak: Number(p.bestStreak) || Number(p.streak) || 0,
+                        topLeaderboard: leaderboard.slice(0, 10),
+                        answerReview,
+                        endedAt,
+                        createdAt,
+                        savedAt: nowIso
+                    });
+
+                    await setFirestoreDocFn(`users/${playerUid}/liveJoinedHistory/${docId}`, joinedPayload);
+                    const pLedger = await getFirestoreDocFn(`users/${playerUid}/meta/storageQuota`).catch(() => null);
+                    if (pLedger && pLedger.docBytes && typeof pLedger.docBytes === 'object') {
+                        const pNextDocBytes = {
+                            ...pLedger.docBytes,
+                            [`liveJoinedHistory/${docId}`]: measureUtf8Bytes(joinedPayload)
+                        };
+                        const pSummary = sumLedgerFromDocBytes(pNextDocBytes);
+                        await setFirestoreDocFn(`users/${playerUid}/meta/storageQuota`, {
+                            totalBytes: pSummary.totalBytes,
+                            quizCount: pSummary.quizCount,
+                            docBytes: pNextDocBytes,
+                            reconciledAt: pLedger.reconciledAt || Date.now(),
+                            updatedAt: nowIso
+                        }).catch(() => {});
+                    }
+                    archivedPlayers++;
+                } catch (archiveErr) {
+                    console.warn(`[cloud-sync] Failed to preserve joined record for ${playerUid} in room ${roomCode}:`, archiveErr);
+                }
+            }));
+
+            await Promise.all([
+                deleteRtdbNodeFn(`liveSessionKeys/${roomCode}`),
+                deleteRtdbNodeFn(`liveSessions/${roomCode}`)
+            ]);
+
+            writeSystemAuditLogFn({
+                category: 'live',
+                action: 'live_room_ended',
+                severity: 'info',
+                actorType: 'user',
+                actorUid: uid,
+                actorEmail,
+                targetUid: uid,
+                targetId: roomCode,
+                summary: `Host deleted active live room ${roomCode} (preserved ${archivedPlayers} participant record${archivedPlayers === 1 ? '' : 's'})`,
+                details: { roomCode, deletedByHost: true, archivedPlayers },
+                source: 'server',
+                ipHash: shortIpHash
+            }).catch(() => {});
+
+            return res.status(200).json({ ok: true, roomCode, archivedPlayers });
         }
 
         if (action === 'saveTakes') {

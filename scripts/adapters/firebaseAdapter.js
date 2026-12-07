@@ -1385,14 +1385,24 @@ export const firebaseAdapter = {
         return true;
     },
 
-    async deleteQuiz(uid, quizId) {
+    async deleteQuiz(uid, quizId, { docId = null } = {}) {
         const targetUid = uid || currentFirebaseUser?.uid;
         if (!targetUid) return false;
-        await callCloudSyncApi(this, 'POST', {
+        return callCloudSyncApi(this, 'POST', {
             action: 'deleteQuiz',
-            quizId: String(quizId)
+            quizId: quizId ? String(quizId) : '',
+            ...(docId ? { docId: String(docId) } : {})
         });
-        return true;
+    },
+
+    async deleteTakes(uid, { quizId = '', docId = null } = {}) {
+        const targetUid = uid || currentFirebaseUser?.uid;
+        if (!targetUid) return false;
+        return callCloudSyncApi(this, 'POST', {
+            action: 'deleteTakes',
+            quizId: quizId ? String(quizId) : '',
+            ...(docId ? { docId: String(docId) } : {})
+        });
     },
 
     async loadTakes(uid) {
@@ -1848,6 +1858,16 @@ export const firebaseAdapter = {
         return res.items;
     },
 
+    async deleteLiveReports(uid, { sessionIds = [], docIds = [] } = {}) {
+        const targetUid = uid || currentFirebaseUser?.uid;
+        if (!targetUid) return false;
+        return callCloudSyncApi(this, 'POST', {
+            action: 'deleteLiveReports',
+            sessionIds: Array.isArray(sessionIds) ? sessionIds.map((s) => String(s)) : [],
+            docIds: Array.isArray(docIds) ? docIds.map((d) => String(d)) : []
+        });
+    },
+
     async saveJoinedLiveRecord(uid, recordData) {
         if (!uid || !recordData) return null;
         const cleanRecord = sanitizeForFirestore(recordData) || {};
@@ -1867,6 +1887,16 @@ export const firebaseAdapter = {
     async loadJoinedLiveRecords(uid, limitCount = 10) {
         const res = await this.loadJoinedLiveRecordsPage(uid, { pageSize: limitCount, cursor: null });
         return res.items;
+    },
+
+    async deleteLiveJoinedRecords(uid, { sessionIds = [], docIds = [] } = {}) {
+        const targetUid = uid || currentFirebaseUser?.uid;
+        if (!targetUid) return false;
+        return callCloudSyncApi(this, 'POST', {
+            action: 'deleteLiveJoinedRecords',
+            sessionIds: Array.isArray(sessionIds) ? sessionIds.map((s) => String(s)) : [],
+            docIds: Array.isArray(docIds) ? docIds.map((d) => String(d)) : []
+        });
     },
 
     async saveActiveLiveRooms(uid, roomsMap = {}) {
@@ -1891,5 +1921,14 @@ export const firebaseAdapter = {
         if (!snap.exists()) return {};
         const data = snap.data() || {};
         return (data.rooms && typeof data.rooms === 'object') ? data.rooms : {};
+    },
+
+    async deleteActiveLiveRoom(roomCode) {
+        const cleanCode = String(roomCode || '').trim().toUpperCase();
+        if (!cleanCode) return { ok: false };
+        return callCloudSyncApi(this, 'POST', {
+            action: 'deleteActiveLiveRoom',
+            roomCode: cleanCode
+        });
     }
 };
