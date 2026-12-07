@@ -30,13 +30,15 @@ import {
     formatStorageStatus,
     hashClientIp
 } from './_quotas.js';
-
-const ALLOWED_GEMINI_MODELS = new Set([
-    'gemini-3.5-flash-lite',
-    'gemini-3.5-flash',
-    'gemini-2.5-flash-lite',
-    'gemini-2.5-flash'
-]);
+import {
+    ALLOWED_GEMINI_MODELS,
+    DEFAULT_GEMINI_MODEL,
+    normalizeAllowedModel,
+    markModelCooldown,
+    buildModelCandidateChain,
+    buildGenerateContentBody,
+    extractTextFromGeminiResponse
+} from './_modelRouter.js';
 
 export async function handleGenerateQuiz(req, res, deps = {}) {
     // 1. Enforce strict CORS
@@ -57,7 +59,8 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
             status: 'ok',
             service: 'Nodal AI Quiz Generation API',
             hasApiKey: !!apiKey,
-            defaultModel: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite'
+            defaultModel: normalizeAllowedModel(process.env.GEMINI_MODEL) || DEFAULT_GEMINI_MODEL,
+            models: Array.from(ALLOWED_GEMINI_MODELS)
         });
     }
 
@@ -107,7 +110,7 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
         });
     }
 
-    const { systemPrompt, userPrompt, model, customInstruction } = req.body || {};
+    const { systemPrompt, userPrompt, customInstruction, difficulty, questionCount } = req.body || {};
     if (customInstruction) {
         const customCheck = validateCustomInstructionContent(customInstruction);
         if (!customCheck.allowed) {
@@ -377,31 +380,37 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
             });
         }
 
-        // Prioritized list of server-approved model candidates to guarantee high availability
-        const normalizeAllowedModel = (raw) => {
-            if (typeof raw !== 'string') return null;
-            const cleaned = raw.trim().replace(/^models\//, '');
-            return ALLOWED_GEMINI_MODELS.has(cleaned) ? cleaned : null;
-        };
+        // Server-authoritative prioritized model candidate chain (Free-Tier Gemini + conditional Gemma 4 overflow)
+        const modelsToTry = buildModelCandidateChain({
+            tier,
+            difficulty,
+            questionCount,
+            hasCustomInstructions: Boolean(customInstruction && String(customInstruction).trim()),
+            promptLength: combinedPrompt.length,
+            envModel: process.env.GEMINI_MODEL
+        });
 
-        const candidateModels = [
-            normalizeAllowedModel(model),
-            normalizeAllowedModel(process.env.GEMINI_MODEL),
-            'gemini-3.5-flash-lite',
-            'gemini-3.5-flash',
-            'gemini-2.5-flash-lite',
-            'gemini-2.5-flash'
-        ].filter(Boolean);
-
-        // Deduplicate while preserving priority order
-        const modelsToTry = [...new Set(candidateModels)];
-
+        const MAX_TOTAL_MS = 48_000;
+        const attemptedModels = [];
+        let allRateLimited = true;
         let lastError = null;
         let successfulData = null;
+        let successfulRawText = '';
         let usedModel = null;
 
         for (const cleanModel of modelsToTry) {
+            const elapsedMs = Date.now() - genStartMs;
+            const remainingMs = MAX_TOTAL_MS - elapsedMs;
+            if (attemptedModels.length > 0 && remainingMs < 3_000) {
+                break;
+            }
+            const attemptTimeoutMs = Math.max(3_000, Math.min(24_000, remainingMs));
+            attemptedModels.push(cleanModel);
+
             const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent`;
+            const requestPayload = buildGenerateContentBody(cleanModel, combinedPrompt, { difficulty });
+            const attemptController = new AbortController();
+            const attemptTimer = setTimeout(() => attemptController.abort(), attemptTimeoutMs);
 
             try {
                 const response = await fetchFn(url, {
@@ -410,25 +419,27 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
                         'Content-Type': 'application/json',
                         'x-goog-api-key': apiKey
                     },
-                    body: JSON.stringify({
-                        contents: [
-                            {
-                                parts: [
-                                    { text: combinedPrompt }
-                                ]
-                            }
-                        ],
-                        generationConfig: {
-                            temperature: 0.2,
-                            responseMimeType: 'application/json'
-                        }
-                    })
+                    body: JSON.stringify(requestPayload),
+                    signal: attemptController.signal
                 });
 
                 if (response.ok) {
-                    successfulData = await response.json();
-                    usedModel = cleanModel;
-                    break;
+                    const parsedJson = await response.json();
+                    const extracted = extractTextFromGeminiResponse(parsedJson);
+                    if (extracted) {
+                        successfulData = parsedJson;
+                        successfulRawText = extracted;
+                        usedModel = cleanModel;
+                        break;
+                    }
+                    markModelCooldown(cleanModel, 502);
+                    allRateLimited = false;
+                    lastError = {
+                        status: 502,
+                        model: cleanModel,
+                        details: 'Model returned an empty response.'
+                    };
+                    continue;
                 }
 
                 const errorPayload = await response.text();
@@ -445,35 +456,61 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
                     details: parsedError
                 };
 
-                // If 404 (model deprecated or not available for this key), try next candidate
-                if (response.status === 404) {
-                    console.warn(`Gemini model ${cleanModel} returned 404, attempting fallback candidate...`);
+                const rawRetryAfter = typeof response.headers?.get === 'function'
+                    ? response.headers.get('retry-after')
+                    : response.headers?.['retry-after'];
+
+                if (response.status === 429) {
+                    markModelCooldown(cleanModel, 429, rawRetryAfter);
+                    console.warn(`Gemini model ${cleanModel} hit 429 rate limit, failing over to next candidate...`);
                     continue;
-                } else {
-                    // For auth errors (401/403) or rate limits (429), stop early
-                    break;
                 }
+
+                allRateLimited = false;
+                if (
+                    response.status === 404 ||
+                    response.status === 500 ||
+                    response.status === 502 ||
+                    response.status === 503 ||
+                    response.status === 504 ||
+                    (response.status === 400 && cleanModel.startsWith('gemma-'))
+                ) {
+                    markModelCooldown(cleanModel, response.status);
+                    console.warn(`Model ${cleanModel} returned ${response.status}, attempting fallback candidate...`);
+                    continue;
+                }
+
+                // For auth errors (401/403) or bad-prompt 400 on Gemini, stop immediately
+                break;
             } catch (networkErr) {
+                allRateLimited = false;
+                const isTimeout = networkErr?.name === 'AbortError';
+                markModelCooldown(cleanModel, isTimeout ? 408 : 503);
                 lastError = {
-                    status: 500,
+                    status: isTimeout ? 504 : 500,
                     model: cleanModel,
-                    details: networkErr.message
+                    details: isTimeout ? 'Upstream request timed out' : networkErr.message
                 };
+                continue;
+            } finally {
+                clearTimeout(attemptTimer);
             }
         }
 
         // 5. Return trimmed AI response (quota slot was already reserved atomically before calling Gemini)
         if (successfulData) {
             const doneNow = Date.now();
-            const rawText = successfulData?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+            const rawText = successfulRawText;
             logGeminiAudit({
                 category: 'ai',
                 action: 'gemini_generate_success',
                 severity: 'info',
-                summary: `Triggered Gemini (${usedModel}) for ${tier} account`,
+                summary: `Triggered AI (${usedModel}) for ${tier} account`,
                 details: {
                     model: usedModel,
                     tier,
+                    attemptedModels,
+                    fallbackCount: Math.max(0, attemptedModels.length - 1),
                     promptLength: combinedPrompt.length,
                     responseLength: rawText.length,
                     latencyMs: Date.now() - genStartMs
@@ -495,6 +532,28 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
         // Roll back pre-reserved generation slot if all candidate models failed
         if (slotReserved) {
             await persistCooldownTimestamps(existingCooldownTimestamps, Date.now()).catch(() => null);
+        }
+
+        if (allRateLimited && attemptedModels.length > 0) {
+            logGeminiAudit({
+                category: 'ai',
+                action: 'gemini_generate_failed',
+                severity: 'warning',
+                summary: `All candidate AI models hit upstream 429 (${attemptedModels.join(', ')})`,
+                details: {
+                    status: 429,
+                    tier,
+                    attemptedModels,
+                    fallbackCount: Math.max(0, attemptedModels.length - 1)
+                }
+            });
+            res.setHeader('Retry-After', '60');
+            return res.status(429).json({
+                error: 'AI Service Busy',
+                code: 'UPSTREAM_RATE_LIMITED',
+                message: 'All AI models are temporarily busy. Please try again in a minute.',
+                attemptedModels
+            });
         }
 
         // If all candidate models failed, check for model deprecation / retirement

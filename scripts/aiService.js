@@ -19,7 +19,7 @@ import { logAuditEvent } from './auditLogger.js';
  * Sends prompt exclusively to the Vercel serverless function (/api/generate-quiz)
  * The GEMINI_API_KEY is securely held on the Vercel server and never exposed to the client.
  */
-export async function requestQuizFromVercel(systemPrompt, userPrompt = '', signal = null, customInstruction = '') {
+export async function requestQuizFromVercel(systemPrompt, userPrompt = '', signal = null, customInstruction = '', routingHints = {}) {
     const endpoint = '/api/generate-quiz';
     const headers = {
         'Content-Type': 'application/json',
@@ -33,14 +33,24 @@ export async function requestQuizFromVercel(systemPrompt, userPrompt = '', signa
         }
     }
 
+    const payloadBody = {
+        systemPrompt,
+        userPrompt,
+        customInstruction
+    };
+    if (routingHints && typeof routingHints === 'object') {
+        if (typeof routingHints.difficulty === 'string' && routingHints.difficulty.trim()) {
+            payloadBody.difficulty = routingHints.difficulty.trim();
+        }
+        if (Number.isFinite(Number(routingHints.questionCount)) && Number(routingHints.questionCount) > 0) {
+            payloadBody.questionCount = Math.round(Number(routingHints.questionCount));
+        }
+    }
+
     const fetchOptions = {
         method: 'POST',
         headers,
-        body: JSON.stringify({
-            systemPrompt,
-            userPrompt,
-            customInstruction
-        })
+        body: JSON.stringify(payloadBody)
     };
 
     if (signal) {

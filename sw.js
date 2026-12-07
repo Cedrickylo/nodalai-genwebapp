@@ -1,5 +1,5 @@
-// Incremented to v130 for live subpage breadcrumbs and narrow desktop sticky-header clipping fix
-const CACHE_NAME = 'nodal-ai-cache-v130';
+// Incremented to v131 for Combo 2 Free-Tier multi-model routing hints
+const CACHE_NAME = 'nodal-ai-cache-v131';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode

@@ -503,7 +503,13 @@ export async function startNodalAiGeneration(config, fileName) {
         // --- STAGE 1: REQUEST & PARSE WITH AUTOMATED RETRY FOR INVALID JSON ---
         while (jsonAttempt <= maxJsonAttempts) {
             try {
-                const rawResponseText = await requestQuizFromVercel(currentPrompt, '', state.aiGenerationAbortController.signal, config.customInstructions || '');
+                const rawResponseText = await requestQuizFromVercel(
+                    currentPrompt,
+                    '',
+                    state.aiGenerationAbortController.signal,
+                    config.customInstructions || '',
+                    { difficulty: config.difficulty, questionCount: targetCount }
+                );
                 parsedQuiz = cleanAndParseQuizJson(rawResponseText, fileName, config);
                 break; // Successfully parsed!
             } catch (err) {
@@ -586,7 +592,13 @@ Source Text / Reviewer:
 ${state.fileContent || ''}`;
 
             try {
-                const rawMissingResponse = await requestQuizFromVercel(missingPrompt, '', state.aiGenerationAbortController.signal);
+                const rawMissingResponse = await requestQuizFromVercel(
+                    missingPrompt,
+                    '',
+                    state.aiGenerationAbortController.signal,
+                    '',
+                    { difficulty: config.difficulty, questionCount: missingCount }
+                );
                 const parsedMissing = cleanAndParseQuizJson(rawMissingResponse, fileName, config);
 
                 if (parsedMissing.questions && parsedMissing.questions.length > 0) {
