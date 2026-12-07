@@ -45,6 +45,7 @@ import {
 
 let breakdownRequestSeq = 0;
 let handlersAttached = false;
+const mobileByteExpandedIds = new Set();
 
 const CATEGORY_STYLE_MAP = {
     quiz: {
@@ -78,9 +79,9 @@ const CATEGORY_STYLE_MAP = {
         label: 'Puter File'
     },
     puterKv: {
-        badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30',
-        barClass: 'bg-amber-500',
-        pillClass: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+        badgeClass: 'bg-orange-500/20 text-orange-300 border-orange-500/30',
+        barClass: 'bg-orange-500',
+        pillClass: 'bg-orange-500/15 text-orange-300 border-orange-500/30',
         label: 'Puter KV'
     },
     other: {
@@ -426,7 +427,7 @@ function buildClientFallbackBreakdown(tierInfo) {
     };
 }
 
-function renderBreakdownData(payload) {
+export function renderBreakdownData(payload) {
     const summaryEl = getEl(elements.storageBreakdownSummary, 'storage-breakdown-summary');
     const quotaCardEl = getEl(elements.storageBreakdownQuotaCard, 'storage-breakdown-quota-card');
     const providerBadgeEl = getEl(elements.storageBreakdownProviderBadge, 'storage-breakdown-provider-badge');
@@ -468,6 +469,7 @@ function renderBreakdownData(payload) {
         : (catSummaryParts.join(' • ') || `${items.length} stored`);
 
     if (summaryEl) {
+        summaryEl.className = 'grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-4 mb-5';
         summaryEl.innerHTML = `
             <div class="stat-metric-card">
                 <p class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider">Total Usage</p>
@@ -505,23 +507,30 @@ function renderBreakdownData(payload) {
                     ? 'text-xs sm:text-sm font-bold text-amber-300 tabular-nums'
                     : 'text-xs sm:text-sm font-bold text-blue-300 tabular-nums');
         }
+        const sortedCats = Array.from(categoryTotals.values()).sort((a, b) => b.bytes - a.bytes);
         if (progressFillEl) {
             const barWidth = totalBytes > 0 ? Math.max(2, percentUsed) : 0;
-            const barColor = percentUsed >= 95
-                ? 'bg-red-500'
-                : (percentUsed >= 80 ? 'bg-amber-500' : 'bg-blue-500');
             progressFillEl.style.width = `${barWidth}%`;
-            progressFillEl.className = `${barColor} h-full transition-all duration-500`;
+            progressFillEl.className = 'h-full flex items-stretch gap-[2px] transition-all duration-500';
+            if (totalBytes <= 0 || sortedCats.length === 0) {
+                progressFillEl.innerHTML = '';
+            } else {
+                progressFillEl.innerHTML = sortedCats.map((cat) => {
+                    const style = CATEGORY_STYLE_MAP[cat.category] || CATEGORY_STYLE_MAP.other;
+                    const sharePct = (cat.bytes / totalBytes) * 100;
+                    const labelPct = sharePct > 0 && sharePct < 0.1 ? '<0.1' : sharePct.toFixed(1);
+                    return `<div class="${style.barClass} h-full first:rounded-l-full last:rounded-r-full transition-all duration-500" style="width: ${sharePct.toFixed(2)}%; min-width: 6px;" title="${escapeHtml(`${cat.label}: ${formatBreakdownSize(cat.bytes)} (${labelPct}%)`)}"></div>`;
+                }).join('');
+            }
         }
         if (categoriesEl) {
-            const sortedCats = Array.from(categoryTotals.values()).sort((a, b) => b.bytes - a.bytes);
             if (sortedCats.length === 0) {
                 categoriesEl.innerHTML = '<span class="text-xs text-gray-400">No category usage recorded yet.</span>';
             } else {
                 categoriesEl.innerHTML = sortedCats.map((cat) => {
                     const style = CATEGORY_STYLE_MAP[cat.category] || CATEGORY_STYLE_MAP.other;
                     const pct = totalBytes > 0 ? ((cat.bytes / totalBytes) * 100).toFixed(1) : '0.0';
-                    return `<span class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full border ${style.pillClass}"><span>${escapeHtml(cat.label)} (${cat.count}):</span><span class="tabular-nums">${escapeHtml(formatBreakdownSize(cat.bytes))} (${pct}%)</span></span>`;
+                    return `<span class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full border ${style.pillClass}"><span class="w-2 h-2 rounded-full ${style.barClass} shrink-0" aria-hidden="true"></span><span>${escapeHtml(cat.label)} (${cat.count}):</span><span class="tabular-nums">${escapeHtml(formatBreakdownSize(cat.bytes))} (${pct}%)</span></span>`;
                 }).join('');
             }
         }
@@ -563,27 +572,34 @@ function renderBreakdownData(payload) {
                         </svg>
                     </button>
                 ` : '';
+                const formattedSize = formatBreakdownSize(item.bytes);
+                const bytesLabel = `${item.bytes.toLocaleString()} B`;
+                const isByteExpanded = mobileByteExpandedIds.has(item.id);
+                const mobileSizeText = isByteExpanded ? bytesLabel : formattedSize;
                 return `
-                    <div class="p-3.5 sm:px-5 sm:py-4 hover:bg-gray-800/40 transition-colors flex items-center justify-between gap-3 sm:gap-4" data-breakdown-id="${escapeHtml(item.id)}">
-                        <div class="flex items-start gap-3 min-w-0 flex-1">
-                            <span class="mt-0.5 inline-flex items-center justify-center min-w-[2rem] px-1.5 py-0.5 rounded-md text-[11px] font-bold bg-gray-800 text-gray-300 border border-gray-700/80 tabular-nums shrink-0">#${idx + 1}</span>
+                    <div class="p-3.5 sm:px-5 sm:py-4 hover:bg-gray-800/40 transition-colors" data-breakdown-id="${escapeHtml(item.id)}">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2 min-w-0">
+                                <span class="inline-flex items-center justify-center min-w-[1.85rem] px-1.5 py-0.5 rounded-md text-[11px] font-bold bg-gray-800 text-gray-300 border border-gray-700/80 tabular-nums shrink-0">#${idx + 1}</span>
+                                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${style.badgeClass}">${escapeHtml(item.categoryLabel)}</span>
+                            </div>
+                            <button type="button" class="storage-breakdown-size-toggle sm:hidden shrink-0 text-right text-xs font-bold tabular-nums px-1.5 py-0.5 rounded-md hover:bg-gray-800/80 active:bg-gray-700/80 transition-colors cursor-pointer ${isByteExpanded ? 'font-mono text-blue-300' : 'text-gray-100'}" data-item-id="${escapeHtml(item.id)}" data-formatted="${escapeHtml(formattedSize)}" data-bytes="${escapeHtml(bytesLabel)}" aria-pressed="${isByteExpanded ? 'true' : 'false'}" title="Tap to toggle bytes">${escapeHtml(mobileSizeText)}</button>
+                        </div>
+                        <div class="mt-2 flex items-center justify-between gap-3 sm:gap-4">
                             <div class="min-w-0 flex-1 space-y-1.5">
-                                <div class="flex flex-wrap items-center gap-2 min-w-0">
-                                    <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${style.badgeClass}">${escapeHtml(item.categoryLabel)}</span>
-                                    <span class="text-sm font-semibold text-gray-100 truncate min-w-0" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</span>
-                                </div>
+                                <p class="text-sm font-semibold text-gray-100 truncate" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</p>
                                 <p class="text-xs text-gray-400 truncate">${escapeHtml(metaLine)}</p>
-                                <div class="w-full max-w-md bg-gray-800 h-1.5 rounded-full overflow-hidden" aria-hidden="true">
+                                <div class="w-full sm:max-w-md bg-gray-800 h-1.5 rounded-full overflow-hidden" aria-hidden="true">
                                     <div class="${style.barClass} h-full rounded-full" style="width: ${barWidth.toFixed(2)}%"></div>
                                 </div>
                             </div>
-                        </div>
-                        <div class="flex items-center gap-2.5 sm:gap-3 shrink-0">
-                            <div class="text-right shrink-0">
-                                <p class="text-sm font-bold text-gray-100 tabular-nums">${escapeHtml(formatBreakdownSize(item.bytes))}</p>
-                                <p class="text-[11px] text-gray-400 font-mono tabular-nums">${item.bytes.toLocaleString()} B</p>
+                            <div class="flex items-center gap-2.5 sm:gap-3 shrink-0">
+                                <div class="hidden sm:block text-right shrink-0">
+                                    <p class="text-sm font-bold text-gray-100 tabular-nums">${escapeHtml(formattedSize)}</p>
+                                    <p class="text-[11px] text-gray-400 font-mono tabular-nums">${escapeHtml(bytesLabel)}</p>
+                                </div>
+                                ${deleteBtnHtml}
                             </div>
-                            ${deleteBtnHtml}
                         </div>
                     </div>
                 `;
@@ -1178,6 +1194,25 @@ export function attachStorageBreakdownHandlers() {
     const listEl = getEl(elements.storageBreakdownList, 'storage-breakdown-list');
     if (listEl) {
         listEl.addEventListener('click', (e) => {
+            const sizeToggleBtn = e.target.closest('.storage-breakdown-size-toggle');
+            if (sizeToggleBtn) {
+                const itemId = sizeToggleBtn.dataset.itemId;
+                if (!itemId) return;
+                const nextExpanded = !mobileByteExpandedIds.has(itemId);
+                if (nextExpanded) {
+                    mobileByteExpandedIds.add(itemId);
+                } else {
+                    mobileByteExpandedIds.delete(itemId);
+                }
+                sizeToggleBtn.textContent = nextExpanded
+                    ? (sizeToggleBtn.dataset.bytes || '')
+                    : (sizeToggleBtn.dataset.formatted || '');
+                sizeToggleBtn.setAttribute('aria-pressed', nextExpanded ? 'true' : 'false');
+                sizeToggleBtn.classList.toggle('font-mono', nextExpanded);
+                sizeToggleBtn.classList.toggle('text-blue-300', nextExpanded);
+                sizeToggleBtn.classList.toggle('text-gray-100', !nextExpanded);
+                return;
+            }
             const deleteBtn = e.target.closest('.storage-breakdown-delete-btn');
             if (!deleteBtn || deleteBtn.disabled) return;
             const itemId = deleteBtn.dataset.itemId;
