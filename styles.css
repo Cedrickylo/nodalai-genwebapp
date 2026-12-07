@@ -214,12 +214,6 @@
         /* Sidebar Layout Styles */
         aside { max-height: calc(100vh - 2rem); overflow-y: auto; }
         
-        /* Toast and Modal positioning to avoid navbar overlap */
-        #toast-notification { bottom: 120px; z-index: 9999; }
-        @media (min-width: 768px) {
-            #toast-notification { bottom: 40px; }
-        }
-        
         .tooltip-container { position: relative; display: inline-block; cursor: help; }
         .tooltip-icon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background-color: #4B5563; color: #D1D5DB; font-size: 11px; font-weight: bold; user-select: none; }
         .tooltip-text { visibility: hidden; width: 220px; background-color: #111827; color: #fff; text-align: left; font-size: 12px; font-weight: 400; border: 1px solid #374151; border-radius: 6px; padding: 8px; position: absolute; z-index: 50; bottom: 130%; left: 50%; margin-left: -110px; opacity: 0; transition: opacity 0.2s; pointer-events: none; }
@@ -1382,28 +1376,6 @@
     }
 }
 
-@keyframes toastIn {
-    from {
-        opacity: 0;
-        transform: translate(-50%, 14px) scale(0.96);
-    }
-    to {
-        opacity: 1;
-        transform: translate(-50%, 0) scale(1);
-    }
-}
-
-@keyframes toastOut {
-    from {
-        opacity: 1;
-        transform: translate(-50%, 0) scale(1);
-    }
-    to {
-        opacity: 0;
-        transform: translate(-50%, 14px) scale(0.96);
-    }
-}
-
 @keyframes viewFadeSlideIn {
     from {
         opacity: 0;
@@ -1601,26 +1573,11 @@ body.has-netlify-banner .page-sticky-header {
 }
 
 /* ==================================================================
-   TOAST NOTIFICATION TRANSITIONS
-   ================================================================== */
-#toast-notification {
-    transition: none !important;
-}
-
-#toast-notification.toast-in {
-    animation: toastIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-#toast-notification.toast-out {
-    animation: toastOut 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-/* ==================================================================
-   TOP-RIGHT OPTIMISTIC DELETE NOTIFICATIONS (5s UNDO COUNTDOWN)
+   TOP-RIGHT UNIFIED NOTIFICATION STACK (TOASTS & 5s UNDO DELETIONS)
    ================================================================== */
 .optimistic-delete-toast-stack {
     position: fixed;
-    top: 1rem;
+    top: max(1rem, env(safe-area-inset-top));
     right: 1rem;
     z-index: 10000;
     width: min(24rem, calc(100vw - 1.5rem));
@@ -1630,9 +1587,13 @@ body.has-netlify-banner .page-sticky-header {
     pointer-events: none;
 }
 
+body.has-netlify-banner .optimistic-delete-toast-stack {
+    top: calc(var(--netlify-banner-height, 56px) + 0.75rem);
+}
+
 @media (max-width: 639px) {
     .optimistic-delete-toast-stack {
-        top: 0.75rem;
+        top: max(0.75rem, env(safe-area-inset-top));
         left: 0.75rem;
         right: 0.75rem;
         width: auto;
@@ -1678,6 +1639,10 @@ body.has-netlify-banner .page-sticky-header {
     animation-name: deleteNotifCountdown;
     animation-timing-function: linear;
     animation-fill-mode: forwards;
+}
+
+.delete-toast-progress-bar.is-paused {
+    animation-play-state: paused;
 }
 
 html.reduce-motion .optimistic-delete-toast,

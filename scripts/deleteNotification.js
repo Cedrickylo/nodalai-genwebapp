@@ -1,10 +1,60 @@
 // scripts/deleteNotification.js
-// Top-right slide-in optimistic delete notification stack with 5-second countdown and Undo support.
-// Imports only ./state.js to avoid circular ESM dependencies across helpers, storageBreakdown, liveMultiplayer, and quizOffline.
+// Unified top-right slide-in notification stack for optimistic 5-second Undo deletions
+// and website-wide toast notifications (main app + Admin Console).
+// Imports only ./state.js to avoid circular ESM dependencies across helpers, storageBreakdown, liveMultiplayer, quizOffline, and adminPage.
 
 import { state } from './state.js';
 
 const STACK_CONTAINER_ID = 'optimistic-delete-toast-stack';
+const MAX_REGULAR_TOASTS = 4;
+const DEDUPE_WINDOW_MS = 1500;
+
+const TYPE_META = {
+    success: {
+        chip: 'Success',
+        chipClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35',
+        borderClass: 'border-emerald-500/35',
+        barClass: 'bg-emerald-400',
+        defaultDurationMs: 3000,
+        role: 'status'
+    },
+    error: {
+        chip: 'Error',
+        chipClass: 'bg-rose-500/15 text-rose-300 border-rose-500/40',
+        borderClass: 'border-rose-500/45',
+        barClass: 'bg-rose-400',
+        defaultDurationMs: 5000,
+        role: 'alert'
+    },
+    warning: {
+        chip: 'Warning',
+        chipClass: 'bg-amber-500/15 text-amber-300 border-amber-500/35',
+        borderClass: 'border-amber-500/40',
+        barClass: 'bg-amber-400',
+        defaultDurationMs: 4500,
+        role: 'status'
+    },
+    info: {
+        chip: 'Info',
+        chipClass: 'bg-blue-500/15 text-blue-300 border-blue-500/35',
+        borderClass: 'border-blue-500/35',
+        barClass: 'bg-blue-400',
+        defaultDurationMs: 4000,
+        role: 'status'
+    },
+    neutral: {
+        chip: 'Notice',
+        chipClass: 'bg-gray-700/80 text-gray-200 border-gray-600/70',
+        borderClass: 'border-gray-700/80',
+        barClass: 'bg-gray-400',
+        defaultDurationMs: 3500,
+        role: 'status'
+    }
+};
+
+const activeRegularToasts = [];
+const deferredModalToastQueue = [];
+let listeningForModalClose = false;
 
 function escapeHtml(str) {
     return String(str ?? '')
@@ -15,10 +65,20 @@ function escapeHtml(str) {
         .replace(/'/g, '&#39;');
 }
 
+function normalizeToastType(rawType) {
+    const key = String(rawType || '').trim().toLowerCase();
+    if (key === 'danger' || key === 'err') return 'error';
+    if (key === 'warn') return 'warning';
+    if (Object.prototype.hasOwnProperty.call(TYPE_META, key)) return key;
+    return 'success';
+}
+
 function announceNotification(text, { hasActions = false } = {}) {
     try {
         if (typeof document !== 'undefined' && typeof document.ariaNotify === 'function') {
-            const msg = hasActions ? `${text}. Actions available` : text;
+            const clean = String(text || '').trim();
+            if (!clean) return;
+            const msg = hasActions ? `${clean}. Actions available` : clean;
             document.ariaNotify(msg);
         }
     } catch {}
@@ -31,13 +91,109 @@ function ensureToastStack() {
         stack = document.createElement('div');
         stack.id = STACK_CONTAINER_ID;
         stack.setAttribute('role', 'region');
-        stack.setAttribute('aria-label', 'Delete notifications');
+        stack.setAttribute('aria-label', 'Notifications');
         stack.setAttribute('aria-live', 'polite');
         stack.setAttribute('aria-relevant', 'additions removals');
         stack.className = 'optimistic-delete-toast-stack';
         document.body.appendChild(stack);
+    } else if (stack && typeof stack.setAttribute === 'function') {
+        stack.setAttribute('role', 'region');
+        stack.setAttribute('aria-label', 'Notifications');
     }
     return stack;
+}
+
+function insertCardIntoStack(stack, cardEl, { pinTop = false } = {}) {
+    if (!stack || !cardEl) return;
+    if (pinTop) {
+        if (typeof stack.prepend === 'function') {
+            stack.prepend(cardEl);
+        } else {
+            stack.appendChild(cardEl);
+        }
+        return;
+    }
+
+    // Keep active Undo delete cards pinned at the top; insert new regular toasts right below them.
+    const children = Array.from(stack.children || []);
+    const firstNonPinned = children.find((el) => {
+        const isDeleteCard = typeof el.getAttribute === 'function'
+            ? el.getAttribute('data-notif-kind') === 'delete' && el.getAttribute('data-delete-active') === 'true'
+            : false;
+        return !isDeleteCard;
+    });
+
+    if (firstNonPinned && typeof stack.insertBefore === 'function') {
+        stack.insertBefore(cardEl, firstNonPinned);
+    } else if (!firstNonPinned && children.length === 0 && typeof stack.prepend === 'function') {
+        stack.prepend(cardEl);
+    } else {
+        stack.appendChild(cardEl);
+    }
+}
+
+function restoreFocusFromDismissedCard(stack, cardEl, priorFocusEl) {
+    try {
+        if (typeof document === 'undefined' || !cardEl) return;
+        const active = document.activeElement;
+        const focusInside = Boolean(active && typeof cardEl.contains === 'function' && cardEl.contains(active));
+        if (!focusInside) return;
+
+        if (stack) {
+            const remainingCards = Array.from(stack.children || []).filter(
+                (el) => el !== cardEl && !(typeof el.hasAttribute === 'function' && el.hasAttribute('data-closing'))
+            );
+            for (const sibling of remainingCards) {
+                const nextBtn = sibling.querySelector?.('button:not(.hidden):not([disabled])');
+                if (nextBtn && typeof nextBtn.focus === 'function') {
+                    nextBtn.focus();
+                    return;
+                }
+            }
+        }
+
+        if (priorFocusEl && priorFocusEl !== document.body && typeof priorFocusEl.focus === 'function') {
+            if (priorFocusEl.isConnected !== false) {
+                priorFocusEl.focus();
+            }
+        }
+    } catch {}
+}
+
+function findOpenNativeModalDialog() {
+    try {
+        if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return null;
+        const dialogs = document.querySelectorAll('dialog[open]');
+        for (const dlg of dialogs) {
+            if (typeof dlg.matches === 'function' && dlg.matches(':modal')) {
+                return dlg;
+            }
+        }
+    } catch {}
+    return null;
+}
+
+function flushDeferredModalToasts() {
+    if (findOpenNativeModalDialog()) return;
+    while (deferredModalToastQueue.length > 0) {
+        const nextOpts = deferredModalToastQueue.shift();
+        pushNotification({ ...nextOpts, _bypassModalCheck: true });
+    }
+}
+
+function watchNativeModalClose(dialogEl) {
+    if (!dialogEl || listeningForModalClose) return;
+    listeningForModalClose = true;
+    const onSettled = () => {
+        listeningForModalClose = false;
+        setTimeout(flushDeferredModalToasts, 0);
+    };
+    if (typeof dialogEl.addEventListener === 'function') {
+        dialogEl.addEventListener('close', onSettled, { once: true });
+        dialogEl.addEventListener('cancel', onSettled, { once: true });
+    } else {
+        setTimeout(onSettled, 500);
+    }
 }
 
 function buildCountdownIconHtml() {
@@ -94,6 +250,386 @@ function buildErrorIconHtml() {
     `;
 }
 
+function buildWarningIconHtml() {
+    return `
+        <span class="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-300 flex items-center justify-center shrink-0" aria-hidden="true">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+                <line x1="12" y1="9" x2="12" y2="13"></line>
+                <line x1="12" y1="17" x2="12.01" y2="17"></line>
+            </svg>
+        </span>
+    `;
+}
+
+function buildInfoIconHtml() {
+    return `
+        <span class="w-8 h-8 rounded-xl bg-blue-500/15 border border-blue-500/35 text-blue-300 flex items-center justify-center shrink-0" aria-hidden="true">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"></circle>
+                <line x1="12" y1="16" x2="12" y2="12"></line>
+                <line x1="12" y1="8" x2="12.01" y2="8"></line>
+            </svg>
+        </span>
+    `;
+}
+
+function buildNeutralIconHtml() {
+    return `
+        <span class="w-8 h-8 rounded-xl bg-gray-700/70 border border-gray-600/70 text-gray-300 flex items-center justify-center shrink-0" aria-hidden="true">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+                <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+            </svg>
+        </span>
+    `;
+}
+
+function buildTypeIconHtml(normType) {
+    switch (normType) {
+        case 'error':
+            return buildErrorIconHtml();
+        case 'warning':
+            return buildWarningIconHtml();
+        case 'info':
+            return buildInfoIconHtml();
+        case 'neutral':
+            return buildNeutralIconHtml();
+        case 'success':
+        default:
+            return buildSuccessIconHtml();
+    }
+}
+
+function resolveRegularToastDuration(normType, explicitDurationMs, combinedLength) {
+    const num = Number(explicitDurationMs);
+    if (Number.isFinite(num) && num > 0) {
+        return Math.max(50, num);
+    }
+    const base = TYPE_META[normType]?.defaultDurationMs || 3000;
+    if (combinedLength > 90) {
+        return Math.min(7500, Math.max(base, 3500 + Math.round((combinedLength - 60) * 32)));
+    }
+    return base;
+}
+
+/**
+ * Pushes a standard notification card into the unified top-right frosted stack.
+ * Supports semantic icons, separate category chip row, optional title + detail lines,
+ * hover/focus pause, 1.5s duplicate coalescing, and max-4 regular card eviction.
+ */
+export function pushNotification({
+    message = '',
+    title = '',
+    type = 'success',
+    chipLabel = '',
+    durationMs = null,
+    _bypassModalCheck = false
+} = {}) {
+    const safeMessage = String(message ?? '').trim();
+    const safeTitle = String(title ?? '').trim();
+    if (!safeMessage && !safeTitle) return null;
+
+    const normType = normalizeToastType(type);
+    const meta = TYPE_META[normType] || TYPE_META.success;
+    const resolvedChip = String(chipLabel || meta.chip).trim() || meta.chip;
+    const combinedLen = safeTitle.length + safeMessage.length;
+    const waitMs = resolveRegularToastDuration(normType, durationMs, combinedLen);
+
+    if (!_bypassModalCheck) {
+        const openModal = findOpenNativeModalDialog();
+        if (openModal) {
+            deferredModalToastQueue.push({
+                message: safeMessage,
+                title: safeTitle,
+                type: normType,
+                chipLabel: resolvedChip,
+                durationMs: waitMs
+            });
+            watchNativeModalClose(openModal);
+            return null;
+        }
+    }
+
+    const now = Date.now();
+    const dedupeKey = `${normType}::${safeTitle}::${safeMessage}`;
+    const existing = activeRegularToasts.find(
+        (entry) => !entry.isClosing && entry.dedupeKey === dedupeKey && (now - entry.lastShownAt) <= DEDUPE_WINDOW_MS
+    );
+    if (existing) {
+        existing.refresh(waitMs);
+        return existing;
+    }
+
+    // Evict oldest visible regular toast(s) if we are already at MAX_REGULAR_TOASTS
+    const liveRegular = activeRegularToasts.filter((entry) => !entry.isClosing);
+    while (liveRegular.length >= MAX_REGULAR_TOASTS) {
+        const oldest = liveRegular.shift();
+        oldest?.close(0);
+    }
+
+    const priorFocusEl = typeof document !== 'undefined' ? document.activeElement : null;
+    const stack = ensureToastStack();
+    let cardEl = null;
+
+    if (stack && typeof document.createElement === 'function') {
+        cardEl = document.createElement('div');
+        cardEl.className = `optimistic-delete-toast relative overflow-hidden rounded-2xl border ${meta.borderClass} text-gray-100`;
+        cardEl.setAttribute('role', meta.role);
+        cardEl.setAttribute('data-notif-kind', 'toast');
+        cardEl.setAttribute('data-toast-type', normType);
+
+        const bodyHtml = safeTitle
+            ? `
+                <p class="optimistic-delete-title text-xs sm:text-sm font-semibold text-white leading-snug break-words line-clamp-2" title="${escapeHtml(safeTitle)}">${escapeHtml(safeTitle)}</p>
+                ${safeMessage ? `<p class="optimistic-delete-subtitle text-[11px] sm:text-xs text-gray-300 leading-relaxed break-words line-clamp-3" title="${escapeHtml(safeMessage)}">${escapeHtml(safeMessage)}</p>` : ''}
+            `
+            : `
+                <p class="optimistic-delete-title text-xs sm:text-sm font-semibold text-white leading-snug break-words line-clamp-3" title="${escapeHtml(safeMessage)}">${escapeHtml(safeMessage)}</p>
+            `;
+
+        cardEl.innerHTML = `
+            <div class="p-3.5 sm:p-4 flex items-start gap-3">
+                <div class="optimistic-delete-icon shrink-0 mt-0.5">${buildTypeIconHtml(normType)}</div>
+                <div class="min-w-0 flex-1 space-y-1">
+                    <div class="optimistic-delete-category-row">
+                        <span class="optimistic-delete-chip inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${meta.chipClass}">${escapeHtml(resolvedChip)}</span>
+                    </div>
+                    ${bodyHtml}
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0 self-start">
+                    <button type="button" class="optimistic-delete-dismiss-btn w-7 h-7 rounded-lg bg-gray-700/60 hover:bg-gray-700 text-gray-300 hover:text-white border border-gray-600/60 inline-flex items-center justify-center transition-colors cursor-pointer" aria-label="Dismiss notification" title="Dismiss">
+                        <svg class="w-3.5 h-3.5 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                    </button>
+                </div>
+            </div>
+            <div class="optimistic-delete-progress-wrap h-1 w-full bg-gray-700/70 overflow-hidden" aria-hidden="true">
+                <div class="delete-toast-progress-bar h-full w-full ${meta.barClass}" style="animation-duration: ${waitMs}ms;"></div>
+            </div>
+        `;
+        insertCardIntoStack(stack, cardEl, { pinTop: false });
+    }
+
+    const spokenText = safeTitle && safeMessage
+        ? `${safeTitle}. ${safeMessage}`
+        : (safeTitle || safeMessage);
+    announceNotification(spokenText, { hasActions: false });
+
+    const dismissBtn = cardEl?.querySelector?.('.optimistic-delete-dismiss-btn') || null;
+    const progressBar = cardEl?.querySelector?.('.delete-toast-progress-bar') || null;
+
+    let timerId = null;
+    let remainingMs = waitMs;
+    let startedAt = Date.now();
+    let isHovered = false;
+    let isPaused = false;
+
+    const record = {
+        cardEl,
+        type: normType,
+        dedupeKey,
+        lastShownAt: now,
+        isClosing: false,
+        get isPaused() {
+            return isPaused;
+        },
+        close: () => {},
+        refresh: () => {},
+        pause: () => {},
+        resume: () => {}
+    };
+
+    const removeFromActiveList = () => {
+        const idx = activeRegularToasts.indexOf(record);
+        if (idx !== -1) activeRegularToasts.splice(idx, 1);
+    };
+
+    const hasFocusInsideCard = () => {
+        try {
+            return Boolean(
+                cardEl &&
+                typeof document !== 'undefined' &&
+                document.activeElement &&
+                typeof cardEl.contains === 'function' &&
+                cardEl.contains(document.activeElement)
+            );
+        } catch {
+            return false;
+        }
+    };
+
+    const performExitAndRemove = async ({ restoreFocus = false } = {}) => {
+        if (record.isClosing) return;
+        record.isClosing = true;
+        if (timerId) {
+            clearTimeout(timerId);
+            timerId = null;
+        }
+        removeFromActiveList();
+
+        if (!cardEl) return;
+        if (restoreFocus) {
+            restoreFocusFromDismissedCard(stack, cardEl, priorFocusEl);
+        }
+        cardEl.setAttribute('data-closing', '');
+        if (typeof cardEl.getAnimations === 'function') {
+            const animations = cardEl.getAnimations();
+            if (animations.length > 0) {
+                await Promise.race([
+                    Promise.allSettled(animations.map((a) => a.finished)),
+                    new Promise((r) => setTimeout(r, 480))
+                ]);
+            }
+        }
+        cardEl?.remove?.();
+        if (stack && stack.children?.length === 0) {
+            stack.remove?.();
+        }
+    };
+
+    const scheduleTimer = (ms) => {
+        if (timerId) clearTimeout(timerId);
+        remainingMs = Math.max(50, ms);
+        startedAt = Date.now();
+        timerId = setTimeout(() => {
+            if (isHovered || hasFocusInsideCard()) {
+                pauseTimer();
+                return;
+            }
+            performExitAndRemove({ restoreFocus: false });
+        }, remainingMs);
+    };
+
+    const pauseTimer = () => {
+        if (record.isClosing || isPaused) return;
+        isPaused = true;
+        if (timerId) {
+            clearTimeout(timerId);
+            timerId = null;
+        }
+        const elapsed = Math.max(0, Date.now() - startedAt);
+        remainingMs = Math.max(250, remainingMs - elapsed);
+        progressBar?.classList?.add?.('is-paused');
+    };
+
+    const resumeTimer = () => {
+        if (record.isClosing || !isPaused) return;
+        if (isHovered || hasFocusInsideCard()) return;
+        isPaused = false;
+        progressBar?.classList?.remove?.('is-paused');
+        scheduleTimer(remainingMs);
+    };
+
+    record.pause = pauseTimer;
+    record.resume = resumeTimer;
+    record.close = (delayMs = 0, { restoreFocus = false } = {}) => {
+        if (record.isClosing) return;
+        if (delayMs > 0) {
+            scheduleTimer(delayMs);
+        } else {
+            performExitAndRemove({ restoreFocus });
+        }
+    };
+    record.refresh = (nextDurationMs = waitMs) => {
+        if (record.isClosing) return;
+        record.lastShownAt = Date.now();
+        remainingMs = Math.max(50, nextDurationMs);
+        if (progressBar) {
+            progressBar.classList?.remove?.('is-paused');
+            if (progressBar.style) {
+                progressBar.style.animation = 'none';
+                void progressBar.offsetWidth;
+                progressBar.style.animation = '';
+                progressBar.style.animationDuration = `${remainingMs}ms`;
+            }
+            if (isPaused) {
+                progressBar.classList?.add?.('is-paused');
+            }
+        }
+        if (!isPaused) {
+            scheduleTimer(remainingMs);
+        }
+    };
+
+    if (cardEl && typeof cardEl.addEventListener === 'function') {
+        cardEl.addEventListener('mouseenter', () => {
+            isHovered = true;
+            pauseTimer();
+        });
+        cardEl.addEventListener('mouseleave', () => {
+            isHovered = false;
+            resumeTimer();
+        });
+        cardEl.addEventListener('focusin', () => {
+            pauseTimer();
+        });
+        cardEl.addEventListener('focusout', () => {
+            setTimeout(() => {
+                if (!hasFocusInsideCard() && !isHovered) {
+                    resumeTimer();
+                }
+            }, 0);
+        });
+    }
+
+    if (dismissBtn && typeof dismissBtn.addEventListener === 'function') {
+        dismissBtn.addEventListener('click', () => {
+            record.close(0, { restoreFocus: true });
+        });
+    }
+
+    activeRegularToasts.push(record);
+    scheduleTimer(waitMs);
+    return record;
+}
+
+/**
+ * Backwards-compatible normalizer for showToast(...) across the main app and Admin Console.
+ * Supports:
+ *   showToast(msg)
+ *   showToast(msg, 4000, 'warning')
+ *   showToast(msg, 'warning')
+ *   showToast(msg, { type, title, duration, chipLabel })
+ */
+export function showToastNotification(message, durationOrTypeOrOptions = 3000, maybeType = 'success') {
+    if (
+        durationOrTypeOrOptions &&
+        typeof durationOrTypeOrOptions === 'object' &&
+        !Array.isArray(durationOrTypeOrOptions)
+    ) {
+        const {
+            type = 'success',
+            title = '',
+            duration = null,
+            durationMs = null,
+            chipLabel = ''
+        } = durationOrTypeOrOptions;
+        return pushNotification({
+            message,
+            title,
+            type,
+            chipLabel,
+            durationMs: durationMs ?? duration
+        });
+    }
+
+    if (typeof durationOrTypeOrOptions === 'string') {
+        return pushNotification({
+            message,
+            type: durationOrTypeOrOptions,
+            durationMs: typeof maybeType === 'number' ? maybeType : null
+        });
+    }
+
+    const explicitDuration = typeof durationOrTypeOrOptions === 'number' ? durationOrTypeOrOptions : null;
+    const resolvedType = typeof maybeType === 'string' ? maybeType : 'success';
+    return pushNotification({
+        message,
+        type: resolvedType,
+        durationMs: explicitDuration
+    });
+}
+
 /**
  * Hides an item optimistically right away, shows an independent top-right slide-in notification
  * with a 5-second countdown + Undo button, and defers actual deletion until the countdown ends.
@@ -129,12 +665,15 @@ export async function scheduleOptimisticDelete({
         throw err;
     }
 
+    const priorFocusEl = typeof document !== 'undefined' ? document.activeElement : null;
     const stack = ensureToastStack();
     let cardEl = null;
     if (stack && typeof document.createElement === 'function') {
         cardEl = document.createElement('div');
         cardEl.className = 'optimistic-delete-toast relative overflow-hidden rounded-2xl border border-gray-700/80 text-gray-100';
         cardEl.setAttribute('role', 'status');
+        cardEl.setAttribute('data-notif-kind', 'delete');
+        cardEl.setAttribute('data-delete-active', 'true');
         cardEl.innerHTML = `
             <div class="p-3.5 sm:p-4 flex items-start gap-3">
                 <div class="optimistic-delete-icon shrink-0 mt-0.5">${buildCountdownIconHtml()}</div>
@@ -154,11 +693,7 @@ export async function scheduleOptimisticDelete({
                 <div class="delete-toast-progress-bar h-full w-full bg-amber-400" style="animation-duration: ${waitMs}ms;"></div>
             </div>
         `;
-        if (typeof stack.prepend === 'function') {
-            stack.prepend(cardEl);
-        } else {
-            stack.appendChild(cardEl);
-        }
+        insertCardIntoStack(stack, cardEl, { pinTop: true });
     }
 
     announceNotification(`Deleting "${safeTitle}". Deleting in ${initialSeconds}s`, { hasActions: true });
@@ -191,12 +726,15 @@ export async function scheduleOptimisticDelete({
         }
     };
 
-    const performExitAndRemove = async () => {
+    const performExitAndRemove = async ({ restoreFocus = false } = {}) => {
         if (!cardEl || isClosing) return;
         isClosing = true;
         if (autoCloseTimer) {
             clearTimeout(autoCloseTimer);
             autoCloseTimer = null;
+        }
+        if (restoreFocus) {
+            restoreFocusFromDismissedCard(stack, cardEl, priorFocusEl);
         }
         cardEl.setAttribute('data-closing', '');
         if (typeof cardEl.getAnimations === 'function') {
@@ -214,7 +752,7 @@ export async function scheduleOptimisticDelete({
         }
     };
 
-    const closeCard = (delayMs = 0) => {
+    const closeCard = (delayMs = 0, { restoreFocus = false } = {}) => {
         if (!cardEl || isClosing) return;
         if (autoCloseTimer) {
             clearTimeout(autoCloseTimer);
@@ -231,11 +769,11 @@ export async function scheduleOptimisticDelete({
                     deferredCloseDelayMs = 900;
                     return;
                 }
-                performExitAndRemove();
+                performExitAndRemove({ restoreFocus: false });
             }, delayMs);
         } else {
             deferredCloseDelayMs = null;
-            performExitAndRemove();
+            performExitAndRemove({ restoreFocus });
         }
     };
 
@@ -261,7 +799,7 @@ export async function scheduleOptimisticDelete({
     }
 
     if (dismissBtn) {
-        dismissBtn.addEventListener('click', () => closeCard(0));
+        dismissBtn.addEventListener('click', () => closeCard(0, { restoreFocus: true }));
     }
 
     let resolveLifecycle;
@@ -285,6 +823,7 @@ export async function scheduleOptimisticDelete({
         settled = true;
         clearPendingTimers();
         cleanKeys.forEach((k) => state.pendingOptimisticDeletes.delete(k));
+        cardEl?.setAttribute?.('data-delete-active', 'false');
 
         if (undoBtn) {
             undoBtn.disabled = true;
@@ -331,6 +870,7 @@ export async function scheduleOptimisticDelete({
         if (settled) return;
         settled = true;
         clearPendingTimers();
+        cardEl?.setAttribute?.('data-delete-active', 'false');
 
         if (undoBtn) {
             undoBtn.disabled = true;

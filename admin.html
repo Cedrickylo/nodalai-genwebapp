@@ -16,6 +16,71 @@
             background-color: #0b1120;
             color: #f9fafb;
         }
+        .optimistic-delete-toast-stack {
+            position: fixed;
+            top: max(1rem, env(safe-area-inset-top));
+            right: 1rem;
+            z-index: 10000;
+            width: min(24rem, calc(100vw - 1.5rem));
+            display: flex;
+            flex-direction: column;
+            gap: 0.625rem;
+            pointer-events: none;
+        }
+        @media (max-width: 639px) {
+            .optimistic-delete-toast-stack {
+                top: max(0.75rem, env(safe-area-inset-top));
+                left: 0.75rem;
+                right: 0.75rem;
+                width: auto;
+            }
+        }
+        .optimistic-delete-toast {
+            pointer-events: auto;
+            background: rgba(31, 41, 55, 0.94);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            box-shadow: 0 16px 38px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+            opacity: 1;
+            translate: 0 0;
+            transition: opacity 0.35s ease-in-out, translate 0.38s ease-in-out, border-color 0.25s ease-in-out;
+            transition-behavior: allow-discrete;
+        }
+        @starting-style {
+            .optimistic-delete-toast {
+                opacity: 0;
+                translate: 110% 0;
+            }
+        }
+        .optimistic-delete-toast[data-closing] {
+            opacity: 0;
+            translate: 110% 0;
+            pointer-events: none;
+        }
+        @keyframes deleteNotifCountdown {
+            from { transform: scaleX(1); }
+            to { transform: scaleX(0); }
+        }
+        .delete-toast-progress-bar {
+            transform-origin: left center;
+            animation-name: deleteNotifCountdown;
+            animation-timing-function: linear;
+            animation-fill-mode: forwards;
+        }
+        .delete-toast-progress-bar.is-paused {
+            animation-play-state: paused;
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .optimistic-delete-toast,
+            .optimistic-delete-toast[data-closing] {
+                translate: none;
+            }
+            @starting-style {
+                .optimistic-delete-toast {
+                    translate: none;
+                }
+            }
+        }
     </style>
 </head>
 <body class="min-h-screen bg-gradient-to-br from-slate-950 via-gray-900 to-slate-950 text-white antialiased flex flex-col">
@@ -337,9 +402,6 @@
             </div>
         </div>
     </div>
-
-    <!-- Toast Notification -->
-    <div id="admin-toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-gray-800 border border-gray-700 text-xs sm:text-sm font-medium text-white shadow-xl"></div>
 
     <script type="module" src="/scripts/adminPage.js"></script>
 </body>

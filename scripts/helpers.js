@@ -47,7 +47,7 @@ import { initializeAudio as initNativeAudio } from './quizAudio.js';
 import { logAuditEvent, flushPendingAuditLogs, hasPendingOfflineAuditLogs, PENDING_AUDIT_LOGS_KEY } from './auditLogger.js';
 import { isAppOnline, withTimeout, reportNetworkFailure, checkServerReachability, onConnectivityChange } from './networkStatus.js';
 import { onViewChanged, initTutorialSystem, deferTutorialPromptIfOpen } from './tutorial.js';
-import { scheduleOptimisticDelete } from './deleteNotification.js';
+import { scheduleOptimisticDelete, showToastNotification, pushNotification } from './deleteNotification.js';
 
 let isAuthActionInFlight = false;
 let inFlightCloudSync = null;
@@ -313,8 +313,6 @@ const {
     statusMessage,
     historyList,
     showAllHistoryBtn,
-    toastEl,
-    toastMessageEl,
     startSubtitle,
     fileActionsDiv,
     cancelCustomizeBtn,
@@ -975,7 +973,11 @@ export async function handleDeleteProfile() {
         showView('start');
 
         if (requiresRecentLogin) {
-            showToast('Cloud & local data erased. Sign in again soon if you want to remove the Auth login record.', 5500, 'warning');
+            showToast('Sign in again soon if you want to remove the Auth login record.', {
+                title: 'Cloud & local data erased',
+                type: 'warning',
+                duration: 5500
+            });
         } else {
             showToast('Your Nodal AI profile and all data have been permanently deleted.', 5000, 'neutral');
         }
@@ -1736,7 +1738,11 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
                     console.warn('Cloud sync timed out while network remained reachable; pausing automatic retries briefly.', e);
                     if (manual || !window.__nodalCloudSyncTimeoutWarned) {
                         window.__nodalCloudSyncTimeoutWarned = true;
-                        showToast('Cloud sync timed out. Your data is safely saved locally and will retry automatically.', 4500, 'warning');
+                        showToast('Your data is safely saved locally and will retry automatically.', {
+                            title: 'Cloud sync timed out',
+                            type: 'warning',
+                            duration: 4500
+                        });
                     }
                     refreshHistory();
                     if (options?.throwOnError) throw e;
@@ -1747,7 +1753,11 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
             reportNetworkFailure(provider === 'firebase' ? 'firebase' : 'puter', 'sync_failed');
             setSyncing('offline');
             if (!options?.throwOnError) {
-                showToast('Sync failed. Servers unreachable — switched to Offline Mode.', 4000, 'warning');
+                showToast('Servers unreachable — switched to Offline Mode.', {
+                    title: 'Sync failed',
+                    type: 'warning',
+                    duration: 4000
+                });
             }
             refreshHistory();
             if (options?.throwOnError) throw e;
@@ -4372,57 +4382,10 @@ export function initDeviceOrientationLockCheck() {
 }
 
 export function showToast(message, duration = 3000, type = 'success') {
-    if (state.toastTimeout) {
-        clearTimeout(state.toastTimeout);
-    }
-    if (state.toastExitTimeout) {
-        clearTimeout(state.toastExitTimeout);
-    }
-    toastMessageEl.textContent = message;
-    toastEl.classList.remove('hidden', 'bg-green-600', 'bg-red-600', 'bg-yellow-600', 'bg-gray-700', 'border', 'border-gray-600', 'toast-out');
-    if (type === 'error') {
-        toastEl.classList.add('bg-red-600');
-    } else if (type === 'warning') {
-        toastEl.classList.add('bg-yellow-600');
-    } else if (type === 'info' || type === 'neutral') {
-        toastEl.classList.add('bg-gray-700', 'border', 'border-gray-600');
-    } else {
-        toastEl.classList.add('bg-green-600');
-    }
-    
-    // Enable quick click-to-dismiss on toast with animation
-    toastEl.onclick = () => {
-        if (state.toastTimeout) clearTimeout(state.toastTimeout);
-        if (state.toastExitTimeout) clearTimeout(state.toastExitTimeout);
-        if (!state.isReduceMotion) {
-            toastEl.classList.remove('toast-in');
-            toastEl.classList.add('toast-out');
-            state.toastExitTimeout = setTimeout(() => {
-                toastEl.classList.add('hidden');
-                toastEl.classList.remove('toast-out');
-            }, 180);
-        } else {
-            toastEl.classList.add('hidden');
-        }
-    };
-
-    if (!state.isReduceMotion) {
-        toastEl.classList.add('toast-in');
-    }
-
-    state.toastTimeout = setTimeout(() => {
-        if (!state.isReduceMotion) {
-            toastEl.classList.remove('toast-in');
-            toastEl.classList.add('toast-out');
-            state.toastExitTimeout = setTimeout(() => {
-                toastEl.classList.add('hidden');
-                toastEl.classList.remove('toast-out');
-            }, 180);
-        } else {
-            toastEl.classList.add('hidden');
-        }
-    }, duration);
+    return showToastNotification(message, duration, type);
 }
+
+export { pushNotification };
 
 export function showLoadingOverlay(title = 'Please wait...', message = 'Processing request...') {
     const overlay = elements.loadingOverlay || document.getElementById('loading-overlay');
@@ -5940,7 +5903,11 @@ export async function initRouter() {
                 showNetlifyFeatureDisabledModal('migration-import');
             } else {
                 openMigrationModal('import', false);
-                showToast('Welcome to Nodal on Vercel! Select your .nodal backup file to restore all your data.', 7000, 'info');
+                showToast('Select your .nodal backup file to restore all your data.', {
+                    title: 'Welcome to Nodal on Vercel!',
+                    type: 'info',
+                    duration: 7000
+                });
             }
         }).catch(err => console.error('Failed to launch migration modal for import hash', err));
         return;

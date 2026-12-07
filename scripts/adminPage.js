@@ -4,6 +4,7 @@
 // so admin credentials never mix with standard Nodal AI user sessions.
 
 import { FIREBASE_SDK_VERSION, loadFirebaseConfig, getFirebaseConfig } from './firebaseConfig.js';
+import { showToastNotification } from './deleteNotification.js';
 
 let adminAuth = null;
 let currentAdminUser = null;
@@ -26,7 +27,6 @@ let auditHasMore = false;
 let auditTotalMatched = 0;
 let userSearchDebounce = null;
 let auditSearchDebounce = null;
-let toastTimer = null;
 
 function escapeHtml(str) {
     return String(str ?? '')
@@ -181,20 +181,7 @@ function formatAdminLoginError(err) {
 }
 
 function showToast(message, tone = 'info') {
-    const el = document.getElementById('admin-toast');
-    if (!el) return;
-    if (toastTimer) clearTimeout(toastTimer);
-    const borderClass = tone === 'success'
-        ? 'border-emerald-500/50 text-emerald-200'
-        : tone === 'error'
-            ? 'border-red-500/50 text-red-200'
-            : 'border-gray-700 text-white';
-    el.className = `fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-gray-800 border text-xs sm:text-sm font-medium shadow-xl ${borderClass}`;
-    el.textContent = message;
-    el.classList.remove('hidden');
-    toastTimer = setTimeout(() => {
-        el.classList.add('hidden');
-    }, 3000);
+    return showToastNotification(message, tone);
 }
 
 function showModal({ title, messageHtml, confirmText = 'Confirm', cancelText = 'Cancel', isDestructive = false, showCancel = true, inputPlaceholder = '', initialInputValue = '' }) {
