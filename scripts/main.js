@@ -168,6 +168,8 @@ async function initApp() {
                 renderDownloadsView(false);
             } else if (currentView === 'account' || (elements.accountModalOverlay && !elements.accountModalOverlay.classList.contains('hidden'))) {
                 populateAccountData().catch(() => {});
+            } else if (currentView === 'storage-breakdown') {
+                import('./storageBreakdown.js').then((m) => m.renderStorageBreakdownView?.({ forceRefresh: false })).catch(() => {});
             }
         });
 
@@ -218,6 +220,8 @@ async function initApp() {
                     const activeView = getActiveViewId();
                     if (activeView === 'account' || (elements.accountModalOverlay && !elements.accountModalOverlay.classList.contains('hidden'))) {
                         populateAccountData().catch(() => {});
+                    } else if (activeView === 'storage-breakdown') {
+                        import('./storageBreakdown.js').then((m) => m.renderStorageBreakdownView?.({ forceRefresh: false })).catch(() => {});
                     }
                 });
                 if (firebaseAdapter.isSignedIn()) {
@@ -230,6 +234,8 @@ async function initApp() {
                     const activeView = getActiveViewId();
                     if (activeView === 'account' || (elements.accountModalOverlay && !elements.accountModalOverlay.classList.contains('hidden'))) {
                         populateAccountData().catch(() => {});
+                    } else if (activeView === 'storage-breakdown') {
+                        import('./storageBreakdown.js').then((m) => m.renderStorageBreakdownView?.({ forceRefresh: false })).catch(() => {});
                     }
                 }
             } catch (authBootErr) {
@@ -317,6 +323,10 @@ async function initApp() {
                 const hydratedView = getActiveViewId();
                 if (hydratedView === 'account' || (elements.accountModalOverlay && !elements.accountModalOverlay.classList.contains('hidden'))) {
                     populateAccountData().catch(() => {});
+                } else if (hydratedView === 'storage-breakdown') {
+                    import('./storageBreakdown.js')
+                        .then((m) => m.renderStorageBreakdownView?.({ forceRefresh: false }))
+                        .catch(() => {});
                 } else if (hydratedView === 'history-fullscreen') {
                     import('./quiz/quizHistory.js')
                         .then(({ showAllHistoryFullScreen }) => showAllHistoryFullScreen(false, { resetPagination: false }))

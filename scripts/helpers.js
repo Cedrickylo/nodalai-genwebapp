@@ -2131,12 +2131,14 @@ export function formatBytes(bytes) {
 export async function calculatePuterStorageUsage() {
     let totalBytes = 0;
     let fileCount = 0;
+    const breakdownItems = [];
 
     if (typeof puter === 'undefined' || !window.puter?.auth?.isSignedIn() || !isAppOnline()) {
         return {
             totalBytes: 0,
             formatted: '0 KB',
             fileCount: 0,
+            items: [],
             isOffline: !isAppOnline()
         };
     }
@@ -2154,8 +2156,20 @@ export async function calculatePuterStorageUsage() {
                 if (Array.isArray(items)) {
                     readdirSucceeded = true;
                     for (const it of items) {
-                        totalBytes += (typeof it.size === 'number' ? it.size : 0);
+                        const sz = typeof it.size === 'number' && it.size > 0 ? it.size : 0;
+                        totalBytes += sz;
                         fileCount++;
+                        if (sz > 0) {
+                            const fileName = String(it.name || it.path || 'Cloud File');
+                            breakdownItems.push({
+                                id: `puter-fs/${fileName}`,
+                                category: 'puterFile',
+                                categoryLabel: 'Puter File',
+                                name: fileName,
+                                subtitle: 'Puter cloud file',
+                                bytes: sz
+                            });
+                        }
                     }
                 }
             } catch (rdErr) {
@@ -2166,14 +2180,30 @@ export async function calculatePuterStorageUsage() {
         // 2. Only check stat as fallback if readdir failed or is unavailable
         if (!readdirSucceeded && totalBytes === 0 && puter.fs && typeof puter.fs.stat === 'function') {
             const syncStat = await puter.fs.stat(PUTER_FS_SYNC_FILE, { returnSize: true }).catch(() => null);
-            if (syncStat?.size) {
+            if (syncStat?.size && syncStat.size > 0) {
                 totalBytes += syncStat.size;
                 fileCount++;
+                breakdownItems.push({
+                    id: `puter-fs/${PUTER_FS_SYNC_FILE}`,
+                    category: 'puterFile',
+                    categoryLabel: 'Puter File',
+                    name: String(PUTER_FS_SYNC_FILE),
+                    subtitle: 'Puter cloud file',
+                    bytes: syncStat.size
+                });
             }
             const backupStat = await puter.fs.stat(PUTER_FS_BACKUP_FILE, { returnSize: true }).catch(() => null);
-            if (backupStat?.size) {
+            if (backupStat?.size && backupStat.size > 0) {
                 totalBytes += backupStat.size;
                 fileCount++;
+                breakdownItems.push({
+                    id: `puter-fs/${PUTER_FS_BACKUP_FILE}`,
+                    category: 'puterFile',
+                    categoryLabel: 'Puter File',
+                    name: String(PUTER_FS_BACKUP_FILE),
+                    subtitle: 'Puter cloud file',
+                    bytes: backupStat.size
+                });
             }
         }
 
@@ -2182,13 +2212,35 @@ export async function calculatePuterStorageUsage() {
             try {
                 const syncRaw = await puter.kv.get(CLOUD_SYNC_KEY);
                 if (typeof syncRaw === 'string') {
-                    totalBytes += new Blob([syncRaw]).size;
+                    const kvBytes = new Blob([syncRaw]).size;
+                    totalBytes += kvBytes;
+                    if (kvBytes > 0) {
+                        breakdownItems.push({
+                            id: `puter-kv/${CLOUD_SYNC_KEY}`,
+                            category: 'puterKv',
+                            categoryLabel: 'Puter KV',
+                            name: 'Cloud Sync Data (KV)',
+                            subtitle: 'Legacy Puter key-value sync store',
+                            bytes: kvBytes
+                        });
+                    }
                 }
             } catch (e) {}
             try {
                 const logRaw = await puter.kv.get(GENERATION_LOG_CLOUD_KEY);
                 if (typeof logRaw === 'string') {
-                    totalBytes += new Blob([logRaw]).size;
+                    const kvBytes = new Blob([logRaw]).size;
+                    totalBytes += kvBytes;
+                    if (kvBytes > 0) {
+                        breakdownItems.push({
+                            id: `puter-kv/${GENERATION_LOG_CLOUD_KEY}`,
+                            category: 'puterKv',
+                            categoryLabel: 'Puter KV',
+                            name: 'Generation Log (KV)',
+                            subtitle: 'Legacy Puter generation log',
+                            bytes: kvBytes
+                        });
+                    }
                 }
             } catch (e) {}
         }
@@ -2202,19 +2254,35 @@ export async function calculatePuterStorageUsage() {
             }
         } catch (e) {}
 
+        const measuredSum = breakdownItems.reduce((sum, it) => sum + it.bytes, 0);
+        if (totalBytes > measuredSum) {
+            breakdownItems.push({
+                id: 'puter-account/other',
+                category: 'other',
+                categoryLabel: 'Account Storage',
+                name: 'Other Puter Account Data',
+                subtitle: 'Additional Puter cloud storage outside app files',
+                bytes: totalBytes - measuredSum
+            });
+        }
+        breakdownItems.sort((a, b) => (b.bytes - a.bytes) || a.name.localeCompare(b.name));
+
         const formatted = formatBytes(totalBytes);
         return {
             totalBytes,
             formatted,
             fileCount,
+            items: breakdownItems,
             isOffline: false
         };
     } catch (err) {
         console.warn('Failed to calculate Puter storage usage:', err);
+        breakdownItems.sort((a, b) => (b.bytes - a.bytes) || a.name.localeCompare(b.name));
         return {
             totalBytes,
             formatted: formatBytes(totalBytes),
             fileCount,
+            items: breakdownItems,
             isOffline: false
         };
     }
@@ -2843,6 +2911,7 @@ export async function updateAuthUI() {
             }
         } else {
             state.serverQuota = null;
+            state.lastStorageBreakdown = null;
             state.cloudHistoryPaging = { cursor: null, hasMore: false, loadedCount: 0, loadingMore: false, fullLoaded: false };
             if (elements.authBtnText) elements.authBtnText.textContent = 'Sign In';
             if (elements.authBtn) {
@@ -4073,7 +4142,9 @@ export function hideLoadingOverlay() {
 export function updateNavHighlights(activeKey) {
     const effectiveKey = (activeKey === 'statistics' || activeKey === 'review')
         ? (state.navRootOrigin || 'history')
-        : (activeKey === 'whats-new' ? 'help' : activeKey);
+        : (activeKey === 'whats-new'
+            ? 'help'
+            : (activeKey === 'storage-breakdown' ? 'account' : activeKey));
 
     // 1. Update Mobile Nav
     if (elements.mobileNavHomeBtn) {
@@ -4314,6 +4385,10 @@ export function setupScrollReactiveHeader(viewId) {
             headerSelector: '#whats-new-view .scroll-reactive-header',
             sentinelId: 'whats-new-header-sentinel'
         },
+        'storage-breakdown': {
+            headerSelector: '#storage-breakdown-view .scroll-reactive-header',
+            sentinelId: 'storage-breakdown-header-sentinel'
+        },
         live: {
             headerSelector: '#live-view .scroll-reactive-header',
             sentinelId: 'live-header-sentinel',
@@ -4458,6 +4533,7 @@ export function viewToHash(viewId) {
         case 'statistics': return '#statistics';
         case 'review': return '#review';
         case 'whats-new': return '#whats-new';
+        case 'storage-breakdown': return '#storage-breakdown';
         case 'live': return '#live';
         default: return '#home';
     }
@@ -4483,6 +4559,7 @@ export function hashToView(hash) {
         case 'statistics': return 'statistics';
         case 'review': return 'review';
         case 'whats-new': return 'whats-new';
+        case 'storage-breakdown': return 'storage-breakdown';
         case 'live': return 'live';
         case 'history-actions': return 'history-fullscreen';
         case 'offline-modal': return (getActiveViewId() === 'downloads' ? 'downloads' : 'history-fullscreen');
@@ -4728,6 +4805,7 @@ export function showView(id, pushHash = true, options = {}) {
     if (id === 'history-fullscreen') navKey = 'history';
     if (id === 'live-taken' || id === 'live-hosted') navKey = 'live-hub';
     if (id === 'whats-new') navKey = 'help';
+    if (id === 'storage-breakdown') navKey = 'account';
     if (id === 'statistics' || id === 'review') {
         navKey = state.navRootOrigin || 'history';
     }
@@ -5359,6 +5437,10 @@ export async function handlePopState(event) {
         } else if (targetViewId === 'whats-new') {
             showView('whats-new', false);
             updateNavHighlights('help');
+        } else if (targetViewId === 'storage-breakdown') {
+            const { openStorageBreakdownView } = await import('./storageBreakdown.js');
+            await openStorageBreakdownView(false);
+            updateNavHighlights('account');
         } else if (targetViewId === 'live-hub') {
             const returnScrollY = (currentViewId === 'live-taken' || currentViewId === 'live-hosted') && typeof state.liveHubScrollY === 'number'
                 ? state.liveHubScrollY
@@ -5421,6 +5503,10 @@ export async function restoreRouteFromHash(hash) {
     } else if (clean === 'whats-new') {
         showView('whats-new', false);
         updateNavHighlights('help');
+    } else if (clean === 'storage-breakdown') {
+        const { openStorageBreakdownView } = await import('./storageBreakdown.js');
+        await openStorageBreakdownView(false);
+        updateNavHighlights('account');
     } else if (clean === 'admin') {
         window.location.replace('/admin');
         return;
@@ -7411,6 +7497,11 @@ export function attachAuthHandlers() {
     if (closeAccountBtn) {
         closeAccountBtn.onclick = closeAccountHandler;
     }
+
+    // 4b. Account Storage Breakdown view handlers
+    import('./storageBreakdown.js')
+        .then(({ attachStorageBreakdownHandlers }) => attachStorageBreakdownHandlers?.())
+        .catch(() => {});
 
     // 5. Firebase Primary Sign In / Create Account / Google / Password Reset / Email Verification
     const tabSignIn = document.getElementById('firebase-tab-signin');

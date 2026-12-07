@@ -121,7 +121,8 @@
             #statistics-view,
             #review-view,
             #downloads-view,
-            #whats-new-view {
+            #whats-new-view,
+            #storage-breakdown-view {
                 width: 100%;
                 max-width: none;
             }
@@ -130,7 +131,8 @@
             #statistics-view > div,
             #review-view > div,
             #downloads-view > div,
-            #whats-new-view > div {
+            #whats-new-view > div,
+            #storage-breakdown-view > div {
                 min-height: calc(100dvh - 9rem);
                 display: flex;
                 flex-direction: column;
@@ -932,6 +934,28 @@
 .breadcrumb-nav a {
     font-size: 0.8125rem;
     line-height: 1.25rem;
+}
+
+.storage-breadcrumb > ol > li + li::before {
+    content: "/";
+    content: "/" / "";
+    color: rgb(107 114 128);
+    font-weight: 600;
+    margin-inline-end: 0.5rem;
+}
+
+.storage-breadcrumb a:focus-visible {
+    outline: 2px solid #60a5fa;
+    outline-offset: 2px;
+    border-radius: 0.25rem;
+    position: relative;
+    z-index: 1;
+}
+
+@media (forced-colors: active) {
+    .storage-breadcrumb a[aria-current="page"] {
+        text-decoration: underline;
+    }
 }
 
 /* Stat Metric Card */

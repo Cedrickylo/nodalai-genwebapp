@@ -1366,6 +1366,13 @@ export const firebaseAdapter = {
         });
     },
 
+    async fetchStorageBreakdown() {
+        return callCloudSyncApi(this, 'GET', null, {
+            requireAuth: true,
+            query: '?breakdown=1'
+        });
+    },
+
     async saveQuiz(uid, quizId, quizData) {
         const targetUid = uid || currentFirebaseUser?.uid;
         if (!targetUid) throw new Error('No Firebase UID available');

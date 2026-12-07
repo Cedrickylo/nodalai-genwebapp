@@ -46,6 +46,7 @@ import {
     sumLedgerFromDocBytes,
     getOrReconcileUserStorageLedger,
     reconcileUserStorageLedger,
+    buildUserStorageBreakdown,
     formatStorageStatus
 } from './_quotas.js';
 
@@ -183,6 +184,38 @@ export async function handleCloudSync(req, res, deps = {}) {
         const now = Date.now();
 
         if (caller.uid && serverConfigured) {
+            const wantBreakdown = String(req.query?.breakdown || '') === '1';
+            if (wantBreakdown) {
+                const breakdownRate = checkRateLimitFn(`breakdown_${caller.uid}`, 15, 60 * 1000);
+                if (!breakdownRate.allowed) {
+                    res.setHeader('Retry-After', String(breakdownRate.retryAfterSeconds));
+                    return res.status(429).json({
+                        error: 'Too many breakdown requests. Please wait before refreshing storage breakdown.'
+                    });
+                }
+                const [cooldownDoc, breakdownResult] = await Promise.all([
+                    getFirestoreDocFn(`users/${caller.uid}/meta/cooldown`).catch(() => null),
+                    buildUserStorageBreakdown(caller.uid, quotaDeps)
+                ]);
+                const generation = evaluateGenerationTimestamps(cooldownDoc?.timestamps || [], caller.tierInfo, now);
+                const storage = formatStorageStatus(breakdownResult.ledger, caller.tierInfo);
+                res.setHeader('Cache-Control', 'no-store');
+                return res.status(200).json({
+                    serverAuthoritative: true,
+                    tier: caller.tier,
+                    label: caller.tierInfo.label,
+                    hasCloudStorage: true,
+                    storage,
+                    generation,
+                    breakdown: {
+                        totalBytes: breakdownResult.ledger.totalBytes,
+                        itemCount: breakdownResult.items.length,
+                        reconciledAt: breakdownResult.ledger.reconciledAt,
+                        items: breakdownResult.items
+                    }
+                });
+            }
+
             const forceReconcile = String(req.query?.reconcile || '') === '1';
             if (forceReconcile) {
                 const reconcileRate = checkRateLimitFn(`reconcile_${caller.uid}`, 3, 60 * 1000);

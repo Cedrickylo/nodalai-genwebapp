@@ -1981,6 +1981,99 @@
             </div>
         </div>
 
+        <!-- Account Storage Breakdown View -->
+        <div id="storage-breakdown-view" class="view w-full min-w-0 max-w-5xl self-start">
+            <div class="page-shell bg-gray-800/90 border border-gray-700/80 w-full p-5 sm:p-8 rounded-2xl shadow-2xl relative min-h-[60vh]">
+                <div class="page-shell-glow page-shell-glow-left"></div>
+                <div class="page-shell-glow page-shell-glow-right"></div>
+
+                <div class="relative z-10 pt-0 sm:pt-0">
+                    <div id="storage-breakdown-header-sentinel" class="h-px" aria-hidden="true"></div>
+                    <div class="page-sticky-header scroll-reactive-header mb-3 sm:mb-4">
+                        <button id="storage-breakdown-back-btn" type="button" class="inline-flex items-center gap-1.5 w-fit text-sm text-gray-300 bg-gray-700/30 hover:bg-gray-700 px-3 py-1.5 rounded-lg transition-colors duration-200 cursor-pointer" title="Back to Account" aria-label="Back to Account">
+                            <svg class="w-4 h-4 flex-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <polyline points="15 18 9 12 15 6"></polyline>
+                            </svg>
+                            <span>Back</span>
+                        </button>
+                        <h2 id="storage-breakdown-title" class="text-xl sm:text-2xl font-bold text-blue-400 text-center mt-0 break-words whitespace-normal px-2 min-w-0">Storage Breakdown</h2>
+                        <button id="storage-breakdown-refresh-btn" type="button" class="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-gray-700/50 hover:bg-gray-700 text-gray-200 border border-gray-600/70 transition cursor-pointer justify-self-end" title="Refresh Storage Breakdown" aria-label="Refresh Storage Breakdown">
+                            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+                            <span class="hidden sm:inline">Refresh</span>
+                        </button>
+                    </div>
+
+                    <!-- Breadcrumbs Bar: Account / Storage Breakdown -->
+                    <nav id="storage-breakdown-breadcrumbs" aria-label="Storage breakdown breadcrumbs" class="breadcrumb-nav storage-breadcrumb mb-5 pb-2.5 border-b border-gray-700/50 text-xs sm:text-sm text-gray-400">
+                        <ol class="flex flex-wrap items-center gap-2 list-none m-0 p-0">
+                            <li class="inline-flex items-center">
+                                <a id="storage-breakdown-crumb-account" href="#account" class="text-blue-400 hover:text-blue-300 hover:underline transition-colors inline-flex items-center gap-1 font-medium">
+                                    <svg class="w-3.5 h-3.5 shrink-0" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+                                    <span>Account</span>
+                                </a>
+                            </li>
+                            <li class="inline-flex items-center">
+                                <a id="storage-breakdown-crumb-current" href="#storage-breakdown" aria-current="page" class="text-gray-200 font-semibold no-underline">Storage Breakdown</a>
+                            </li>
+                        </ol>
+                    </nav>
+
+                    <!-- Status / Guest / Offline Notice Banner -->
+                    <div id="storage-breakdown-notice" class="hidden mb-5 rounded-xl border p-4 text-xs sm:text-sm"></div>
+
+                    <!-- Loading Skeleton -->
+                    <div id="storage-breakdown-skeleton" class="hidden space-y-4 animate-pulse" aria-hidden="true">
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+                            <div class="stat-metric-card space-y-2"><div class="h-3 w-20 nodal-skeleton rounded"></div><div class="h-6 w-24 nodal-skeleton rounded"></div><div class="h-3 w-16 nodal-skeleton rounded"></div></div>
+                            <div class="stat-metric-card space-y-2"><div class="h-3 w-20 nodal-skeleton rounded"></div><div class="h-6 w-24 nodal-skeleton rounded"></div><div class="h-3 w-16 nodal-skeleton rounded"></div></div>
+                            <div class="stat-metric-card space-y-2"><div class="h-3 w-20 nodal-skeleton rounded"></div><div class="h-6 w-24 nodal-skeleton rounded"></div><div class="h-3 w-16 nodal-skeleton rounded"></div></div>
+                            <div class="stat-metric-card space-y-2"><div class="h-3 w-20 nodal-skeleton rounded"></div><div class="h-6 w-24 nodal-skeleton rounded"></div><div class="h-3 w-16 nodal-skeleton rounded"></div></div>
+                        </div>
+                        <div class="p-4 rounded-xl bg-gray-900/50 border border-gray-700/70 space-y-3">
+                            <div class="flex justify-between"><div class="h-4 w-36 nodal-skeleton rounded"></div><div class="h-4 w-28 nodal-skeleton rounded"></div></div>
+                            <div class="h-2.5 w-full nodal-skeleton rounded-full"></div>
+                            <div class="flex gap-2"><div class="h-6 w-24 nodal-skeleton rounded-full"></div><div class="h-6 w-28 nodal-skeleton rounded-full"></div></div>
+                        </div>
+                        <div class="rounded-xl border border-gray-700/60 bg-gray-900/40 divide-y divide-gray-700/60 overflow-hidden">
+                            <div class="p-4 flex items-center justify-between gap-3"><div class="space-y-2 flex-1"><div class="h-4 w-48 nodal-skeleton rounded"></div><div class="h-3 w-32 nodal-skeleton rounded"></div></div><div class="h-5 w-20 nodal-skeleton rounded"></div></div>
+                            <div class="p-4 flex items-center justify-between gap-3"><div class="space-y-2 flex-1"><div class="h-4 w-40 nodal-skeleton rounded"></div><div class="h-3 w-28 nodal-skeleton rounded"></div></div><div class="h-5 w-20 nodal-skeleton rounded"></div></div>
+                            <div class="p-4 flex items-center justify-between gap-3"><div class="space-y-2 flex-1"><div class="h-4 w-56 nodal-skeleton rounded"></div><div class="h-3 w-36 nodal-skeleton rounded"></div></div><div class="h-5 w-20 nodal-skeleton rounded"></div></div>
+                        </div>
+                    </div>
+
+                    <!-- Summary Metrics Grid -->
+                    <div id="storage-breakdown-summary" class="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 mb-5"></div>
+
+                    <!-- Quota Progress & Category Share Card -->
+                    <div id="storage-breakdown-quota-card" class="mb-6 p-4 rounded-xl bg-gray-900/50 border border-gray-700/70 shadow-inner">
+                        <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                            <span id="storage-breakdown-provider-badge" class="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-blue-500/15 text-blue-300 border border-blue-500/30">Nodal Cloud</span>
+                            <span id="storage-breakdown-quota-text" class="text-xs sm:text-sm font-bold text-blue-300 tabular-nums">0 KB / 50 MB</span>
+                        </div>
+                        <div class="w-full bg-gray-700 h-2.5 rounded-full overflow-hidden" aria-hidden="true">
+                            <div id="storage-breakdown-progress-fill" class="bg-blue-500 h-full transition-all duration-500" style="width: 0%"></div>
+                        </div>
+                        <div id="storage-breakdown-categories" class="flex flex-wrap gap-2 mt-3"></div>
+                    </div>
+
+                    <!-- Files by Size List Section -->
+                    <div id="storage-breakdown-list-section" class="mt-6">
+                        <div class="flex flex-wrap items-center justify-between gap-2 mb-3 px-1">
+                            <h3 class="text-base sm:text-lg font-semibold text-gray-200 flex items-center gap-2">
+                                <span>Files by Size</span>
+                                <span id="storage-breakdown-count-badge" class="text-xs font-semibold px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-400 border border-blue-500/30">0 Files</span>
+                            </h3>
+                            <span class="text-xs text-gray-400">Largest to smallest</span>
+                        </div>
+                        <div id="storage-breakdown-list-container" class="rounded-xl border border-gray-700/60 bg-gray-900/40 overflow-hidden shadow-inner">
+                            <div id="storage-breakdown-list" class="divide-y divide-gray-700/60"></div>
+                            <div id="storage-breakdown-total-row" class="hidden px-4 py-3.5 bg-gray-800/80 border-t-2 border-gray-600/70 flex items-center justify-between gap-3"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <!-- What's New View -->
         <div id="whats-new-view" class="view w-full min-w-0 max-w-5xl self-start">
             <div class="page-shell bg-gray-800/90 border border-gray-700/80 w-full p-5 sm:p-8 rounded-2xl shadow-2xl relative min-h-[60vh]">
@@ -3265,6 +3358,9 @@
                 } else if (clean === 'admin') {
                     window.location.replace('/admin');
                     return;
+                } else if (clean === 'storage-breakdown') {
+                    targetViewId = 'storage-breakdown-view';
+                    targetNav = 'account';
                 } else if (clean === 'account') {
                     targetViewId = 'account-view';
                     targetNav = 'account';
@@ -3593,6 +3689,10 @@
                         <div id="storage-progress" class="bg-blue-500 h-full transition-all duration-500" style="width: 0%"></div>
                     </div>
                     <p id="modal-storage-detail" class="text-[10px] text-gray-400 mt-1.5 italic leading-relaxed">Calculating cloud storage...</p>
+                    <button id="open-storage-breakdown-btn" type="button" class="mt-3 w-full bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold py-2 px-3 rounded-lg text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer">
+                        <svg class="w-3.5 h-3.5 shrink-0" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"></ellipse><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path></svg>
+                        <span>View Storage Breakdown</span>
+                    </button>
                 </div>
             </div>
             

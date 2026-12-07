@@ -143,6 +143,14 @@ export function encodeFirestoreDocId(key) {
     return encodeURIComponent(String(key ?? '')).replace(/\./g, '%2E');
 }
 
+export function decodeFirestoreDocId(docId) {
+    try {
+        return decodeURIComponent(String(docId ?? ''));
+    } catch {
+        return String(docId ?? '');
+    }
+}
+
 export function sanitizeForServerFirestore(value) {
     if (value === undefined) return null;
     try {
@@ -338,6 +346,125 @@ export async function reconcileUserStorageLedger(uid, deps = {}) {
     };
     await setFirestoreDocFn(`users/${uid}/meta/storageQuota`, ledger).catch(() => null);
     return ledger;
+}
+
+/**
+ * Recomputes authoritative Firestore storage usage and returns a per-file breakdown
+ * sorted from largest to smallest, totaling identically to `ledger.totalBytes`.
+ */
+export async function buildUserStorageBreakdown(uid, deps = {}) {
+    const listFirestoreCollectionFn = deps.listFirestoreCollection || defaultListFirestoreCollection;
+    const setFirestoreDocFn = deps.setFirestoreDoc || defaultSetFirestoreDoc;
+
+    const docBytes = {};
+    const items = [];
+    const quizTitleByDocId = new Map();
+
+    for (const col of STORAGE_COLLECTIONS) {
+        let pageToken = '';
+        do {
+            const page = await listFirestoreCollectionFn(`users/${uid}/${col}`, {
+                pageSize: 100,
+                pageToken
+            });
+            for (const doc of page?.docs || []) {
+                if (!doc?._id) continue;
+                const clean = { ...doc };
+                delete clean._id;
+                const bytes = measureUtf8Bytes(clean);
+                if (!Number.isFinite(bytes) || bytes <= 0) continue;
+
+                const entryKey = `${col}/${doc._id}`;
+                docBytes[entryKey] = bytes;
+
+                const decodedId = decodeFirestoreDocId(doc._id);
+                if (col === 'quizzes') {
+                    const quizKey = String(doc._quizKey || decodedId);
+                    const title = String(doc.fileName || doc.title || doc._quizKey || decodedId);
+                    quizTitleByDocId.set(doc._id, title);
+                    const qCount = Array.isArray(doc.questions) ? doc.questions.length : null;
+                    items.push({
+                        id: entryKey,
+                        collection: col,
+                        docId: doc._id,
+                        category: 'quiz',
+                        categoryLabel: 'Quiz',
+                        quizKey,
+                        name: title,
+                        subtitle: qCount !== null ? `${qCount} question${qCount === 1 ? '' : 's'}` : 'Saved quiz',
+                        updatedAt: doc.updatedAt || doc.timestamp || null,
+                        bytes
+                    });
+                } else if (col === 'takes') {
+                    const quizKey = String(doc._quizKey || decodedId);
+                    const baseTitle = quizTitleByDocId.get(doc._id) || String(doc._quizKey || decodedId);
+                    const takeCount = Array.isArray(doc.items) ? doc.items.length : 0;
+                    items.push({
+                        id: entryKey,
+                        collection: col,
+                        docId: doc._id,
+                        category: 'takes',
+                        categoryLabel: 'Retake History',
+                        quizKey,
+                        name: `${baseTitle} — Retake History`,
+                        subtitle: `${takeCount} recorded take${takeCount === 1 ? '' : 's'}`,
+                        updatedAt: doc.updatedAt || null,
+                        bytes
+                    });
+                } else if (col === 'liveReports') {
+                    const name = String(doc.quizTitle || doc.fileName || (doc.roomCode ? `Live Room ${doc.roomCode}` : decodedId));
+                    const parts = [
+                        doc.roomCode ? `Room ${doc.roomCode}` : '',
+                        typeof doc.playerCount === 'number' ? `${doc.playerCount} player${doc.playerCount === 1 ? '' : 's'}` : ''
+                    ].filter(Boolean);
+                    items.push({
+                        id: entryKey,
+                        collection: col,
+                        docId: doc._id,
+                        category: 'liveReport',
+                        categoryLabel: 'Hosted Live Report',
+                        name,
+                        subtitle: parts.length > 0 ? parts.join(' • ') : 'Hosted live quiz report',
+                        updatedAt: doc.archivedAt || doc.endedAt || doc.createdAt || null,
+                        bytes
+                    });
+                } else if (col === 'liveJoinedHistory') {
+                    const name = String(doc.quizTitle || doc.fileName || (doc.roomCode ? `Live Room ${doc.roomCode}` : decodedId));
+                    const parts = [
+                        doc.roomCode ? `Room ${doc.roomCode}` : '',
+                        typeof doc.totalQuestions === 'number' && doc.totalQuestions > 0
+                            ? `${doc.totalQuestions} question${doc.totalQuestions === 1 ? '' : 's'}`
+                            : ''
+                    ].filter(Boolean);
+                    items.push({
+                        id: entryKey,
+                        collection: col,
+                        docId: doc._id,
+                        category: 'liveJoined',
+                        categoryLabel: 'Joined Live Quiz',
+                        name,
+                        subtitle: parts.length > 0 ? parts.join(' • ') : 'Joined live quiz record',
+                        updatedAt: doc.savedAt || doc.endedAt || doc.createdAt || null,
+                        bytes
+                    });
+                }
+            }
+            pageToken = page?.nextPageToken || '';
+        } while (pageToken);
+    }
+
+    items.sort((a, b) => (b.bytes - a.bytes) || a.name.localeCompare(b.name));
+
+    const { totalBytes, quizCount } = sumLedgerFromDocBytes(docBytes);
+    const ledger = {
+        totalBytes,
+        quizCount,
+        docBytes,
+        reconciledAt: Date.now(),
+        updatedAt: new Date().toISOString()
+    };
+    await setFirestoreDocFn(`users/${uid}/meta/storageQuota`, ledger).catch(() => null);
+    return { ledger, items };
 }
 
 export async function getOrReconcileUserStorageLedger(uid, deps = {}, { forceReconcile = false } = {}) {
