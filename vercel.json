@@ -21,6 +21,12 @@
       "maxDuration": 15
     }
   },
+  "crons": [
+    {
+      "path": "/api/cloud-sync?cron=cleanup-expired-shares",
+      "schedule": "0 3 * * *"
+    }
+  ],
   "headers": [
     {
       "source": "/(.*)",

@@ -1570,32 +1570,60 @@ export const firebaseAdapter = {
         if (!auth.currentUser) {
             throw Object.assign(new Error('Must be signed in to share via Firebase.'), { code: 'auth/user-not-found' });
         }
-        const [db, { doc, setDoc, serverTimestamp }] = await Promise.all([
+        const [db, { doc, setDoc, serverTimestamp, Timestamp }] = await Promise.all([
             getFirebaseFirestore(),
             fsMod()
         ]);
         const clean = sanitizeForFirestore(payload) || {};
-        await setDoc(doc(db, 'sharedQuizzes', String(shareId)), {
+        const expiryMs = Number(clean.expiryTimestamp);
+        const docPayload = {
             ...clean,
             shareId: String(shareId),
             ownerUid: auth.currentUser.uid,
             ownerUsername: cachedProfile.username || null,
             ownerDisplayName: cachedProfile.displayName || auth.currentUser.displayName || null,
             createdAt: serverTimestamp()
-        });
+        };
+        if (Number.isFinite(expiryMs) && expiryMs > 0) {
+            docPayload.expireAt = Timestamp.fromMillis(expiryMs);
+        }
+        await setDoc(doc(db, 'sharedQuizzes', String(shareId)), docPayload);
         return String(shareId);
     },
 
     async getSharedQuiz(shareId) {
-        if (!shareId) return null;
+        const cleanId = String(shareId || '').trim();
+        if (!/^[a-zA-Z0-9_-]{6,32}$/.test(cleanId)) return null;
+
+        try {
+            const apiRes = await fetch(`/api/cloud-sync?sharedId=${encodeURIComponent(cleanId)}`, {
+                method: 'GET',
+                headers: { Accept: 'application/json' }
+            });
+            if (apiRes.status === 200) {
+                return await apiRes.json();
+            }
+            if (apiRes.status === 404 || apiRes.status === 400) {
+                return null;
+            }
+            if (apiRes.status === 410) {
+                return { shareId: cleanId, expiryTimestamp: 1, expired: true };
+            }
+            if (apiRes.status !== 503 && apiRes.status !== 405 && apiRes.status !== 404) {
+                // Other unexpected API failure falls through to Firestore REST check below
+            }
+        } catch {
+            // Fall through to direct Firestore REST read if API endpoint is unreachable
+        }
+
         await loadFirebaseConfig();
         const cfg = getFirebaseConfig();
         if (!cfg?.projectId) {
             throw new Error('Firebase project configuration is unavailable.');
         }
-        const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/(default)/documents/sharedQuizzes/${encodeURIComponent(String(shareId))}`;
+        const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/(default)/documents/sharedQuizzes/${encodeURIComponent(cleanId)}`;
         const res = await fetch(url, { method: 'GET', headers: { Accept: 'application/json' } });
-        if (res.status === 404) return null;
+        if (res.status === 404 || res.status === 403) return null;
         if (!res.ok) {
             throw new Error(`Failed to fetch shared quiz (${res.status}).`);
         }

@@ -73,10 +73,18 @@ service cloud.firestore {
     }
 
     // Public shared quiz links readable by exact document ID (cannot list all shares)
+    // Enforces server-clock expiration so expired links cannot be read directly via Firestore REST/SDK.
     match /sharedQuizzes/{shareId} {
-      allow get: if true;
+      allow get: if !('expiryTimestamp' in resource.data)
+        || resource.data.expiryTimestamp == null
+        || (resource.data.expiryTimestamp is int && resource.data.expiryTimestamp > request.time.toMillis())
+        || (resource.data.expiryTimestamp is float && resource.data.expiryTimestamp > request.time.toMillis())
+        || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
       allow list: if false;
-      allow create: if isSignedIn() && !isAdmin() && request.resource.data.ownerUid == request.auth.uid;
+      allow create: if isSignedIn() && !isAdmin()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.expiryTimestamp is int
+        && request.resource.data.expiryTimestamp > request.time.toMillis();
       allow update, delete: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
     }
 

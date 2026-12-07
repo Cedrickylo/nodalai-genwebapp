@@ -11,14 +11,22 @@ import {
 } from './_security.js';
 import {
     verifyIdToken as defaultVerifyIdToken,
+    requireAdmin as defaultRequireAdmin,
     isFirebaseServerConfigured as defaultIsFirebaseServerConfigured,
     getFirestoreDoc as defaultGetFirestoreDoc,
     setFirestoreDoc as defaultSetFirestoreDoc,
+    patchFirestoreDoc as defaultPatchFirestoreDoc,
     deleteFirestoreDoc as defaultDeleteFirestoreDoc,
     listFirestoreCollection as defaultListFirestoreCollection,
     deleteUserFirestoreTree as defaultDeleteUserFirestoreTree,
     writeSystemAuditLog as defaultWriteSystemAuditLog
 } from './_firebaseServer.js';
+import {
+    isValidShareId,
+    verifyCronSecret as defaultVerifyCronSecret,
+    resolveOrExpireSharedQuiz,
+    sweepExpiredSharedQuizzes
+} from './_expiredShares.js';
 import {
     ALLOWED_CLIENT_AUDIT_ACTIONS,
     sanitizeAuditDetails
@@ -74,9 +82,12 @@ export async function handleCloudSync(req, res, deps = {}) {
     }
 
     const verifyIdTokenFn = deps.verifyIdToken || defaultVerifyIdToken;
+    const requireAdminFn = deps.requireAdmin || defaultRequireAdmin;
+    const verifyCronSecretFn = deps.verifyCronSecret || defaultVerifyCronSecret;
     const isFirebaseServerConfiguredFn = deps.isFirebaseServerConfigured || defaultIsFirebaseServerConfigured;
     const getFirestoreDocFn = deps.getFirestoreDoc || defaultGetFirestoreDoc;
     const setFirestoreDocFn = deps.setFirestoreDoc || defaultSetFirestoreDoc;
+    const patchFirestoreDocFn = deps.patchFirestoreDoc || defaultPatchFirestoreDoc;
     const deleteFirestoreDocFn = deps.deleteFirestoreDoc || defaultDeleteFirestoreDoc;
     const listFirestoreCollectionFn = deps.listFirestoreCollection || defaultListFirestoreCollection;
     const deleteUserFirestoreTreeFn = deps.deleteUserFirestoreTree || defaultDeleteUserFirestoreTree;
@@ -92,8 +103,58 @@ export async function handleCloudSync(req, res, deps = {}) {
         listFirestoreCollection: listFirestoreCollectionFn
     };
 
-    // GET: Return authoritative server quota snapshot (Generation Cooldown + Cloud Storage Usage)
+    // GET: Cron cleanup, on-demand shared quiz resolution, or authoritative server quota snapshot
     if (req.method === 'GET') {
+        const cronAction = String(req.query?.cron || '').trim();
+        if (cronAction === 'cleanup-expired-shares') {
+            let authorized = Boolean(verifyCronSecretFn(req));
+            if (!authorized) {
+                try {
+                    const adminUser = await requireAdminFn(req);
+                    authorized = Boolean(adminUser?.uid);
+                } catch {
+                    authorized = false;
+                }
+            }
+            if (!authorized) {
+                return res.status(401).json({ error: 'Unauthorized' });
+            }
+            if (!serverConfigured) {
+                return res.status(503).json({ error: 'Firebase server credentials not configured.' });
+            }
+            const summary = await sweepExpiredSharedQuizzes({
+                listFirestoreCollection: listFirestoreCollectionFn,
+                getFirestoreDoc: getFirestoreDocFn,
+                deleteFirestoreDoc: deleteFirestoreDocFn,
+                patchFirestoreDoc: patchFirestoreDocFn,
+                writeSystemAuditLog: writeSystemAuditLogFn
+            });
+            return res.status(200).json(summary);
+        }
+
+        if (req.query?.sharedId !== undefined) {
+            const rawShareId = String(req.query.sharedId || '').trim();
+            if (!isValidShareId(rawShareId)) {
+                return res.status(400).json({ error: 'Invalid share ID.', expired: false });
+            }
+            const shareReadRate = checkRateLimitFn(`shared_quiz_get_${getClientIp(req)}`, 30, 60 * 1000);
+            if (!shareReadRate.allowed) {
+                res.setHeader('Retry-After', String(shareReadRate.retryAfterSeconds));
+                return res.status(429).json({ error: 'Too many requests. Please wait before trying again.' });
+            }
+            if (!serverConfigured) {
+                return res.status(503).json({ error: 'Server shared quiz lookup unavailable.' });
+            }
+            const result = await resolveOrExpireSharedQuiz(rawShareId, {
+                getFirestoreDoc: getFirestoreDocFn,
+                deleteFirestoreDoc: deleteFirestoreDocFn,
+                patchFirestoreDoc: patchFirestoreDocFn,
+                writeSystemAuditLog: writeSystemAuditLogFn
+            });
+            res.setHeader('Cache-Control', 'no-store');
+            return res.status(result.status).json(result.body);
+        }
+
         let caller;
         try {
             caller = await resolveCallerQuotaTier(req, quotaDeps);

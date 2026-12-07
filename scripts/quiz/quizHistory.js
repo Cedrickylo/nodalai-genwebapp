@@ -115,6 +115,7 @@ export async function generateShareableLink(quizKey) {
             const shareId = generateFirebaseShareCode(10);
             const sharePayload = {
                 shareId,
+                quizKey,
                 n: quiz.fileName,
                 c: quiz.config,
                 q: quiz.questions,

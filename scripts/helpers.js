@@ -7321,17 +7321,19 @@ export async function cleanupExpiredSharedQuizzes() {
         if (quiz && quiz.share && quiz.share.isShared && quiz.share.expiryTimestamp && quiz.share.expiryTimestamp <= now) {
             hasExpired = true;
             const shareIdToDelete = quiz.share.shareId;
+            const shareProvider = quiz.share.provider
+                || (getActiveAuthProvider() === 'firebase' && !String(shareIdToDelete || '').endsWith('.json') ? 'firebase' : 'puter');
 
             quiz.share = { isShared: false };
             quiz.timestamp = now;
 
-            if (isPuterSession && shareIdToDelete && typeof puter !== 'undefined' && window.puter?.fs && puter.auth?.isSignedIn() && isAppOnline()) {
+            if (isPuterSession && shareProvider === 'puter' && shareIdToDelete && typeof puter !== 'undefined' && window.puter?.fs && puter.auth?.isSignedIn() && isAppOnline()) {
                 deletePromises.push(
                     puter.fs.delete(shareIdToDelete).catch((delErr) => {
                         console.warn(`[Cleanup] Failed to delete expired share file ${shareIdToDelete}:`, delErr);
                     })
                 );
-            } else if (getActiveAuthProvider() === 'firebase' && quiz.share?.provider === 'firebase' && shareIdToDelete && isAppOnline()) {
+            } else if (getActiveAuthProvider() === 'firebase' && shareProvider === 'firebase' && shareIdToDelete && isAppOnline()) {
                 deletePromises.push(
                     firebaseAdapter.deleteSharedQuiz(shareIdToDelete).catch((delErr) => {
                         console.warn(`[Cleanup] Failed to delete expired Firestore share ${shareIdToDelete}:`, delErr);
