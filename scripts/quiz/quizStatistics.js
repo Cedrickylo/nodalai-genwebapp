@@ -12,7 +12,7 @@ export function openQuizStatistics(quizKey, pushHash = true, origin = null, opti
     const { originView = null, originScrollY = null } = options || {};
     state.currentStatsQuizKey = quizKey;
     try {
-        localStorage.setItem('nodal_last_stats_key', quizKey);
+        sessionStorage.setItem('nodal_last_stats_key', quizKey);
     } catch (e) {}
     if (origin) {
         state.statisticsOrigin = origin;

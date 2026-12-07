@@ -1443,10 +1443,28 @@ async function resolveSignedInLiveIdentity() {
     return { isSignedIn: false, uid: null, displayName: '' };
 }
 
+function saveActiveRoomsTrackerMap(map = {}) {
+    try {
+        const key = constants.LIVE_ACTIVE_ROOMS_KEY || 'nodal_live_active_rooms_v1';
+        const safeMap = (map && typeof map === 'object' && !Array.isArray(map)) ? map : {};
+        if (Object.keys(safeMap).length === 0) {
+            sessionStorage.removeItem(key);
+        } else {
+            sessionStorage.setItem(key, JSON.stringify(safeMap));
+        }
+        localStorage.removeItem(key);
+    } catch {}
+}
+
 function loadActiveRoomsTrackerMap() {
     try {
-        const map = getEncryptedStorageItem(constants.LIVE_ACTIVE_ROOMS_KEY, {});
-        return (map && typeof map === 'object' && !Array.isArray(map)) ? map : {};
+        const key = constants.LIVE_ACTIVE_ROOMS_KEY || 'nodal_live_active_rooms_v1';
+        const raw = sessionStorage.getItem(key);
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+        }
+        return {};
     } catch {
         return {};
     }
@@ -1462,7 +1480,7 @@ function trackActiveLiveRoom(roomCode, entry) {
         roomCode: code,
         updatedAt: Date.now()
     };
-    setEncryptedStorageItem(constants.LIVE_ACTIVE_ROOMS_KEY, map);
+    saveActiveRoomsTrackerMap(map);
     if (getActiveAuthProvider() === 'firebase' && state.currentUser?.uid && isAppOnline()) {
         firebaseAdapter.saveActiveLiveRooms(state.currentUser.uid, map).catch(() => {});
     }
@@ -1474,7 +1492,7 @@ function untrackActiveLiveRoom(roomCode) {
     const map = loadActiveRoomsTrackerMap();
     if (code in map) {
         delete map[code];
-        setEncryptedStorageItem(constants.LIVE_ACTIVE_ROOMS_KEY, map);
+        saveActiveRoomsTrackerMap(map);
         if (getActiveAuthProvider() === 'firebase' && state.currentUser?.uid && isAppOnline()) {
             firebaseAdapter.saveActiveLiveRooms(state.currentUser.uid, map).catch(() => {});
         }
@@ -3855,22 +3873,22 @@ async function startOrRematchSessionWithQuiz(quiz, options) {
     return roomCode;
 }
 
+const sessionLiveHistoryCache = {};
+
 function loadLocalLiveHistoryRecords(storageKey) {
     if (!storageKey) return [];
-    try {
-        const list = getEncryptedStorageItem(storageKey, []);
-        return Array.isArray(list) ? list : [];
-    } catch {
-        return [];
-    }
+    const list = sessionLiveHistoryCache[storageKey];
+    return Array.isArray(list) ? list : [];
 }
 
 function saveLocalLiveHistoryRecord(storageKey, record) {
     if (!storageKey || !record || !record.sessionId) return;
     const existing = loadLocalLiveHistoryRecords(storageKey);
     const filtered = existing.filter((item) => item && item.sessionId !== record.sessionId);
-    const next = [record, ...filtered].slice(0, 60);
-    setEncryptedStorageItem(storageKey, next);
+    sessionLiveHistoryCache[storageKey] = [record, ...filtered].slice(0, 60);
+    try {
+        localStorage.removeItem(storageKey);
+    } catch {}
 }
 
 function mergeLiveHistoryLists(localList = [], cloudList = []) {
@@ -4578,7 +4596,7 @@ export async function renderLiveHubView({ forceCloudRefresh = false } = {}) {
                             } catch {}
                         }));
                         if (prunedAny) {
-                            setEncryptedStorageItem(constants.LIVE_ACTIVE_ROOMS_KEY, activeTrackerMap);
+                            saveActiveRoomsTrackerMap(activeTrackerMap);
                             if (getActiveAuthProvider() === 'firebase' && state.currentUser?.uid) {
                                 firebaseAdapter.saveActiveLiveRooms(state.currentUser.uid, activeTrackerMap).catch(() => {});
                             }

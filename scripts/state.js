@@ -22,6 +22,8 @@ export const constants = {
     OFFLINE_DOWNLOADED_QUIZZES_KEY: 'nodal_offline_downloaded_quizzes_v1',
     OFFLINE_DOWNLOADED_TAKES_KEY: 'nodal_offline_downloaded_takes_v1',
     CLOUD_HISTORY_META_KEY: 'nodal_cloud_history_meta_v1',
+    STORAGE_SCHEMA_KEY: 'nodal_storage_schema_v1',
+    STORAGE_SCHEMA_VERSION: '2026-04-clean-v1',
     LIVE_HOSTED_HISTORY_KEY: 'nodal_live_hosted_history_v1',
     LIVE_JOINED_HISTORY_KEY: 'nodal_live_joined_history_v1',
     LIVE_ACTIVE_ROOMS_KEY: 'nodal_live_active_rooms_v1',

@@ -1,5 +1,5 @@
-// Incremented to v121 to fix concurrent render duplication on History and Downloads offline refresh
-const CACHE_NAME = 'nodal-ai-cache-v121';
+// Incremented to v123 to fix SyntaxError in helpers.js and deliver localStorage cleanup migration
+const CACHE_NAME = 'nodal-ai-cache-v123';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode

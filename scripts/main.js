@@ -1,12 +1,12 @@
 import { initializeAudio, initializeAppState, attachAuthHandlers, updateAuthUI, prepareSavedProgress, initWelcomeModal, initRouter, isCustomizingQuizGeneration, initComplianceAndGovernance, refreshHistory, populateAccountData, getActiveViewId, initAutoReduceMotionCheck, shouldBypassServiceWorker, cleanupWebsiteServiceWorkerCacheOnly, shouldReloadOnServiceWorkerControllerChange } from './helpers.js';
 import { attachQuizEventListeners, loadSharedQuiz } from './quiz.js';
-import { showToast, syncHistoryWithCloud, validateAllInputs, setSyncing, cleanupExpiredSharedQuizzes, flushPendingDataDeletionRequests } from './helpers.js';
+import { showToast, syncHistoryWithCloud, validateAllInputs, setSyncing, cleanupExpiredSharedQuizzes, flushPendingDataDeletionRequests, customAlert, openAccountAsModal, hasLegacyOrBloatedSiteData, runUpdateSiteDataCleanup } from './helpers.js';
+import { constants, elements, state } from './state.js';
 import { syncTutorialStateFromCloud } from './tutorial.js';
 import { initNetlifyMigrationBannerAndNotice } from './quiz/quizMigration.js';
 import { initPuterToFirebaseWizard } from './puterToFirebaseWizard.js';
 import * as liveMultiplayerModule from './liveMultiplayer.js';
 import { executeDatabaseMigration } from './quiz/quizCrypto.js';
-import { elements, state } from './state.js';
 import { loadFirebaseConfig, isFirebaseConfigured } from './firebaseConfig.js';
 import { firebaseAdapter } from './adapters/firebaseAdapter.js';
 import { puterAdapter } from './adapters/puterAdapter.js';
@@ -274,6 +274,24 @@ async function initApp() {
                     setSyncing('offline');
                 });
 
+                const schemaKey = constants.STORAGE_SCHEMA_KEY || 'nodal_storage_schema_v1';
+                const targetSchema = constants.STORAGE_SCHEMA_VERSION || '2026-04-clean-v1';
+                if (localStorage.getItem(schemaKey) !== targetSchema || hasLegacyOrBloatedSiteData()) {
+                    const showCleanupOverlay = hasLegacyOrBloatedSiteData();
+                    if (showCleanupOverlay) {
+                        showAppLoader('Updating Nodal AI', 'Syncing unsaved data before cleanup...', 25000);
+                    }
+                    await Promise.race([
+                        runUpdateSiteDataCleanup({
+                            showProgress: showCleanupOverlay ? (t, d) => showAppLoader(t, d, 25000) : null
+                        }),
+                        new Promise((resolve) => setTimeout(resolve, 10000))
+                    ]).catch(() => {});
+                    if (showCleanupOverlay && !window.__nodalStartupUpdateActive && sessionStorage.getItem('nodal_is_updating') !== 'true') {
+                        hideAppLoader();
+                    }
+                }
+
                 if (isAppOnline()) {
                     flushPendingDataDeletionRequests().catch(() => {});
                 }
@@ -304,7 +322,22 @@ async function initApp() {
                 }
                 const earlyUpdating = (sessionStorage.getItem('nodal_is_updating') === 'true');
                 if (!earlyUpdating) {
-                    initWelcomeModal();
+                    let needsReloginPrompt = false;
+                    try {
+                        needsReloginPrompt = sessionStorage.getItem('nodal_relogin_required_after_update') === 'true';
+                        if (needsReloginPrompt) sessionStorage.removeItem('nodal_relogin_required_after_update');
+                    } catch {}
+                    if (needsReloginPrompt) {
+                        customAlert(
+                            'Nodal AI has been updated and old site data was cleared after syncing your account. Please sign in again to continue.',
+                            'Please Sign In Again',
+                            'Sign In'
+                        ).then(() => {
+                            openAccountAsModal(true);
+                        }).catch(() => {});
+                    } else {
+                        initWelcomeModal();
+                    }
                 }
             }
         };
@@ -375,6 +408,23 @@ async function initApp() {
                             reg.update().catch(() => {});
                         }
 
+                        const triggerPreUpdateSyncAndSkipWaiting = (targetWorker) => {
+                            if (!targetWorker) return;
+                            swUpdateRequested = true;
+                            window.__nodalStartupUpdateActive = true;
+                            sessionStorage.setItem('nodal_is_updating', 'true');
+                            showAppLoader('Updating Nodal AI', 'Syncing unsaved data before cleanup...', 25000);
+                            Promise.race([
+                                runUpdateSiteDataCleanup({
+                                    showProgress: (t, d) => showAppLoader(t, d, 25000)
+                                }),
+                                new Promise((resolve) => setTimeout(resolve, 10000))
+                            ]).catch(() => {}).finally(() => {
+                                showAppLoader('Updating Nodal AI', 'Applying the latest updates...', 15000);
+                                targetWorker.postMessage({ type: 'SKIP_WAITING' });
+                            });
+                        };
+
                         const attachedWorkers = new WeakSet();
                         const attachInstallingWorker = (worker) => {
                             if (!worker || attachedWorkers.has(worker) || !hadControllerAtBoot) return;
@@ -383,12 +433,8 @@ async function initApp() {
                             const activateIfReady = () => {
                                 if (worker.state === 'installed') {
                                     if (canTriggerSwUpdateReload()) {
-                                        console.log('[SW v99] New version installed, triggering skipWaiting...');
-                                        swUpdateRequested = true;
-                                        window.__nodalStartupUpdateActive = true;
-                                        sessionStorage.setItem('nodal_is_updating', 'true');
-                                        showAppLoader('Updating Nodal AI', 'Applying the latest updates...', 15000);
-                                        worker.postMessage({ type: 'SKIP_WAITING' });
+                                        console.log('[SW v99] New version installed, syncing & clearing old site data before skipWaiting...');
+                                        triggerPreUpdateSyncAndSkipWaiting(worker);
                                     } else {
                                         window.__nodalStartupUpdateActive = false;
                                         sessionStorage.removeItem('nodal_is_updating');
@@ -420,12 +466,8 @@ async function initApp() {
                         // Check if an update is already waiting to activate
                         if (reg.waiting && hadControllerAtBoot) {
                             if (canTriggerSwUpdateReload()) {
-                                console.log('[SW v99] Existing waiting worker found, activating...');
-                                swUpdateRequested = true;
-                                window.__nodalStartupUpdateActive = true;
-                                sessionStorage.setItem('nodal_is_updating', 'true');
-                                showAppLoader('Updating Nodal AI', 'Applying the latest updates...', 15000);
-                                reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+                                console.log('[SW v99] Existing waiting worker found, syncing & clearing old site data before activating...');
+                                triggerPreUpdateSyncAndSkipWaiting(reg.waiting);
                             } else {
                                 window.__nodalStartupUpdateActive = false;
                                 sessionStorage.removeItem('nodal_is_updating');

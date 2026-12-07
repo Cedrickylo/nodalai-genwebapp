@@ -632,7 +632,9 @@ export async function migrateCloudDataToEncrypted(onWillEncrypt = null) {
         // 3. Perform comprehensive cleanup of lingering legacy cloud files & keys
         await cleanupLingeringLegacyCloudFiles();
 
-        localStorage.setItem('nodal_cloud_encrypted_v1', 'true');
+        if (typeof puter !== 'undefined' && window.puter && puter.auth?.isSignedIn?.()) {
+            localStorage.setItem('nodal_cloud_encrypted_v1', 'true');
+        }
     } catch (err) {
         console.error('[Crypto Migration] Cloud migration exception:', err);
     }
@@ -651,16 +653,21 @@ export async function executeDatabaseMigration() {
     const needsCloudCheck = (typeof puter !== 'undefined' && window.puter && puter.auth?.isSignedIn() && isAppOnline() && localStorage.getItem('nodal_cloud_encrypted_v1') !== 'true');
 
     if (!needsLocalMigration) {
-        // Silently encrypt any empty unencrypted placeholders (`{}` / `[]`) and purge empty legacy keys
+        // Remove empty placeholders (`{}` / `[]`) rather than encrypting empty records
         for (const key of ENCRYPTED_STORAGE_KEYS) {
             const raw = localStorage.getItem(key);
             if (!raw) continue;
             const trimmed = raw.trim();
-            if ((trimmed.startsWith('{') || trimmed.startsWith('[')) && !isEncryptedData(trimmed)) {
+            if (trimmed === '{}' || trimmed === '[]') {
+                try { localStorage.removeItem(key); } catch {}
+            } else if ((trimmed.startsWith('{') || trimmed.startsWith('[')) && !isEncryptedData(trimmed)) {
                 try {
                     setEncryptedStorageItem(key, JSON.parse(trimmed));
                 } catch {}
             }
+        }
+        if (!(typeof puter !== 'undefined' && window.puter && puter.auth?.isSignedIn?.())) {
+            try { localStorage.removeItem('nodal_cloud_encrypted_v1'); } catch {}
         }
         purgeLegacyLocalStorageKeys();
         if (!needsCloudCheck) {

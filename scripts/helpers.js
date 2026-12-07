@@ -1204,8 +1204,12 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
             }
         }
 
-        // Save updated deletedQuizKeys
-        localStorage.setItem('nodal_deleted_quiz_keys', JSON.stringify(state.deletedQuizKeys));
+        // Save updated deletedQuizKeys (omit when empty)
+        if (state.deletedQuizKeys && Object.keys(state.deletedQuizKeys).length > 0) {
+            localStorage.setItem('nodal_deleted_quiz_keys', JSON.stringify(state.deletedQuizKeys));
+        } else {
+            localStorage.removeItem('nodal_deleted_quiz_keys');
+        }
 
         // 4. Fetch current in-session & downloaded local system matrix (never re-persisting full cloud history to DB_NAME)
         const downloadedQuizzes = getOfflineDownloadedQuizzes() || {};
@@ -1454,9 +1458,12 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
                 } else {
                     state.pendingTakeSyncKeys = new Set();
                 }
-                localStorage.setItem('nodal_pending_take_sync_keys_v1', '[]');
+                localStorage.removeItem('nodal_pending_take_sync_keys_v1');
             } catch {}
         }
+        try {
+            localStorage.removeItem('nodal_deleted_quiz_keys');
+        } catch {}
 
         // Keep already-downloaded offline quizzes & Service Worker cache synced with latest quiz edits & takes
         try {
@@ -1758,6 +1765,17 @@ export function getQuizTakes(quizKey) {
     }
 }
 
+function persistPendingTakeSyncKeys() {
+    const key = 'nodal_pending_take_sync_keys_v1';
+    if (!(state.pendingTakeSyncKeys instanceof Set) || state.pendingTakeSyncKeys.size === 0) {
+        try { localStorage.removeItem(key); } catch {}
+        return;
+    }
+    try {
+        localStorage.setItem(key, JSON.stringify(Array.from(state.pendingTakeSyncKeys)));
+    } catch {}
+}
+
 export function saveQuizTake(quizKey, takeData) {
     if (!quizKey || !takeData) return;
     try {
@@ -1770,9 +1788,7 @@ export function saveQuizTake(quizKey, takeData) {
             state.pendingTakeSyncKeys = new Set();
         }
         state.pendingTakeSyncKeys.add(quizKey);
-        try {
-            localStorage.setItem('nodal_pending_take_sync_keys_v1', JSON.stringify(Array.from(state.pendingTakeSyncKeys)));
-        } catch {}
+        persistPendingTakeSyncKeys();
         persistQuizTakesDb(db);
         try {
             syncOfflineDownloadSnapshot(quizKey);
@@ -1827,9 +1843,7 @@ export async function deleteQuizPermanently(key) {
     }
     if (state.pendingTakeSyncKeys instanceof Set) {
         state.pendingTakeSyncKeys.delete(key);
-        try {
-            localStorage.setItem('nodal_pending_take_sync_keys_v1', JSON.stringify(Array.from(state.pendingTakeSyncKeys)));
-        } catch {}
+        persistPendingTakeSyncKeys();
     }
     try {
         await removeQuizFromOffline(key);
@@ -1860,9 +1874,13 @@ export function getLocalGenerationLog() {
 
 export function saveLocalGenerationLog(log = []) {
     try {
+        localStorage.removeItem(GENERATION_LOG_LOCAL_KEY + '_ts');
         const pruned = pruneGenerationLog(log);
+        if (getActiveAuthProvider() === 'firebase' || pruned.length === 0) {
+            localStorage.removeItem(GENERATION_LOG_LOCAL_KEY);
+            return pruned;
+        }
         localStorage.setItem(GENERATION_LOG_LOCAL_KEY, JSON.stringify(pruned));
-        localStorage.setItem(GENERATION_LOG_LOCAL_KEY + '_ts', Date.now().toString());
         return pruned;
     } catch (e) {
         console.error('Save generation log failed', e);
@@ -2192,16 +2210,6 @@ export function calculateCloudStorageUsageBytes(extraQuizData = null, replaceQui
             totalBytes += measureUtf8Bytes(JSON.stringify(takesMap));
         }
     } catch {}
-    const cloudSyncedKeys = [
-        constants.LIVE_HOSTED_HISTORY_KEY || 'nodal_live_hosted_history_v1',
-        constants.LIVE_JOINED_HISTORY_KEY || 'nodal_live_joined_history_v1'
-    ];
-    cloudSyncedKeys.forEach((storageKey) => {
-        try {
-            const raw = localStorage.getItem(storageKey);
-            if (raw) totalBytes += measureUtf8Bytes(raw);
-        } catch {}
-    });
 
     if (!extraQuizData && getActiveAuthProvider() === 'puter' && Number(state.lastPuterCloudBytes) > 0) {
         totalBytes = Math.max(totalBytes, Number(state.lastPuterCloudBytes));
@@ -3734,7 +3742,13 @@ export async function cleanupWebsiteServiceWorkerCacheOnly() {
 
 export function setReduceMotion(enabled) {
     state.isReduceMotion = !!enabled;
-    localStorage.setItem('nodal_reduce_motion', state.isReduceMotion ? 'true' : 'false');
+    try {
+        if (state.isReduceMotion) {
+            localStorage.setItem('nodal_reduce_motion', 'true');
+        } else {
+            localStorage.removeItem('nodal_reduce_motion');
+        }
+    } catch {}
     document.documentElement.classList.toggle('reduce-motion', state.isReduceMotion);
     const cb1 = document.getElementById('reduce-motion-toggle');
     const cb2 = document.getElementById('reduce-motion-toggle-logged-out');
@@ -4431,7 +4445,7 @@ export function isSubStateAuthorized(hash, eventState = null) {
         return !!(state.currentShareQuizKey || eventState?.quizKey || state.lastHistoryMenuKey || state.currentStatsQuizKey);
     }
     if (hash === '#history-actions') {
-        return !!(state.activeHistoryMenuKey || state.lastHistoryMenuKey || eventState?.quizKey || state.currentStatsQuizKey || localStorage.getItem('nodal_last_stats_key'));
+        return !!(state.activeHistoryMenuKey || state.lastHistoryMenuKey || eventState?.quizKey || state.currentStatsQuizKey || sessionStorage.getItem('nodal_last_stats_key'));
     }
     if (hash === '#shared-quiz') {
         return elements.sharedQuizModal && !elements.sharedQuizModal.classList.contains('hidden');
@@ -5021,7 +5035,7 @@ export async function handlePopState(event) {
         }
 
         if (targetHash === '#offline-modal') {
-            const offKey = event.state?.quizKey || state.activeOfflineModalKey || state.lastHistoryMenuKey || state.currentStatsQuizKey || localStorage.getItem('nodal_last_stats_key');
+            const offKey = event.state?.quizKey || state.activeOfflineModalKey || state.lastHistoryMenuKey || state.currentStatsQuizKey || sessionStorage.getItem('nodal_last_stats_key');
             const baseView = event.state?.view || getActiveViewId() || 'downloads';
             showView(baseView, false);
             if (offKey && state.quizHistory && state.quizHistory[offKey]) {
@@ -5140,10 +5154,10 @@ export async function handlePopState(event) {
             }
             updateNavHighlights('account');
         } else if (targetViewId === 'statistics') {
-            const statsKey = event.state?.quizKey || state.currentStatsQuizKey || state.lastHistoryMenuKey || localStorage.getItem('nodal_last_stats_key');
+            const statsKey = event.state?.quizKey || state.currentStatsQuizKey || state.lastHistoryMenuKey || sessionStorage.getItem('nodal_last_stats_key');
             if (statsKey && state.quizHistory && state.quizHistory[statsKey]) {
                 state.currentStatsQuizKey = statsKey;
-                localStorage.setItem('nodal_last_stats_key', statsKey);
+                try { sessionStorage.setItem('nodal_last_stats_key', statsKey); } catch {}
                 state.statisticsOrigin = event.state?.origin || state.statisticsOrigin || 'history';
                 const { renderQuizStatistics } = await import('./quiz/quizStatistics.js');
                 renderQuizStatistics(statsKey);
@@ -5167,7 +5181,7 @@ export async function handlePopState(event) {
             updateNavHighlights('downloads');
         } else if (targetViewId === 'review') {
             const reviewTake = event.state?.takeData || state.currentReviewTake;
-            const statsKey = event.state?.quizKey || state.currentStatsQuizKey || localStorage.getItem('nodal_last_stats_key');
+            const statsKey = event.state?.quizKey || state.currentStatsQuizKey || sessionStorage.getItem('nodal_last_stats_key');
             if (reviewTake) {
                 state.currentReviewTake = reviewTake;
                 if (statsKey) state.currentStatsQuizKey = statsKey;
@@ -5264,7 +5278,7 @@ export async function restoreRouteFromHash(hash) {
         updateNavHighlights('history');
         window.history.replaceState({ view: 'history-fullscreen' }, '', '#history');
     } else if (clean === 'statistics') {
-        const lastKey = state.currentStatsQuizKey || localStorage.getItem('nodal_last_stats_key');
+        const lastKey = state.currentStatsQuizKey || sessionStorage.getItem('nodal_last_stats_key');
         if (lastKey && state.quizHistory && state.quizHistory[lastKey]) {
             state.currentStatsQuizKey = lastKey;
             const { openQuizStatistics } = await import('./quiz/quizStatistics.js');
@@ -5276,7 +5290,7 @@ export async function restoreRouteFromHash(hash) {
             updateNavHighlights('history');
         }
     } else if (clean === 'review') {
-        const lastKey = state.currentStatsQuizKey || localStorage.getItem('nodal_last_stats_key');
+        const lastKey = state.currentStatsQuizKey || sessionStorage.getItem('nodal_last_stats_key');
         let reviewTake = state.currentReviewTake;
         if (!reviewTake) {
             try {
@@ -9898,4 +9912,310 @@ export function initComplianceAndGovernance() {
             }
         }
     });
+}
+
+// ==========================================
+// UPDATE-SCREEN SITE DATA CLEANUP & SYNC
+// ==========================================
+
+export function hasLegacyOrBloatedSiteData() {
+    if (typeof localStorage === 'undefined' || localStorage.length === 0) return false;
+    const isPuterSession = getActiveAuthProvider() === 'puter';
+    const isCloudSignedIn = isAnyCloudAccountSignedIn();
+
+    const bloatedExactKeys = new Set([
+        'AIQuizGenerationLog_ts',
+        'nodal_live_hosted_history_v1',
+        'nodal_live_joined_history_v1',
+        'nodal_live_active_rooms_v1',
+        'nodal_last_stats_key'
+    ]);
+
+    for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k) continue;
+        if (k.startsWith('firestore_') || bloatedExactKeys.has(k)) {
+            return true;
+        }
+        if (k === 'nodal_cloud_encrypted_v1' && !isPuterSession) {
+            return true;
+        }
+        if (isCloudSignedIn && (k === constants.DB_NAME || k === `${constants.DB_NAME}_ts` || k === (constants.QUIZ_ATTEMPTS_DB_KEY || 'nodal_quiz_takes_v1'))) {
+            return true;
+        }
+    }
+
+    if (localStorage.getItem('nodal_reduce_motion') === 'false') return true;
+    if (localStorage.getItem('AIQuizGenerationLog') === '[]') return true;
+    if (localStorage.getItem('nodal_pending_take_sync_keys_v1') === '[]') return true;
+    if (localStorage.getItem('nodal_deleted_quiz_keys') === '{}') return true;
+
+    for (const dlKey of [
+        constants.OFFLINE_DOWNLOADS_DB_KEY || 'nodal_offline_downloads_v1',
+        constants.OFFLINE_DOWNLOADED_QUIZZES_KEY || 'nodal_offline_downloaded_quizzes_v1',
+        constants.OFFLINE_DOWNLOADED_TAKES_KEY || 'nodal_offline_downloaded_takes_v1'
+    ]) {
+        const raw = localStorage.getItem(dlKey);
+        if (raw) {
+            const parsed = getEncryptedStorageItem(dlKey, null);
+            if (!parsed || (typeof parsed === 'object' && Object.keys(parsed).length === 0)) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+function hasPendingUnsavedLocalWork() {
+    const hasUnsyncedQuiz = Object.values(state.quizHistory || {}).some(
+        (q) => q && typeof q === 'object' && !q.syncedAt
+    );
+    const hasPendingTakes = state.pendingTakeSyncKeys instanceof Set && state.pendingTakeSyncKeys.size > 0;
+    let hasPendingDeletes = false;
+    try {
+        const rawDel = localStorage.getItem('nodal_deleted_quiz_keys');
+        if (rawDel) {
+            const parsedDel = JSON.parse(rawDel);
+            hasPendingDeletes = parsedDel && typeof parsedDel === 'object' && Object.keys(parsedDel).length > 0;
+        }
+    } catch {}
+    let hasPendingDeletionRequests = false;
+    try {
+        const raw = localStorage.getItem('nodal_pending_data_deletion_requests_v1');
+        if (raw) {
+            const arr = JSON.parse(raw);
+            hasPendingDeletionRequests = Array.isArray(arr) && arr.length > 0;
+        }
+    } catch {}
+    return hasUnsyncedQuiz || hasPendingTakes || hasPendingDeletes || hasPendingDeletionRequests;
+}
+
+let inFlightUpdateCleanup = null;
+
+/**
+ * Syncs all unsaved user data first, then clears old/unneeded site data during the update flow,
+ * preserving the active login session (or flagging a clean re-login prompt if not possible).
+ */
+export async function runUpdateSiteDataCleanup({ showProgress = null, force = false } = {}) {
+    if (inFlightUpdateCleanup) return inFlightUpdateCleanup;
+
+    const run = (async () => {
+        if (typeof localStorage === 'undefined') {
+            return { ran: false, reloginRequired: false };
+        }
+
+        const schemaKey = constants.STORAGE_SCHEMA_KEY || 'nodal_storage_schema_v1';
+        const targetSchema = constants.STORAGE_SCHEMA_VERSION || '2026-04-clean-v1';
+        const alreadyCurrent = localStorage.getItem(schemaKey) === targetSchema;
+
+        if (!force && alreadyCurrent && !hasLegacyOrBloatedSiteData()) {
+            return { ran: false, reloginRequired: false };
+        }
+
+        if (localStorage.length === 0) {
+            try { localStorage.setItem(schemaKey, targetSchema); } catch {}
+            return { ran: false, reloginRequired: false };
+        }
+
+        try {
+            await syncActiveProviderState().catch(() => null);
+        } catch {}
+
+        const wasSignedIn = isAnyCloudAccountSignedIn();
+        const previousProvider = getActiveAuthProvider();
+
+        // Step A: Sync all unsaved data first if signed in
+        if (wasSignedIn) {
+            if (!isAppOnline()) {
+                if (hasPendingUnsavedLocalWork()) {
+                    return { ran: false, deferred: true, reason: 'offline_unsaved', reloginRequired: false };
+                }
+            } else {
+                try {
+                    showProgress?.('Updating Nodal AI', 'Syncing unsaved data before cleanup...');
+                } catch {}
+                try {
+                    await syncHistoryWithCloud(false);
+                    await flushPendingDataDeletionRequests();
+                } catch (syncErr) {
+                    console.warn('[UpdateCleanup] Pre-cleanup sync failed, deferring site data wipe:', syncErr);
+                    return { ran: false, deferred: true, reason: 'sync_failed', reloginRequired: false };
+                }
+                if (hasPendingUnsavedLocalWork()) {
+                    return { ran: false, deferred: true, reason: 'unsaved_remaining', reloginRequired: false };
+                }
+            }
+        }
+
+        try {
+            showProgress?.('Updating Nodal AI', 'Clearing old site data...');
+        } catch {}
+
+        // Step B: Snapshot essential data + login session before clearing site data
+        const snapshot = {};
+        const keepExactKeys = new Set([
+            'nodal_firebase_web_config_v1',
+            'nodal_firebase_profile_cache_v1',
+            constants.CLOUD_HISTORY_META_KEY || 'nodal_cloud_history_meta_v1',
+            'nodal_cookie_consent_v1',
+            'nodal_age_consent_v1',
+            'nodal_sw_initialized_v1',
+            'nodal_tutorial_never_show_v1',
+            'nodal_tutorial_prompt_dismissed_v1',
+            'nodal_tutorial_completed_pages_v1',
+            'nodal_tutorial_opted_in_v1',
+            constants.WELCOME_DISMISSED_KEY || 'nodal_welcome_dismissed_v1'
+        ]);
+
+        for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (!k) continue;
+            const val = localStorage.getItem(k);
+            if (val === null) continue;
+
+            // Preserve Firebase Auth session persistence keys
+            if (k.startsWith('firebase:authUser:')) {
+                snapshot[k] = val;
+                continue;
+            }
+            if (keepExactKeys.has(k)) {
+                snapshot[k] = val;
+                continue;
+            }
+            if ((k === 'nodal_reduce_motion' || k === 'nodal_quiz_muted') && val === 'true') {
+                snapshot[k] = 'true';
+                continue;
+            }
+            if (k === 'nodal_pending_data_deletion_requests_v1') {
+                try {
+                    const parsed = JSON.parse(val);
+                    if (Array.isArray(parsed) && parsed.length > 0) snapshot[k] = val;
+                } catch {}
+                continue;
+            }
+            if (
+                k === (constants.OFFLINE_DOWNLOADS_DB_KEY || 'nodal_offline_downloads_v1') ||
+                k === (constants.OFFLINE_DOWNLOADED_QUIZZES_KEY || 'nodal_offline_downloaded_quizzes_v1') ||
+                k === (constants.OFFLINE_DOWNLOADED_TAKES_KEY || 'nodal_offline_downloaded_takes_v1')
+            ) {
+                const parsed = getEncryptedStorageItem(k, {});
+                if (parsed && typeof parsed === 'object' && Object.keys(parsed).length > 0) {
+                    snapshot[k] = val;
+                }
+                continue;
+            }
+            if (previousProvider === 'puter' && (k.startsWith('puter.') || k === 'nodal_cloud_encrypted_v1')) {
+                snapshot[k] = val;
+                continue;
+            }
+            if (!wasSignedIn) {
+                if (
+                    k === constants.DB_NAME ||
+                    k === (constants.QUIZ_ATTEMPTS_DB_KEY || 'nodal_quiz_takes_v1') ||
+                    k === constants.IN_PROGRESS_QUIZ_KEY
+                ) {
+                    snapshot[k] = val;
+                } else if (k === constants.GENERATION_LOG_LOCAL_KEY) {
+                    try {
+                        const arr = JSON.parse(val);
+                        if (Array.isArray(arr) && arr.length > 0) snapshot[k] = val;
+                    } catch {}
+                }
+            }
+        }
+
+        // Preserve reload-loop guard flags across sessionStorage clear
+        let preservedUpdating = null;
+        let preservedReloadAt = null;
+        try {
+            preservedUpdating = sessionStorage.getItem('nodal_is_updating');
+            preservedReloadAt = sessionStorage.getItem('nodal_sw_last_reload_at');
+        } catch {}
+
+        // Step C: Clear localStorage, non-essential sessionStorage, and stale Firestore IndexedDBs
+        try { localStorage.clear(); } catch {}
+        try {
+            sessionStorage.clear();
+            if (preservedUpdating !== null) sessionStorage.setItem('nodal_is_updating', preservedUpdating);
+            if (preservedReloadAt !== null) sessionStorage.setItem('nodal_sw_last_reload_at', preservedReloadAt);
+        } catch {}
+
+        try {
+            if (typeof indexedDB !== 'undefined' && typeof indexedDB.databases === 'function') {
+                const dbs = await Promise.race([
+                    indexedDB.databases(),
+                    new Promise((resolve) => setTimeout(() => resolve([]), 1500))
+                ]);
+                if (Array.isArray(dbs)) {
+                    for (const dbInfo of dbs) {
+                        const dbName = dbInfo?.name || '';
+                        // Delete old Firestore persistence DBs while preserving firebaseLocalStorageDb (Auth session)
+                        if (dbName.startsWith('firestore/')) {
+                            await Promise.race([
+                                new Promise((resolve) => {
+                                    try {
+                                        const req = indexedDB.deleteDatabase(dbName);
+                                        req.onsuccess = resolve;
+                                        req.onerror = resolve;
+                                        req.onblocked = resolve;
+                                    } catch {
+                                        resolve();
+                                    }
+                                }),
+                                new Promise((resolve) => setTimeout(resolve, 1000))
+                            ]);
+                        }
+                    }
+                }
+            }
+        } catch {}
+
+        // Evict offline quiz cache only if there are zero active downloaded quizzes left
+        const hasDownloads = Boolean(snapshot[constants.OFFLINE_DOWNLOADS_DB_KEY || 'nodal_offline_downloads_v1']);
+        if (!hasDownloads && typeof caches !== 'undefined') {
+            caches.delete('nodal-offline-quizzes-v1').catch(() => {});
+        }
+
+        // Step D: Restore essential snapshot & stamp clean schema version
+        for (const [k, v] of Object.entries(snapshot)) {
+            try { localStorage.setItem(k, v); } catch {}
+        }
+        try { localStorage.setItem(schemaKey, targetSchema); } catch {}
+
+        // Clear in-memory deleted tombstones that were already synced
+        if (wasSignedIn) {
+            state.deletedQuizKeys = {};
+        }
+
+        // Step E: Verify whether the login session survived cleanup
+        let reloginRequired = false;
+        if (wasSignedIn) {
+            if (previousProvider === 'firebase') {
+                const hasAuthRecord = Object.keys(snapshot).some((k) => k.startsWith('firebase:authUser:'));
+                if (!hasAuthRecord && !firebaseAdapter.isSignedIn()) {
+                    reloginRequired = true;
+                }
+            } else if (previousProvider === 'puter') {
+                if (!puterAdapter.isSignedIn()) {
+                    reloginRequired = true;
+                }
+            }
+        }
+
+        if (reloginRequired) {
+            try { sessionStorage.setItem('nodal_relogin_required_after_update', 'true'); } catch {}
+        }
+
+        return { ran: true, reloginRequired };
+    })();
+
+    inFlightUpdateCleanup = run;
+    try {
+        return await run;
+    } finally {
+        if (inFlightUpdateCleanup === run) {
+            inFlightUpdateCleanup = null;
+        }
+    }
 }

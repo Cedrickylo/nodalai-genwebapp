@@ -230,13 +230,12 @@ export async function getFirebaseFirestore() {
     const {
         initializeFirestore,
         getFirestore,
-        persistentLocalCache,
-        persistentMultipleTabManager
+        memoryLocalCache
     } = await import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-firestore.js`);
     try {
         cachedDb = initializeFirestore(app, {
             experimentalAutoDetectLongPolling: true,
-            localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
+            localCache: memoryLocalCache()
         });
     } catch {
         try {

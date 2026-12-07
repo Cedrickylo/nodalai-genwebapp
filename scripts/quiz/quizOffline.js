@@ -67,7 +67,12 @@ export function getOfflineDownloads() {
 export function saveOfflineDownloads(downloads) {
     try {
         const dbKey = constants.OFFLINE_DOWNLOADS_DB_KEY || 'nodal_offline_downloads_v1';
-        setEncryptedStorageItem(dbKey, downloads);
+        const safeMap = (downloads && typeof downloads === 'object') ? downloads : {};
+        if (Object.keys(safeMap).length === 0) {
+            localStorage.removeItem(dbKey);
+            return;
+        }
+        setEncryptedStorageItem(dbKey, safeMap);
     } catch (e) {
         console.error('[QuizOffline] Failed to save offline downloads:', e);
     }
@@ -88,13 +93,18 @@ export function getOfflineDownloadedQuizzes() {
 }
 
 /**
- * Persists downloaded quiz payloads to localStorage.
+ * Persists downloaded quiz payloads to localStorage (omits key when empty).
  * @param {Record<string, any>} quizzesMap
  */
 export function saveOfflineDownloadedQuizzes(quizzesMap) {
     try {
         const dbKey = constants.OFFLINE_DOWNLOADED_QUIZZES_KEY || 'nodal_offline_downloaded_quizzes_v1';
-        setEncryptedStorageItem(dbKey, quizzesMap || {});
+        const safeMap = (quizzesMap && typeof quizzesMap === 'object') ? quizzesMap : {};
+        if (Object.keys(safeMap).length === 0) {
+            localStorage.removeItem(dbKey);
+            return;
+        }
+        setEncryptedStorageItem(dbKey, safeMap);
     } catch (e) {
         console.error('[QuizOffline] Failed to save downloaded quizzes:', e);
     }
@@ -115,13 +125,18 @@ export function getOfflineDownloadedTakes() {
 }
 
 /**
- * Persists takes belonging to downloaded quizzes to localStorage.
+ * Persists takes belonging to downloaded quizzes to localStorage (omits key when empty).
  * @param {Record<string, Array>} takesMap
  */
 export function saveOfflineDownloadedTakes(takesMap) {
     try {
         const dbKey = constants.OFFLINE_DOWNLOADED_TAKES_KEY || 'nodal_offline_downloaded_takes_v1';
-        setEncryptedStorageItem(dbKey, takesMap || {});
+        const safeMap = (takesMap && typeof takesMap === 'object') ? takesMap : {};
+        if (Object.keys(safeMap).length === 0) {
+            localStorage.removeItem(dbKey);
+            return;
+        }
+        setEncryptedStorageItem(dbKey, safeMap);
     } catch (e) {
         console.error('[QuizOffline] Failed to save downloaded takes:', e);
     }
