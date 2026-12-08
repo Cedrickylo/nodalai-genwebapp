@@ -27,6 +27,12 @@
       "schedule": "0 3 * * *"
     }
   ],
+  "rewrites": [
+    {
+      "source": "/__/auth/:path*",
+      "destination": "https://nodal-ai.firebaseapp.com/__/auth/:path*"
+    }
+  ],
   "headers": [
     {
       "source": "/(.*)",
