@@ -1,5 +1,5 @@
 // api/generate-quiz.js
-// Vercel Serverless Function for Google Gemini Quiz Generation
+// Serverless Function for Google Gemini Quiz Generation
 // Hardened with CORS lockdown, rate limiting, prompt injection defense, and trimmed responses
 
 import {
@@ -44,6 +44,26 @@ import {
     isValidQuizJsonText
 } from './_modelRouter.js';
 
+let apiKeyRoundRobinIndex = 0;
+
+function getOrderedGeminiApiKeys(env = process.env) {
+    const primary = (env?.GEMINI_API_KEY || '').trim().replace(/^["']|["']$/g, '');
+    const secondary = (env?.GEMINI_API_KEY_2 || '').trim().replace(/^["']|["']$/g, '');
+    const keys = [primary, secondary].filter(Boolean);
+
+    if (keys.length <= 1) {
+        return keys;
+    }
+
+    const startIdx = apiKeyRoundRobinIndex % keys.length;
+    apiKeyRoundRobinIndex = (apiKeyRoundRobinIndex + 1) % keys.length;
+
+    return [
+        ...keys.slice(startIdx),
+        ...keys.slice(0, startIdx)
+    ];
+}
+
 export async function handleGenerateQuiz(req, res, deps = {}) {
     // 1. Enforce strict CORS
     const corsAllowed = applyCors(req, res);
@@ -59,10 +79,12 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
     // Diagnostic GET health check
     if (req.method === 'GET') {
         const apiKey = (process.env.GEMINI_API_KEY || '').trim().replace(/^["']|["']$/g, '');
+        const apiKey2 = (process.env.GEMINI_API_KEY_2 || '').trim().replace(/^["']|["']$/g, '');
         return res.status(200).json({
             status: 'ok',
             service: 'Nodal AI Quiz Generation API',
             hasApiKey: !!apiKey,
+            hasBackupApiKey: !!apiKey2,
             defaultModel: normalizeAllowedModel(process.env.GEMINI_MODEL) || DEFAULT_GEMINI_MODEL,
             models: Array.from(ALLOWED_GEMINI_MODELS)
         });
@@ -398,16 +420,16 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
     consumedWindowKey = rateKey;
 
     try {
-        const apiKey = (process.env.GEMINI_API_KEY || '').trim().replace(/^["']|["']$/g, '');
-        if (!apiKey) {
+        const candidateApiKeys = getOrderedGeminiApiKeys(process.env);
+        if (candidateApiKeys.length === 0) {
             await rollbackAllQuotas();
             return res.status(500).json({
-                error: 'Missing GEMINI_API_KEY environment variable on Vercel.',
-                hint: 'Please add GEMINI_API_KEY in your Vercel Project Settings -> Environment Variables and redeploy.'
+                error: 'Missing GEMINI_API_KEY environment variable.',
+                hint: 'Add GEMINI_API_KEY (and optionally GEMINI_API_KEY_2) in your environment variables and redeploy.'
             });
         }
 
-        // Server-authoritative prioritized model candidate chain (Free-Tier Gemini + conditional Gemma 4 overflow)
+        // Server-authoritative prioritized model candidate chain
         const normQCount = normalizeQuestionCount(questionCount);
         const modelsToTry = buildModelCandidateChain({
             tier,
@@ -438,142 +460,159 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
             if (attemptedModels.length > 0 && remainingMs < 3_000) {
                 break;
             }
-            const maxAttemptMs = isSmartTierModel(cleanModel) ? 18_000 : 28_000;
-            const attemptTimeoutMs = Math.max(3_000, Math.min(maxAttemptMs, remainingMs));
-            const attemptStartMs = Date.now();
-            attemptedModels.push(cleanModel);
 
-            const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent`;
-            const requestPayload = buildGenerateContentBody(cleanModel, combinedPrompt, { difficulty, questionCount: normQCount });
-            const attemptController = new AbortController();
-            const attemptTimer = setTimeout(() => attemptController.abort(), attemptTimeoutMs);
+            let modelSucceeded = false;
 
-            try {
-                const response = await fetchFn(url, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'x-goog-api-key': apiKey
-                    },
-                    body: JSON.stringify(requestPayload),
-                    signal: attemptController.signal
-                });
-
-                if (response.ok) {
-                    const parsedJson = await response.json();
-                    const extracted = extractTextFromGeminiResponse(parsedJson);
-                    if (extracted && isValidQuizJsonText(extracted)) {
-                        successfulData = parsedJson;
-                        successfulRawText = extracted;
-                        usedModel = cleanModel;
-                        break;
-                    }
-                    const reason = extracted ? 'invalid_json' : 'empty_response';
-                    attemptErrors.push({
-                        model: cleanModel,
-                        status: 502,
-                        reason,
-                        durationMs: Date.now() - attemptStartMs
-                    });
-                    console.warn(`Model ${cleanModel} returned ${reason}, attempting fallback candidate...`);
-                    markModelCooldown(cleanModel, 502);
-                    allRateLimited = false;
-                    lastError = {
-                        status: 502,
-                        model: cleanModel,
-                        details: extracted
-                            ? 'Model returned malformed or incomplete quiz JSON.'
-                            : 'Model returned an empty response.'
-                    };
-                    continue;
+            for (let keyIdx = 0; keyIdx < candidateApiKeys.length; keyIdx++) {
+                const currentKey = candidateApiKeys[keyIdx];
+                const keyLabel = `key_${keyIdx + 1}`;
+                const perModelElapsed = Date.now() - genStartMs;
+                const perModelRemaining = MAX_TOTAL_MS - perModelElapsed;
+                if (perModelRemaining < 2_500) {
+                    break;
                 }
 
-                const errorPayload = await response.text();
-                let parsedError = errorPayload;
+                const maxAttemptMs = isSmartTierModel(cleanModel) ? 18_000 : 28_000;
+                const attemptTimeoutMs = Math.max(2_500, Math.min(maxAttemptMs, perModelRemaining));
+                const attemptStartMs = Date.now();
+                if (!attemptedModels.includes(cleanModel)) {
+                    attemptedModels.push(cleanModel);
+                }
+
+                const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent`;
+                const requestPayload = buildGenerateContentBody(cleanModel, combinedPrompt, { difficulty, questionCount: normQCount });
+                const attemptController = new AbortController();
+                const attemptTimer = setTimeout(() => attemptController.abort(), attemptTimeoutMs);
+
                 try {
-                    parsedError = JSON.parse(errorPayload);
-                } catch (e) {
-                    // Keep raw string if not JSON
-                }
-
-                lastError = {
-                    status: response.status,
-                    model: cleanModel,
-                    details: parsedError
-                };
-
-                const rawRetryAfter = typeof response.headers?.get === 'function'
-                    ? response.headers.get('retry-after')
-                    : response.headers?.['retry-after'];
-
-                if (response.status === 429) {
-                    attemptErrors.push({
-                        model: cleanModel,
-                        status: 429,
-                        reason: 'rate_limited',
-                        durationMs: Date.now() - attemptStartMs
+                    const response = await fetchFn(url, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'x-goog-api-key': currentKey
+                        },
+                        body: JSON.stringify(requestPayload),
+                        signal: attemptController.signal
                     });
-                    markModelCooldown(cleanModel, 429, rawRetryAfter);
-                    console.warn(`Gemini model ${cleanModel} hit 429 rate limit, failing over to next candidate...`);
-                    continue;
-                }
 
-                allRateLimited = false;
-                if (
-                    response.status === 404 ||
-                    response.status === 500 ||
-                    response.status === 502 ||
-                    response.status === 503 ||
-                    response.status === 504 ||
-                    (response.status === 400 && cleanModel.startsWith('gemma-'))
-                ) {
+                    if (response.ok) {
+                        const parsedJson = await response.json();
+                        const extracted = extractTextFromGeminiResponse(parsedJson);
+                        if (extracted && isValidQuizJsonText(extracted)) {
+                            successfulData = parsedJson;
+                            successfulRawText = extracted;
+                            usedModel = cleanModel;
+                            modelSucceeded = true;
+                            break;
+                        }
+                        const reason = extracted ? 'invalid_json' : 'empty_response';
+                        attemptErrors.push({
+                            model: cleanModel,
+                            key: keyLabel,
+                            status: 502,
+                            reason,
+                            durationMs: Date.now() - attemptStartMs
+                        });
+                        console.warn(`Model ${cleanModel} (${keyLabel}) returned ${reason}, trying next key/model...`);
+                        allRateLimited = false;
+                        lastError = {
+                            status: 502,
+                            model: cleanModel,
+                            details: extracted
+                                ? 'Model returned malformed or incomplete quiz JSON.'
+                                : 'Model returned an empty response.'
+                        };
+                        continue;
+                    }
+
+                    const errorPayload = await response.text();
+                    let parsedError = errorPayload;
+                    try {
+                        parsedError = JSON.parse(errorPayload);
+                    } catch (e) {
+                        // Keep raw string if not JSON
+                    }
+
+                    lastError = {
+                        status: response.status,
+                        model: cleanModel,
+                        details: parsedError
+                    };
+
+                    const rawRetryAfter = typeof response.headers?.get === 'function'
+                        ? response.headers.get('retry-after')
+                        : response.headers?.['retry-after'];
+
+                    if (response.status === 429) {
+                        attemptErrors.push({
+                            model: cleanModel,
+                            key: keyLabel,
+                            status: 429,
+                            reason: 'rate_limited',
+                            durationMs: Date.now() - attemptStartMs
+                        });
+                        console.warn(`Model ${cleanModel} (${keyLabel}) hit 429 rate limit, trying next key/model...`);
+                        if (keyIdx === candidateApiKeys.length - 1) {
+                            markModelCooldown(cleanModel, 429, rawRetryAfter);
+                        }
+                        continue;
+                    }
+
+                    allRateLimited = false;
                     attemptErrors.push({
                         model: cleanModel,
+                        key: keyLabel,
                         status: response.status,
                         reason: `http_${response.status}`,
                         durationMs: Date.now() - attemptStartMs
                     });
-                    markModelCooldown(cleanModel, response.status);
-                    console.warn(`Model ${cleanModel} returned ${response.status}, attempting fallback candidate...`);
-                    continue;
-                }
+                    console.warn(`Model ${cleanModel} (${keyLabel}) returned ${response.status}, trying next key/model...`);
 
-                // For auth errors (401/403) or bad-prompt 400 on Gemini, record reason and stop immediately
-                attemptErrors.push({
-                    model: cleanModel,
-                    status: response.status,
-                    reason: `http_${response.status}`,
-                    durationMs: Date.now() - attemptStartMs
-                });
-                break;
-            } catch (networkErr) {
-                allRateLimited = false;
-                const isTimeout = networkErr?.name === 'AbortError';
-                const durationMs = Date.now() - attemptStartMs;
-                const reason = isTimeout ? 'timeout' : 'network_error';
-                attemptErrors.push({
-                    model: cleanModel,
-                    status: isTimeout ? 504 : 500,
-                    reason,
-                    durationMs
-                });
-                console.warn(`Model ${cleanModel} ${isTimeout ? `timed out after ${durationMs}ms` : `failed (${networkErr.message || 'network error'})`}, attempting fallback candidate...`);
-                markModelCooldown(cleanModel, isTimeout ? 408 : 503);
-                if (isTimeout && isSmartTierModel(cleanModel)) {
-                    skipRemainingSmartOnTimeout = true;
+                    if (keyIdx === candidateApiKeys.length - 1 && (
+                        response.status === 404 ||
+                        response.status === 500 ||
+                        response.status === 502 ||
+                        response.status === 503 ||
+                        response.status === 504 ||
+                        (response.status === 400 && cleanModel.startsWith('gemma-'))
+                    )) {
+                        markModelCooldown(cleanModel, response.status);
+                    }
+                } catch (networkErr) {
+                    allRateLimited = false;
+                    const isTimeout = networkErr?.name === 'AbortError';
+                    const durationMs = Date.now() - attemptStartMs;
+                    const reason = isTimeout ? 'timeout' : 'network_error';
+                    attemptErrors.push({
+                        model: cleanModel,
+                        key: keyLabel,
+                        status: isTimeout ? 504 : 500,
+                        reason,
+                        durationMs
+                    });
+                    console.warn(`Model ${cleanModel} (${keyLabel}) ${isTimeout ? `timed out after ${durationMs}ms` : `failed (${networkErr.message || 'network error'})`}, trying next key/model...`);
+                    if (keyIdx === candidateApiKeys.length - 1) {
+                        markModelCooldown(cleanModel, isTimeout ? 408 : 503);
+                        if (isTimeout && isSmartTierModel(cleanModel)) {
+                            skipRemainingSmartOnTimeout = true;
+                        }
+                    }
+                    lastError = {
+                        status: isTimeout ? 504 : 500,
+                        model: cleanModel,
+                        details: isTimeout ? 'Upstream request timed out' : networkErr.message
+                    };
+                } finally {
+                    clearTimeout(attemptTimer);
                 }
-                lastError = {
-                    status: isTimeout ? 504 : 500,
-                    model: cleanModel,
-                    details: isTimeout ? 'Upstream request timed out' : networkErr.message
-                };
-                continue;
-            } finally {
-                clearTimeout(attemptTimer);
+            }
+
+            if (modelSucceeded) {
+                break;
             }
         }
 
-        // 5. Return trimmed AI response (quota slot was already reserved atomically before calling Gemini)
+        // 5. Return trimmed AI response
         if (successfulData) {
             const doneNow = Date.now();
             const rawText = successfulRawText;
@@ -606,7 +645,6 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
             });
         }
 
-        // Roll back pre-reserved generation slot & in-memory cooldowns if all candidate models failed
         await rollbackAllQuotas();
 
         if (allRateLimited && attemptedModels.length > 0) {
@@ -632,8 +670,7 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
             });
         }
 
-        // If all candidate models failed, check for model deprecation / retirement
-        const googleMessage = lastError?.details?.error?.message 
+        const googleMessage = lastError?.details?.error?.message
             || (typeof lastError?.details === 'string' ? lastError.details : null)
             || `Gemini API responded with status ${lastError?.status || 500}`;
 
@@ -665,8 +702,8 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
         });
 
         return res.status(502).json({
-            error: isModelDeprecation 
-                ? 'AI Provider Model Deprecated' 
+            error: isModelDeprecation
+                ? 'AI Provider Model Deprecated'
                 : 'Gemini API Error',
             message: googleMessage,
             isDeprecated: isModelDeprecation,
@@ -674,7 +711,6 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
             upstreamStatus: lastError?.status,
             attemptErrors
         });
-
     } catch (error) {
         await rollbackAllQuotas();
         console.error('[api/generate-quiz] Unexpected error:', error);
