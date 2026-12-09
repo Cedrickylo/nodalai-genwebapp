@@ -431,6 +431,7 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
 
         // Server-authoritative prioritized model candidate chain
         const normQCount = normalizeQuestionCount(questionCount);
+        const isLargeQuiz = normQCount >= 50;
         const modelsToTry = buildModelCandidateChain({
             tier,
             difficulty,
@@ -441,7 +442,7 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
             forceEnvModel: process.env.GEMINI_FORCE_MODEL === 'true'
         });
 
-        const MAX_TOTAL_MS = 54_000;
+        const MAX_TOTAL_MS = isLargeQuiz ? 120_000 : 54_000;
         const attemptedModels = [];
         const attemptErrors = [];
         let allRateLimited = true;
@@ -472,7 +473,8 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
                     break;
                 }
 
-                const maxAttemptMs = isSmartTierModel(cleanModel) ? 18_000 : 28_000;
+                const baseAttemptMs = isSmartTierModel(cleanModel) ? 18_000 : 28_000;
+                const maxAttemptMs = isLargeQuiz ? Math.max(baseAttemptMs, 60_000) : baseAttemptMs;
                 const attemptTimeoutMs = Math.max(2_500, Math.min(maxAttemptMs, perModelRemaining));
                 const attemptStartMs = Date.now();
                 if (!attemptedModels.includes(cleanModel)) {
