@@ -1,4 +1,5 @@
 import { elements, state, constants } from '../state.js';
+import { isAnyCloudAccountSignedIn } from '../authProvider.js';
 import { resetAdvancedOptions } from './quizUtils.js';
 import {
     decryptImportedQuizText,
@@ -732,7 +733,7 @@ export async function handleQuizImport(event) {
                 allTakes[state.currentQuizKey] = merged;
                 persistQuizTakesDb(allTakes);
             }
-            if (typeof puter !== 'undefined' && window.puter && puter.auth && puter.auth.isSignedIn() && isAppOnline()) {
+            if (isAnyCloudAccountSignedIn() && isAppOnline()) {
                 try {
                     await syncHistoryWithCloud(false);
                 } catch (syncErr) {
@@ -952,7 +953,7 @@ export async function importQuizFromText(rawText) {
             persistQuizTakesDb(allTakes);
         }
 
-        if (typeof puter !== 'undefined' && window.puter && puter.auth && puter.auth.isSignedIn() && isAppOnline()) {
+        if (isAnyCloudAccountSignedIn() && isAppOnline()) {
             try {
                 await syncHistoryWithCloud(false);
             } catch (syncErr) {
