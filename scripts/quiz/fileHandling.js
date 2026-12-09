@@ -1,5 +1,4 @@
 import { elements, state, constants } from '../state.js';
-import { isAnyCloudAccountSignedIn } from '../authProvider.js';
 import { resetAdvancedOptions } from './quizUtils.js';
 import {
     decryptImportedQuizText,
