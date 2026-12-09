@@ -1462,23 +1462,27 @@
     --netlify-banner-height: 0px;
 }
 
-body.has-netlify-banner {
+body.has-netlify-banner,
+body.has-domain-banner {
     padding-top: calc(var(--netlify-banner-height, 56px) + 1rem) !important;
 }
 
 @media (min-width: 768px) {
-    body.has-netlify-banner {
+    body.has-netlify-banner,
+    body.has-domain-banner {
         padding-top: calc(var(--netlify-banner-height, 56px) + 1rem) !important;
     }
 }
 
 /* Offset desktop sticky sidebar so it never slides under the banner */
-body.has-netlify-banner aside.md\:sticky {
+body.has-netlify-banner aside.md\:sticky,
+body.has-domain-banner aside.md\:sticky {
     top: calc(var(--netlify-banner-height, 56px) + 1rem) !important;
 }
 
 /* Offset sticky page headers so they stick cleanly below the banner */
-body.has-netlify-banner .page-sticky-header {
+body.has-netlify-banner .page-sticky-header,
+body.has-domain-banner .page-sticky-header {
     top: calc(var(--netlify-banner-height, 56px) + 0.75rem) !important;
 }
 

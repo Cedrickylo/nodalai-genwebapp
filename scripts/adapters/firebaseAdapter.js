@@ -949,6 +949,18 @@ export const firebaseAdapter = {
         return this.getCurrentUser();
     },
 
+    async signInWithCustomToken(customToken) {
+        const [auth, { signInWithCustomToken, setPersistence, browserLocalPersistence }] = await Promise.all([
+            getFirebaseAuth(),
+            authMod()
+        ]);
+        await setPersistence(auth, browserLocalPersistence).catch(() => {});
+        const cred = await signInWithCustomToken(auth, customToken);
+        currentFirebaseUser = cred.user;
+        await this.ensureUserProfileDoc(cred.user);
+        return this.getCurrentUser();
+    },
+
     async signUpWithEmail(email, password, displayName = '', username = '') {
         const [auth, { createUserWithEmailAndPassword, updateProfile, sendEmailVerification, setPersistence, browserLocalPersistence }] = await Promise.all([
             getFirebaseAuth(),

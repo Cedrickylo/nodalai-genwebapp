@@ -309,6 +309,26 @@
         })();
     </script>
 
+    <!-- Old Domain to New Domain Migration Banner (Shown ONLY on nodal-gamma.vercel.app) -->
+    <div id="domain-migration-banner" class="hidden fixed top-0 left-0 right-0 z-[150] bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 text-white py-2.5 px-4 shadow-xl border-b border-blue-400/40 flex items-center justify-between gap-3 text-xs sm:text-sm backdrop-blur-md transition-all duration-300">
+        <div class="flex items-center gap-2.5 overflow-hidden">
+            <span class="text-base sm:text-lg flex-shrink-0">🚀</span>
+            <div class="truncate">
+                <strong class="font-bold text-white">We've moved to nodal.cedrickylo.cc</strong>
+                <span class="hidden sm:inline text-blue-100/90 ml-1">Switch to our new domain to keep your account and quizzes in sync.</span>
+            </div>
+        </div>
+        <div class="flex items-center gap-2 flex-shrink-0">
+            <button id="domain-banner-go-btn" type="button" class="bg-white hover:bg-blue-50 text-gray-900 font-bold px-3.5 py-1.5 rounded-lg text-xs transition-colors shadow-md cursor-pointer flex items-center gap-1.5">
+                <span>Go to nodal.cedrickylo.cc</span>
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+            </button>
+            <button id="domain-banner-dismiss-btn" type="button" aria-label="Dismiss banner" class="text-blue-100 hover:text-white p-1 rounded-lg hover:bg-white/10 transition-colors cursor-pointer">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+            </button>
+        </div>
+    </div>
+
     <!-- Netlify to Vercel Migration Banner (Shown ONLY on cedrickylo-nodal.netlify.app) -->
     <div id="netlify-migration-banner" class="hidden fixed top-0 left-0 right-0 z-[150] bg-gradient-to-r from-amber-600 via-orange-600 to-amber-700 text-white py-2.5 px-4 shadow-xl border-b border-amber-400/40 flex items-center justify-between gap-3 text-xs sm:text-sm backdrop-blur-md transition-all duration-300">
         <!-- Default Pre-Migration Banner Content -->

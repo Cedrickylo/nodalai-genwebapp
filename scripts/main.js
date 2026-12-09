@@ -6,6 +6,12 @@ import { constants, elements, state } from './state.js';
 import { syncTutorialStateFromCloud } from './tutorial.js';
 import { initNetlifyMigrationBannerAndNotice } from './quiz/quizMigration.js';
 import { initPuterToFirebaseWizard } from './puterToFirebaseWizard.js';
+import {
+    captureAndClearMigrationHash,
+    completeMigrationHashHandoff,
+    initOldDomainBanner,
+    runOldDomainMigrationModeIfNeeded
+} from './domainMigration.js';
 import * as liveMultiplayerModule from './liveMultiplayer.js';
 import { executeDatabaseMigration } from './quiz/quizCrypto.js';
 import { loadFirebaseConfig, isFirebaseConfigured } from './firebaseConfig.js';
@@ -119,6 +125,7 @@ async function initApp() {
     try {
         // Capture validated deep links (?s=, ?share=, ?join=) before any SW update or route cleanup
         capturePendingDeepLinkFromUrl();
+        const pendingMigrationCode = captureAndClearMigrationHash();
 
         // Bind user gesture to initialize and resume AudioContext (Tone.js)
         function bindUserGestureToStartAudio() {
@@ -360,9 +367,21 @@ async function initApp() {
 
         state.initialAuthBootstrapPromise = runBackgroundStartupHydration();
 
+        if (pendingMigrationCode) {
+            state.initialAuthBootstrapPromise = state.initialAuthBootstrapPromise.then(async () => {
+                await completeMigrationHashHandoff(pendingMigrationCode);
+            });
+        }
+
         await initRouter();
         initNetlifyMigrationBannerAndNotice();
+        initOldDomainBanner();
         initPuterToFirebaseWizard();
+        state.initialAuthBootstrapPromise.then(() => {
+            runOldDomainMigrationModeIfNeeded().catch((err) => {
+                console.warn('[DomainMigration] Old domain migration mode error:', err);
+            });
+        });
         liveMultiplayerModule.initLiveMultiplayer?.();
 
         // Wait for early SW update check (online returning visitors only) BEFORE revealing homescreen

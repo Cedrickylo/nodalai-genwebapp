@@ -376,6 +376,54 @@ export async function getServiceAccountAccessToken(env = null) {
     return oauthTokenCache.accessToken;
 }
 
+const FIREBASE_CUSTOM_TOKEN_AUDIENCE =
+    'https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit';
+
+/**
+ * Mints a Firebase custom auth token for the given uid using the Service Account private key.
+ * Compatible with Firebase Auth signInWithCustomToken().
+ */
+export async function createCustomToken(uid, developerClaims = null, env = null) {
+    if (!uid || typeof uid !== 'string' || uid.length > 128) {
+        throw new Error('uid must be a non-empty string with at most 128 characters.');
+    }
+    const creds = getServiceAccountCredentials(env);
+    if (!creds?.clientEmail || !creds?.privateKey) {
+        throw new Error('Firebase Service Account credentials are not configured.');
+    }
+
+    const iatSec = Math.floor(Date.now() / 1000);
+    const payload = {
+        iss: creds.clientEmail,
+        sub: creds.clientEmail,
+        aud: FIREBASE_CUSTOM_TOKEN_AUDIENCE,
+        iat: iatSec,
+        exp: iatSec + 3600,
+        uid
+    };
+    if (developerClaims && typeof developerClaims === 'object' && Object.keys(developerClaims).length > 0) {
+        payload.claims = developerClaims;
+    }
+
+    const header = encodeJsonBase64Url({ alg: 'RS256', typ: 'JWT' });
+    const claimSet = encodeJsonBase64Url(payload);
+    const signingInput = `${header}.${claimSet}`;
+
+    const privateKey = await globalThis.crypto.subtle.importKey(
+        'pkcs8',
+        pemToArrayBuffer(creds.privateKey),
+        { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+        false,
+        ['sign']
+    );
+    const sigBuf = await globalThis.crypto.subtle.sign(
+        'RSASSA-PKCS1-v1_5',
+        privateKey,
+        new TextEncoder().encode(signingInput)
+    );
+    return `${signingInput}.${uint8ArrayToBase64Url(new Uint8Array(sigBuf))}`;
+}
+
 // --- Firestore REST Value Converters ---
 
 export function toFirestoreValue(val) {

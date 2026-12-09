@@ -9156,11 +9156,27 @@ export function attachAuthHandlers() {
     const accountLoginBtn = document.getElementById('account-login-btn');
     if (accountLoginBtn) {
         accountLoginBtn.onclick = async () => {
-            if (isAuthActionInFlight) return;
-            if (firebaseAdapter.isSignedIn()) {
-                await firebaseAdapter.signOut().catch(() => {});
-            }
-            await loginToPuter();
+            import('./domainMigration.js').then(({ isNewDomainHost, getOldDomainOrigin, getNewDomainOrigin }) => {
+                if (isNewDomainHost()) {
+                    const oldOrigin = getOldDomainOrigin();
+                    const newOrigin = getNewDomainOrigin();
+                    window.location.href = `${oldOrigin}/?migrate=1&return=${encodeURIComponent(newOrigin)}`;
+                    return;
+                }
+                (async () => {
+                    if (isAuthActionInFlight) return;
+                    if (firebaseAdapter.isSignedIn()) {
+                        await firebaseAdapter.signOut().catch(() => {});
+                    }
+                    await loginToPuter();
+                })();
+            }).catch(async () => {
+                if (isAuthActionInFlight) return;
+                if (firebaseAdapter.isSignedIn()) {
+                    await firebaseAdapter.signOut().catch(() => {});
+                }
+                await loginToPuter();
+            });
         };
     }
 
