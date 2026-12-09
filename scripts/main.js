@@ -4,11 +4,9 @@ import { showToast, syncHistoryWithCloud, validateAllInputs, setSyncing, cleanup
 import { flushPendingAuditLogs } from './auditLogger.js';
 import { constants, elements, state } from './state.js';
 import { syncTutorialStateFromCloud } from './tutorial.js';
-import { initNetlifyMigrationBannerAndNotice } from './quiz/quizMigration.js';
 import {
     captureAndClearMigrationHash,
-    completeMigrationHashHandoff,
-    initOldDomainBanner
+    completeMigrationHashHandoff
 } from './domainMigration.js';
 import * as liveMultiplayerModule from './liveMultiplayer.js';
 import { executeDatabaseMigration } from './quiz/quizCrypto.js';
@@ -330,8 +328,6 @@ async function initApp() {
         }
 
         await initRouter();
-        initNetlifyMigrationBannerAndNotice();
-        initOldDomainBanner();
         liveMultiplayerModule.initLiveMultiplayer?.();
 
         // Wait for early SW update check (online returning visitors only) BEFORE revealing homescreen

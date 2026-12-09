@@ -18,7 +18,6 @@ import {
 export const OLD_DOMAIN_HOST = 'nodal-gamma.vercel.app';
 export const NEW_DOMAIN_HOST = 'nodal.cedrickylo.cc';
 
-const BANNER_DISMISS_KEY = 'nodal_domain_banner_dismissed';
 const MIGRATE_HASH_PREFIX = '#migrate=';
 const PWA_BANNER_ID = 'nodal-pwa-replacement-banner';
 
@@ -308,84 +307,3 @@ export async function completeMigrationHashHandoff(code) {
     }
 }
 
-/**
- * Shows the dismissible migration banner on nodal-gamma.vercel.app (or local port 3000).
- */
-export function initOldDomainBanner() {
-    if (!isOldDomainHost()) return;
-    try {
-        if (sessionStorage.getItem(BANNER_DISMISS_KEY) === 'true') return;
-    } catch {}
-
-    const banner = document.getElementById('domain-migration-banner');
-    if (!banner) return;
-
-    banner.classList.remove('hidden');
-    document.body.classList.add('has-domain-banner');
-
-    const newDomainDisplay = window.location.port === '3000'
-        ? `${window.location.hostname}:3001`
-        : NEW_DOMAIN_HOST;
-
-    const bannerTitleText = banner.querySelector('strong');
-    if (bannerTitleText) {
-        bannerTitleText.textContent = `We've moved to ${newDomainDisplay}`;
-    }
-
-    const updateBannerHeight = () => {
-        if (!banner.classList.contains('hidden')) {
-            const height = banner.offsetHeight || 56;
-            document.documentElement.style.setProperty('--netlify-banner-height', `${height}px`);
-        } else {
-            document.documentElement.style.setProperty('--netlify-banner-height', '0px');
-        }
-    };
-    updateBannerHeight();
-    if (typeof ResizeObserver !== 'undefined') {
-        new ResizeObserver(updateBannerHeight).observe(banner);
-    }
-    window.addEventListener('resize', updateBannerHeight);
-
-    const dismissBtn = document.getElementById('domain-banner-dismiss-btn');
-    if (dismissBtn) {
-        dismissBtn.onclick = () => {
-            banner.classList.add('hidden');
-            document.body.classList.remove('has-domain-banner');
-            document.documentElement.style.setProperty('--netlify-banner-height', '0px');
-            try { sessionStorage.setItem(BANNER_DISMISS_KEY, 'true'); } catch {}
-        };
-    }
-
-    const goBtn = document.getElementById('domain-banner-go-btn');
-    if (goBtn) {
-        const goBtnSpan = goBtn.querySelector('span');
-        if (goBtnSpan) {
-            goBtnSpan.textContent = `Go to ${newDomainDisplay}`;
-        }
-        const targetOrigin = getNewDomainOrigin();
-
-        goBtn.onclick = async () => {
-            if (goBtn.disabled) return;
-            goBtn.disabled = true;
-            try {
-                if (firebaseAdapter.isSignedIn()) {
-                    await redirectWithSessionHandoff(targetOrigin);
-                    return;
-                }
-                if (isStandalonePwa()) {
-                    await unregisterOldServiceWorkers();
-                }
-                window.location.href = targetOrigin;
-            } catch (err) {
-                console.error('[DomainMigration] Failed to create handoff code:', err);
-                showToast('Could not transfer session automatically. Redirecting...', 3000, 'warning');
-                if (isStandalonePwa()) {
-                    await unregisterOldServiceWorkers();
-                }
-                window.location.href = targetOrigin;
-            } finally {
-                goBtn.disabled = false;
-            }
-        };
-    }
-}

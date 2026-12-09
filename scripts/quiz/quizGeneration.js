@@ -27,11 +27,6 @@ const {
 
 export async function handleQuizGeneration(isRemedial = false, skipStart = false) {
     if (!state.isCustomizingHistory || isRemedial) {
-        const { isNetlifyDeployment, showNetlifyFeatureDisabledModal } = await import('./quizMigration.js');
-        if (isNetlifyDeployment()) {
-            showNetlifyFeatureDisabledModal('generation');
-            return;
-        }
     }
 
     if (!isRemedial) {
@@ -305,11 +300,6 @@ export async function startNodalAiGeneration(config, fileName) {
         elements.aiChoiceModal.classList.add('hidden');
     }
 
-    const { isNetlifyDeployment, showNetlifyFeatureDisabledModal } = await import('./quizMigration.js');
-    if (isNetlifyDeployment()) {
-        showNetlifyFeatureDisabledModal('generation');
-        return;
-    }
 
     // Offline & AI Availability Guards
     const { isAppOnline, checkServerReachability, checkApiReachability } = await import('../networkStatus.js');

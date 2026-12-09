@@ -1420,8 +1420,6 @@
 #share-modal:not(.hidden):not(.modal-closing),
 #migration-modal:not(.hidden):not(.modal-closing),
 #migration-error-modal:not(.hidden):not(.modal-closing),
-#netlify-migration-notice-modal:not(.hidden):not(.modal-closing),
-#netlify-migration-guide-modal:not(.hidden):not(.modal-closing),
 #ai-choice-modal:not(.hidden):not(.modal-closing),
 #ai-prompt-modal:not(.hidden):not(.modal-closing),
 #unanswered-modal:not(.hidden):not(.modal-closing),
@@ -1441,8 +1439,6 @@
 #share-modal:not(.hidden):not(.modal-closing) > div,
 #migration-modal:not(.hidden):not(.modal-closing) > div,
 #migration-error-modal:not(.hidden):not(.modal-closing) > div,
-#netlify-migration-notice-modal:not(.hidden):not(.modal-closing) > div,
-#netlify-migration-guide-modal:not(.hidden):not(.modal-closing) > div,
 #ai-choice-modal:not(.hidden):not(.modal-closing) > div,
 #ai-prompt-modal:not(.hidden):not(.modal-closing) > div,
 #unanswered-modal:not(.hidden):not(.modal-closing) > div,
@@ -1455,35 +1451,6 @@
 #remedial-setup-modal:not(.hidden):not(.modal-closing) > div,
 #paste-json-modal:not(.hidden):not(.modal-closing) > div {
     animation: modalContentPopIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-/* Netlify to Vercel Migration Top Banner & Dynamic Page Offset */
-:root {
-    --netlify-banner-height: 0px;
-}
-
-body.has-netlify-banner,
-body.has-domain-banner {
-    padding-top: calc(var(--netlify-banner-height, 56px) + 1rem) !important;
-}
-
-@media (min-width: 768px) {
-    body.has-netlify-banner,
-    body.has-domain-banner {
-        padding-top: calc(var(--netlify-banner-height, 56px) + 1rem) !important;
-    }
-}
-
-/* Offset desktop sticky sidebar so it never slides under the banner */
-body.has-netlify-banner aside.md\:sticky,
-body.has-domain-banner aside.md\:sticky {
-    top: calc(var(--netlify-banner-height, 56px) + 1rem) !important;
-}
-
-/* Offset sticky page headers so they stick cleanly below the banner */
-body.has-netlify-banner .page-sticky-header,
-body.has-domain-banner .page-sticky-header {
-    top: calc(var(--netlify-banner-height, 56px) + 0.75rem) !important;
 }
 
 /* Mobile Menu Modal & Bottom Sheet - Entrance */
@@ -1589,10 +1556,6 @@ body.has-domain-banner .page-sticky-header {
     flex-direction: column;
     gap: 0.625rem;
     pointer-events: none;
-}
-
-body.has-netlify-banner .optimistic-delete-toast-stack {
-    top: calc(var(--netlify-banner-height, 56px) + 0.75rem);
 }
 
 @media (max-width: 639px) {

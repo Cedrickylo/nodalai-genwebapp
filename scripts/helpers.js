@@ -4636,17 +4636,6 @@ export async function handlePopState(event) {
             }
         }
 
-        // 5f. Netlify Migration Notice & Guide Modals Dismiss
-        const netlifyNotice = document.getElementById('netlify-migration-notice-modal');
-        if (netlifyNotice && !netlifyNotice.classList.contains('hidden')) {
-            const { closeNetlifyMigrationNoticeModal } = await import('./quiz/quizMigration.js');
-            closeNetlifyMigrationNoticeModal();
-        }
-        const netlifyGuide = document.getElementById('netlify-migration-guide-modal');
-        if (netlifyGuide && !netlifyGuide.classList.contains('hidden')) {
-            const { closeNetlifyMigrationGuideModal } = await import('./quiz/quizMigration.js');
-            closeNetlifyMigrationGuideModal();
-        }
 
         // 5g. Post-Quiz Navigation Guard:
         // Case 1: Browser Back button pressed while viewing quiz results
@@ -5101,12 +5090,8 @@ export async function restoreRouteFromHash(hash) {
         }
     } else if (clean === 'migration-import' || clean === 'import') {
         showView('start', false);
-        const { openMigrationModal, isNetlifyDeployment, showNetlifyFeatureDisabledModal } = await import('./quiz/quizMigration.js');
-        if (isNetlifyDeployment()) {
-            showNetlifyFeatureDisabledModal('migration-import');
-        } else {
-            openMigrationModal('import', false);
-        }
+        const { openMigrationModal } = await import('./quiz/quizMigration.js');
+        openMigrationModal('import', false);
     } else if (clean === 'remedial-setup') {
         if (!state.questions || state.questions.length === 0) {
             const redirectHash = state.preQuizHash || sessionStorage.getItem('nodal_pre_quiz_hash') || '#home';
@@ -5162,17 +5147,13 @@ export async function initRouter() {
         window.history.replaceState({ view: 'start' }, '', '#home');
         showView('start', false);
         updateNavHighlights('home');
-        import('./quiz/quizMigration.js').then(({ openMigrationModal, isNetlifyDeployment, showNetlifyFeatureDisabledModal }) => {
-            if (isNetlifyDeployment()) {
-                showNetlifyFeatureDisabledModal('migration-import');
-            } else {
-                openMigrationModal('import', false);
-                showToast('Select your .nodal backup file to restore all your data.', {
-                    title: 'Welcome to Nodal on Vercel!',
-                    type: 'info',
-                    duration: 7000
-                });
-            }
+        import('./quiz/quizMigration.js').then(({ openMigrationModal }) => {
+            openMigrationModal('import', false);
+            showToast('Select your .nodal backup file to restore all your data.', {
+                title: 'Welcome to Nodal on Vercel!',
+                type: 'info',
+                duration: 7000
+            });
         }).catch(err => console.error('Failed to launch migration modal for import hash', err));
         return;
     }
@@ -6644,11 +6625,6 @@ questions (Enumeration): Format each object as follows:
 }
 
 export async function openAiChoiceModal(config, fileName) {
-    const { isNetlifyDeployment, showNetlifyFeatureDisabledModal } = await import('./quiz/quizMigration.js');
-    if (isNetlifyDeployment()) {
-        showNetlifyFeatureDisabledModal('generation');
-        return;
-    }
     if (elements.aiChoiceSummaryBadges) {
         const mcCount = config.mc !== undefined ? config.mc : (config.mcCount !== undefined ? config.mcCount : 0);
         const tfCount = config.tf !== undefined ? config.tf : (config.tfCount !== undefined ? config.tfCount : 0);
@@ -6706,11 +6682,6 @@ export function closeAiChoiceModal(fromPopState = false, skipHistoryBack = false
 }
 
 export async function openAiPromptModal(config, fileName, showNotice = false) {
-    const { isNetlifyDeployment, showNetlifyFeatureDisabledModal } = await import('./quiz/quizMigration.js');
-    if (isNetlifyDeployment()) {
-        showNetlifyFeatureDisabledModal('generation');
-        return;
-    }
     state.aiPromptShowNotice = !!showNotice;
     const noticeEl = elements.aiServiceNotice || document.getElementById('ai-service-notice');
     if (noticeEl) {
@@ -8563,11 +8534,6 @@ export function isQuizShareActive(quiz) {
 }
 
 export async function openShareModal(quizKey, replaceHash = false) {
-    const { isNetlifyDeployment, showNetlifyFeatureDisabledModal } = await import('./quiz/quizMigration.js');
-    if (isNetlifyDeployment()) {
-        showNetlifyFeatureDisabledModal('sharing');
-        return;
-    }
 
     state.currentShareQuizKey = quizKey;
     const quiz = state.quizHistory[quizKey];
