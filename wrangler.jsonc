@@ -1,0 +1,15 @@
+{
+  "name": "nodalai-genwebapp",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-09",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./",
+    "binding": "ASSETS",
+    "html_handling": "drop-trailing-slash",
+    "run_worker_first": ["/api/*", "/__/auth/*"]
+  },
+  "triggers": {
+    "crons": ["0 3 * * *"]
+  }
+}

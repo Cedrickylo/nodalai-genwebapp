@@ -1,0 +1,13 @@
+api/
+src/
+node_modules/
+.git/
+.github/
+.wrangler/
+.env*
+.dev.vars*
+wrangler.jsonc
+vercel.json
+package.json
+package-lock.json
+README.md
