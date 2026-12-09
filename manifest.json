@@ -3,9 +3,6 @@
   "short_name": "Nodal AI",
   "description": "AI-powered quiz generator and interactive study companion",
   "id": "/",
-  "migrate_from": [
-    "https://nodal-gamma.vercel.app/"
-  ],
   "start_url": "/",
   "scope": "/",
   "display": "minimal-ui",
