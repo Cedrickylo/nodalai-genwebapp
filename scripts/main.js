@@ -1,6 +1,6 @@
 import { initializeAudio, initializeAppState, attachAuthHandlers, updateAuthUI, prepareSavedProgress, initWelcomeModal, initRouter, isCustomizingQuizGeneration, initComplianceAndGovernance, refreshHistory, populateAccountData, getActiveViewId, initAutoReduceMotionCheck, shouldBypassServiceWorker, cleanupWebsiteServiceWorkerCacheOnly, shouldReloadOnServiceWorkerControllerChange, capturePendingDeepLinkFromUrl, extractDeepLinkFromSearch, getPendingDeepLink, persistPendingDeepLink, clearPendingDeepLink, setActiveDeepLink } from './helpers.js';
 import { attachQuizEventListeners, loadSharedQuiz } from './quiz.js';
-import { showToast, syncHistoryWithCloud, validateAllInputs, setSyncing, cleanupExpiredSharedQuizzes, flushPendingDataDeletionRequests, customAlert, openAccountAsModal, hasLegacyOrBloatedSiteData, runUpdateSiteDataCleanup } from './helpers.js';
+import { showToast, syncHistoryWithCloud, validateAllInputs, setSyncing, cleanupExpiredSharedQuizzes, flushPendingDataDeletionRequests, customAlert, openAccountAsModal } from './helpers.js';
 import { flushPendingAuditLogs } from './auditLogger.js';
 import { constants, elements, state } from './state.js';
 import { syncTutorialStateFromCloud } from './tutorial.js';
@@ -250,24 +250,6 @@ async function initApp() {
                     setSyncing('offline');
                 });
 
-                const schemaKey = constants.STORAGE_SCHEMA_KEY || 'nodal_storage_schema_v1';
-                const targetSchema = constants.STORAGE_SCHEMA_VERSION || '2026-04-clean-v1';
-                if (localStorage.getItem(schemaKey) !== targetSchema || hasLegacyOrBloatedSiteData()) {
-                    const showCleanupOverlay = hasLegacyOrBloatedSiteData();
-                    if (showCleanupOverlay) {
-                        showAppLoader('Updating Nodal AI', 'Syncing unsaved data before cleanup...', 25000);
-                    }
-                    await Promise.race([
-                        runUpdateSiteDataCleanup({
-                            showProgress: showCleanupOverlay ? (t, d) => showAppLoader(t, d, 25000) : null
-                        }),
-                        new Promise((resolve) => setTimeout(resolve, 10000))
-                    ]).catch(() => {});
-                    if (showCleanupOverlay && !window.__nodalStartupUpdateActive && sessionStorage.getItem('nodal_is_updating') !== 'true') {
-                        hideAppLoader();
-                    }
-                }
-
                 if (isAppOnline()) {
                     flushPendingDataDeletionRequests().catch(() => {});
                     flushPendingAuditLogs().catch(() => {});
@@ -299,23 +281,9 @@ async function initApp() {
                 }
                 const earlyUpdating = (sessionStorage.getItem('nodal_is_updating') === 'true');
                 if (!earlyUpdating) {
-                    let needsReloginPrompt = false;
-                    try {
-                        needsReloginPrompt = sessionStorage.getItem('nodal_relogin_required_after_update') === 'true';
-                        if (needsReloginPrompt) sessionStorage.removeItem('nodal_relogin_required_after_update');
-                    } catch {}
-                    if (needsReloginPrompt) {
-                        customAlert(
-                            'Nodal AI has been updated and old site data was cleared after syncing your account. Please sign in again to continue.',
-                            'Please Sign In Again',
-                            'Sign In'
-                        ).then(() => {
-                            openAccountAsModal(true);
-                        }).catch(() => {});
-                    } else {
-                        initWelcomeModal();
-                    }
+                    initWelcomeModal();
                 }
+
             }
         };
 
@@ -400,11 +368,9 @@ async function initApp() {
                             } else {
                                 capturePendingDeepLinkFromUrl();
                             }
-                            showAppLoader('Updating Nodal AI', 'Syncing unsaved data before cleanup...', 25000);
+                            showAppLoader('Updating Nodal AI', 'Syncing unsaved data...', 25000);
                             Promise.race([
-                                runUpdateSiteDataCleanup({
-                                    showProgress: (t, d) => showAppLoader(t, d, 25000)
-                                }),
+                                Promise.resolve().then(() => (isAnyCloudAccountSignedIn() && isAppOnline()) ? syncHistoryWithCloud(false) : null),
                                 new Promise((resolve) => setTimeout(resolve, 10000))
                             ]).catch(() => {}).finally(() => {
                                 showAppLoader('Updating Nodal AI', 'Applying the latest updates...', 15000);
