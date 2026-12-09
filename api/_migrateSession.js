@@ -9,7 +9,7 @@ import {
 
 const CODE_TTL_MS = 5 * 60 * 1000;
 
-export default async function handler(req, res) {
+export async function handleMigrateSession(req, res) {
     const corsAllowed = applyCors(req, res);
     if (req.method === 'OPTIONS') {
         return res.status(corsAllowed ? 204 : 403).end();

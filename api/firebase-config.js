@@ -3,8 +3,13 @@
 // Vercel Environment Variables so open-source repos never hardcode project keys.
 
 import { applyCors } from './_security.js';
+import { handleMigrateSession } from './_migrateSession.js';
 
 export default async function handler(req, res) {
+    if (req.query?.route === 'migrate-session' || req.method === 'POST') {
+        return handleMigrateSession(req, res);
+    }
+
     const corsAllowed = applyCors(req, res);
     if (!corsAllowed) {
         return res.status(403).json({ error: 'Forbidden: Origin not permitted.' });

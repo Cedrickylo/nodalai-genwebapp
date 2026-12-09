@@ -133,7 +133,11 @@ function enhanceResponse(res) {
 }
 
 async function handleApiRequest(req, res, pathname) {
-    const relRoute = pathname.replace(/^\/api\/+/, '').replace(/\/+$/, '');
+    let relRoute = pathname.replace(/^\/api\/+/, '').replace(/\/+$/, '');
+    if (relRoute === 'migrate-session') {
+        relRoute = 'firebase-config';
+        req.query = { ...(req.query || {}), route: 'migrate-session' };
+    }
     if (!relRoute || relRoute.includes('..') || path.basename(relRoute).startsWith('_')) {
         res.status(404).json({ error: 'API route not found' });
         return;
