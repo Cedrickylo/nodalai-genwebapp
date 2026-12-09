@@ -7,21 +7,23 @@ function escapeRegexLiteral(str) {
 
 function getAllowedOriginPatterns() {
     const isProd = process.env.VERCEL_ENV === 'production';
-    const patterns = [
-        /^https:\/\/nodal-gamma\.vercel\.app$/
-    ];
-
-    if (process.env.VERCEL_URL) {
-        patterns.push(new RegExp(`^https://${escapeRegexLiteral(String(process.env.VERCEL_URL).trim())}$`));
-    }
+    const patterns = [];
 
     if (process.env.ALLOWED_ORIGINS) {
         for (const raw of String(process.env.ALLOWED_ORIGINS).split(',')) {
-            const origin = raw.trim();
+            const origin = raw.trim().replace(/\/+$/, '');
             if (origin) {
                 patterns.push(new RegExp(`^${escapeRegexLiteral(origin)}$`));
             }
         }
+    }
+
+    if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
+        patterns.push(new RegExp(`^https://${escapeRegexLiteral(String(process.env.VERCEL_PROJECT_PRODUCTION_URL).trim())}$`));
+    }
+
+    if (process.env.VERCEL_URL) {
+        patterns.push(new RegExp(`^https://${escapeRegexLiteral(String(process.env.VERCEL_URL).trim())}$`));
     }
 
     if (!isProd) {
