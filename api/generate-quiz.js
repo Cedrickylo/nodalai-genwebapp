@@ -637,8 +637,8 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
             || (typeof lastError?.details === 'string' ? lastError.details : null)
             || `Gemini API responded with status ${lastError?.status || 500}`;
 
-        const isModelDeprecation = lastError?.status === 404 || 
-            /deprecated|no longer available|shut down|retired|models\/.*is not found/i.test(googleMessage);
+        const isModelDeprecation = attemptErrors.length > 0 &&
+            attemptErrors.every((e) => e.status === 404);
 
         console.error('[api/generate-quiz] Upstream Gemini failure:', {
             model: lastError?.model || null,

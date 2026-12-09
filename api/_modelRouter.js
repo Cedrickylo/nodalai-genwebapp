@@ -8,10 +8,17 @@ export const GEMMA_OVERFLOW_MAX_QUESTIONS = 20;
 export const LARGE_QUIZ_FAST_LANE_THRESHOLD = 35;
 
 export const GEMINI_MODEL_SPECS = Object.freeze({
-    'gemini-4-hydrogen': Object.freeze({
+    'gemini-3.5-flash-lite': Object.freeze({
         supportsThinkingLevel: true,
         supportsJsonMimeType: true,
-        tierGroup: 'smart',
+        tierGroup: 'workhorse',
+        maxPromptChars: Infinity,
+        maxQuestionCount: 100
+    }),
+    'gemini-3.1-flash-lite': Object.freeze({
+        supportsThinkingLevel: true,
+        supportsJsonMimeType: true,
+        tierGroup: 'workhorse',
         maxPromptChars: Infinity,
         maxQuestionCount: 100
     }),
@@ -29,24 +36,10 @@ export const GEMINI_MODEL_SPECS = Object.freeze({
         maxPromptChars: Infinity,
         maxQuestionCount: 100
     }),
-    'gemini-3.5-flash-lite': Object.freeze({
+    'gemini-4-hydrogen': Object.freeze({
         supportsThinkingLevel: true,
         supportsJsonMimeType: true,
-        tierGroup: 'workhorse',
-        maxPromptChars: Infinity,
-        maxQuestionCount: 100
-    }),
-    'gemini-3.1-flash-lite': Object.freeze({
-        supportsThinkingLevel: true,
-        supportsJsonMimeType: true,
-        tierGroup: 'workhorse',
-        maxPromptChars: Infinity,
-        maxQuestionCount: 100
-    }),
-    'gemini-2.5-flash-lite': Object.freeze({
-        supportsThinkingLevel: false,
-        supportsJsonMimeType: true,
-        tierGroup: 'workhorse',
+        tierGroup: 'smart',
         maxPromptChars: Infinity,
         maxQuestionCount: 100
     }),
@@ -69,21 +62,19 @@ export const GEMINI_MODEL_SPECS = Object.freeze({
 export const ALLOWED_GEMINI_MODELS = new Set(Object.keys(GEMINI_MODEL_SPECS));
 
 const SMART_FIRST_GEMINI_ORDER = [
-    'gemini-4-hydrogen',
     'gemini-3.8-flash',
     'gemini-3.6-flash',
+    'gemini-4-hydrogen',
     'gemini-3.5-flash-lite',
-    'gemini-3.1-flash-lite',
-    'gemini-2.5-flash-lite'
+    'gemini-3.1-flash-lite'
 ];
 
 const WORKHORSE_FIRST_GEMINI_ORDER = [
     'gemini-3.5-flash-lite',
     'gemini-3.1-flash-lite',
-    'gemini-3.6-flash',
     'gemini-3.8-flash',
-    'gemini-4-hydrogen',
-    'gemini-2.5-flash-lite'
+    'gemini-3.6-flash',
+    'gemini-4-hydrogen'
 ];
 
 const GEMMA_OVERFLOW_ORDER = [
