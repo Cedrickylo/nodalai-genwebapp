@@ -1,5 +1,5 @@
-// Incremented to v135 to evict cached manifest.json on old domain
-const CACHE_NAME = 'nodal-ai-cache-v135';
+// Incremented to v136 to pass through 404 navigation responses instead of falling back to /index.html
+const CACHE_NAME = 'nodal-ai-cache-v136';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode
@@ -212,6 +212,9 @@ async function handleLocalRequest(request, event) {
                 cache.put(request, responseToCache).catch(() => {});
                 return networkResponse;
             }
+            if (networkResponse && networkResponse.status >= 400 && networkResponse.status < 500) {
+                return networkResponse;
+            }
         } catch (netErr) {
             // Offline, packet drop, or timeout: fall back to cached copy
         }
@@ -237,6 +240,9 @@ async function handleLocalRequest(request, event) {
                 const responseToCache = networkResponse.clone();
                 const cache = await caches.open(CACHE_NAME);
                 cache.put(request, responseToCache).catch(() => {});
+                return networkResponse;
+            }
+            if (networkResponse && networkResponse.status >= 400 && networkResponse.status < 500) {
                 return networkResponse;
             }
         } catch (netErr) {

@@ -17,6 +17,7 @@ import {
 } from '../helpers.js';
 import { getExportableOfflineDownloads } from './quizOffline.js';
 import { isAppOnline } from '../networkStatus.js';
+import { isAnyCloudAccountSignedIn } from '../authProvider.js';
 import { logAuditEvent } from '../auditLogger.js';
 
 // ==================================================================
@@ -724,9 +725,9 @@ export async function executeImport() {
         // Redraw lists
         refreshHistory();
 
-        // Background cloud sync if online & reachable
-        if (isAppOnline() && typeof puter !== 'undefined' && puter.auth?.isSignedIn?.()) {
-            syncHistoryWithCloud(false).catch(() => {});
+        // Background cloud sync if online & reachable (Firebase or Puter)
+        if (isAppOnline() && isAnyCloudAccountSignedIn()) {
+            await syncHistoryWithCloud(false).catch(() => {});
         }
 
         updateMigrationProgress(100, `Successfully restored ${importedQuizzesCount} quizzes & history!`, true);
