@@ -1,4 +1,4 @@
-﻿import { elements, state, constants } from './state.js';
+import { elements, state, constants } from './state.js';
 import {
     getActiveAuthProvider,
     syncActiveProviderState,
@@ -775,15 +775,15 @@ export async function handleDeleteProfile() {
     // 1. Warning confirmation dialog
     const warningMsg = isSignedIn
         ? 'This will <strong>permanently delete</strong> your entire Nodal AI profile and wipe all data:\n\n' +
-          'â€¢ All quiz library history, scores, and retake records\n' +
-          'â€¢ All offline downloaded quizzes and cached materials\n' +
-          'â€¢ All cloud storage files and synced records for this site\n' +
-          'â€¢ All custom preferences, saved settings, and session data\n\n' +
+          '• All quiz library history, scores, and retake records\n' +
+          '• All offline downloaded quizzes and cached materials\n' +
+          '• All cloud storage files and synced records for this site\n' +
+          '• All custom preferences, saved settings, and session data\n\n' +
           '<strong>This action is completely irreversible.</strong>'
         : 'This will <strong>permanently delete</strong> all local Nodal AI data on this device:\n\n' +
-          'â€¢ All local quiz library history, scores, and retake records\n' +
-          'â€¢ All offline downloaded quizzes and cached materials\n' +
-          'â€¢ All custom preferences, saved settings, and session data\n\n' +
+          '• All local quiz library history, scores, and retake records\n' +
+          '• All offline downloaded quizzes and cached materials\n' +
+          '• All custom preferences, saved settings, and session data\n\n' +
           '<strong>This action is completely irreversible.</strong>';
 
     const firstConfirm = await customConfirm(
@@ -955,7 +955,7 @@ export async function clearHistory() {
         },
         commit: async () => {
             if (isAnyCloudAccountSignedIn() && !isAppOnline()) {
-                throw new Error('Offline â€” unable to clear cloud history.');
+                throw new Error('Offline — unable to clear cloud history.');
             }
             localStorage.removeItem(DB_NAME);
             localStorage.removeItem(constants.OFFLINE_DOWNLOADED_QUIZZES_KEY || 'nodal_offline_downloaded_quizzes_v1');
@@ -1488,7 +1488,7 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
             reportNetworkFailure('firebase', 'sync_failed');
             setSyncing('offline');
             if (!options?.throwOnError) {
-                showToast('Servers unreachable â€” switched to Offline Mode.', {
+                showToast('Servers unreachable — switched to Offline Mode.', {
                     title: 'Sync failed',
                     type: 'warning',
                     duration: 4000
@@ -1857,7 +1857,7 @@ export async function deleteQuizOptimistically(key) {
             const provider = getActiveAuthProvider();
             if (provider === 'firebase' && !isAppOnline()) {
 
-                throw new Error('Offline â€” unable to delete quiz from cloud.');
+                throw new Error('Offline — unable to delete quiz from cloud.');
             }
 
             deleteQuizTakes(key);
@@ -2402,7 +2402,7 @@ export function refreshCloudStorageQuotaUI(options = {}) {
                     storageDetail.textContent = `Connect to the internet to sync & view cloud storage (${quota.maxStorageLabel} quota).`;
                 } else {
                     const remainingBytes = Math.max(0, maxBytes - usedBytes);
-                    storageDetail.textContent = `${providerLabel} (${quota.label}) â€¢ ${percentUsed}% used â€¢ ${fileCount} synced quiz${fileCount === 1 ? '' : 'zes'} â€¢ ${formatBytes(remainingBytes)} free`;
+                    storageDetail.textContent = `${providerLabel} (${quota.label}) • ${percentUsed}% used • ${fileCount} synced quiz${fileCount === 1 ? '' : 'zes'} • ${formatBytes(remainingBytes)} free`;
                 }
             }
         }
@@ -2601,12 +2601,12 @@ export async function refreshCooldownPanel({ skipFetch = false } = {}) {
         modalCooldownStatus.className = 'text-sm font-bold text-green-400';
         const note = info.tier === 'guest'
             ? 'Sign in for 5 per 3h (1 per 3m) & 50 MB cloud storage'
-            : `${maxWindow} per 3h â€¢ ${shortMax} quiz${shortMax === 1 ? '' : 'zes'} per 3m cooldown`;
-        modalCooldownDetail.textContent = `${info.remaining} more quiz${info.remaining === 1 ? '' : 'zes'} in 3h â€¢ ${note}`;
+            : `${maxWindow} per 3h • ${shortMax} quiz${shortMax === 1 ? '' : 'zes'} per 3m cooldown`;
+        modalCooldownDetail.textContent = `${info.remaining} more quiz${info.remaining === 1 ? '' : 'zes'} in 3h • ${note}`;
     } else {
         modalCooldownStatus.textContent = info.tier === 'guest' ? 'Guest quota reached' : 'Cooldown active';
         modalCooldownStatus.className = 'text-sm font-bold text-yellow-400';
-        modalCooldownDetail.textContent = `Next generation in ${formatMsDuration(info.nextAvailableInMs)} â€¢ Limit: ${info.tier === 'guest' ? '1 per 3h' : `${shortMax} per 3m (${maxWindow} per 3h)`}`;
+        modalCooldownDetail.textContent = `Next generation in ${formatMsDuration(info.nextAvailableInMs)} • Limit: ${info.tier === 'guest' ? '1 per 3h' : `${shortMax} per 3m (${maxWindow} per 3h)`}`;
     }
 }
 
@@ -2649,7 +2649,7 @@ export function getGenerationCooldownWarning() {
         const mins = Math.ceil((remainingMs % (60 * 60 * 1000)) / (60 * 1000));
         const waitText = hours > 0 ? `${hours}h ${mins}m` : `${mins}m`;
         if (info.tier === 'guest') {
-            return `Guest quota reached (1 quiz per 3 hours). Next in ${waitText} â€” sign in for 5 quizzes per 3 hours & 50 MB cloud storage.`;
+            return `Guest quota reached (1 quiz per 3 hours). Next in ${waitText} — sign in for 5 quizzes per 3 hours & 50 MB cloud storage.`;
         }
         return `Quota reached (${maxLongTerm} quizzes per 3 hours). Next generation available in ${waitText}.`;
     }
@@ -3015,7 +3015,7 @@ function setAccountPasswordUiState(mode, activeUser = null) {
             passwordStatus.classList.remove('text-gray-300', 'font-mono');
             passwordStatus.classList.add('text-gray-400', 'italic');
         } else {
-            passwordStatus.textContent = 'â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢';
+            passwordStatus.textContent = '••••••••••••';
             passwordStatus.classList.remove('text-gray-400', 'italic');
             passwordStatus.classList.add('text-gray-300', 'font-mono');
         }
@@ -3602,7 +3602,7 @@ export function initDeviceOrientationLockCheck() {
                 ? window.screen.orientation.angle
                 : (typeof window.orientation === 'number' ? window.orientation : 0);
 
-            // If physical device is tilted sideways, BUT the screen orientation angle remains at 0Â° (portrait),
+            // If physical device is tilted sideways, BUT the screen orientation angle remains at 0° (portrait),
             // the device OS has orientation lock explicitly enabled!
             if (isPhysicalLandscape && orientationAngle === 0) {
                 state.isDeviceOrientationLocked = true;
@@ -4718,7 +4718,7 @@ export async function handlePopState(event) {
                 window.history.pushState({ view: 'start', subState: '#edit', fromApp: true }, '', '#edit');
                 if (hasUnsavedChanges()) {
                     const wantsToSave = await customConfirm(
-                        'You have unsaved changes! Do you want to save them before exiting?\n\nâ€¢ OK = Save changes\nâ€¢ Cancel = Discard changes',
+                        'You have unsaved changes! Do you want to save them before exiting?\n\n• OK = Save changes\n• Cancel = Discard changes',
                         'Unsaved Changes',
                         'Save Changes',
                         'Discard',
@@ -5646,7 +5646,7 @@ export function refreshHistory() {
                 <div class="flex justify-between items-center gap-2 w-full min-w-0 opacity-45 select-none" inert>
                     ${innerHtml}
                 </div>
-                <button type="button" data-key="${safeKey}" data-action="offline-locked" class="absolute inset-0 z-10 w-full h-full rounded-lg bg-gray-900/65 backdrop-blur-[1.5px] hover:bg-gray-900/55 border border-gray-600/50 flex items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400" aria-label="Unavailable Offline â€” ${safeTitle}">
+                <button type="button" data-key="${safeKey}" data-action="offline-locked" class="absolute inset-0 z-10 w-full h-full rounded-lg bg-gray-900/65 backdrop-blur-[1.5px] hover:bg-gray-900/55 border border-gray-600/50 flex items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400" aria-label="Unavailable Offline — ${safeTitle}">
                     <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gray-900/90 border border-gray-600/80 text-xs font-semibold text-gray-200 shadow-md">
                         <svg class="w-3.5 h-3.5 text-amber-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="m2 2 20 20"></path>
@@ -6640,7 +6640,7 @@ export async function openAiChoiceModal(config, fileName) {
         elements.aiChoiceSummaryBadges.innerHTML = `
             <span class="px-2.5 py-1 bg-blue-500/20 text-blue-300 border border-blue-500/30 rounded-lg font-semibold">${escapeHtml(config.count || 10)} Questions</span>
             <span class="px-2.5 py-1 bg-purple-500/20 text-purple-300 border border-purple-500/30 rounded-lg font-medium">${escapeHtml(typeBadge)}</span>
-            <span class="px-2.5 py-1 bg-gray-700 text-gray-300 border border-gray-600 rounded-lg">${escapeHtml(mcCount)} MC â€¢ ${escapeHtml(tfCount)} T/F â€¢ ${escapeHtml(idCount)} ID â€¢ ${escapeHtml(enCount)} EN</span>
+            <span class="px-2.5 py-1 bg-gray-700 text-gray-300 border border-gray-600 rounded-lg">${escapeHtml(mcCount)} MC • ${escapeHtml(tfCount)} T/F • ${escapeHtml(idCount)} ID • ${escapeHtml(enCount)} EN</span>
             <span class="px-2.5 py-1 bg-gray-700 text-gray-300 border border-gray-600 rounded-lg">${escapeHtml(timeBadge)}</span>
             <span class="px-2.5 py-1 bg-gray-700 text-gray-300 border border-gray-600 rounded-lg">${escapeHtml(attemptsBadge)}</span>
             <span class="px-2.5 py-1 bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 rounded-lg truncate max-w-[200px]" title="${safeFileName}">${safeFileName}</span>
@@ -6709,7 +6709,7 @@ export async function openAiPromptModal(config, fileName, showNotice = false) {
         elements.aiPromptSummaryBadges.innerHTML = `
             <span class="px-2.5 py-1 bg-blue-500/20 text-blue-300 border border-blue-500/30 rounded-lg font-semibold">${escapeHtml(config.count || 10)} Questions</span>
             <span class="px-2.5 py-1 bg-purple-500/20 text-purple-300 border border-purple-500/30 rounded-lg font-medium">${escapeHtml(typeBadge)}</span>
-            <span class="px-2.5 py-1 bg-gray-700 text-gray-300 border border-gray-600 rounded-lg">${escapeHtml(mcCount)} MC â€¢ ${escapeHtml(tfCount)} T/F â€¢ ${escapeHtml(idCount)} ID â€¢ ${escapeHtml(enCount)} EN</span>
+            <span class="px-2.5 py-1 bg-gray-700 text-gray-300 border border-gray-600 rounded-lg">${escapeHtml(mcCount)} MC • ${escapeHtml(tfCount)} T/F • ${escapeHtml(idCount)} ID • ${escapeHtml(enCount)} EN</span>
             <span class="px-2.5 py-1 bg-gray-700 text-gray-300 border border-gray-600 rounded-lg">${escapeHtml(timeBadge)}</span>
             <span class="px-2.5 py-1 bg-gray-700 text-gray-300 border border-gray-600 rounded-lg">${escapeHtml(attemptsBadge)}</span>
             <span class="px-2.5 py-1 bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 rounded-lg truncate max-w-[200px]" title="${safeFileName}">${safeFileName}</span>
@@ -7686,7 +7686,7 @@ export function attachAuthHandlers() {
                     showToast(`Email updated to ${updatedEmail}!`, 3500, 'success');
                 } else {
                     pendingPopup = {
-                        msg: 'Not updated yet â€” please click the verification link in your new email inbox first.',
+                        msg: 'Not updated yet — please click the verification link in your new email inbox first.',
                         type: 'info',
                         title: 'Change Email Pending'
                     };
@@ -7963,7 +7963,7 @@ export function attachAuthHandlers() {
         };
     }
 
-    // 5b-4. Link / Unlink OAuth Providers (Google, GitHub, Microsoft â€” Nodal Accounts Only)
+    // 5b-4. Link / Unlink OAuth Providers (Google, GitHub, Microsoft — Nodal Accounts Only)
     for (const meta of OAUTH_UI_PROVIDERS) {
         const linkBtn = document.getElementById(meta.linkBtnId);
         const unlinkBtn = document.getElementById(meta.unlinkBtnId);
@@ -8945,10 +8945,10 @@ export function openSharedQuizModal() {
         || (config && config.quizTitle)
         || 'Shared Quiz';
 
-    // Config for mode display â€“ prefer the saved config when available.
+    // Config for mode display – prefer the saved config when available.
     const displayConfig = sourceQuiz?.config || config || {};
 
-    // Question count â€“ use the saved quiz's questions when we have them.
+    // Question count – use the saved quiz's questions when we have them.
     const count = sourceQuiz?.questions?.length ?? (Array.isArray(questions) ? questions.length : 0);
 
     // Difficulty / mode label.
@@ -8962,7 +8962,7 @@ export function openSharedQuizModal() {
         elements.sharedQuizTitle.textContent = title;
     }
     if (elements.sharedQuizMeta) {
-        elements.sharedQuizMeta.textContent = `${count} Questions â€¢ ${mode}`;
+        elements.sharedQuizMeta.textContent = `${count} Questions • ${mode}`;
     }
 
     // Dynamic UI states based on whether the quiz is already saved in the user's account
@@ -9036,7 +9036,7 @@ export function openImportedQuizModal(quizKey) {
         elements.importedQuizTitle.textContent = title;
     }
     if (elements.importedQuizMeta) {
-        elements.importedQuizMeta.textContent = `${count} Questions â€¢ ${mode}`;
+        elements.importedQuizMeta.textContent = `${count} Questions • ${mode}`;
     }
 
     elements.importedQuizModal.classList.remove('hidden');
