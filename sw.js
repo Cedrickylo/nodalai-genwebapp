@@ -1,5 +1,5 @@
-// Incremented to v134 for Account Storage Breakdown view
-const CACHE_NAME = 'nodal-ai-cache-v134';
+// Incremented to v135 for PWA origin migration manifest update
+const CACHE_NAME = 'nodal-ai-cache-v135';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode
