@@ -58,7 +58,7 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
 
     // Diagnostic GET health check
     if (req.method === 'GET') {
-        const apiKey = process.env.GEMINI_API_KEY;
+        const apiKey = (process.env.GEMINI_API_KEY || '').trim().replace(/^["']|["']$/g, '');
         return res.status(200).json({
             status: 'ok',
             service: 'Nodal AI Quiz Generation API',
@@ -398,7 +398,7 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
     consumedWindowKey = rateKey;
 
     try {
-        const apiKey = process.env.GEMINI_API_KEY;
+        const apiKey = (process.env.GEMINI_API_KEY || '').trim().replace(/^["']|["']$/g, '');
         if (!apiKey) {
             await rollbackAllQuotas();
             return res.status(500).json({
@@ -668,12 +668,11 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
             error: isModelDeprecation 
                 ? 'AI Provider Model Deprecated' 
                 : 'Gemini API Error',
-            message: isModelDeprecation
-                ? 'The built-in AI model is currently unavailable or has been retired by Google. Please contact the developer to update the AI model.'
-                : 'The AI generation service returned an error. Please try again shortly.',
+            message: googleMessage,
             isDeprecated: isModelDeprecation,
             failedModel: lastError?.model,
-            upstreamStatus: lastError?.status
+            upstreamStatus: lastError?.status,
+            attemptErrors
         });
 
     } catch (error) {
