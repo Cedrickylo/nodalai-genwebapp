@@ -1,14 +1,6 @@
 // scripts/aiService.js
 // Secure Quiz Generation Service using Vercel Serverless Function & Google Gemini AI (3.5 Flash-Lite)
 
-/**
- * Indicates whether Puter AI is being used for question generation.
- * False because generation is handled by Google Gemini AI via Vercel.
- */
-export function isUsingPuterAI() {
-    return false;
-}
-
 import { reportNetworkFailure } from './networkStatus.js';
 import { getActiveAuthProvider } from './authProvider.js';
 import { firebaseAdapter } from './adapters/firebaseAdapter.js';

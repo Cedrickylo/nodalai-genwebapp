@@ -505,14 +505,10 @@ export function attachQuizEventListeners() {
                 if (elements.shareModal) elements.shareModal.classList.add('hidden');
                 showLoadingOverlay('Revoking Link Access...', 'Removing shared quiz from cloud...');
                 
-                // Delete from active cloud store (Firestore or legacy Puter FS)
+                // Delete from active cloud store (Firestore)
                 const revokedShareId = quiz.share.shareId;
                 const revokedProvider = quiz.share.provider || getActiveAuthProvider();
-                if (revokedProvider === 'firebase' || (getActiveAuthProvider() === 'firebase' && !String(revokedShareId).endsWith('.json'))) {
-                    await firebaseAdapter.deleteSharedQuiz(revokedShareId);
-                } else {
-                    await puter.fs.delete(revokedShareId);
-                }
+                await firebaseAdapter.deleteSharedQuiz(revokedShareId);
                 
                 // Reset metadata
                 quiz.share = { isShared: false };
@@ -595,7 +591,7 @@ export function attachQuizEventListeners() {
             return;
         }
 
-        // Generating a public cloud share link requires an active Firebase or Legacy Puter account
+        // Generating a public cloud share link requires an active Nodal Account
         if (!isAnyCloudAccountSignedIn()) {
             const wantsToLogin = await customConfirm(
                 'You must be signed in to create a public cloud share link.\n\nWould you like to sign in now? (You can also export as JSON without an account).',

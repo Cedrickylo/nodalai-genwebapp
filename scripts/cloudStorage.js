@@ -3,13 +3,11 @@
 
 import { state } from './state.js';
 import { getActiveAuthProvider } from './authProvider.js';
-import { puterAdapter } from './adapters/puterAdapter.js';
 import { firebaseAdapter } from './adapters/firebaseAdapter.js';
 
 export function getActiveStorageAdapter() {
     const provider = getActiveAuthProvider();
     if (provider === 'firebase') return firebaseAdapter;
-    if (provider === 'puter') return puterAdapter;
     return null;
 }
 

@@ -725,7 +725,7 @@ export async function executeImport() {
         // Redraw lists
         refreshHistory();
 
-        // Background cloud sync if online & reachable (Firebase or Puter)
+        // Background cloud sync if online & reachable (Nodal Account)
         if (isAppOnline() && isAnyCloudAccountSignedIn()) {
             await syncHistoryWithCloud(false).catch(() => {});
         }
@@ -1047,40 +1047,6 @@ function setNetlifyCountdownUIActive(isActive) {
  */
 async function executeSilentNetlifyProfileWipe() {
     try {
-        // Delete Puter Cloud Files & KV if signed in
-        if (typeof puter !== 'undefined' && window.puter && puter.auth?.isSignedIn() && isAppOnline()) {
-            try {
-                if (puter.fs && typeof puter.fs.readdir === 'function') {
-                    const items = await puter.fs.readdir('./').catch(() => []);
-                    if (Array.isArray(items)) {
-                        for (const item of items) {
-                            const fileName = item?.name || item?.path || (typeof item === 'string' ? item : null);
-                            if (fileName) {
-                                try {
-                                    if (typeof puter.fs.delete === 'function') await puter.fs.delete(fileName).catch(() => {});
-                                    else if (typeof puter.fs.unlink === 'function') await puter.fs.unlink(fileName).catch(() => {});
-                                } catch (e) {}
-                            }
-                        }
-                    }
-                }
-            } catch (e) {}
-
-            try {
-                if (puter.kv) {
-                    const keys = ['puter_quiz_sync_v4', 'AIQuizGenerationLog_v1', 'custom_display_name'];
-                    for (const k of keys) {
-                        try {
-                            if (typeof puter.kv.del === 'function') await puter.kv.del(k).catch(() => {});
-                            else if (typeof puter.kv.delete === 'function') await puter.kv.delete(k).catch(() => {});
-                        } catch (e) {}
-                    }
-                }
-            } catch (e) {}
-
-            try { await puter.auth.signOut(); } catch (e) {}
-        }
-
         // Wipe local data
         localStorage.clear();
         sessionStorage.clear();
@@ -1201,7 +1167,7 @@ export async function forceDeleteNetlifyProfileNow() {
 
 /**
  * Generates and downloads an encrypted `.nodal` safety backup without switching modals.
- * Used by Step 1 of the Stage 2 Puter -> Firebase Migration Wizard.
+ * Used by Step 1 of the legacy account migration.
  * @param {object|null} snapshotOverride
  * @returns {Promise<{ fileName: string, quizCount: number, takeCount: number }>}
  */

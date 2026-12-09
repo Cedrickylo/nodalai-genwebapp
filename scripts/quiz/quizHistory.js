@@ -40,7 +40,7 @@ import {
 } from '../helpers.js';
 import {
     isQuizAvailableOffline,
-    isPuterSignedIn,
+    isCloudSignedIn,
     getOfflineDownloads,
     getOfflineDownloadedQuizzes,
     pruneExpiredOfflineDownloads,
@@ -138,62 +138,14 @@ export async function generateShareableLink(quizKey) {
                 expiryTimestamp
             };
         } else {
-            // Legacy Puter filesystem + /api/shorten link generation
-            const shareId = 'quiz-' + Math.random().toString(36).substring(2, 10) + '.json';
-            const sharePayload = {
-                shareId: shareId,
-                n: quiz.fileName,
-                c: quiz.config,
-                q: quiz.questions,
-                expiryTimestamp: expiryTimestamp
-            };
-
-            // Save to Puter filesystem
-            await withTimeout(puter.fs.write(shareId, JSON.stringify(sharePayload)), 6000, 'puter');
-
-            // Generate public access URL
-            const publicUrl = await withTimeout(puter.fs.getReadURL(shareId), 5000, 'puter');
-            const fullShareUrl = `${window.location.origin}${window.location.pathname}?share=${encodeURIComponent(publicUrl)}`;
-
-            // Attempt link shortening with graceful fallback
-            let shortUrl = null;
-            try {
-                showLoadingOverlay('Link Share Creation', 'Creating compact short link...');
-                const shortRes = await fetch('/api/shorten', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ url: fullShareUrl })
-                });
-                if (shortRes.ok) {
-                    const shortData = await shortRes.json();
-                    if (shortData && shortData.shortUrl && typeof shortData.shortUrl === 'string' && shortData.shortUrl.startsWith('http')) {
-                        shortUrl = shortData.shortUrl;
-                    }
-                }
-            } catch (shortErr) {
-                console.warn('[Share] Shortener request failed, falling back to full URL:', shortErr);
-            }
-
-            const activeShareUrl = shortUrl || fullShareUrl;
-
-            quiz.share = {
-                isShared: true,
-                provider: 'puter',
-                shareId: shareId,
-                shareUrl: activeShareUrl,
-                shortUrl: shortUrl,
-                fullShareUrl: fullShareUrl,
-                publicUrl: publicUrl,
-                uid: extractShareId(publicUrl),
-                expiryTimestamp: expiryTimestamp
-            };
+            throw new Error('Sign in to a Nodal Account to create a share link.');
         }
         // Updates individual quiz timestamp for sync tracking
         quiz.timestamp = Date.now();
 
         persistQuizHistoryState();
         
-        // Sync history changes with Puter cloud profiles
+        // Sync history changes with cloud profile
         await syncHistoryWithCloud();
         refreshHistory();
         
@@ -567,7 +519,7 @@ export async function showAllHistoryFullScreen(pushHash = true, { resetPaginatio
     pruneExpiredOfflineDownloads();
     refreshCloudStorageQuotaUI();
 
-    if (isPuterSignedIn()) {
+    if (isCloudSignedIn()) {
         const cachedDownloads = getOfflineDownloads();
         const persistentDownloads = getOfflineDownloadedQuizzes() || {};
         for (const [k, q] of Object.entries(persistentDownloads)) {
@@ -615,7 +567,7 @@ export async function showAllHistoryFullScreen(pushHash = true, { resetPaginatio
         if (isStaleRender()) return;
     }
 
-    const signedIn = isPuterSignedIn();
+    const signedIn = isCloudSignedIn();
     const online = isAppOnline();
     const cachedDownloads = signedIn ? getOfflineDownloads() : null;
     const savedTotalCount = signedIn
@@ -818,7 +770,7 @@ export async function showAllHistoryFullScreen(pushHash = true, { resetPaginatio
                 const nextBatch = updatedPart.lowerItems.slice(prevCount, historyVisibleCount);
                 if (nextBatch.length > 0) {
                     const frag = document.createDocumentFragment();
-                    const curSignedIn = isPuterSignedIn();
+                    const curSignedIn = isCloudSignedIn();
                     const curDownloads = curSignedIn ? getOfflineDownloads() : null;
                     nextBatch.forEach((entry) => {
                         frag.appendChild(renderEntryRow(entry, {

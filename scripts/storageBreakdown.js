@@ -5,7 +5,6 @@
 import { elements, state, constants } from './state.js';
 import { getActiveAuthProvider, isAnyCloudAccountSignedIn } from './authProvider.js';
 import { firebaseAdapter } from './adapters/firebaseAdapter.js';
-import { puterAdapter } from './adapters/puterAdapter.js';
 import { isAppOnline } from './networkStatus.js';
 import { logAuditEvent } from './auditLogger.js';
 import { scheduleOptimisticDelete } from './deleteNotification.js';
@@ -29,7 +28,6 @@ import {
     getActiveUserQuotaTier,
     refreshCloudStorageQuotaUI,
     adjustOptimisticServerQuotaStorage,
-    calculatePuterStorageUsage,
     calculateCloudStorageUsageBytes
 } from './helpers.js';
 import {
@@ -71,18 +69,6 @@ const CATEGORY_STYLE_MAP = {
         barClass: 'bg-cyan-500',
         pillClass: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30',
         label: 'Joined Live Quiz'
-    },
-    puterFile: {
-        badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30',
-        barClass: 'bg-amber-500',
-        pillClass: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
-        label: 'Puter File'
-    },
-    puterKv: {
-        badgeClass: 'bg-orange-500/20 text-orange-300 border-orange-500/30',
-        barClass: 'bg-orange-500',
-        pillClass: 'bg-orange-500/15 text-orange-300 border-orange-500/30',
-        label: 'Puter KV'
     },
     other: {
         badgeClass: 'bg-gray-600/40 text-gray-300 border-gray-500/40',
@@ -145,19 +131,12 @@ export function getBreakdownItemTrackKey(item) {
         const sid = decodeBreakdownDocId(item.docId || String(item.id || '').replace(/^liveJoinedHistory\//, ''));
         return sid ? `liveJoined:${sid}` : `breakdown:${item.id}`;
     }
-    if (cat === 'puterFile') {
-        return `puterFile:${item.name || item.id}`;
-    }
-    if (cat === 'puterKv') {
-        return `puterKv:${item.id}`;
-    }
     return null;
 }
 
 export function isBreakdownItemDeletable(item) {
     if (!item || typeof item !== 'object') return false;
     const cat = String(item.category || '');
-    if (cat === 'puterFile' || cat === 'puterKv') return true;
     if (['quiz', 'takes', 'liveReport', 'liveJoined'].includes(cat)) {
         return Boolean((item.collection && item.docId) || item.quizKey);
     }
@@ -704,45 +683,6 @@ export async function renderStorageBreakdownView({ forceRefresh = false } = {}) 
             return;
         }
 
-        if (provider === 'puter') {
-            const info = await calculatePuterStorageUsage();
-            if (reqId !== breakdownRequestSeq) return;
-            if (info?.isOffline) {
-                setBreakdownLoadingState(false);
-                if (hasMatchingCache) {
-                    setBreakdownNotice('warning', 'Offline — showing your last synced storage breakdown.');
-                    renderBreakdownData(cached);
-                } else {
-                    hideBreakdownContentSections();
-                    setBreakdownNotice('warning', 'You are currently offline. Connect to the internet to inspect your cloud storage breakdown.');
-                }
-                return;
-            }
-
-            const totalBytes = Number(info?.totalBytes) || 0;
-            state.lastPuterCloudBytes = totalBytes;
-            refreshCloudStorageQuotaUI({
-                usedBytes: totalBytes,
-                fileCount: Number(info?.fileCount) || 0,
-                providerLabel: 'Legacy Puter Cloud'
-            });
-
-            const rawPayload = {
-                uid: currentUid,
-                provider: 'puter',
-                providerLabel: 'Legacy Puter Cloud',
-                tierLabel: tierInfo.label,
-                totalBytes,
-                maxBytes: tierInfo.maxStorageBytes,
-                maxStorageLabel: tierInfo.maxStorageLabel,
-                items: Array.isArray(info?.items) ? info.items : [],
-                reconciledAt: Date.now()
-            };
-            const payload = filterPendingDeletesFromBreakdownPayload(rawPayload);
-            state.lastStorageBreakdown = payload;
-            setBreakdownLoadingState(false);
-            renderBreakdownData(payload);
-        }
     } catch (err) {
         if (reqId !== breakdownRequestSeq) return;
         setBreakdownLoadingState(false);
@@ -869,9 +809,6 @@ async function handleStorageBreakdownDelete(itemId) {
     } else if (cat === 'liveJoined') {
         confirmTitle = 'Delete Joined Live Record';
         confirmMsg = `Permanently delete joined live quiz record "${escapeHtml(item.name)}" (${escapeHtml(formatBreakdownSize(item.bytes))})?`;
-    } else if (cat === 'puterFile' || cat === 'puterKv') {
-        confirmTitle = 'Delete Legacy Puter Data';
-        confirmMsg = `Delete legacy Puter storage item "${escapeHtml(item.name)}" (${escapeHtml(formatBreakdownSize(item.bytes))})? This may remove synced legacy Puter data permanently.`;
     }
 
     const confirmed = await customConfirm(confirmMsg, confirmTitle, 'Delete', 'Cancel', true);
@@ -1043,20 +980,6 @@ async function handleStorageBreakdownDelete(itemId) {
                     });
                 } else {
                     throw new Error('Unsupported item category for Nodal Cloud.');
-                }
-            } else if (provider === 'puter') {
-                if (cat === 'puterFile') {
-                    await puterAdapter.deleteFile(item.name);
-                } else if (cat === 'puterKv') {
-                    const kvKey = String(item.id || '').replace(/^puter-kv\//, '');
-                    await puterAdapter.kvDelete(kvKey);
-                    logAuditEvent('quiz_deleted', {
-                        fileName: item.name,
-                        category: cat,
-                        provider: 'puter'
-                    }, { targetId: kvKey }).catch(() => {});
-                } else {
-                    throw new Error('Unsupported item category for Legacy Puter Cloud.');
                 }
             } else {
                 throw new Error('Not signed in to a cloud account.');

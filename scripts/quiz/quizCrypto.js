@@ -36,14 +36,6 @@ const LEGACY_LOCAL_STORAGE_KEYS = [
     'AIQuizInProgress_backup'
 ];
 
-// Historical unencrypted Puter KV keys from older versions to be cleaned up
-const LEGACY_CLOUD_KV_KEYS = [
-    'puter_quiz_sync_v1',
-    'puter_quiz_sync_v2',
-    'puter_quiz_sync_v3',
-    'puter_quiz_sync'
-];
-
 // ==================================================================
 // CORE ENCRYPTION & DECRYPTION HELPERS
 // ==================================================================
@@ -454,194 +446,6 @@ export function purgeLegacyLocalStorageKeys() {
 }
 
 /**
- * Scans Puter cloud filesystem and Puter KV store for lingering legacy files and keys,
- * including:
- * - Deprecated KV keys ('puter_quiz_sync_v1', 'puter_quiz_sync_v2', 'puter_quiz_sync_v3')
- * - Numbered duplicate files created by sync race conditions (e.g. "nodal_quiz_sync_v4 (1).json")
- * - Older version sync files (e.g. "nodal_quiz_sync_v1.json", "nodal_quiz_sync_v2.json", "nodal_quiz_sync_v3.json", "nodal_quiz_sync.json")
- * - Stray unencrypted JSON sync files that contain quiz items but are not active sync or shared quizzes
- *
- * Deletes them to reclaim user Puter storage space.
- * @returns {Promise<{deletedFiles: number, deletedKeys: number}>}
- */
-export async function cleanupLingeringLegacyCloudFiles() {
-    if (typeof puter === 'undefined' || !window.puter || !puter.auth?.isSignedIn() || !isAppOnline()) {
-        return { deletedFiles: 0, deletedKeys: 0 };
-    }
-
-    let deletedFiles = 0;
-    let deletedKeys = 0;
-
-    try {
-        // 1. Delete deprecated legacy KV keys from older releases
-        for (const legacyKvKey of LEGACY_CLOUD_KV_KEYS) {
-            try {
-                if (typeof puter.kv.del === 'function') {
-                    await puter.kv.del(legacyKvKey).catch(() => {});
-                    deletedKeys++;
-                } else if (typeof puter.kv.delete === 'function') {
-                    await puter.kv.delete(legacyKvKey).catch(() => {});
-                    deletedKeys++;
-                }
-            } catch (e) {}
-        }
-
-        // 2. Scan Puter FS root to clean up duplicate copies, older version sync files, and stray unencrypted files
-        if (puter.fs && typeof puter.fs.readdir === 'function') {
-            const items = await puter.fs.readdir('./').catch(() => []);
-            if (Array.isArray(items)) {
-                for (const item of items) {
-                    const fileName = item?.name || item?.path || (typeof item === 'string' ? item : null);
-                    if (!fileName) continue;
-
-                    // Match numbered duplicates (e.g. "nodal_quiz_sync_v4 (1).json", "nodal_quiz_sync_backup (1).json")
-                    const isDuplicate = /nodal_quiz_sync.*?\s*\(\d+\)\.json$/i.test(fileName);
-                    // Match older version sync files (e.g. nodal_quiz_sync_v1.json, v2.json, v3.json, nodal_quiz_sync.json)
-                    const isOlderVersion = /nodal_quiz_sync_v[1-3]\.json$/i.test(fileName) || fileName === 'nodal_quiz_sync.json';
-
-                    let shouldDelete = isDuplicate || isOlderVersion;
-
-                    // Check for stray JSON files (not active sync, not backup, not shared quiz) that contain unencrypted quiz payloads
-                    if (!shouldDelete && fileName.endsWith('.json')) {
-                        const isMainSync = fileName === 'nodal_quiz_sync_v4.json';
-                        const isBackupSync = fileName === 'nodal_quiz_sync_backup.json';
-                        const isSharedQuiz = fileName.startsWith('quiz-');
-                        if (!isMainSync && !isBackupSync && !isSharedQuiz && typeof puter.fs.read === 'function') {
-                            try {
-                                const fsItem = await puter.fs.read(fileName).catch(() => null);
-                                let text = '';
-                                if (typeof fsItem === 'string') {
-                                    text = fsItem;
-                                } else if (fsItem && typeof fsItem.text === 'function') {
-                                    text = await fsItem.text();
-                                } else if (fsItem && fsItem.content) {
-                                    text = typeof fsItem.content === 'string' ? fsItem.content : JSON.stringify(fsItem.content);
-                                }
-
-                                const trimmed = (text || '').trim();
-                                if (trimmed.startsWith('{') && !isEncryptedData(trimmed) && trimmed.includes('"items"')) {
-                                    shouldDelete = true;
-                                }
-                            } catch (readErr) {}
-                        }
-                    }
-
-                    if (shouldDelete) {
-                        try {
-                            if (typeof puter.fs.delete === 'function') {
-                                await puter.fs.delete(fileName).catch(() => {});
-                                deletedFiles++;
-                            } else if (typeof puter.fs.unlink === 'function') {
-                                await puter.fs.unlink(fileName).catch(() => {});
-                                deletedFiles++;
-                            }
-                            console.log(`[Storage Cleanup] Purged lingering legacy/duplicate Puter FS file: ${fileName}`);
-                        } catch (delErr) {}
-                    }
-                }
-            }
-        }
-    } catch (err) {
-        console.warn('[Storage Cleanup] Cloud sweep warning:', err);
-    }
-
-    return { deletedFiles, deletedKeys };
-}
-
-/**
- * Inspects Puter cloud sync files and KV record. If any unencrypted payloads exist,
- * encrypts them with AES-256 and writes back to Puter cloud.
- * Explicitly unlinks unencrypted files and purges duplicate copies and legacy KV keys.
- * @returns {Promise<boolean>}
- */
-export async function migrateCloudDataToEncrypted(onWillEncrypt = null) {
-    if (typeof puter === 'undefined' || !window.puter || !puter.auth?.isSignedIn() || !isAppOnline()) {
-        return false;
-    }
-
-    let migrated = false;
-    const CLOUD_SYNC_KEY = 'puter_quiz_sync_v4';
-    const PUTER_FS_SYNC_FILE = 'nodal_quiz_sync_v4.json';
-    const PUTER_FS_BACKUP_FILE = 'nodal_quiz_sync_backup.json';
-
-    try {
-        // 1. Check & migrate Puter KV (overwrites in place)
-        try {
-            const kvRaw = await puter.kv.get(CLOUD_SYNC_KEY);
-            if (kvRaw) {
-                const str = typeof kvRaw === 'string' ? kvRaw.trim() : JSON.stringify(kvRaw);
-                if (str.startsWith('{') && !isEncryptedData(str)) {
-                    const hasRealData = hasNonEmptyUnencryptedData(str);
-                    if (hasRealData && typeof onWillEncrypt === 'function') {
-                        onWillEncrypt();
-                    }
-                    const parsed = typeof kvRaw === 'string' ? JSON.parse(kvRaw) : kvRaw;
-                    const encrypted = encryptQuizData(parsed, NODAL_STORAGE_AES_KEY);
-                    await puter.kv.set(CLOUD_SYNC_KEY, encrypted);
-                    migrated = migrated || hasRealData;
-                    console.log('[Crypto Migration] Overwrote Puter KV with encrypted format in place.');
-                }
-            }
-        } catch (kvErr) {
-            console.warn('[Crypto Migration] KV check skipped:', kvErr);
-        }
-
-        // 2. Check & migrate Puter FS Sync and Backup files
-        if (puter.fs && typeof puter.fs.read === 'function' && typeof puter.fs.write === 'function') {
-            for (const file of [PUTER_FS_SYNC_FILE, PUTER_FS_BACKUP_FILE]) {
-                try {
-                    const fsItem = await puter.fs.read(file);
-                    let text = '';
-                    if (typeof fsItem === 'string') {
-                        text = fsItem;
-                    } else if (fsItem && typeof fsItem.text === 'function') {
-                        text = await fsItem.text();
-                    } else if (fsItem && fsItem.content) {
-                        text = typeof fsItem.content === 'string' ? fsItem.content : JSON.stringify(fsItem.content);
-                    }
-
-                    const trimmed = text.trim();
-                    if (trimmed.startsWith('{') && !isEncryptedData(trimmed)) {
-                        const hasRealData = hasNonEmptyUnencryptedData(trimmed);
-                        if (hasRealData && typeof onWillEncrypt === 'function') {
-                            onWillEncrypt();
-                        }
-                        const parsed = JSON.parse(trimmed);
-                        const encrypted = encryptQuizData(parsed, NODAL_STORAGE_AES_KEY);
-
-                        // Delete unencrypted file first so old file blocks or shadow copies are wiped
-                        try {
-                            if (typeof puter.fs.delete === 'function') {
-                                await puter.fs.delete(file).catch(() => {});
-                            } else if (typeof puter.fs.unlink === 'function') {
-                                await puter.fs.unlink(file).catch(() => {});
-                            }
-                        } catch (delErr) {}
-
-                        // Write fresh encrypted payload
-                        await puter.fs.write(file, encrypted, { overwrite: true, dedupe_name: false });
-                        migrated = migrated || hasRealData;
-                        console.log(`[Crypto Migration] Unlinked old unencrypted file and wrote encrypted "${file}".`);
-                    }
-                } catch (fsErr) {
-                    // File might not exist yet, ignore
-                }
-            }
-        }
-
-        // 3. Perform comprehensive cleanup of lingering legacy cloud files & keys
-        await cleanupLingeringLegacyCloudFiles();
-
-        if (typeof puter !== 'undefined' && window.puter && puter.auth?.isSignedIn?.()) {
-            localStorage.setItem('nodal_cloud_encrypted_v1', 'true');
-        }
-    } catch (err) {
-        console.error('[Crypto Migration] Cloud migration exception:', err);
-    }
-    return migrated;
-}
-
-/**
  * Master migration execution pipeline called at application startup.
  * Checks for legacy unencrypted data; if detected with real quiz data, displays the fullscreen loading screen,
  * blocks interaction until all local and cloud data is encrypted, then smoothly closes.
@@ -650,7 +454,6 @@ export async function migrateCloudDataToEncrypted(onWillEncrypt = null) {
  */
 export async function executeDatabaseMigration() {
     const needsLocalMigration = hasLegacyUnencryptedData();
-    const needsCloudCheck = (typeof puter !== 'undefined' && window.puter && puter.auth?.isSignedIn() && isAppOnline() && localStorage.getItem('nodal_cloud_encrypted_v1') !== 'true');
 
     if (!needsLocalMigration) {
         // Remove empty placeholders (`{}` / `[]`) rather than encrypting empty records
@@ -666,18 +469,9 @@ export async function executeDatabaseMigration() {
                 } catch {}
             }
         }
-        if (!(typeof puter !== 'undefined' && window.puter && puter.auth?.isSignedIn?.())) {
-            try { localStorage.removeItem('nodal_cloud_encrypted_v1'); } catch {}
-        }
+        try { localStorage.removeItem('nodal_cloud_encrypted_v1'); } catch {}
         purgeLegacyLocalStorageKeys();
-        if (!needsCloudCheck) {
-            if (typeof puter !== 'undefined' && window.puter && puter.auth?.isSignedIn() && isAppOnline()) {
-                cleanupLingeringLegacyCloudFiles().catch(err => {
-                    console.warn('[Storage Cleanup] Background cloud sweep warning:', err);
-                });
-            }
-            return false;
-        }
+        return false;
     }
 
     let loaderShown = false;
@@ -703,11 +497,6 @@ export async function executeDatabaseMigration() {
         }
 
         // Step 2: Cloud database migration — lazily activates loader ONLY if real unencrypted cloud records exist
-        if (needsCloudCheck) {
-            await migrateCloudDataToEncrypted(() => {
-                ensureMigrationLoader('Encrypting Puter cloud backups...', 75);
-            });
-        }
 
         if (loaderShown) {
             updateMigrationLoader('Finalizing encryption...', 100);

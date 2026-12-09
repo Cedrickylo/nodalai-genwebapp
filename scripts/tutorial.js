@@ -2,7 +2,7 @@ import { state, elements } from './state.js';
 import { isAnyCloudAccountSignedIn, getActiveAuthProvider } from './authProvider.js';
 import { firebaseAdapter } from './adapters/firebaseAdapter.js';
 
-function isPuterSignedIn() {
+function isCloudSignedIn() {
     return isAnyCloudAccountSignedIn();
 }
 
@@ -376,7 +376,7 @@ export function getStepsForView(viewId) {
                 {
                     id: 'history-sync',
                     title: 'Cloud Sync Status',
-                    body: 'Check whether your quiz library is synced with your Puter account, or tap to sync manually when online. Unreachable servers automatically switch to Offline Mode.',
+                    body: 'Check whether your quiz library is synced with your Nodal Account, or tap to sync manually when online. Unreachable servers automatically switch to Offline Mode.',
                     getTarget: () => document.getElementById('full-history-sync-btn')
                 },
                 {
@@ -398,7 +398,7 @@ export function getStepsForView(viewId) {
                 {
                     id: 'downloads-content',
                     title: '1-Week Offline Access',
-                    body: isPuterSignedIn()
+                    body: isCloudSignedIn()
                         ? 'Cloud quizzes you make available offline stay cached here for 7 days with their statistics. You can renew or remove them anytime.'
                         : 'While signed out, all your quizzes are stored directly on this device and remain available offline automatically.',
                     getTarget: () => document.getElementById('downloads-list')
@@ -482,18 +482,18 @@ export function getStepsForView(viewId) {
             ];
 
         case 'account':
-            return isPuterSignedIn()
+            return isCloudSignedIn()
                 ? [
                     {
                         id: 'account-profile',
                         title: 'Profile & Display Name',
-                        body: 'View your Puter account details and set a custom display name shown in your account header.',
+                        body: 'View your Nodal Account details and set a custom display name shown in your account header.',
                         getTarget: () => document.getElementById('display-name-input')?.closest('.space-y-3') || document.getElementById('account-logged-in-content')
                     },
                     {
                         id: 'account-storage',
                         title: 'Cloud Storage & Rate Limits',
-                        body: 'Monitor how much Puter cloud storage your synced quizzes use and check your AI generation cooldown status.',
+                        body: 'Monitor how much cloud storage your synced quizzes use and check your AI generation cooldown status.',
                         getTarget: () => document.getElementById('modal-storage-panel')
                     },
                     {
@@ -507,7 +507,7 @@ export function getStepsForView(viewId) {
                     {
                         id: 'account-login',
                         title: 'Optional Cloud Sign-In',
-                        body: 'Sign in with Puter to sync your quiz library, retake statistics, and preferences across devices.',
+                        body: 'Sign in with a Nodal Account to sync your quiz library, retake statistics, and preferences across devices.',
                         getTarget: () => document.getElementById('account-login-btn')
                     },
                     {

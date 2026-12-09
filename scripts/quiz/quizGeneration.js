@@ -125,7 +125,8 @@ export async function handleQuizGeneration(isRemedial = false, skipStart = false
         resetStartViewUI();
 
         const { isAppOnline } = await import('../networkStatus.js');
-        if (typeof puter !== 'undefined' && window.puter?.auth?.isSignedIn() && isAppOnline()) {
+        const { isAnyCloudAccountSignedIn } = await import('../authProvider.js');
+        if (isAnyCloudAccountSignedIn() && isAppOnline()) {
             const { syncHistoryWithCloud } = await import('../helpers.js');
             syncHistoryWithCloud(false).catch(e => console.warn('Edit sync error:', e));
         }

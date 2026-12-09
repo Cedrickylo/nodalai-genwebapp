@@ -1,6 +1,5 @@
 export const constants = {
     DB_NAME: 'AIQuizGeneratorDB_v4',
-    CLOUD_SYNC_KEY: 'puter_quiz_sync_v4',
     IN_PROGRESS_QUIZ_KEY: 'AIQuizInProgress',
     MAX_GENERATION_ATTEMPTS: 5,
     GUEST_MAX_GENERATIONS_PER_WINDOW: 1,
@@ -30,13 +29,6 @@ export const constants = {
     OFFLINE_EXPIRATION_MS: 7 * 24 * 60 * 60 * 1000,
     STORAGE_ENCRYPTION_KEY: 'NodalAI_Secure_Quiz_Storage_2026_@cedrickylo',
     STORAGE_ENC_PREFIX: 'NODAL_ENC_v1:'
-};
-
-export const TRANSITION_CONFIG = {
-    mode: 'dual', // 'dual' | 'warning' | 'deprecated'
-    deprecationDate: '2027-03-01',
-    allowLegacyPuterLogin: true,
-    allowLiveMultiplayerForPuter: false
 };
 
 export const elements = {
@@ -247,7 +239,7 @@ export const elements = {
     remedialShuffleChoicesToggle: document.getElementById('remedial-shuffle-choices-toggle'),
     remedialUiModeModern: document.getElementById('remedial-ui-mode-modern'),
     remedialUiModeClassic: document.getElementById('remedial-ui-mode-classic'),
-    authBtn: document.getElementById('puter-auth-btn'),
+    authBtn: document.getElementById('auth-btn'),
     authBtnText: document.getElementById('auth-btn-text'),
     accountModalOverlay: document.getElementById('account-modal-overlay'),
     accountViewContainer: document.getElementById('account-view-container'),
@@ -480,7 +472,6 @@ function decodeEncryptedJsonSync(raw, fallback = {}) {
 
 export function hasPersistedCloudSessionSync() {
     try {
-        if (typeof puter !== 'undefined' && window.puter?.auth?.isSignedIn?.()) return true;
         if (localStorage.getItem('nodal_firebase_profile_cache_v1')) return true;
         for (let i = 0; i < localStorage.length; i++) {
             const k = localStorage.key(i);
@@ -683,16 +674,14 @@ export const state = {
     isQuizCompleted: false,
     preQuizHash: '#home',
     // --- TUTORIAL, AUTH PROVIDER & NETWORK REACHABILITY STATE ---
-    authProvider: 'guest', // 'firebase' | 'puter' | 'guest'
+    authProvider: 'guest', // 'firebase' | 'guest'
     currentUser: null,
     pendingEmailVerification: null,
     pendingHostAfterCreate: false,
-    isPuterMigrationInProgress: false,
     isTutorialActive: false,
     initialAuthBootstrapPromise: null,
     isInitialAuthHydrated: false,
     isCloudHistorySyncing: false,
-    lastPuterCloudBytes: 0,
     serverQuota: null,
     lastStorageBreakdown: null,
     storageBreakdownOpenedFromAccount: false,
@@ -707,7 +696,6 @@ export const state = {
     isServerReachable: typeof navigator !== 'undefined' ? navigator.onLine : true,
     networkStatus: {
         apiReachable: typeof navigator !== 'undefined' ? navigator.onLine : true,
-        puterReachable: typeof navigator !== 'undefined' ? navigator.onLine : true,
         firebaseReachable: typeof navigator !== 'undefined' ? navigator.onLine : true,
         lastCheckedAt: 0,
         reason: ''

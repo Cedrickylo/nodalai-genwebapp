@@ -33,7 +33,7 @@ import { logAuditEvent } from '../auditLogger.js';
 import { scheduleOptimisticDelete } from '../deleteNotification.js';
 
 /**
- * Checks if the current user is signed into any cloud provider (Firebase or Legacy Puter).
+ * Checks if the current user is signed into any cloud provider (Nodal Account).
  * @returns {boolean}
  */
 export function isCloudAccountSignedIn() {
@@ -42,10 +42,10 @@ export function isCloudAccountSignedIn() {
 
 /**
  * Legacy-named alias retained for compatibility across modules; returns true for
- * any cloud-synced account (Firebase or transitional Puter).
+ * any cloud-synced account (Nodal Account).
  * @returns {boolean}
  */
-export function isPuterSignedIn() {
+export function isCloudSignedIn() {
     return isCloudAccountSignedIn();
 }
 
@@ -221,7 +221,7 @@ export function formatTimeLeft(ms) {
  * @returns {{ available: boolean, isManual?: boolean, isAuto?: boolean, expiresAt?: number, downloadedAt?: number, remainingMs?: number, formattedTimeLeft?: string, sizeBytes?: number }}
  */
 export function isQuizAvailableOffline(quizKey, cachedDownloads = null) {
-    if (!quizKey || !isPuterSignedIn()) return { available: false, remainingMs: 0 };
+    if (!quizKey || !isCloudSignedIn()) return { available: false, remainingMs: 0 };
 
     const downloads = cachedDownloads || getOfflineDownloads();
     const record = downloads[quizKey];
@@ -333,7 +333,7 @@ function writeQuizToPersistentOfflineStores(quizKey, quiz, takes, record) {
  * @returns {boolean}
  */
 export function registerAutoOfflineDownload(quizKey) {
-    if (!quizKey || !isPuterSignedIn()) return false;
+    if (!quizKey || !isCloudSignedIn()) return false;
     try {
         if (!isStorageCacheAllowed()) return false;
     } catch {
@@ -371,7 +371,7 @@ export function registerAutoOfflineDownload(quizKey) {
  * @returns {Promise<{ quizKey: string, expiresAt: number, sizeBytes: number }>}
  */
 export async function downloadQuizForOffline(quizKey, onProgress, { auditAction = 'offline_quiz_downloaded' } = {}) {
-    if (!isPuterSignedIn()) {
+    if (!isCloudSignedIn()) {
         showToast('Offline downloading is not available when signed out. Your quizzes are already stored locally.', 4000, 'info');
         throw new Error('Offline downloading is disabled for signed-out accounts.');
     }
@@ -476,7 +476,7 @@ export async function removeQuizFromOffline(quizKey) {
  * @returns {boolean}
  */
 export function syncOfflineDownloadSnapshot(quizKey) {
-    if (!quizKey || !isPuterSignedIn()) return false;
+    if (!quizKey || !isCloudSignedIn()) return false;
     const downloads = getOfflineDownloads();
     const record = downloads[quizKey];
     const now = Date.now();
@@ -531,7 +531,7 @@ export function syncOfflineDownloadSnapshot(quizKey) {
  * Refreshes local metadata & Service Worker cache for all active offline downloads.
  */
 export function syncAllActiveOfflineSnapshots() {
-    if (!isPuterSignedIn()) return 0;
+    if (!isCloudSignedIn()) return 0;
     const downloads = getOfflineDownloads();
     const keys = new Set(Object.keys(downloads));
     Object.keys(state.quizHistory || {}).forEach((k) => keys.add(k));
@@ -547,7 +547,7 @@ export function syncAllActiveOfflineSnapshots() {
  * into memory (`state.quizHistory` / takes) when missing locally during offline use.
  */
 export async function hydrateDownloadedQuizzesFromServiceWorker() {
-    if (!isPuterSignedIn()) return 0;
+    if (!isCloudSignedIn()) return 0;
     const downloads = getOfflineDownloads();
     const now = Date.now();
     const activeKeys = Object.entries(downloads)
@@ -688,11 +688,6 @@ async function syncSingleQuizWithCloudBeforeRenew(quizKey) {
                 persistQuizTakesDb(allTakes);
             }
         }
-    } else if (provider === 'puter') {
-        await syncHistoryWithCloud(false).catch(() => {});
-        if (!state.quizHistory?.[quizKey]) {
-            return 'deleted';
-        }
     }
     return 'ok';
 }
@@ -703,7 +698,7 @@ async function syncSingleQuizWithCloudBeforeRenew(quizKey) {
  * @returns {Promise<{ quizKey: string, expiresAt: number }>}
  */
 export async function renewQuizOfflineAccess(quizKey) {
-    if (!isPuterSignedIn()) {
+    if (!isCloudSignedIn()) {
         showToast('Offline downloading is not available when signed out. Your quizzes are already stored locally.', 4000, 'info');
         throw new Error('Offline downloading is disabled for signed-out accounts.');
     }
@@ -743,7 +738,7 @@ export function getExportableOfflineDownloads() {
     let quizDb = state.quizHistory;
     if (!quizDb || Object.keys(quizDb).length === 0) {
         try {
-            quizDb = isPuterSignedIn()
+            quizDb = isCloudSignedIn()
                 ? getOfflineDownloadedQuizzes()
                 : getEncryptedStorageItem(constants.DB_NAME, {});
         } catch (e) {}
@@ -776,8 +771,8 @@ export function getExportableOfflineDownloads() {
 export function openOfflineModal(quizKey, pushHash = true) {
     if (!quizKey || !elements.offlineModal) return;
 
-    if (!isPuterSignedIn()) {
-        showToast('Offline downloads are only needed for cloud-synced Puter accounts. Your quizzes are already stored on this device.', 4500, 'info');
+    if (!isCloudSignedIn()) {
+        showToast('Offline downloads are only needed for cloud-synced Nodal Accounts. Your quizzes are already stored on this device.', 4500, 'info');
         return;
     }
 
@@ -918,8 +913,8 @@ export function closeOfflineModal(isFromPopState = false, popHistory = true) {
 export function updateHistorySubmenuOfflineButton(quizKey) {
     if (!elements.historySubmenuOfflineBtn) return;
 
-    // If not signed in to Puter, hide the offline button completely (all quizzes are stored locally)
-    if (!isPuterSignedIn()) {
+    // If not signed in to a cloud account, hide the offline button completely (all quizzes are stored locally)
+    if (!isCloudSignedIn()) {
         elements.historySubmenuOfflineBtn.classList.add('hidden');
         return;
     }
@@ -977,8 +972,8 @@ export function updateHistorySubmenuOfflineButton(quizKey) {
 export function updateStatisticsOfflineBar(quizKey) {
     if (!elements.statisticsOfflineBar) return;
 
-    // If not signed in to Puter, hide the offline bar completely (all quizzes are stored locally)
-    if (!isPuterSignedIn()) {
+    // If not signed in to a cloud account, hide the offline bar completely (all quizzes are stored locally)
+    if (!isCloudSignedIn()) {
         elements.statisticsOfflineBar.classList.add('hidden');
         return;
     }
@@ -1060,7 +1055,7 @@ export async function renderDownloadsView(pushHash = true, options = {}) {
     const retentionInfo = document.getElementById('downloads-retention-info');
 
     // Signed-Out State: Display Local Device Mode Notice
-    if (!isPuterSignedIn()) {
+    if (!isCloudSignedIn()) {
         hideDownloadsSkeleton();
         if (retentionInfo) {
             retentionInfo.classList.add('hidden');
@@ -1097,7 +1092,7 @@ export async function renderDownloadsView(pushHash = true, options = {}) {
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
                         <span>View All Quizzes in History</span>
                     </button>
-                    <button id="downloads-signin-puter-btn" type="button" class="w-full sm:w-auto px-5 py-2.5 bg-gray-700/80 hover:bg-gray-700 text-gray-200 text-sm font-semibold rounded-xl border border-gray-600 transition-colors flex items-center justify-center gap-2 cursor-pointer">
+                    <button id="downloads-signin-btn" type="button" class="w-full sm:w-auto px-5 py-2.5 bg-gray-700/80 hover:bg-gray-700 text-gray-200 text-sm font-semibold rounded-xl border border-gray-600 transition-colors flex items-center justify-center gap-2 cursor-pointer">
                         <svg class="w-4 h-4 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1"></path></svg>
                         <span>Sign In</span>
                     </button>
@@ -1113,9 +1108,9 @@ export async function renderDownloadsView(pushHash = true, options = {}) {
             });
         }
 
-        const signinPuterBtn = document.getElementById('downloads-signin-puter-btn');
-        if (signinPuterBtn) {
-            signinPuterBtn.addEventListener('click', (e) => {
+        const signinBtn = document.getElementById('downloads-signin-btn');
+        if (signinBtn) {
+            signinBtn.addEventListener('click', (e) => {
                 e.preventDefault();
                 openAccountAsModal(true);
             });

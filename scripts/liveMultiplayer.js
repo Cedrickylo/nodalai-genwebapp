@@ -1063,23 +1063,8 @@ function getRevealInfoForActor(room, uid, roundStep, canonicalQIdx) {
 
 async function handleGateFailure(gateResult, retryFn) {
     if (gateResult.reason === 'migration_required') {
-        const goMigrate = await customConfirm(
-            `${escapeHtml(gateResult.message)}<br><br>Launch the 1-click Migration Wizard now? Once complete, you'll be taken right back to Live Multiplayer.`,
-            gateResult.title || 'Upgrade Your Account',
-            'Migrate to Nodal Account',
-            'Cancel',
-            false
-        );
-        if (goMigrate) {
-            const { openPuterToFirebaseWizard } = await import('./puterToFirebaseWizard.js');
-            await openPuterToFirebaseWizard({
-                onComplete: async () => {
-                    if (typeof retryFn === 'function') {
-                        await retryFn();
-                    }
-                }
-            });
-        }
+        const { getNewDomainMigrationRedirectUrl } = await import('./domainMigration.js');
+        window.location.href = getNewDomainMigrationRedirectUrl();
         return;
     }
 

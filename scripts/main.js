@@ -5,20 +5,17 @@ import { flushPendingAuditLogs } from './auditLogger.js';
 import { constants, elements, state } from './state.js';
 import { syncTutorialStateFromCloud } from './tutorial.js';
 import { initNetlifyMigrationBannerAndNotice } from './quiz/quizMigration.js';
-import { initPuterToFirebaseWizard } from './puterToFirebaseWizard.js';
 import {
     captureAndClearMigrationHash,
     completeMigrationHashHandoff,
-    initOldDomainBanner,
-    runOldDomainMigrationModeIfNeeded
+    initOldDomainBanner
 } from './domainMigration.js';
 import * as liveMultiplayerModule from './liveMultiplayer.js';
 import { executeDatabaseMigration } from './quiz/quizCrypto.js';
 import { loadFirebaseConfig, isFirebaseConfigured } from './firebaseConfig.js';
 import { firebaseAdapter } from './adapters/firebaseAdapter.js';
-import { puterAdapter } from './adapters/puterAdapter.js';
-import { syncActiveProviderState } from './authProvider.js';
-import { initNetworkMonitor, onConnectivityChange, isAppOnline, reportNetworkFailure, checkServerReachability, withTimeout } from './networkStatus.js';
+import { syncActiveProviderState, isAnyCloudAccountSignedIn } from './authProvider.js';
+import { initNetworkMonitor, onConnectivityChange, isAppOnline, checkServerReachability, withTimeout } from './networkStatus.js';
 
 // ==================================================================
 // GLOBAL UNHANDLED REJECTION SAFETY NET
@@ -26,15 +23,7 @@ import { initNetworkMonitor, onConnectivityChange, isAppOnline, reportNetworkFai
 // from triggering browser crash cascades when operating offline.
 // ==================================================================
 window.addEventListener('unhandledrejection', (event) => {
-    const isPuterRelated = event.reason && (
-        event.reason.name === 'XMLHttpRequest' || 
-        String(event.reason).includes('puter') || 
-        String(event.reason.message || '').includes('puter')
-    );
-    if (isPuterRelated && state.authProvider !== 'firebase') {
-        reportNetworkFailure('puter', 'unhandled_rejection');
-    }
-    if (isPuterRelated || !isAppOnline()) {
+    if (!isAppOnline()) {
         console.warn('Globally intercepted and suppressed offline cloud promise rejection:', event.reason);
         event.preventDefault(); // Silences the red error crash trigger
     }
@@ -108,20 +97,6 @@ export function hideAppLoader() {
 }
 
 async function initApp() {
-    if (window.puter) {
-        puter.quiet = true;
-        if (window.puter.fs) {
-            try {
-                Object.defineProperty(window.puter.fs, 'signedBatchWriteSupported', {
-                    get() { return false; },
-                    set() {},
-                    configurable: true
-                });
-            } catch (e) {
-                window.puter.fs.signedBatchWriteSupported = false;
-            }
-        }
-    }
     try {
         // Capture validated deep links (?s=, ?share=, ?join=) before any SW update or route cleanup
         capturePendingDeepLinkFromUrl();
@@ -200,7 +175,6 @@ async function initApp() {
                 await withTimeout(firebaseAdapter.waitForAuthReady(), 5000, 'firebase', { reportFailure: false }).catch(() => null);
                 let initialAuthResolved = false;
                 await firebaseAdapter.onAuthStateChange(async (user) => {
-                    if (state.isPuterMigrationInProgress) return;
                     if (user?.role === 'admin') {
                         await firebaseAdapter.signOut().catch(() => {});
                         await syncActiveProviderState();
@@ -253,20 +227,6 @@ async function initApp() {
 
         const runBackgroundStartupHydration = async () => {
             try {
-                // Reject empty/first-time Puter sessions before any migration or cloud writes occur
-                let blockedFreshPuterOnBoot = false;
-                const puterSignedInOnBoot = typeof puter !== 'undefined' && Boolean(window.puter?.auth?.isSignedIn?.());
-                if (puterSignedInOnBoot && navigator.onLine) {
-                    const bootCheck = await puterAdapter.checkExistingNodalAccountData().catch(() => ({
-                        hasNodalData: false,
-                        checkedSuccessfully: false
-                    }));
-                    if (bootCheck.checkedSuccessfully && !bootCheck.hasNodalData) {
-                        await puterAdapter.signOut().catch(() => {});
-                        blockedFreshPuterOnBoot = true;
-                    }
-                }
-
                 try {
                     await executeDatabaseMigration();
                 } catch (migErr) {
@@ -320,10 +280,6 @@ async function initApp() {
                 });
 
                 liveMultiplayerModule.attemptAutoReconnectLiveSession?.().catch(() => false);
-
-                if (blockedFreshPuterOnBoot) {
-                    showToast('Legacy Puter sign-in is only for previous Nodal AI users. Please use a Nodal Account instead.', 5000, 'warning');
-                }
             } finally {
                 state.isInitialAuthHydrated = true;
                 refreshHistory();
@@ -376,12 +332,6 @@ async function initApp() {
         await initRouter();
         initNetlifyMigrationBannerAndNotice();
         initOldDomainBanner();
-        initPuterToFirebaseWizard();
-        state.initialAuthBootstrapPromise.then(() => {
-            runOldDomainMigrationModeIfNeeded().catch((err) => {
-                console.warn('[DomainMigration] Old domain migration mode error:', err);
-            });
-        });
         liveMultiplayerModule.initLiveMultiplayer?.();
 
         // Wait for early SW update check (online returning visitors only) BEFORE revealing homescreen
@@ -651,10 +601,10 @@ async function initApp() {
         // device as soon as the user returns to or focuses this window.
         // ==================================================================
         let lastBackgroundSyncTime = Date.now();
-        const AUTO_SYNC_COOLDOWN_MS = 30000; // 30-second cooldown prevents spamming Puter
+        const AUTO_SYNC_COOLDOWN_MS = 30000; // 30-second cooldown prevents spamming cloud sync
 
         const triggerAutoBackgroundSync = () => {
-            if (typeof puter === 'undefined' || !window.puter?.auth?.isSignedIn() || !isAppOnline()) {
+            if (!isAnyCloudAccountSignedIn() || !isAppOnline()) {
                 return;
             }
             // Do not disrupt active quiz taking, customization, or AI generation

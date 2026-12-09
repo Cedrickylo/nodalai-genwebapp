@@ -1069,7 +1069,7 @@ export async function loadSharedQuiz(shareRef, forcedSource = 'auto') {
 
         const trimmedRef = typeof shareRef === 'string' ? shareRef.trim() : '';
         const isUrl = /^https?:\/\//i.test(trimmedRef);
-        const source = forcedSource !== 'auto' ? forcedSource : (isUrl ? 'puter' : 'firebase');
+        const source = forcedSource !== 'auto' ? forcedSource : (isUrl ? 'legacy' : 'firebase');
         const shareId = source === 'firebase' ? trimmedRef : extractShareId(trimmedRef);
         const normalizedRefUrl = source === 'firebase'
             ? `${window.location.origin}${window.location.pathname}?s=${encodeURIComponent(shareId)}`
@@ -1102,28 +1102,19 @@ export async function loadSharedQuiz(shareRef, forcedSource = 'auto') {
 
         showLoadingOverlay('Opening Shared Quiz...', 'Retrieving quiz data from cloud...');
 
-        // 2. Cross-compatible fetch from Firebase Firestore or Puter public URL
+        // 2. Cross-compatible fetch from Firebase Firestore
         let data = null;
         try {
             if (source === 'firebase') {
                 data = await withTimeout(firebaseAdapter.getSharedQuiz(shareId), 6000, 'firebase');
                 if (!data) throw new Error('Link is invalid or has been removed.');
             } else {
-                const parsedShareUrl = new URL(trimmedRef);
-                const ALLOWED_LEGACY_SHARE_HOSTS = /(^|\.)puter\.(com|site)$/i;
-                if (parsedShareUrl.protocol !== 'https:' || !ALLOWED_LEGACY_SHARE_HOSTS.test(parsedShareUrl.hostname)) {
-                    throw new Error('Untrusted shared quiz URL.');
-                }
-                const response = await withTimeout(fetch(parsedShareUrl.href), 6000, 'puter');
-                if (!response.ok) throw new Error('Link is invalid or has been removed.');
-                data = await response.json();
+                throw new Error('Legacy shared links are no longer supported.');
             }
         } catch (fetchErr) {
             if (fetchErr?.isTimeout || fetchErr instanceof TypeError) {
                 if (source === 'firebase') {
                     reportNetworkFailure('firebase', 'shared_quiz_fetch_failed');
-                } else if (getActiveAuthProvider() === 'puter') {
-                    reportNetworkFailure('puter', 'shared_quiz_fetch_failed');
                 }
             }
             hideLoadingOverlay();
@@ -1140,20 +1131,8 @@ export async function loadSharedQuiz(shareRef, forcedSource = 'auto') {
                 if (getActiveAuthProvider() === 'firebase' && state.currentUser?.uid && data.ownerUid === state.currentUser.uid) {
                     await firebaseAdapter.deleteSharedQuiz(effectiveShareId).catch(() => {});
                 }
-            } else if (getActiveAuthProvider() === 'puter') {
-                const targetFile = effectiveShareId || trimmedRef.split('/').pop().split('?')[0];
-                if (targetFile && typeof puter !== 'undefined' && window.puter?.fs && window.puter?.auth?.isSignedIn?.()) {
-                    try {
-                        if (typeof puter.fs.delete === 'function') {
-                            await puter.fs.delete(targetFile).catch(() => {});
-                        } else if (typeof puter.fs.unlink === 'function') {
-                            await puter.fs.unlink(targetFile).catch(() => {});
-                        }
-                    } catch (fsErr) {
-                        console.warn('[Share] Decommission remote file failed:', fsErr);
-                    }
-                }
             }
+
 
             // Decommission locally if present in current user's history
             const localMatch = earlyExact || findExactQuizForSharedLink(effectiveShareId, normalizedRefUrl);

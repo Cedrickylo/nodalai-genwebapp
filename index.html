@@ -84,9 +84,6 @@
     </script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.2.0/crypto-js.min.js" integrity="sha512-a+SUDuwNzXDvz4XrIcXHuCf089/iJAoN4lmrXJg18XnduKK6YlDHNRalv4yd1N40OKI80tFidF+rqTFKGPoWFQ==" crossorigin="anonymous"></script>
     <script>
-        // Suppress Puter ASCII banner and promotional console messages
-        window.PUTER_QUIET = true;
-
         // Intercept XMLHttpRequest to prevent browser warning: Refused to set unsafe header "Origin"
         (function() {
             const origSetRequestHeader = XMLHttpRequest.prototype.setRequestHeader;
@@ -98,23 +95,6 @@
                 return origSetRequestHeader.apply(this, arguments);
             };
         })();
-    </script>
-    <script src="https://js.puter.com/v2/"></script>
-    <script>
-        if (window.puter) {
-            window.puter.quiet = true;
-            if (window.puter.fs) {
-                try {
-                    Object.defineProperty(window.puter.fs, 'signedBatchWriteSupported', {
-                        get() { return false; },
-                        set() {},
-                        configurable: true
-                    });
-                } catch (e) {
-                    window.puter.fs.signedBatchWriteSupported = false;
-                }
-            }
-        }
     </script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/lz-string/1.5.0/lz-string.min.js" integrity="sha512-qtX0GLM3qX8rxJN1gyDfcnMFFrKvixfoEOwbBib9VafR5vbChV5LeE5wSI/x+IlCkTY5ZFddFDCCfaVJJNnuKQ==" crossorigin="anonymous"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" integrity="sha512-XMVd28F1oH/O71fzwBnV7HucLxVwtxf26XV8P4wPk26EDxuGZ91N8bsOttmnomcCD3CS5ZMRL50H0GgOHvegtg==" crossorigin="anonymous"></script>
@@ -476,7 +456,7 @@
                 </div>
 
                 <div class="absolute top-4 right-4 flex items-center gap-3">
-                    <button id="puter-auth-btn" class="hidden md:inline-flex bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-1.5 px-3 rounded-lg transition shadow-md flex items-center gap-1.5">
+                    <button id="auth-btn" class="hidden md:inline-flex bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-1.5 px-3 rounded-lg transition shadow-md flex items-center gap-1.5">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
                         <span id="auth-btn-text">Sign In</span>
                     </button>
@@ -816,7 +796,7 @@
                 </div>
 
                 <div id="api-key-editor" class="hidden mt-6 pt-4 border-t border-gray-700/50">
-                    <p class="text-xs text-gray-400 text-center">Sync logic powered by Puter.js cloud infrastructure.</p>
+                    <p class="text-xs text-gray-400 text-center">Cloud Sync powered by your Nodal Account.</p>
                 </div>
             </div>
         </div>
@@ -856,20 +836,7 @@
                         <p class="text-sm text-gray-400 text-center mb-0">All generated quizzes across time.</p>
                     </div> -->
 
-                    <!-- Stage 2 Legacy Puter Transition Banner (History View) -->
-                    <div id="puter-migration-banner-history" class="hidden relative mb-4 rounded-2xl border p-3.5 pr-10 sm:p-4 sm:pr-12 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <button id="dismiss-puter-banner-history-btn" type="button" class="absolute top-3 right-3 text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-700/60 transition cursor-pointer" title="Dismiss banner" aria-label="Dismiss transition banner">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-                        </button>
-                        <div class="space-y-0.5 text-left min-w-0">
-                            <p id="puter-banner-history-title" class="text-xs sm:text-sm font-bold text-amber-200">Upgrade to a Nodal Account</p>
-                            <p id="puter-banner-history-msg" class="text-xs text-gray-300 leading-relaxed">Switch from your legacy Puter account in one click to keep all quizzes &amp; retake history synced.</p>
-                        </div>
-                        <div class="w-full sm:w-auto shrink-0">
-                            <button id="open-puter-firebase-wizard-history-btn" type="button" class="w-full sm:w-auto bg-blue-600 hover:bg-blue-500 text-white font-semibold px-3.5 py-2 rounded-xl text-xs transition text-center whitespace-nowrap cursor-pointer">Migrate to Nodal Account</button>
-                        </div>
-                    </div>
-
+                    
                     <!-- Cloud Storage Quota Bar (Signed-in Users Only) -->
                     <div id="history-cloud-storage-bar" class="hidden mb-4 bg-gray-900/55 border border-gray-700/70 rounded-xl p-3 sm:px-4 sm:py-3 shadow-inner">
                         <div class="flex items-center justify-between gap-2 mb-2">
@@ -1607,7 +1574,7 @@
 
                         <section class="info-card">
                             <h3>How do Nodal Accounts, Connected Accounts &amp; Cloud Sync work?</h3>
-                            <p>Sign in with <strong>Email &amp; Password</strong>, <strong>Google</strong>, <strong>GitHub</strong>, or <strong>Microsoft</strong>, and manage linked sign-in methods or add a password inside <strong>Account &rarr; Connected Accounts</strong> (Legacy Puter accounts can upgrade via the guided migration wizard). Nodal AI keeps navbar navigation responsive while background data loads with skeleton placeholders, fetches only the most recent 3 quizzes on Desktop Home and 10 at a time on History &amp; Live lists with <strong>Load More</strong>, and merges retakes across devices automatically.</p>
+                            <p>Sign in with <strong>Email &amp; Password</strong>, <strong>Google</strong>, <strong>GitHub</strong>, or <strong>Microsoft</strong>, and manage linked sign-in methods or add a password inside <strong>Account &rarr; Connected Accounts</strong> (Legacy Puter users can import their old account via the migration link on the sign-in screen). Nodal AI keeps navbar navigation responsive while background data loads with skeleton placeholders, fetches only the most recent 3 quizzes on Desktop Home and 10 at a time on History &amp; Live lists with <strong>Load More</strong>, and merges retakes across devices automatically.</p>
                         </section>
 
                         <section class="info-card">
@@ -1703,7 +1670,7 @@
                             <h3>Services &amp; Credits</h3>
                             <p>This project uses the following third-party services and libraries:</p>
                             <ul class="list-disc list-inside mb-0 space-y-1">
-                                <li><strong>Nodal Cloud Authentication &amp; Encrypted Sync</strong> — supports Email/Password, Google, GitHub, and Microsoft sign-in, Connected Accounts linking, Live Multiplayer state, and Legacy Puter migration.</li>
+                                <li><strong>Nodal Cloud Authentication &amp; Encrypted Sync</strong> — supports Email/Password, Google, GitHub, and Microsoft sign-in, Connected Accounts linking, Live Multiplayer state, and legacy account migration.</li>
                                 <li><strong>Google Gemini AI</strong> — ephemeral quiz generation via our Vercel serverless proxy.</li>
                                 <li>mammoth.js — Word document parsing.</li>
                                 <li>pdf.js — PDF text extraction.</li>
@@ -2527,7 +2494,7 @@
                                             <strong class="text-white">📦 Encrypted Data Migration:</strong> AES-256 domain-to-domain <code>.nodal</code> backup & restore.
                                         </div>
                                         <div class="p-2.5 bg-gray-800/60 rounded-lg border border-gray-700/50">
-                                            <strong class="text-white">☁️ Puter Cloud Sync:</strong> Seamless multi-device library and retake synchronization.
+                                            <strong class="text-white">☁️ Cloud Sync:</strong> Seamless multi-device library and retake synchronization.
                                         </div>
                                         <div class="p-2.5 bg-gray-800/60 rounded-lg border border-gray-700/50">
                                             <strong class="text-white">⚡ 60fps GPU Animations:</strong> Fluid enter/exit animations with Reduce Motion toggle.
@@ -3522,20 +3489,7 @@
     </div>
 
     <div id="account-logged-in-content" class="p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-2 gap-5 sm:gap-6 items-start overflow-y-auto flex-1">
-        <!-- Stage 2 Legacy Puter Transition Banner (Account View) -->
-        <div id="puter-migration-banner-account" class="hidden relative lg:col-span-2 rounded-2xl border p-4 pr-10 sm:pr-12 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <button id="dismiss-puter-banner-account-btn" type="button" class="absolute top-3 right-3 text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-700/60 transition cursor-pointer" title="Dismiss banner" aria-label="Dismiss transition banner">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-            </button>
-            <div class="space-y-0.5 text-left min-w-0">
-                <p id="puter-banner-account-title" class="text-xs sm:text-sm font-bold text-amber-200">Upgrade to a Nodal Account</p>
-                <p id="puter-banner-account-msg" class="text-xs text-gray-300 leading-relaxed">Switch from your legacy Puter account in one click to keep all quizzes &amp; retake history synced.</p>
-            </div>
-            <div class="w-full sm:w-auto shrink-0">
-                <button id="open-puter-firebase-wizard-account-btn" type="button" class="w-full sm:w-auto bg-blue-600 hover:bg-blue-500 text-white font-semibold px-3.5 py-2 rounded-xl text-xs transition text-center whitespace-nowrap cursor-pointer">Migrate to Nodal Account</button>
-            </div>
-        </div>
-
+        
         <div class="space-y-5 w-full">
             <div class="flex items-center justify-between gap-2">
                 <span id="modal-provider-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-500/20 text-blue-300 border border-blue-500/30">Nodal Account</span>
@@ -3551,12 +3505,6 @@
                         </svg>
                         <span class="hidden sm:inline">Change Username</span>
                     </button>
-                    <a id="puter-edit-username-link" href="https://puter.com/#account" target="_blank" rel="noopener noreferrer" class="hidden p-1.5 text-gray-400 hover:text-white hover:bg-gray-700/60 rounded-lg transition-colors inline-flex items-center justify-center cursor-pointer" title="Edit Puter username on Puter.com">
-                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
-                            <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
-                        </svg>
-                    </a>
                 </div>
             </div>
             <div id="account-id-row" class="hidden space-y-1" hidden>
@@ -3741,15 +3689,7 @@
         </div>
 
         <div class="lg:col-span-2 w-full pt-2 space-y-3">
-            <!-- Permanent Stage 2 Upgrade CTA for Legacy Puter Users -->
-            <button id="puter-upgrade-account-btn" type="button" class="hidden w-full bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 hover:text-white border border-amber-500/35 font-bold py-3 px-4 rounded-xl transition-all flex items-center justify-center gap-2 text-sm cursor-pointer">
-                <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M5 12h14"></path>
-                    <path d="M12 5l7 7-7 7"></path>
-                </svg>
-                <span>Migrate Legacy Puter Account to Nodal Account</span>
-            </button>
-
+            
             <!-- Primary Sign Out Action -->
             <button id="logout-btn" class="w-full bg-red-600/10 hover:bg-red-600/30 text-red-400 hover:text-white border border-red-500/20 hover:border-transparent font-bold py-3 px-4 rounded-xl transition-all flex items-center justify-center gap-2 text-sm cursor-pointer">
                 <svg class="w-4 h-4 flex-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -4007,14 +3947,14 @@
                 </div>
             </div>
 
-            <!-- Secondary Transitional Option: Legacy Puter Account -->
-            <div id="legacy-puter-login-section" class="bg-gray-900/40 border border-amber-500/25 rounded-2xl p-4 space-y-2.5">
+            <!-- Legacy account migration redirect -->
+            <div id="legacy-account-migration-section" class="bg-gray-900/40 border border-amber-500/25 rounded-2xl p-4 space-y-2.5">
                 <div class="flex items-center justify-between gap-2">
-                    <span class="text-xs font-bold uppercase tracking-wider text-amber-300">Using a Legacy Puter Account?</span>
+                    <span class="text-xs font-bold uppercase tracking-wider text-amber-300">Migrate from a Legacy Puter Account?</span>
                     <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">Existing Users Only</span>
                 </div>
-                <p class="text-xs text-gray-400 leading-relaxed">For previous Nodal AI Puter users only to access or migrate existing quizzes. First-time users must create a Nodal Account above.</p>
-                <button id="account-login-btn" type="button" class="w-full bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/40 font-semibold py-2.5 px-4 rounded-xl transition text-xs sm:text-sm text-center cursor-pointer">Sign in with Legacy Puter Account</button>
+                <p class="text-xs text-gray-400 leading-relaxed">Previous Nodal AI Puter users can import their old quizzes into a Nodal Account. First-time users must create a Nodal Account above.</p>
+                <button id="account-login-btn" type="button" class="w-full bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/40 font-semibold py-2.5 px-4 rounded-xl transition text-xs sm:text-sm text-center cursor-pointer">Migrate from Legacy Puter Account</button>
             </div>
             <details id="account-advanced-options-logged-out" class="advanced-options-disclosure bg-gray-900/40 border border-gray-700/70 rounded-xl overflow-hidden">
                 <summary class="advanced-options-summary px-4 py-3.5 text-sm font-semibold text-gray-200 hover:bg-gray-800/60 transition-colors select-none">
@@ -4300,177 +4240,6 @@
     </div>
 </div>
 
-<!-- Stage 2: One-Click Legacy Puter -> Firebase Migration Wizard Modal -->
-<div id="puter-firebase-wizard-modal" class="hidden fixed inset-0 z-[220] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-    <div class="bg-gray-800 w-full max-w-lg rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[92vh]">
-        <div class="p-4 sm:p-5 border-b border-gray-700 flex items-center justify-between gap-3 shrink-0">
-            <div class="min-w-0">
-                <h3 class="text-base sm:text-lg font-bold text-white truncate">Migrate to Nodal Account</h3>
-                <p id="p2f-modal-subtitle" class="text-xs text-gray-400 mt-0.5 truncate">Step 1 of 5 • Download an optional encrypted backup</p>
-            </div>
-            <button id="close-p2f-wizard-btn" type="button" class="text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-700/60 transition cursor-pointer shrink-0" aria-label="Close Migration Wizard">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-            </button>
-        </div>
-
-        <!-- 5-Step Progress Pills -->
-        <div class="px-4 sm:px-5 pt-3 grid grid-cols-5 gap-1.5 shrink-0" aria-hidden="true">
-            <div id="p2f-pill-1" class="h-1.5 rounded-full bg-blue-500 transition-all"></div>
-            <div id="p2f-pill-2" class="h-1.5 rounded-full bg-gray-700 transition-all"></div>
-            <div id="p2f-pill-3" class="h-1.5 rounded-full bg-gray-700 transition-all"></div>
-            <div id="p2f-pill-4" class="h-1.5 rounded-full bg-gray-700 transition-all"></div>
-            <div id="p2f-pill-5" class="h-1.5 rounded-full bg-gray-700 transition-all"></div>
-        </div>
-
-        <div class="p-4 sm:p-5 overflow-y-auto flex-1 space-y-4">
-            <!-- Step 1: Safety Backup -->
-            <div id="p2f-step-1" class="space-y-4">
-                <div class="bg-blue-500/10 border border-blue-500/30 rounded-xl p-3.5 space-y-1.5">
-                    <p class="text-xs sm:text-sm font-semibold text-blue-300">Zero Data Loss Transfer</p>
-                    <p class="text-xs text-gray-300 leading-relaxed">We will transfer your Puter quizzes, retake statistics, display name, cooldown history, and compliance consent into your new Nodal Account. Once verified, Nodal AI will automatically clear its data and disconnect from your legacy Puter account.</p>
-                    <p id="p2f-step1-counts" class="text-[11px] font-mono text-blue-200 pt-1">Checking loaded data...</p>
-                </div>
-
-                <div class="bg-gray-900/50 border border-gray-700 rounded-xl p-4 space-y-3">
-                    <div class="space-y-1">
-                        <p class="text-xs sm:text-sm font-bold text-white">Safety Backup (Recommended)</p>
-                        <p class="text-xs text-gray-400 leading-relaxed">Save an encrypted <code class="text-blue-300">.nodal</code> recovery file on your device before starting.</p>
-                    </div>
-                    <button id="p2f-download-backup-btn" type="button" class="w-full bg-gray-700 hover:bg-gray-600 text-white font-semibold py-2.5 px-4 rounded-xl transition text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer">
-                        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                        <span>Download .nodal Encrypted Backup</span>
-                    </button>
-                    <p id="p2f-backup-status" class="hidden text-xs text-emerald-300 font-medium"></p>
-                </div>
-
-                <button id="p2f-start-snapshot-btn" type="button" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl transition shadow-md text-sm cursor-pointer">Continue &amp; Extract Snapshot</button>
-            </div>
-
-            <!-- Step 2: Extracted Snapshot Summary -->
-            <div id="p2f-step-2" class="hidden space-y-4">
-                <div class="bg-gray-900/60 border border-gray-700 rounded-xl p-4 space-y-3">
-                    <p class="text-xs sm:text-sm font-bold text-white">Extracted Puter Snapshot Ready</p>
-                    <div class="grid grid-cols-2 gap-2.5 text-center">
-                        <div class="bg-gray-800/80 border border-gray-700/70 rounded-xl p-3">
-                            <p id="p2f-summary-quizzes" class="text-xl font-bold text-blue-400">0</p>
-                            <p class="text-[11px] text-gray-400 mt-0.5">Quizzes</p>
-                        </div>
-                        <div class="bg-gray-800/80 border border-gray-700/70 rounded-xl p-3">
-                            <p id="p2f-summary-takes" class="text-xl font-bold text-emerald-400">0</p>
-                            <p class="text-[11px] text-gray-400 mt-0.5">Quiz Attempts</p>
-                        </div>
-                    </div>
-                    <div class="text-xs text-gray-300 space-y-1 pt-1">
-                        <p>Display Name: <strong id="p2f-summary-displayname" class="text-white">---</strong></p>
-                        <p id="p2f-summary-extras" class="text-[11px] text-gray-400">All preferences included</p>
-                    </div>
-                </div>
-
-                <div class="flex flex-col sm:flex-row gap-2.5">
-                    <button id="p2f-back-to-step1-btn" type="button" class="sm:w-1/3 bg-gray-700 hover:bg-gray-600 text-gray-200 font-semibold py-2.5 px-4 rounded-xl transition text-xs sm:text-sm cursor-pointer">Back</button>
-                    <button id="p2f-to-auth-btn" type="button" class="sm:w-2/3 bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl transition shadow-md text-sm cursor-pointer">Continue to Nodal Sign-In</button>
-                </div>
-            </div>
-
-            <!-- Step 3: Authenticate Target Nodal Account -->
-            <div id="p2f-step-3" class="hidden space-y-3.5">
-                <p class="text-xs text-gray-300 leading-relaxed">Sign in to an existing Nodal Account or create a new one. Your extracted snapshot stays safely in memory.</p>
-
-                <div class="grid grid-cols-2 gap-1 bg-gray-900/70 p-1 rounded-xl border border-gray-700/60" role="tablist">
-                    <button id="p2f-tab-signup" type="button" role="tab" aria-selected="true" class="py-2 px-3 rounded-lg text-xs sm:text-sm font-bold text-white bg-blue-600 transition cursor-pointer">Create Account</button>
-                    <button id="p2f-tab-signin" type="button" role="tab" aria-selected="false" class="py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold text-gray-300 hover:text-white transition cursor-pointer">Sign In</button>
-                </div>
-
-                <form id="p2f-auth-form" class="space-y-3" novalidate>
-                    <div id="p2f-username-group" class="space-y-1">
-                        <label for="p2f-username-input" class="block text-xs font-semibold text-gray-300">Username <span class="text-gray-400 font-normal">(Unique, Optional)</span></label>
-                        <input id="p2f-username-input" type="text" autocomplete="username" maxlength="24" placeholder="e.g. alex_99 (auto-generated if blank)" class="w-full bg-gray-900/70 border border-gray-600/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
-                    </div>
-
-                    <div id="p2f-display-name-group" class="space-y-1">
-                        <label for="p2f-display-name-input" class="block text-xs font-semibold text-gray-300">Display Name (Optional)</label>
-                        <input id="p2f-display-name-input" type="text" autocomplete="name" maxlength="60" placeholder="e.g. Alex" class="w-full bg-gray-900/70 border border-gray-600/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
-                    </div>
-
-                    <div class="space-y-1">
-                        <label for="p2f-email-input" class="block text-xs font-semibold text-gray-300">Email</label>
-                        <input id="p2f-email-input" type="email" autocomplete="email" required placeholder="you@example.com" class="w-full bg-gray-900/70 border border-gray-600/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
-                    </div>
-
-                    <div class="space-y-1">
-                        <label for="p2f-password-input" class="block text-xs font-semibold text-gray-300">Password</label>
-                        <div class="relative">
-                            <input id="p2f-password-input" type="password" autocomplete="new-password" minlength="6" required placeholder="Minimum 6 characters" class="w-full bg-gray-900/70 border border-gray-600/80 focus:border-blue-500 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
-                            <button type="button" data-password-target="p2f-password-input" aria-label="Show password" aria-pressed="false" class="password-toggle-btn absolute inset-y-0 right-0 px-3 flex items-center justify-center text-gray-400 hover:text-white transition cursor-pointer bg-transparent border-0">
-                                <svg class="icon-eye-open w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-                                <svg class="icon-eye-off hidden w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>
-                            </button>
-                        </div>
-                    </div>
-
-                    <div id="p2f-confirm-password-group" class="space-y-1">
-                        <label for="p2f-confirm-password-input" class="block text-xs font-semibold text-gray-300">Confirm Password</label>
-                        <div class="relative">
-                            <input id="p2f-confirm-password-input" type="password" autocomplete="new-password" minlength="6" placeholder="Re-enter your password" class="w-full bg-gray-900/70 border border-gray-600/80 focus:border-blue-500 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
-                            <button type="button" data-password-target="p2f-confirm-password-input" aria-label="Show password" aria-pressed="false" class="password-toggle-btn absolute inset-y-0 right-0 px-3 flex items-center justify-center text-gray-400 hover:text-white transition cursor-pointer bg-transparent border-0">
-                                <svg class="icon-eye-open w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-                                <svg class="icon-eye-off hidden w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>
-                            </button>
-                        </div>
-                    </div>
-
-                    <button id="p2f-auth-submit-btn" type="submit" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl transition shadow-md text-sm cursor-pointer">Create Account &amp; Migrate</button>
-                </form>
-
-                <div class="relative flex items-center py-0.5">
-                    <div class="flex-grow border-t border-gray-700/70"></div>
-                    <span class="flex-shrink mx-3 text-[11px] font-semibold uppercase tracking-wider text-gray-500">or</span>
-                    <div class="flex-grow border-t border-gray-700/70"></div>
-                </div>
-
-                <button id="p2f-google-btn" type="button" class="w-full bg-gray-900/70 hover:bg-gray-700/80 text-white border border-gray-600/80 font-semibold py-2.5 px-4 rounded-xl transition flex items-center justify-center gap-2.5 text-sm cursor-pointer">
-                    <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                        <path fill="#EA4335" d="M12 5c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 1.19 14.97 0 12 0 7.31 0 3.26 2.69 1.29 6.61l3.66 2.84C5.81 6.86 8.65 5 12 5z"/>
-                        <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58l3.7 2.87c2.16-1.99 3.72-4.92 3.72-8.69z"/>
-                        <path fill="#FBBC05" d="M4.95 14.55c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09L1.29 7.53C.47 9.17 0 11.03 0 12s.47 2.83 1.29 4.47l3.66-2.92z"/>
-                        <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.7-2.87c-1.08.72-2.45 1.16-4.23 1.16-3.35 0-6.19-2.26-7.05-5.3L1.29 16.92C3.26 21.31 7.31 24 12 24z"/>
-                    </svg>
-                    <span>Continue with Google &amp; Migrate</span>
-                </button>
-            </div>
-
-            <!-- Step 4: Upload & Verification Progress -->
-            <div id="p2f-step-4" class="hidden space-y-4 py-2">
-                <div class="space-y-2">
-                    <div class="flex items-center justify-between text-xs font-semibold">
-                        <span class="text-blue-300">Migrating to Nodal Cloud</span>
-                        <span id="p2f-progress-percent" class="text-white font-mono">0%</span>
-                    </div>
-                    <div class="w-full bg-gray-700 h-2.5 rounded-full overflow-hidden">
-                        <div id="p2f-progress-bar" class="bg-blue-500 h-full transition-all duration-300" style="width: 0%"></div>
-                    </div>
-                    <p id="p2f-progress-status" class="text-xs text-gray-300 leading-relaxed pt-1">Preparing upload...</p>
-                </div>
-                <button id="p2f-retry-upload-btn" type="button" class="hidden w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl transition text-sm cursor-pointer">Retry Upload</button>
-            </div>
-
-            <!-- Step 5: Clean Cutover Summary -->
-            <div id="p2f-step-5" class="hidden space-y-4 text-center py-2">
-                <div class="mx-auto w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
-                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
-                </div>
-                <div class="space-y-1.5">
-                    <h4 class="text-base sm:text-lg font-bold text-white">You're All Set!</h4>
-                    <p id="p2f-done-summary" class="text-xs sm:text-sm text-gray-300 leading-relaxed">Migrated cleanly into your Nodal Account.</p>
-                </div>
-                <div id="p2f-done-verify-note" class="hidden bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 text-xs text-amber-200 leading-relaxed text-left">
-                    We sent a verification link to your new email inbox. You can verify anytime from the Account screen.
-                </div>
-                <button id="p2f-done-btn" type="button" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 px-4 rounded-xl transition shadow-md text-sm cursor-pointer">Done</button>
-            </div>
-        </div>
-    </div>
-</div>
 
 <div id="share-modal" class="hidden fixed inset-0 z-[200] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
     <div class="bg-gray-800 w-full max-w-sm rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[90vh]">
@@ -4944,7 +4713,7 @@
                     Click the button below to open <strong class="text-white">nodal-gamma.vercel.app</strong>. The import screen will open automatically for you to drop or select your downloaded <code class="text-blue-300 font-mono">.nodal</code> file.
                 </p>
                 <p class="text-[11px] text-gray-400 bg-gray-800/80 p-2.5 rounded-lg border border-gray-700/50">
-                    💡 <strong>Puter Cloud Users:</strong> Because Puter storage is isolated per domain, sign into Puter on the Vercel site after restoring to sync your quizzes to your new Vercel cloud store.
+                    💡 <strong>Cloud Sync Users:</strong> After restoring, sign in with your Nodal Account to sync your quizzes to Nodal Cloud.
                 </p>
             </div>
 
@@ -5887,7 +5656,7 @@
                     <div class="space-y-1 pr-2">
                         <span class="font-bold text-white text-sm">Preferences &amp; Quiz Library Cache</span>
                         <p class="text-gray-300 leading-relaxed">
-                            Required to save quizzes locally, store retake history and 1-week offline packs, remember display preferences, and sign in to Nodal, Google, GitHub, Microsoft, or Legacy Puter accounts with server-enforced Cloud Storage sync. Turning this off restricts saving data and signing into any account until re-enabled.
+                            Required to save quizzes locally, store retake history and 1-week offline packs, remember display preferences, and sign in to Nodal, Google, GitHub, Microsoft, accounts with server-enforced Cloud Storage sync. Turning this off restricts saving data and signing into any account until re-enabled.
                         </p>
                     </div>
                     <label class="relative inline-flex items-center cursor-pointer mt-1 flex-shrink-0">
@@ -5940,7 +5709,7 @@
                     <ul class="list-disc list-inside space-y-1 pl-1">
                         <li><strong>Google Gemini AI:</strong> Processes quiz generation prompts ephemerally via Vercel serverless endpoints without model training retention.</li>
                         <li><strong>Google, GitHub &amp; Microsoft OAuth:</strong> Optional identity providers linked strictly at your request for sign-in and Connected Accounts management.</li>
-                        <li><strong>Nodal Cloud Infrastructure &amp; Legacy Puter Sandbox:</strong> Stores server-validated encrypted quiz libraries, retake logs, quota ledgers, Live Multiplayer session state, and optional Legacy Puter migration data isolated to your account.</li>
+                        <li><strong>Nodal Cloud Infrastructure:</strong> Stores server-validated encrypted quiz libraries, retake logs, quota ledgers, Live Multiplayer session state, and optional legacy migration data isolated to your account.</li>
                         <li><strong>Vercel Edge Network:</strong> Hosts application assets and serverless endpoints under HSTS, CSP, CSRF validation, and server-side rate limiting.</li>
                     </ul>
                 </section>

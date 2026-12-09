@@ -4,13 +4,10 @@
 
 import { loadFirebaseConfig, isFirebaseConfigured } from './firebaseConfig.js';
 import { firebaseAdapter } from './adapters/firebaseAdapter.js';
-import { getActiveAuthProvider, syncActiveProviderState } from './authProvider.js';
+import { syncActiveProviderState } from './authProvider.js';
 import { checkServerReachability } from './networkStatus.js';
-import { openPuterToFirebaseWizard } from './puterToFirebaseWizard.js';
 import {
     showToast,
-    customConfirm,
-    loginToPuter,
     updateAuthUI,
     syncHistoryWithCloud,
     populateAccountData,
@@ -390,58 +387,5 @@ export function initOldDomainBanner() {
                 goBtn.disabled = false;
             }
         };
-    }
-}
-
-/**
- * Handles ?migrate=1&return=https://nodal.cedrickylo.cc on nodal-gamma.vercel.app (or local port 3000).
- * Prompts for Puter sign-in if needed, runs puterToFirebaseWizard, then mints a one-time
- * handoff code and redirects back to the new domain.
- */
-export async function runOldDomainMigrationModeIfNeeded() {
-    if (!isOldDomainHost()) return;
-    const { active, returnOrigin, invalidReturn } = getMigrationModeParams();
-    if (!active) return;
-
-    if (invalidReturn || !returnOrigin) {
-        showToast('Invalid migration return URL.', 4000, 'warning');
-        return;
-    }
-
-    const targetDisplay = new URL(returnOrigin).host;
-
-    const launchWizardAndRedirect = () => {
-        openPuterToFirebaseWizard({
-            onComplete: async () => {
-                try {
-                    showLoadingOverlay('Completing Transfer', `Returning you to ${targetDisplay}...`);
-                    await redirectWithSessionHandoff(returnOrigin);
-                } catch (err) {
-                    hideLoadingOverlay();
-                    console.error('[DomainMigration] Post-wizard handoff error:', err);
-                    showToast('Migration succeeded, but automatic sign-in handoff failed. Redirecting...', 4000, 'warning');
-                    window.location.href = returnOrigin;
-                }
-            }
-        });
-    };
-
-    if (getActiveAuthProvider() === 'puter') {
-        launchWizardAndRedirect();
-        return;
-    }
-
-    const proceed = await customConfirm(
-        `Sign in with your legacy <strong>Puter</strong> account first so we can migrate your quizzes to a Nodal Account and return you to <strong>${targetDisplay}</strong>.`,
-        'Migrate Legacy Puter Account',
-        'Sign in with Puter',
-        'Cancel',
-        false
-    );
-    if (!proceed) return;
-
-    const signedIn = await loginToPuter();
-    if (signedIn && getActiveAuthProvider() === 'puter') {
-        launchWizardAndRedirect();
     }
 }

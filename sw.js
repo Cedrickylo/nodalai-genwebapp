@@ -1,5 +1,5 @@
-// Incremented to v136 to pass through 404 navigation responses instead of falling back to /index.html
-const CACHE_NAME = 'nodal-ai-cache-v136';
+// Incremented to v137 to drop cached Puter SDK and adapter assets
+const CACHE_NAME = 'nodal-ai-cache-v137';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode
@@ -14,10 +14,8 @@ const LOCAL_ASSETS_TO_CACHE = [
     '/scripts/helpers.js',
     '/scripts/state.js',
     '/scripts/firebaseConfig.js',
-    '/scripts/adapters/puterAdapter.js',
     '/scripts/adapters/firebaseAdapter.js',
     '/scripts/authProvider.js',
-    '/scripts/puterToFirebaseWizard.js',
     '/scripts/liveMultiplayer.js',
     '/scripts/liveQr.js',
     '/scripts/cloudStorage.js',
@@ -54,7 +52,6 @@ const ALLOWED_CDN_ORIGINS = [
     'fonts.gstatic.com',
     'cdnjs.cloudflare.com',
     'www.gstatic.com',
-    'js.puter.com',
     'unpkg.com'
 ];
 
@@ -335,11 +332,6 @@ self.addEventListener('fetch', (event) => {
     }
 
     const requestUrl = new URL(event.request.url);
-
-    // Bypass background service worker mapping for internal Puter backend communication
-    if (requestUrl.href.includes('puter.com') && !requestUrl.href.includes('js.puter.com/v2/')) {
-        return;
-    }
 
     // Offline Quiz API requests (must run before generic /api/ network bypass)
     if (requestUrl.pathname.startsWith('/api/offline-quiz/') || requestUrl.pathname.startsWith('/api/offline-takes/')) {
