@@ -23,6 +23,122 @@ export const NEW_DOMAIN_HOST = 'nodal.cedrickylo.cc';
 
 const BANNER_DISMISS_KEY = 'nodal_domain_banner_dismissed';
 const MIGRATE_HASH_PREFIX = '#migrate=';
+const PWA_BANNER_ID = 'nodal-pwa-replacement-banner';
+
+let pendingPwaMigration = false;
+let savedInstallPrompt = null;
+
+if (typeof window !== 'undefined') {
+    window.addEventListener('beforeinstallprompt', (event) => {
+        event.preventDefault();
+        savedInstallPrompt = event;
+        const installBtn = document.getElementById('nodal-pwa-banner-install-btn');
+        if (installBtn) {
+            installBtn.classList.remove('hidden');
+        }
+    });
+
+    window.addEventListener('appinstalled', () => {
+        savedInstallPrompt = null;
+        document.getElementById(PWA_BANNER_ID)?.remove();
+    });
+}
+
+function isStandalonePwa() {
+    if (typeof window === 'undefined') return false;
+    return Boolean(
+        window.matchMedia?.('(display-mode: standalone)').matches ||
+        window.matchMedia?.('(display-mode: minimal-ui)').matches ||
+        window.matchMedia?.('(display-mode: fullscreen)').matches ||
+        window.navigator?.standalone === true
+    );
+}
+
+async function unregisterOldServiceWorkers() {
+    if (!isOldDomainHost()) return;
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    try {
+        const registrations = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(registrations.map((reg) => reg.unregister()));
+    } catch (err) {
+        console.warn('[DomainMigration] Failed to unregister old service workers:', err);
+    }
+}
+
+function showPwaReplacementBanner() {
+    if (typeof document === 'undefined' || isStandalonePwa()) return;
+    if (document.getElementById(PWA_BANNER_ID)) return;
+
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+    const installHint = isIOS
+        ? 'Tap the Share button in Safari and choose "Add to Home Screen" to install the new Nodal app, then remove your old nodal-gamma shortcut.'
+        : 'Install the new Nodal app from your browser address bar or menu (or use Install below), then remove your old nodal-gamma shortcut.';
+
+    const banner = document.createElement('div');
+    banner.id = PWA_BANNER_ID;
+    banner.setAttribute('role', 'status');
+    banner.className = 'fixed bottom-4 left-4 right-4 sm:left-auto sm:right-4 sm:max-w-md z-[150] bg-gray-900/95 text-white border border-blue-500/40 rounded-xl shadow-2xl p-4 backdrop-blur-md flex flex-col gap-3 text-xs sm:text-sm';
+
+    banner.innerHTML = `
+        <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0 flex-1">
+                <strong class="block font-bold text-white text-sm">Replace your Nodal AI app shortcut</strong>
+                <p class="text-gray-300 mt-1 leading-relaxed">${installHint}</p>
+            </div>
+            <button id="nodal-pwa-banner-dismiss-btn" type="button" aria-label="Dismiss PWA install banner" class="text-gray-400 hover:text-white p-1 rounded-lg hover:bg-white/10 transition-colors cursor-pointer flex-shrink-0">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+            </button>
+        </div>
+        <div class="flex items-center justify-end gap-2">
+            <button id="nodal-pwa-banner-install-btn" type="button" class="${savedInstallPrompt ? '' : 'hidden '}bg-blue-600 hover:bg-blue-500 text-white font-semibold px-3.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer">
+                Install Nodal AI
+            </button>
+        </div>
+    `;
+
+    document.body.appendChild(banner);
+
+    const dismissBtn = document.getElementById('nodal-pwa-banner-dismiss-btn');
+    dismissBtn?.addEventListener('click', () => {
+        banner.remove();
+    });
+
+    const installBtn = document.getElementById('nodal-pwa-banner-install-btn');
+    installBtn?.addEventListener('click', async () => {
+        if (!savedInstallPrompt) return;
+        try {
+            await savedInstallPrompt.prompt();
+            const choice = await savedInstallPrompt.userChoice;
+            savedInstallPrompt = null;
+            if (choice?.outcome === 'accepted') {
+                banner.remove();
+            } else {
+                installBtn.classList.add('hidden');
+            }
+        } catch (err) {
+            console.warn('[DomainMigration] Install prompt failed:', err);
+        }
+    });
+}
+
+async function handlePostMigrationPwaPrompt() {
+    if (isStandalonePwa()) return;
+
+    if (savedInstallPrompt) {
+        try {
+            await savedInstallPrompt.prompt();
+            const choice = await savedInstallPrompt.userChoice;
+            savedInstallPrompt = null;
+            if (choice?.outcome === 'accepted') {
+                return;
+            }
+        } catch (err) {
+            console.warn('[DomainMigration] Auto beforeinstallprompt failed, showing banner:', err);
+        }
+    }
+
+    showPwaReplacementBanner();
+}
 
 export function isOldDomainHost() {
     if (typeof window === 'undefined' || !window.location) return false;
@@ -131,11 +247,16 @@ async function redirectWithSessionHandoff(targetOrigin) {
         throw new Error('Blocked redirect to unapproved origin.');
     }
     const code = await createMigrationCode();
-    window.location.href = `${targetOrigin}/#migrate=${encodeURIComponent(code)}`;
+    const isPwa = isStandalonePwa();
+    if (isPwa) {
+        await unregisterOldServiceWorkers();
+    }
+    const pwaSuffix = isPwa ? '&pwa=1' : '';
+    window.location.href = `${targetOrigin}/#migrate=${encodeURIComponent(code)}${pwaSuffix}`;
 }
 
 /**
- * Extracts #migrate=<code> from location.hash and clears the hash immediately via history.replaceState.
+ * Extracts #migrate=<code> (and optional &pwa=1) from location.hash and clears the hash immediately via history.replaceState.
  * Must run before initRouter() so the router does not interpret #migrate= as a view route.
  */
 export function captureAndClearMigrationHash() {
@@ -143,15 +264,12 @@ export function captureAndClearMigrationHash() {
     const hash = window.location.hash || '';
     if (!hash.startsWith(MIGRATE_HASH_PREFIX)) return null;
 
-    const rawCode = hash.slice(MIGRATE_HASH_PREFIX.length).trim();
+    const params = new URLSearchParams(hash.slice(1));
+    const rawCode = (params.get('migrate') || '').trim();
+    pendingPwaMigration = params.get('pwa') === '1';
     window.history.replaceState(null, '', window.location.pathname + window.location.search);
 
-    if (!rawCode) return null;
-    try {
-        return decodeURIComponent(rawCode).trim() || null;
-    } catch {
-        return rawCode;
-    }
+    return rawCode || null;
 }
 
 /**
@@ -179,6 +297,10 @@ export async function completeMigrationHashHandoff(code) {
         await syncHistoryWithCloud(false).catch(() => {});
         await populateAccountData().catch(() => {});
         showToast(`Signed in! Welcome to ${newDomainDisplay}.`, 4000, 'success');
+        if (pendingPwaMigration) {
+            pendingPwaMigration = false;
+            await handlePostMigrationPwaPrompt();
+        }
         return true;
     } catch (err) {
         console.error('[DomainMigration] Hash handoff failed:', err);
@@ -253,10 +375,16 @@ export function initOldDomainBanner() {
                     await redirectWithSessionHandoff(targetOrigin);
                     return;
                 }
+                if (isStandalonePwa()) {
+                    await unregisterOldServiceWorkers();
+                }
                 window.location.href = targetOrigin;
             } catch (err) {
                 console.error('[DomainMigration] Failed to create handoff code:', err);
                 showToast('Could not transfer session automatically. Redirecting...', 3000, 'warning');
+                if (isStandalonePwa()) {
+                    await unregisterOldServiceWorkers();
+                }
                 window.location.href = targetOrigin;
             } finally {
                 goBtn.disabled = false;
