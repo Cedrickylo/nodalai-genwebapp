@@ -1,33 +1,258 @@
-export default {
-  async fetch(request, env, ctx) {
-    const url = new URL(request.url);
+import generateQuizHandler from "../api/generate-quiz.js";
+import shortenHandler from "../api/shorten.js";
+import firebaseConfigHandler from "../api/firebase-config.js";
+import cloudSyncHandler from "../api/cloud-sync.js";
+import dataDeletionHandler from "../api/data-deletion-request.js";
 
-    // Proxy Firebase Auth
+import adminAuditLogsHandler from "../api/admin/audit-logs.js";
+import adminDeletionRequestsHandler from "../api/admin/deletion-requests.js";
+import adminLiveActionsHandler from "../api/admin/live-actions.js";
+import adminLiveSessionsHandler from "../api/admin/live-sessions.js";
+import adminMetricsHandler from "../api/admin/metrics.js";
+import adminUserActionsHandler from "../api/admin/user-actions.js";
+import adminUsersHandler from "../api/admin/users.js";
+
+const ROUTES = {
+  "/api/generate-quiz": generateQuizHandler,
+  "/api/shorten": shortenHandler,
+  "/api/firebase-config": firebaseConfigHandler,
+  "/api/cloud-sync": cloudSyncHandler,
+  "/api/data-deletion-request": dataDeletionHandler,
+  "/api/admin/audit-logs": adminAuditLogsHandler,
+  "/api/admin/deletion-requests": adminDeletionRequestsHandler,
+  "/api/admin/live-actions": adminLiveActionsHandler,
+  "/api/admin/live-sessions": adminLiveSessionsHandler,
+  "/api/admin/metrics": adminMetricsHandler,
+  "/api/admin/user-actions": adminUserActionsHandler,
+  "/api/admin/users": adminUsersHandler,
+};
+
+const DEFAULT_ALLOWED_ORIGINS = [
+  "https://nodal.cedrickylo.cc",
+  "https://nodal-ai.firebaseapp.com",
+];
+
+function syncEnvToProcess(env, requestOrigin = null) {
+  if (typeof process === "undefined" || !process.env) return;
+
+  for (const [key, value] of Object.entries(env || {})) {
+    if (typeof value === "string") {
+      process.env[key] = value;
+    }
+  }
+
+  // Ensure Cloudflare custom domain is permitted by api/_security.js CORS/CSRF checks
+  const configured = String(process.env.ALLOWED_ORIGINS || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  for (const origin of DEFAULT_ALLOWED_ORIGINS) {
+    if (!configured.includes(origin)) {
+      configured.push(origin);
+    }
+  }
+  if (requestOrigin && requestOrigin.endsWith(".workers.dev") && !configured.includes(requestOrigin)) {
+    configured.push(requestOrigin);
+  }
+
+  process.env.ALLOWED_ORIGINS = configured.join(",");
+}
+
+async function runVercelHandler(mod, request) {
+  const handler = mod?.default || mod;
+  const url = new URL(request.url);
+
+  const query = {};
+  for (const [key, value] of url.searchParams.entries()) {
+    if (Object.prototype.hasOwnProperty.call(query, key)) {
+      query[key] = Array.isArray(query[key]) ? [...query[key], value] : [query[key], value];
+    } else {
+      query[key] = value;
+    }
+  }
+
+  const headers = {};
+  request.headers.forEach((value, key) => {
+    headers[key.toLowerCase()] = value;
+  });
+
+  // Forward Cloudflare's real client IP so api/_security.js getClientIp() works accurately
+  const cfIp = request.headers.get("cf-connecting-ip");
+  if (cfIp && !headers["x-real-ip"]) {
+    headers["x-real-ip"] = cfIp;
+  }
+
+  let body = undefined;
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    const contentType = headers["content-type"] || "";
+    const rawText = await request.text();
+    if (rawText) {
+      if (contentType.includes("application/json")) {
+        try {
+          body = JSON.parse(rawText);
+        } catch {
+          body = rawText;
+        }
+      } else if (contentType.includes("application/x-www-form-urlencoded")) {
+        body = Object.fromEntries(new URLSearchParams(rawText));
+      } else {
+        body = rawText;
+      }
+    }
+  }
+
+  const req = {
+    method: request.method,
+    url: `${url.pathname}${url.search}`,
+    headers,
+    query,
+    body,
+  };
+
+  return new Promise(async (resolve, reject) => {
+    let statusCode = 200;
+    const responseHeaders = new Headers({
+      "X-Content-Type-Options": "nosniff",
+    });
+    let settled = false;
+
+    const finish = (payload) => {
+      if (settled) return;
+      settled = true;
+      resolve(new Response(payload ?? null, { status: statusCode, headers: responseHeaders }));
+    };
+
+    const res = {
+      status(code) {
+        statusCode = code;
+        return res;
+      },
+      setHeader(name, value) {
+        if (Array.isArray(value)) {
+          responseHeaders.delete(name);
+          value.forEach((v) => responseHeaders.append(name, String(v)));
+        } else {
+          responseHeaders.set(name, String(value));
+        }
+        return res;
+      },
+      header(name, value) {
+        return res.setHeader(name, value);
+      },
+      getHeader(name) {
+        return responseHeaders.get(name);
+      },
+      removeHeader(name) {
+        responseHeaders.delete(name);
+      },
+      json(data) {
+        if (!responseHeaders.has("Content-Type")) {
+          responseHeaders.set("Content-Type", "application/json; charset=utf-8");
+        }
+        finish(JSON.stringify(data));
+        return res;
+      },
+      send(data) {
+        if (data === undefined || data === null) {
+          finish(null);
+        } else if (typeof data === "object" && !(data instanceof ArrayBuffer) && !ArrayBuffer.isView(data)) {
+          return res.json(data);
+        } else {
+          finish(data);
+        }
+        return res;
+      },
+      redirect(statusOrUrl, maybeUrl) {
+        if (typeof statusOrUrl === "number") {
+          statusCode = statusOrUrl;
+          responseHeaders.set("Location", maybeUrl);
+        } else {
+          statusCode = 307;
+          responseHeaders.set("Location", statusOrUrl);
+        }
+        finish(null);
+        return res;
+      },
+      end(data) {
+        finish(data);
+        return res;
+      },
+    };
+
+    try {
+      await handler(req, res);
+      if (!settled) {
+        finish(null);
+      }
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    syncEnvToProcess(env, url.origin);
+
+    // 1. Proxy Firebase Auth (replaces /__/auth/:path* rewrite)
     if (url.pathname.startsWith("/__/auth/")) {
       const targetUrl = `https://nodal-ai.firebaseapp.com${url.pathname}${url.search}`;
-      return fetch(new Request(targetUrl, request));
+      const proxyHeaders = new Headers(request.headers);
+      proxyHeaders.delete("host");
+      return fetch(targetUrl, {
+        method: request.method,
+        headers: proxyHeaders,
+        body: request.method !== "GET" && request.method !== "HEAD" ? request.body : undefined,
+        redirect: "manual",
+      });
     }
 
-    // Internal rewrite for migrate-session
+    // 2. Internal rewrite: /api/migrate-session -> /api/firebase-config?route=migrate-session
     if (url.pathname === "/api/migrate-session") {
       url.pathname = "/api/firebase-config";
       url.searchParams.set("route", "migrate-session");
       request = new Request(url.toString(), request);
     }
 
-    // Placeholder for your /api/* routes
+    // 3. Dispatch /api/* routes
     if (url.pathname.startsWith("/api/")) {
-      return new Response(
-        JSON.stringify({ error: "API route not wired yet", path: url.pathname }),
-        { status: 501, headers: { "Content-Type": "application/json" } }
-      );
+      const cleanPath = url.pathname.replace(/\/+$/, "");
+      const handler = ROUTES[cleanPath];
+      if (!handler) {
+        return new Response(
+          JSON.stringify({ error: "Not found", path: cleanPath }),
+          { status: 404, headers: { "Content-Type": "application/json" } }
+        );
+      }
+
+      try {
+        return await runVercelHandler(handler, request);
+      } catch (err) {
+        console.error(`API error on ${cleanPath}:`, err);
+        return new Response(
+          JSON.stringify({ error: "Internal Server Error", message: err?.message || String(err) }),
+          { status: 500, headers: { "Content-Type": "application/json" } }
+        );
+      }
     }
 
-    // Serve static files
+    // 4. Serve static assets
     return env.ASSETS.fetch(request);
   },
 
-  async scheduled(controller, env, ctx) {
-    // Cron job: 0 3 * * * (cleanup-expired-shares)
+  // 5. Daily cron job: "0 3 * * *" -> /api/cloud-sync?cron=cleanup-expired-shares
+  async scheduled(controller, env) {
+    syncEnvToProcess(env);
+    const headers = new Headers();
+    if (process.env?.CRON_SECRET) {
+      headers.set("Authorization", `Bearer ${process.env.CRON_SECRET}`);
+    }
+    const cronRequest = new Request(
+      "https://nodal.cedrickylo.cc/api/cloud-sync?cron=cleanup-expired-shares",
+      { method: "GET", headers }
+    );
+    await runVercelHandler(cloudSyncHandler, cronRequest);
   },
 };
