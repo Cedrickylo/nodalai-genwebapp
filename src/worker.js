@@ -34,9 +34,16 @@ const DEFAULT_ALLOWED_ORIGINS = [
   "https://nodal-ai.firebaseapp.com",
 ];
 
+const EXPLICIT_STRING_ENV_KEYS = [
+  "RESEND_API_KEY",
+  "OTP_FROM_EMAIL",
+  "OTP_SECRET",
+];
+
 function syncEnvToProcess(env, requestOrigin = null) {
   if (typeof globalThis !== "undefined") {
     globalThis.__CF_ENV__ = env || {};
+    globalThis.__QUIZ_R2_BUCKET = env?.QUIZ_R2_BUCKET || null;
   }
 
   if (typeof process === "undefined" || !process.env) return;
@@ -47,9 +54,20 @@ function syncEnvToProcess(env, requestOrigin = null) {
     }
   }
 
-  // Ensure R2 bucket and non-string bindings are accessible on process.env as well
+  // Explicitly expose OTP / email secrets when provided as non-enumerable or secret bindings
+  for (const key of EXPLICIT_STRING_ENV_KEYS) {
+    if (env && env[key] !== undefined && env[key] !== null) {
+      process.env[key] = String(env[key]);
+    }
+  }
+
+  // Expose R2 bucket binding on process.env where supported
   if (env?.QUIZ_R2_BUCKET) {
-    process.env.QUIZ_R2_BUCKET = env.QUIZ_R2_BUCKET;
+    try {
+      process.env.QUIZ_R2_BUCKET = env.QUIZ_R2_BUCKET;
+    } catch {
+      // Fallback relies on globalThis.__QUIZ_R2_BUCKET and handler context
+    }
   }
 
   // Ensure Cloudflare custom domain is permitted by api/_security.js CORS/CSRF checks
@@ -73,6 +91,7 @@ function syncEnvToProcess(env, requestOrigin = null) {
 async function runVercelHandler(mod, request, env = null) {
   const handler = mod?.default || mod;
   const url = new URL(request.url);
+  const r2Bucket = env?.QUIZ_R2_BUCKET || globalThis.__QUIZ_R2_BUCKET || null;
 
   const query = {};
   for (const [key, value] of url.searchParams.entries()) {
@@ -119,6 +138,8 @@ async function runVercelHandler(mod, request, env = null) {
     headers,
     query,
     body,
+    env: env || {},
+    r2Bucket,
   };
 
   return new Promise(async (resolve, reject) => {
@@ -192,7 +213,7 @@ async function runVercelHandler(mod, request, env = null) {
     };
 
     try {
-      await handler(req, res, { env, r2Bucket: env?.QUIZ_R2_BUCKET });
+      await handler(req, res, { env: env || {}, r2Bucket });
       if (!settled) {
         finish(null);
       }
@@ -257,13 +278,20 @@ export default {
   async scheduled(controller, env) {
     syncEnvToProcess(env);
     const headers = new Headers();
-    if (process.env?.CRON_SECRET) {
-      headers.set("Authorization", `Bearer ${process.env.CRON_SECRET}`);
+    const cronSecret =
+      env?.CRON_SECRET ||
+      (typeof process !== "undefined" && process.env ? process.env.CRON_SECRET : "");
+    if (cronSecret) {
+      headers.set("Authorization", `Bearer ${cronSecret}`);
     }
     const cronRequest = new Request(
       "https://nodal.cedrickylo.cc/api/cloud-sync?cron=cleanup-expired-shares",
       { method: "GET", headers }
     );
-    await runVercelHandler(cloudSyncHandler, cronRequest, env);
+    const response = await runVercelHandler(cloudSyncHandler, cronRequest, env);
+    if (!response.ok) {
+      const errBody = await response.text().catch(() => "");
+      console.error(`Scheduled cleanup failed (${response.status}): ${errBody}`);
+    }
   },
 };

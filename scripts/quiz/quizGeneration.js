@@ -277,13 +277,17 @@ export async function handleQuizGeneration(isRemedial = false, skipStart = false
         customInstructions
     };
 
+    const userTypedTitle = (elements.editQuizNameInput?.value.trim() || '');
     let quizName = 'Custom Quiz';
     if (isRemedial) {
         quizName = (elements.remedialQuizNameInput?.value.trim() || ((state.currentFileName || 'Quiz') + ' - Remedial')).slice(0, 35);
     } else {
-        quizName = (elements.editQuizNameInput?.value.trim() || state.currentFileName || 'Custom Quiz').slice(0, 35);
+        quizName = userTypedTitle || state.currentFileName || 'Custom Quiz';
     }
     state.currentFileName = quizName;
+    // Preserve the raw (possibly blank) user-typed title so the server can auto-generate
+    // a topic-accurate title when the user leaves the field blank.
+    state.currentQuizTitle = userTypedTitle;
 
     // 3. OPEN AI CHOICE MODAL
     openAiChoiceModal(state.currentQuizConfig, quizName);
@@ -359,10 +363,32 @@ export async function startNodalAiGeneration(config, fileName) {
 
     const { buildQuizSystemPrompt } = await import('../helpers.js');
     const { getActiveAuthProvider } = await import('../authProvider.js');
-    const systemPrompt = buildQuizSystemPrompt(config, fileName, state.fileContent);
+    const systemPrompt = buildQuizSystemPrompt(config, fileName, state.fileContent, state.currentQuizTitle || '');
 
     const activeTier = state.serverQuota?.tier || (getActiveAuthProvider() === 'firebase' ? 'free' : 'guest');
-    const count = config.count || 10;
+    const tierMaxMap = { guest: 10, free: 50, pro: 100 };
+    const maxTierQuestions = tierMaxMap[activeTier] ?? 10;
+    let count = config.count || 10;
+
+    if (count > maxTierQuestions) {
+        const { showQuestionLimitModal, openAccountAsModal } = await import('../helpers.js');
+        const choice = await showQuestionLimitModal({
+            tier: activeTier,
+            maxQuestions: maxTierQuestions,
+            requestedQuestions: count
+        });
+        if (choice === 'adjust') {
+            count = maxTierQuestions;
+            config.count = maxTierQuestions;
+            const totalInput = document.getElementById('quiz-total-questions') || document.getElementById('question-count-input');
+            if (totalInput) totalInput.value = String(maxTierQuestions);
+        } else if (choice === 'upgrade') {
+            openAccountAsModal?.();
+            return;
+        } else {
+            return;
+        }
+    }
     const isSmartModeRoute = count < 35 && (
         activeTier === 'pro' ||
         config.difficulty === 'hard' ||
@@ -513,7 +539,7 @@ export async function startNodalAiGeneration(config, fileName) {
                     '',
                     state.aiGenerationAbortController.signal,
                     config.customInstructions || '',
-                    { difficulty: config.difficulty, questionCount: targetCount }
+                    { difficulty: config.difficulty, questionCount: targetCount, title: state.currentQuizTitle || '' }
                 );
             } catch (err) {
                 if (err.name === 'AbortError' || err.isDeprecated || nonRetryableHttpStatuses.has(err.status)) {
@@ -713,14 +739,17 @@ ${state.fileContent || ''}`;
             /deprecated|no longer available|shut down|retired|models\/.*is not found/i.test(error.message || '');
 
         if (error.code === 'QUESTION_LIMIT_EXCEEDED') {
-            const { customAlert } = await import('../helpers.js');
+            const { showQuestionLimitModal } = await import('../helpers.js');
             showView('start', false);
-            const tierName = (error.tier || 'your').toUpperCase();
-            await customAlert(
-                `Your ${tierName} account allows up to ${error.maxQuestions || 10} questions per generation (requested ${error.requestedQuestions}).\n\nPlease reduce the question count or sign in to generate larger quizzes.`,
-                'Tier Question Limit Exceeded',
-                'OK'
-            );
+            const result = await showQuestionLimitModal({
+                tier: error.tier || 'guest',
+                maxQuestions: error.maxQuestions || 10,
+                requestedQuestions: error.requestedQuestions || 0
+            });
+            if (result === 'adjust' && questionCountInput) {
+                questionCountInput.value = String(error.maxQuestions || 10);
+                validateAllInputs?.();
+            }
             return;
         }
 

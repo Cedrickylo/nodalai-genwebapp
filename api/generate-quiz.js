@@ -137,7 +137,7 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
         });
     }
 
-    const { systemPrompt, userPrompt, customInstruction, difficulty, questionCount } = req.body || {};
+    const { systemPrompt, userPrompt, customInstruction, difficulty, questionCount, title } = req.body || {};
     if (customInstruction) {
         const customCheck = validateCustomInstructionContent(customInstruction);
         if (!customCheck.allowed) {
@@ -156,9 +156,18 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
         }
     }
 
-    const combinedPrompt = systemPrompt
+    let combinedPrompt = systemPrompt
         ? `${systemPrompt}\n\n${userPrompt || ''}`
         : (userPrompt || '');
+
+    // Resolve quiz title: user-typed title is preserved exactly; blank/omitted title
+    // instructs Gemini to auto-generate a concise, topic-accurate fileName.
+    const resolvedTitle = (title || '').trim() || null;
+    if (resolvedTitle) {
+        combinedPrompt += `\n\nQUIZ TITLE REQUIREMENT: The user provided a custom quiz title. Set the JSON fileName field to exactly: "${resolvedTitle}". Do not alter, shorten, or translate it.`;
+    } else {
+        combinedPrompt += `\n\nQUIZ TITLE REQUIREMENT: No quiz title was provided. Generate a concise, topic-accurate quiz title (5-10 words) derived from the source text or topic and set it as the JSON fileName field.`;
+    }
 
     if (!combinedPrompt.trim()) {
         return res.status(400).json({ error: 'Empty prompt provided.' });
@@ -209,6 +218,30 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
     const tier = caller.tier;
     const tierInfo = caller.tierInfo;
     const windowLimit = tierInfo.maxGenerationsPerWindow;
+
+    // 3b. Server-enforced tier question limit — enforced BEFORE reserving quota or calling Gemini.
+    // Never rely solely on frontend max attributes.
+    const requestedQuestions = normalizeQuestionCount(questionCount);
+    const maxQuestions = tierInfo.maxQuestionsPerGeneration;
+    if (requestedQuestions > maxQuestions) {
+        logSecurityEvent('QUESTION_LIMIT_EXCEEDED', { uid, tier, requestedQuestions, maxQuestions });
+        logGeminiAudit({
+            category: 'ai',
+            action: 'gemini_quota_exceeded',
+            severity: 'warning',
+            summary: `Question limit exceeded (${tier}): requested ${requestedQuestions}, max ${maxQuestions}`,
+            details: { tier, requestedQuestions, maxQuestions }
+        });
+        return res.status(400).json({
+            error: `Your ${tierInfo.label} plan allows up to ${maxQuestions} questions per generation.`,
+            code: 'QUESTION_LIMIT_EXCEEDED',
+            tier,
+            maxQuestions,
+            requestedQuestions,
+            message: `You requested ${requestedQuestions} questions, but your ${tierInfo.label} plan allows a maximum of ${maxQuestions} questions per generation. Reduce the question count or upgrade your plan.`
+        });
+    }
+
     let existingCooldownTimestamps = [];
     let storageLedger = null;
     let guestRateDocId = null;

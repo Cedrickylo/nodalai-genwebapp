@@ -1,54 +1,330 @@
 // api/_otp.js
-// Server-authoritative email OTP generation, hashing, rate-limiting, and verification via Resend.
-import crypto from 'node:crypto';
-import { getFirestoreDoc, setFirestoreDoc, deleteFirestoreDoc } from './_firebaseServer.js';
+// Email OTP verification helpers using Resend, Firestore (otpChallenges), and Web Crypto.
+// Works identically on Vercel Serverless (Node 20+) and Cloudflare Workers.
 
-export const OTP_EXPIRY_MS = 10 * 60 * 1000; // 10 minutes
-export const MAX_VERIFICATION_ATTEMPTS = 5;
+import {
+    deleteFirestoreDoc,
+    getFirestoreDoc,
+    isFirebaseServerConfigured,
+    patchFirestoreDoc,
+    setFirestoreDoc
+} from './_firebaseServer.js';
 
-export function hashOtp(code, secret = process.env.OTP_SECRET || 'default_otp_secret') {
-    return crypto.createHmac('sha256', secret).update(String(code).trim()).digest('hex');
-}
+export const OTP_ALLOWED_ACTIONS = Object.freeze([
+    'login',
+    'change_email',
+    'change_password',
+    'link_provider',
+    'unlink_provider'
+]);
 
-export function generateOtpCode() {
-    return String(crypto.randomInt(100000, 1000000)); // 6-digit code
-}
+export const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes
+export const OTP_MAX_ATTEMPTS = 5;
+export const OTP_PROOF_TTL_MS = 10 * 60 * 1000; // 10 minutes
 
-export async function sendOtpEmail({ toEmail, code, action = 'login' }) {
-    const apiKey = (process.env.RESEND_API_KEY || '').trim();
-    const fromEmail = (process.env.OTP_FROM_EMAIL || 'Nodal AI <nodal@nodal.cedrickylo.cc>').trim();
+const OTP_COLLECTION = 'otpChallenges';
+const RESEND_API_URL = 'https://api.resend.com/emails';
 
-    if (!apiKey) {
-        throw new Error('RESEND_API_KEY is not configured on the server.');
+const ACTION_LABELS = Object.freeze({
+    login: 'Sign in to Nodal AI',
+    change_email: 'Confirm email address change',
+    change_password: 'Confirm password change',
+    link_provider: 'Confirm linking a sign-in method',
+    unlink_provider: 'Confirm unlinking a sign-in method'
+});
+
+function getEnv(name, env = null) {
+    if (env && env[name] !== undefined && env[name] !== null && env[name] !== '') {
+        return env[name];
     }
+    if (typeof process !== 'undefined' && process.env && process.env[name] !== undefined && process.env[name] !== '') {
+        return process.env[name];
+    }
+    if (typeof globalThis !== 'undefined' && globalThis.__CF_ENV__ && globalThis.__CF_ENV__[name] !== undefined) {
+        return globalThis.__CF_ENV__[name];
+    }
+    return undefined;
+}
 
-    const actionTitles = {
-        login: 'Verification Code for Sign In',
-        change_email: 'Verification Code for Email Change',
-        change_password: 'Verification Code for Password Change',
-        link_provider: 'Verification Code for Linking Account',
-        unlink_provider: 'Verification Code for Unlinking Account'
+function getOtpSecret(env = null) {
+    const secret = getEnv('OTP_SECRET', env);
+    if (!secret || typeof secret !== 'string' || !secret.trim()) {
+        const err = new Error('OTP_SECRET is not configured on the server.');
+        err.status = 500;
+        throw err;
+    }
+    return secret.trim();
+}
+
+function getResendConfig(env = null) {
+    const apiKey = getEnv('RESEND_API_KEY', env);
+    const fromEmail = getEnv('OTP_FROM_EMAIL', env);
+    if (!apiKey || !String(apiKey).trim()) {
+        const err = new Error('RESEND_API_KEY is not configured on the server.');
+        err.status = 500;
+        throw err;
+    }
+    if (!fromEmail || !String(fromEmail).trim()) {
+        const err = new Error('OTP_FROM_EMAIL is not configured on the server.');
+        err.status = 500;
+        throw err;
+    }
+    return {
+        apiKey: String(apiKey).trim(),
+        fromEmail: String(fromEmail).trim()
+    };
+}
+
+export function normalizeEmail(email) {
+    return String(email || '').trim().toLowerCase();
+}
+
+export function isValidEmail(email) {
+    const normalized = normalizeEmail(email);
+    if (!normalized || normalized.length > 254) return false;
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized);
+}
+
+export function isValidOtpAction(action) {
+    return OTP_ALLOWED_ACTIONS.includes(String(action || '').trim());
+}
+
+export function isValidOtpCode(code) {
+    return /^\d{6}$/.test(String(code || '').trim());
+}
+
+function uint8ArrayToHex(bytes) {
+    let hex = '';
+    for (let i = 0; i < bytes.length; i++) {
+        hex += bytes[i].toString(16).padStart(2, '0');
+    }
+    return hex;
+}
+
+function uint8ArrayToBase64Url(bytes) {
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) {
+        bin += String.fromCharCode(bytes[i]);
+    }
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function base64UrlToUint8Array(b64u) {
+    const padded = b64u.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (b64u.length % 4)) % 4);
+    const binStr = atob(padded);
+    const bytes = new Uint8Array(binStr.length);
+    for (let i = 0; i < binStr.length; i++) {
+        bytes[i] = binStr.charCodeAt(i);
+    }
+    return bytes;
+}
+
+function encodeJsonBase64Url(obj) {
+    return uint8ArrayToBase64Url(new TextEncoder().encode(JSON.stringify(obj)));
+}
+
+function decodeBase64UrlJson(b64u) {
+    const bytes = base64UrlToUint8Array(b64u);
+    return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+function constantTimeEqual(a, b) {
+    if (typeof a !== 'string' || typeof b !== 'string') return false;
+    if (a.length !== b.length) return false;
+    let diff = 0;
+    for (let i = 0; i < a.length; i++) {
+        diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+    }
+    return diff === 0;
+}
+
+/**
+ * Generates a cryptographically random 6-digit OTP code without modulo bias.
+ */
+export function generateOtpCode() {
+    const maxUnbiased = 4294967296 - (4294967296 % 1000000);
+    const buf = new Uint32Array(1);
+    while (true) {
+        globalThis.crypto.getRandomValues(buf);
+        if (buf[0] < maxUnbiased) {
+            return String(buf[0] % 1000000).padStart(6, '0');
+        }
+    }
+}
+
+export function generateChallengeId() {
+    if (typeof globalThis.crypto?.randomUUID === 'function') {
+        return globalThis.crypto.randomUUID();
+    }
+    const bytes = new Uint8Array(16);
+    globalThis.crypto.getRandomValues(bytes);
+    return uint8ArrayToHex(bytes);
+}
+
+/**
+ * Hashes an OTP code with OTP_SECRET + SHA-256, scoped to challengeId, email, and action.
+ */
+export async function hashOtpCode({ challengeId, email, action, code }, env = null) {
+    const secret = getOtpSecret(env);
+    const normalizedEmail = normalizeEmail(email);
+    const cleanAction = String(action || '').trim();
+    const cleanCode = String(code || '').trim();
+    const input = `${secret}:${challengeId}:${normalizedEmail}:${cleanAction}:${cleanCode}`;
+    const digest = await globalThis.crypto.subtle.digest(
+        'SHA-256',
+        new TextEncoder().encode(input)
+    );
+    return uint8ArrayToHex(new Uint8Array(digest));
+}
+
+async function importHmacKey(secret, usages) {
+    return globalThis.crypto.subtle.importKey(
+        'raw',
+        new TextEncoder().encode(secret),
+        { name: 'HMAC', hash: 'SHA-256' },
+        false,
+        usages
+    );
+}
+
+/**
+ * Creates a short-lived HMAC-SHA256 signed verification proof token.
+ */
+export async function createOtpProofToken(
+    { challengeId, email, action, uid = null },
+    env = null,
+    ttlMs = OTP_PROOF_TTL_MS
+) {
+    const secret = getOtpSecret(env);
+    const nowSec = Math.floor(Date.now() / 1000);
+    const payload = {
+        typ: 'otp_proof',
+        jti: String(challengeId),
+        email: normalizeEmail(email),
+        action: String(action || '').trim(),
+        uid: uid ? String(uid) : null,
+        iat: nowSec,
+        exp: nowSec + Math.max(60, Math.floor(ttlMs / 1000))
     };
 
-    const subject = actionTitles[action] || 'Your Nodal AI Verification Code';
+    const payloadB64 = encodeJsonBase64Url(payload);
+    const key = await importHmacKey(secret, ['sign']);
+    const sigBuf = await globalThis.crypto.subtle.sign(
+        'HMAC',
+        key,
+        new TextEncoder().encode(payloadB64)
+    );
+    const sigB64 = uint8ArrayToBase64Url(new Uint8Array(sigBuf));
+    return `${payloadB64}.${sigB64}`;
+}
+
+/**
+ * Verifies a short-lived OTP proof token for sensitive security actions.
+ * @returns {Promise<{ valid: boolean, payload?: object, reason?: string }>}
+ */
+export async function verifyOtpProofToken(
+    token,
+    { expectedAction = null, expectedEmail = null, expectedUid = null } = {},
+    env = null
+) {
+    if (!token || typeof token !== 'string') {
+        return { valid: false, reason: 'Missing OTP verification token.' };
+    }
+    const parts = token.trim().split('.');
+    if (parts.length !== 2 || !parts[0] || !parts[1]) {
+        return { valid: false, reason: 'Malformed OTP verification token.' };
+    }
+
+    const [payloadB64, sigB64] = parts;
+    let secret;
+    try {
+        secret = getOtpSecret(env);
+    } catch (err) {
+        return { valid: false, reason: err?.message || 'OTP secret not configured.' };
+    }
+
+    let sigBytes;
+    try {
+        sigBytes = base64UrlToUint8Array(sigB64);
+    } catch {
+        return { valid: false, reason: 'Malformed OTP verification signature.' };
+    }
+
+    const key = await importHmacKey(secret, ['verify']);
+    const sigOk = await globalThis.crypto.subtle.verify(
+        'HMAC',
+        key,
+        sigBytes,
+        new TextEncoder().encode(payloadB64)
+    );
+    if (!sigOk) {
+        return { valid: false, reason: 'Invalid OTP verification signature.' };
+    }
+
+    let payload;
+    try {
+        payload = decodeBase64UrlJson(payloadB64);
+    } catch {
+        return { valid: false, reason: 'Malformed OTP verification payload.' };
+    }
+
+    if (!payload || payload.typ !== 'otp_proof') {
+        return { valid: false, reason: 'Invalid OTP verification token type.' };
+    }
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (!payload.exp || Number(payload.exp) <= nowSec) {
+        return { valid: false, reason: 'OTP verification token has expired.' };
+    }
+
+    if (expectedAction && payload.action !== expectedAction) {
+        return { valid: false, reason: 'OTP verification token action mismatch.' };
+    }
+    if (expectedEmail && normalizeEmail(payload.email) !== normalizeEmail(expectedEmail)) {
+        return { valid: false, reason: 'OTP verification token email mismatch.' };
+    }
+    if (expectedUid && payload.uid && payload.uid !== String(expectedUid)) {
+        return { valid: false, reason: 'OTP verification token account mismatch.' };
+    }
+
+    return { valid: true, payload };
+}
+
+function buildOtpEmailContent({ code, action }) {
+    const actionLabel = ACTION_LABELS[action] || 'Verify your Nodal AI account';
+    const subject = `${code} is your Nodal AI verification code`;
+    const text = [
+        `${actionLabel}`,
+        '',
+        `Your 6-digit verification code is: ${code}`,
+        '',
+        'This code expires in 10 minutes and can only be used once.',
+        'If you did not request this code, you can safely ignore this email.'
+    ].join('\n');
 
     const html = `
-    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 32px 24px; background-color: #0f172a; color: #f8fafc; border-radius: 16px; border: 1px solid #1e293b;">
-        <div style="text-align: center; margin-bottom: 24px;">
-            <h2 style="color: #38bdf8; margin: 0; font-size: 24px;">Nodal AI Security</h2>
-            <p style="color: #94a3b8; font-size: 14px; margin-top: 6px;">${subject}</p>
-        </div>
-        <div style="background-color: #1e293b; border-radius: 12px; padding: 24px; text-align: center; margin: 24px 0;">
-            <span style="font-size: 36px; font-weight: 700; letter-spacing: 6px; color: #ffffff; font-family: monospace;">${code}</span>
-        </div>
-        <p style="color: #cbd5e1; font-size: 14px; line-height: 1.5;">This verification code will expire in <strong>10 minutes</strong>. If you did not initiate this request, you can safely ignore this email.</p>
-        <div style="margin-top: 32px; border-top: 1px solid #334155; padding-top: 16px; text-align: center; font-size: 12px; color: #64748b;">
-            &copy; ${new Date().getFullYear()} Nodal AI. All rights reserved.
-        </div>
-    </div>
-    `;
+<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; color: #111827;">
+  <h2 style="margin: 0 0 12px; font-size: 20px; font-weight: 700;">Nodal AI Verification</h2>
+  <p style="margin: 0 0 16px; font-size: 14px; color: #4b5563;">${actionLabel}</p>
+  <div style="background: #f3f4f6; border-radius: 10px; padding: 18px; text-align: center; margin: 20px 0;">
+    <span style="font-size: 32px; font-weight: 700; letter-spacing: 6px; color: #111827;">${code}</span>
+  </div>
+  <p style="margin: 0 0 8px; font-size: 13px; color: #6b7280;">This code expires in <strong>10 minutes</strong> and can only be used once.</p>
+  <p style="margin: 0; font-size: 12px; color: #9ca3af;">If you did not request this code, you can safely ignore this email.</p>
+</div>`.trim();
 
-    const res = await fetch('https://api.resend.com/emails', {
+    return { subject, text, html };
+}
+
+/**
+ * Sends a 6-digit OTP email via Resend REST API.
+ */
+export async function sendOtpEmail({ to, code, action }, env = null) {
+    const { apiKey, fromEmail } = getResendConfig(env);
+    const normalizedTo = normalizeEmail(to);
+    const { subject, text, html } = buildOtpEmailContent({ code, action });
+
+    const res = await fetch(RESEND_API_URL, {
         method: 'POST',
         headers: {
             Authorization: `Bearer ${apiKey}`,
@@ -56,16 +332,233 @@ export async function sendOtpEmail({ toEmail, code, action = 'login' }) {
         },
         body: JSON.stringify({
             from: fromEmail,
-            to: [toEmail],
-            subject: `[${code}] ${subject}`,
+            to: [normalizedTo],
+            subject,
+            text,
             html
         })
     });
 
     if (!res.ok) {
-        const errText = await res.text().catch(() => '');
-        throw new Error(`Resend email dispatch failed (${res.status}): ${errText}`);
+        const errBody = await res.text().catch(() => '');
+        const err = new Error(`Failed to send verification email via Resend (${res.status}).`);
+        err.status = res.status >= 500 ? 502 : 400;
+        err.upstreamBody = errBody;
+        throw err;
     }
 
-    return res.json().catch(() => ({ ok: true }));
+    return res.json().catch(() => ({}));
+}
+
+/**
+ * Creates a hashed OTP challenge in Firestore (`otpChallenges/{challengeId}`) and emails the code via Resend.
+ */
+export async function createAndSendOtpChallenge(
+    { email, action, uid = null, ip = '' },
+    env = null
+) {
+    if (!isFirebaseServerConfigured(env)) {
+        const err = new Error('Firebase server credentials are not configured.');
+        err.status = 500;
+        throw err;
+    }
+
+    const normalizedEmail = normalizeEmail(email);
+    const cleanAction = String(action || '').trim();
+    if (!isValidEmail(normalizedEmail)) {
+        const err = new Error('Please provide a valid email address.');
+        err.status = 400;
+        throw err;
+    }
+    if (!isValidOtpAction(cleanAction)) {
+        const err = new Error('Invalid OTP action.');
+        err.status = 400;
+        throw err;
+    }
+
+    const challengeId = generateChallengeId();
+    const code = generateOtpCode();
+    const codeHash = await hashOtpCode(
+        { challengeId, email: normalizedEmail, action: cleanAction, code },
+        env
+    );
+
+    const now = Date.now();
+    const expiresAtMs = now + OTP_TTL_MS;
+    const docPath = `${OTP_COLLECTION}/${challengeId}`;
+
+    await setFirestoreDoc(
+        docPath,
+        {
+            challengeId,
+            email: normalizedEmail,
+            action: cleanAction,
+            uid: uid ? String(uid) : null,
+            codeHash,
+            attempts: 0,
+            maxAttempts: OTP_MAX_ATTEMPTS,
+            used: false,
+            verifiedAt: null,
+            createdAt: new Date(now).toISOString(),
+            createdAtMs: now,
+            expiresAt: new Date(expiresAtMs).toISOString(),
+            expiresAtMs,
+            requestIp: ip ? String(ip) : null
+        },
+        env
+    );
+
+    try {
+        await sendOtpEmail({ to: normalizedEmail, code, action: cleanAction }, env);
+    } catch (sendErr) {
+        // Best-effort cleanup so failed email sends do not leave orphaned challenges
+        await deleteFirestoreDoc(docPath, env).catch(() => {});
+        throw sendErr;
+    }
+
+    return {
+        challengeId,
+        email: normalizedEmail,
+        action: cleanAction,
+        expiresAt: new Date(expiresAtMs).toISOString(),
+        expiresInSeconds: Math.floor(OTP_TTL_MS / 1000)
+    };
+}
+
+/**
+ * Verifies an OTP challenge from Firestore, enforcing expiry, max attempts, action scoping, and single-use invalidation.
+ */
+export async function verifyOtpChallenge(
+    { challengeId, email = null, action, code, uid = null },
+    env = null
+) {
+    if (!isFirebaseServerConfigured(env)) {
+        return { ok: false, status: 500, error: 'Firebase server credentials are not configured.' };
+    }
+
+    const cleanChallengeId = String(challengeId || '').trim();
+    const cleanAction = String(action || '').trim();
+    const cleanCode = String(code || '').trim();
+
+    if (!cleanChallengeId) {
+        return { ok: false, status: 400, error: 'challengeId is required.' };
+    }
+    if (!isValidOtpAction(cleanAction)) {
+        return { ok: false, status: 400, error: 'Invalid OTP action.' };
+    }
+    if (!isValidOtpCode(cleanCode)) {
+        return { ok: false, status: 400, error: 'Verification code must be a 6-digit number.' };
+    }
+
+    const docPath = `${OTP_COLLECTION}/${cleanChallengeId}`;
+    const challenge = await getFirestoreDoc(docPath, env);
+    if (!challenge) {
+        return { ok: false, status: 404, error: 'Verification challenge not found or expired.' };
+    }
+
+    if (challenge.used === true) {
+        return { ok: false, status: 400, error: 'This verification code has already been used.' };
+    }
+
+    if (challenge.action !== cleanAction) {
+        return {
+            ok: false,
+            status: 403,
+            error: 'Verification code is not valid for this action.',
+            securityReason: 'action_mismatch'
+        };
+    }
+
+    if (email && normalizeEmail(email) !== normalizeEmail(challenge.email)) {
+        return {
+            ok: false,
+            status: 403,
+            error: 'Verification code does not match this email address.',
+            securityReason: 'email_mismatch'
+        };
+    }
+
+    if (challenge.uid && uid && challenge.uid !== String(uid)) {
+        return {
+            ok: false,
+            status: 403,
+            error: 'Verification code does not belong to this account.',
+            securityReason: 'uid_mismatch'
+        };
+    }
+
+    const now = Date.now();
+    if (now > Number(challenge.expiresAtMs || 0)) {
+        return { ok: false, status: 410, error: 'Verification code has expired. Please request a new code.' };
+    }
+
+    const attempts = Number(challenge.attempts || 0);
+    const maxAttempts = Number(challenge.maxAttempts || OTP_MAX_ATTEMPTS);
+    if (attempts >= maxAttempts) {
+        return {
+            ok: false,
+            status: 429,
+            error: 'Maximum verification attempts exceeded. Please request a new code.',
+            remainingAttempts: 0
+        };
+    }
+
+    const candidateHash = await hashOtpCode(
+        {
+            challengeId: cleanChallengeId,
+            email: challenge.email,
+            action: challenge.action,
+            code: cleanCode
+        },
+        env
+    );
+
+    const isMatch = constantTimeEqual(candidateHash, String(challenge.codeHash || ''));
+    const nextAttempts = attempts + 1;
+
+    if (!isMatch) {
+        await patchFirestoreDoc(docPath, { attempts: nextAttempts }, env);
+        const remainingAttempts = Math.max(0, maxAttempts - nextAttempts);
+        return {
+            ok: false,
+            status: remainingAttempts > 0 ? 400 : 429,
+            error: remainingAttempts > 0
+                ? 'Invalid verification code.'
+                : 'Maximum verification attempts exceeded. Please request a new code.',
+            remainingAttempts
+        };
+    }
+
+    // Single-use invalidation upon successful verification
+    await patchFirestoreDoc(
+        docPath,
+        {
+            used: true,
+            attempts: nextAttempts,
+            verifiedAt: new Date(now).toISOString()
+        },
+        env
+    );
+
+    const effectiveUid = challenge.uid || (uid ? String(uid) : null);
+    const verificationToken = await createOtpProofToken(
+        {
+            challengeId: cleanChallengeId,
+            email: challenge.email,
+            action: challenge.action,
+            uid: effectiveUid
+        },
+        env,
+        OTP_PROOF_TTL_MS
+    );
+
+    return {
+        ok: true,
+        status: 200,
+        challengeId: cleanChallengeId,
+        email: challenge.email,
+        action: challenge.action,
+        verificationToken,
+        expiresInSeconds: Math.floor(OTP_PROOF_TTL_MS / 1000)
+    };
 }

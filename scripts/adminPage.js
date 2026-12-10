@@ -158,6 +158,22 @@ function formatDateTime(msOrIso) {
     }
 }
 
+function formatLastOnline(isoOrMs, rawMs) {
+    if (!isoOrMs && !rawMs) return '<span class="text-gray-500">Never</span>';
+    const ts = typeof rawMs === 'number' && Number.isFinite(rawMs) ? rawMs : (typeof isoOrMs === 'string' ? Date.parse(isoOrMs) : 0);
+    if (!Number.isFinite(ts) || ts <= 0) return '<span class="text-gray-500">Never</span>';
+    const now = Date.now();
+    const diff = now - ts;
+    const relative = diff < 0 ? 'just now'
+        : diff < 60000 ? 'just now'
+        : diff < 3600000 ? `${Math.floor(diff / 60000)} min ago`
+        : diff < 86400000 ? `${Math.floor(diff / 3600000)} hr ago`
+        : diff < 604800000 ? `${Math.floor(diff / 86400000)} day ago`
+        : `${Math.floor(diff / 604800000)} wk ago`;
+    const exact = new Date(ts).toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+    return `<span class="text-cyan-300 font-medium" title="${exact}">${relative}</span>`;
+}
+
 function formatAdminLoginError(err) {
     const code = err?.code || '';
     switch (code) {
@@ -423,6 +439,7 @@ function renderUsersList() {
                         <span class="px-2 py-0.5 rounded bg-gray-900/70 border border-gray-700/60 text-cyan-200 font-medium">Quota: ${quotaSummaryText}</span>
                         <span>Joined: ${escapeHtml(formatDateTime(user.createdAt))}</span>
                         <span>Last Sign-In: ${escapeHtml(formatDateTime(user.lastSignInAt))}</span>
+                        <span class="last-online-cell" title="${escapeHtml(formatDateTime(user.lastOnlineAt))}">Last Online: ${formatLastOnline(user.lastOnlineAt, user.lastOnlineAtMs)}</span>
                     </div>
                 </div>
                 <div class="flex flex-wrap gap-2 pt-2 border-t border-gray-700/50">

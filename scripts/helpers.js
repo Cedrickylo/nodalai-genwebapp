@@ -44,6 +44,7 @@ import { logAuditEvent, flushPendingAuditLogs, hasPendingOfflineAuditLogs, PENDI
 import { isAppOnline, withTimeout, reportNetworkFailure, checkServerReachability, onConnectivityChange } from './networkStatus.js';
 import { onViewChanged, initTutorialSystem, deferTutorialPromptIfOpen } from './tutorial.js';
 import { scheduleOptimisticDelete, showToastNotification, pushNotification } from './deleteNotification.js';
+import { promptOtpVerification } from './authOtp.js';
 
 let isAuthActionInFlight = false;
 let inFlightCloudSync = null;
@@ -657,6 +658,75 @@ export function customAlert(message, title = 'Alert', acceptText = 'OK') {
     });
 }
 
+/**
+ * Dedicated modal shown when the server enforces a tier question limit.
+ * Displays current tier, requested count, max allowed, and offers
+ * "Adjust to Max Allowed" or "Upgrade Plan" actions.
+ */
+export function showQuestionLimitModal({ tier = 'guest', maxQuestions = 10, requestedQuestions = 0 } = {}) {
+    return new Promise((resolve) => {
+        const modal = document.getElementById('question-limit-modal');
+        const titleEl = document.getElementById('ql-modal-title');
+        const msgEl = document.getElementById('ql-modal-message');
+        const detailsEl = document.getElementById('ql-modal-details');
+        const adjustBtn = document.getElementById('ql-modal-adjust-btn');
+        const upgradeBtn = document.getElementById('ql-modal-upgrade-btn');
+        const closeBtn = document.getElementById('ql-modal-close-btn');
+        const xBtn = document.getElementById('ql-modal-x-btn');
+        if (!modal) {
+            resolve(null);
+            return;
+        }
+
+        const tierLabel = String(tier || 'guest').charAt(0).toUpperCase() + String(tier || 'guest').slice(1);
+        if (titleEl) titleEl.textContent = 'Tier Question Limit Exceeded';
+        if (msgEl) {
+            msgEl.textContent = `You requested ${requestedQuestions} question${requestedQuestions !== 1 ? 's' : ''}, but your ${tierLabel} plan allows a maximum of ${maxQuestions} question${maxQuestions !== 1 ? 's' : ''} per generation.`;
+        }
+        if (detailsEl) {
+            detailsEl.innerHTML = `
+                <div class="px-2 py-1">
+                    <div class="text-[11px] uppercase tracking-wider text-slate-400">Current Plan</div>
+                    <div class="text-sm font-bold text-amber-300 mt-0.5">${tierLabel}</div>
+                </div>
+                <div class="px-2 py-1 border-x border-slate-700/60">
+                    <div class="text-[11px] uppercase tracking-wider text-slate-400">Requested</div>
+                    <div class="text-sm font-bold text-rose-400 mt-0.5">${requestedQuestions}</div>
+                </div>
+                <div class="px-2 py-1">
+                    <div class="text-[11px] uppercase tracking-wider text-slate-400">Max Allowed</div>
+                    <div class="text-sm font-bold text-emerald-400 mt-0.5">${maxQuestions}</div>
+                </div>
+            `;
+        }
+        if (adjustBtn) {
+            adjustBtn.textContent = `Adjust to Max (${maxQuestions})`;
+        }
+
+        const cleanup = (result) => {
+            modal.classList.add('hidden');
+            document.body.style.overflow = '';
+            document.documentElement.style.overflow = '';
+            document.body.classList.remove('modal-open', 'overflow-hidden');
+            document.documentElement.classList.remove('modal-open', 'overflow-hidden');
+            if (adjustBtn) adjustBtn.onclick = null;
+            if (upgradeBtn) upgradeBtn.onclick = null;
+            if (closeBtn) closeBtn.onclick = null;
+            if (xBtn) xBtn.onclick = null;
+            modal.onclick = null;
+            resolve(result);
+        };
+
+        if (adjustBtn) adjustBtn.onclick = () => cleanup('adjust');
+        if (upgradeBtn) upgradeBtn.onclick = () => cleanup('upgrade');
+        if (closeBtn) closeBtn.onclick = () => cleanup('cancel');
+        if (xBtn) xBtn.onclick = () => cleanup('cancel');
+        modal.onclick = (e) => { if (e.target === modal) cleanup('cancel'); };
+
+        openModalWithAnimation(modal);
+    });
+}
+
 export function toggleContainerVisibility(containerId, isVisible) {
     const el = document.getElementById(containerId);
     if (el) {
@@ -782,8 +852,9 @@ export async function handleLogout() {
         clearInProgressQuiz();
         showView('start');
 
+        try { sessionStorage.removeItem('nodal_guest_session'); } catch {}
         await updateAuthUI();
-        await populateAccountData().catch(() => {});
+        await openFirstLaunchLoginScreen().catch(() => {});
         showToast('Logged out successfully');
     } catch (err) {
         console.error('Error during sign out:', err);
@@ -915,11 +986,13 @@ export async function handleDeleteProfile() {
         state.isReduceMotion = false;
         state.deletedQuizKeys = {};
 
-        // 7. Update UI to fresh guest state
+        // 7. Update UI to fresh guest state and re-show launch gate
         refreshHistory();
         clearInProgressQuiz();
+        try { sessionStorage.removeItem('nodal_guest_session'); } catch {}
         await updateAuthUI();
         showView('start');
+        await openFirstLaunchLoginScreen().catch(() => {});
 
         if (requiresRecentLogin) {
             showToast('Sign in again soon if you want to remove the Auth login record.', {
@@ -2763,9 +2836,55 @@ export async function updateAuthUI() {
     } catch {}
 }
 
+export async function openFirstLaunchLoginScreen() {
+    if (sessionStorage.getItem('nodal_guest_session') === 'true' || isAnyCloudAccountSignedIn()) {
+        return;
+    }
+    const overlay = document.getElementById('first-launch-login-overlay');
+    const container = document.getElementById('first-launch-login-container');
+    const guestContainer = document.getElementById('first-launch-guest-container');
+    if (!overlay || !container || !elements.accountCard) return;
+
+    const cardHeader = document.getElementById('account-card-header');
+    if (cardHeader) cardHeader.classList.add('hidden');
+
+    const advancedOptions = document.getElementById('account-advanced-options-logged-out');
+    if (advancedOptions) advancedOptions.classList.add('hidden');
+
+    const accountSkeleton = document.getElementById('account-loading-skeleton');
+    const loggedInContent = document.getElementById('account-logged-in-content');
+    const loggedOutContent = document.getElementById('account-logged-out-content');
+    if (accountSkeleton) accountSkeleton.classList.add('hidden');
+    if (loggedInContent) loggedInContent.classList.add('hidden');
+    if (loggedOutContent) loggedOutContent.classList.remove('hidden');
+
+    if (guestContainer) guestContainer.classList.remove('hidden');
+    container.appendChild(elements.accountCard);
+    overlay.classList.remove('hidden');
+    await populateAccountData({ progressive: true });
+}
+
+export function closeFirstLaunchLoginScreen() {
+    const overlay = document.getElementById('first-launch-login-overlay');
+    const container = document.getElementById('first-launch-login-container');
+    const guestContainer = document.getElementById('first-launch-guest-container');
+    const advancedOptions = document.getElementById('account-advanced-options-logged-out');
+    if (overlay) overlay.classList.add('hidden');
+    if (guestContainer) guestContainer.classList.add('hidden');
+    if (advancedOptions) advancedOptions.classList.remove('hidden');
+    if (container && elements.accountCard && elements.accountCard.parentElement === container && elements.accountViewContainer) {
+        elements.accountViewContainer.appendChild(elements.accountCard);
+    }
+}
+
 export async function openAccountAsModal(pushHash = true) {
     if (!elements.accountModalOverlay || !elements.accountCard) return;
     if (!await confirmLeaveCustomizeIfActive()) return;
+
+    const guestContainer = document.getElementById('first-launch-guest-container');
+    if (guestContainer) guestContainer.classList.add('hidden');
+    const advancedOptions = document.getElementById('account-advanced-options-logged-out');
+    if (advancedOptions) advancedOptions.classList.remove('hidden');
 
     // Show the small title card header when operating inside the floating overlay
     const cardHeader = document.getElementById('account-card-header');
@@ -2795,6 +2914,11 @@ export async function openAccountAsModal(pushHash = true) {
 // Function for Nav Bar buttons (Shows as Full Page Dashboard)
 export async function openAccountAsView(pushHash = true) {
     if (!await confirmLeaveCustomizeIfActive()) return;
+
+    const guestContainer = document.getElementById('first-launch-guest-container');
+    if (guestContainer) guestContainer.classList.add('hidden');
+    const advancedOptions = document.getElementById('account-advanced-options-logged-out');
+    if (advancedOptions) advancedOptions.classList.remove('hidden');
 
     // Hide the card header to prevent duplicate title layouts with the sticky header navbar
     const cardHeader = document.getElementById('account-card-header');
@@ -6485,14 +6609,18 @@ export function validateCustomInstruction(rawText) {
 // AI PROMPT GENERATOR BACKUP SYSTEM
 // ==========================================
 
-export function buildQuizSystemPrompt(config, fileName, fileContent = '') {
+export function buildQuizSystemPrompt(config, fileName, fileContent = '', userTypedTitle = '') {
     const totalCount = config.count || 10;
     const diff = config.difficulty || 'easy';
     const mcCount = config.mc !== undefined ? config.mc : (config.mcCount !== undefined ? config.mcCount : Math.round(totalCount * 0.4));
     const tfCount = config.tf !== undefined ? config.tf : (config.tfCount !== undefined ? config.tfCount : Math.round(totalCount * 0.2));
     const idCount = config.id !== undefined ? config.id : Math.round(totalCount * 0.2);
     const enCount = config.en !== undefined ? config.en : Math.max(0, totalCount - mcCount - tfCount - idCount);
-    const finalFileName = fileName || 'Quiz';
+    const hasUserTitle = Boolean(userTypedTitle && userTypedTitle.trim());
+    const finalFileName = hasUserTitle ? userTypedTitle.trim() : (fileName || 'Quiz');
+    const autoTitleInstruction = hasUserTitle
+        ? `Set the JSON fileName field to exactly: "${finalFileName}". Do not alter it.`
+        : 'No quiz title was provided by the user. Generate a concise, topic-accurate quiz title (5-10 words) derived from the source text or topic, and set it as the JSON fileName field.';
     const totalTimeInMinutes = config.isTimed ? Math.max(1, Math.round((config.totalTime || 600) / 60)) : 10;
 
     let diffGuidance = '';
@@ -6567,7 +6695,7 @@ Coverage: Distribute the questions evenly across all topics provided in the sour
 JSON Schema & Formatting Rules:
 The JSON root must contain three main keys: fileName, config, and questions.
 
-fileName: Set the value to exactly "${finalFileName}".
+fileName: ${autoTitleInstruction}
 
 config: Include the following exact key-value pairs, replacing the bracketed placeholders with your desired numbers.
 
@@ -6868,6 +6996,15 @@ export async function cleanupExpiredSharedQuizzes() {
 }
 
 export function attachAuthHandlers() {
+    const firstLaunchGuestBtn = document.getElementById('first-launch-guest-btn');
+    if (firstLaunchGuestBtn && !firstLaunchGuestBtn.dataset.bound) {
+        firstLaunchGuestBtn.dataset.bound = 'true';
+        firstLaunchGuestBtn.addEventListener('click', async () => {
+            try { sessionStorage.setItem('nodal_guest_session', 'true'); } catch {}
+            closeFirstLaunchLoginScreen();
+            await updateAuthUI().catch(() => {});
+        });
+    }
     // 1. Home Screen Auth Button (Opens unified Account modal)
     if (authBtn) {
         authBtn.onclick = async () => {
@@ -7193,26 +7330,48 @@ export function attachAuthHandlers() {
                     await firebaseAdapter.signInWithEmail(email, password);
                     if (passwordInput) passwordInput.value = '';
                     resetPasswordToggle('firebase-password-input');
+
+                    // Enforce email OTP verification before granting app session (skip for OAuth — this is email/password only)
+                    try {
+                        await promptOtpVerification({ email, securityAction: 'login' });
+                    } catch (otpErr) {
+                        // OTP cancelled or failed: sign out and hold pending session state
+                        await firebaseAdapter.signOut().catch(() => {});
+                        state.currentUser = null;
+                        throw Object.assign(new Error('Email verification required to complete sign in.'), { code: 'otp_required', otpCancelled: true });
+                    }
+
                     await completeFirebaseAuthFlow('Signed in successfully!');
                     logAuditEvent('user_login', { method: 'email', provider: 'firebase' }).catch(() => {});
                 }
             } catch (err) {
                 if (isSignUp) {
                     state.pendingEmailVerification = null;
-                } else if (err?.code !== 'auth/admin-only-portal') {
+                } else if (err?.code !== 'auth/admin-only-portal' && err?.code !== 'otp_required') {
                     logAuditEvent('user_login_failed', {
                         method: 'email',
                         email,
                         code: err?.code || 'unknown'
                     }).catch(() => {});
                 }
-                pendingPopup = err?.code === 'auth/admin-only-portal'
-                    ? { isAdminOnly: true }
-                    : {
-                        msg: formatFirebaseAuthError(err),
-                        type: 'error',
-                        title: isSignUp ? 'Create Account Failed' : 'Sign In Failed'
-                    };
+                if (err?.code === 'otp_required') {
+                    // OTP was cancelled/failed: session already signed out; show a brief notice and return
+                    if (!err.otpCancelled) {
+                        pendingPopup = {
+                            msg: err.message || 'Email verification is required to sign in.',
+                            type: 'warning',
+                            title: 'Verification Required'
+                        };
+                    }
+                } else {
+                    pendingPopup = err?.code === 'auth/admin-only-portal'
+                        ? { isAdminOnly: true }
+                        : {
+                            msg: formatFirebaseAuthError(err),
+                            type: 'error',
+                            title: isSignUp ? 'Create Account Failed' : 'Sign In Failed'
+                        };
+                }
             } finally {
                 hideLoadingOverlay();
                 if (submitBtn) setButtonLoading(submitBtn, false);
@@ -7661,6 +7820,13 @@ export function attachAuthHandlers() {
             setButtonLoading(changeEmailSendLinkBtn, true, 'Sending Link...');
             let pendingPopup = null;
             try {
+                // Enforce email OTP verification before changing email address
+                try {
+                    await promptOtpVerification({ email: newEmail, securityAction: 'change_email' });
+                } catch (otpErr) {
+                    setChangeEmailFeedback('Email change cancelled: verification was not completed.', 'error', 'Verification Cancelled');
+                    throw new Error('otp_cancelled');
+                }
                 await firebaseAdapter.requestEmailChange(newEmail);
                 logAuditEvent('email_change_requested', { newEmail }).catch(() => {});
                 pendingChangeEmailTarget = newEmail;
@@ -7838,6 +8004,20 @@ export function attachAuthHandlers() {
             let pendingPopup = null;
             let didUpdate = false;
             try {
+                const currentUser = firebaseAdapter.getCurrentUserSync();
+                const currentEmail = (currentUser && currentUser.email) || '';
+                // Enforce email OTP verification before changing password
+                if (currentEmail) {
+                    try {
+                        await promptOtpVerification({ email: currentEmail, securityAction: 'change_password' });
+                    } catch (otpErr) {
+                        setButtonLoading(changePasswordSubmitBtn, false);
+                        isAuthActionInFlight = false;
+                        setAllAuthActionButtonsDisabled(false);
+                        await showAuthPopup('Password change cancelled: verification was not completed.', 'error', 'Verification Cancelled');
+                        return;
+                    }
+                }
                 await firebaseAdapter.changePassword(oldPwd, newPwd);
                 didUpdate = true;
                 logAuditEvent('password_changed', { provider: 'firebase' }).catch(() => {});
@@ -8013,6 +8193,20 @@ export function attachAuthHandlers() {
                 let pendingPopup = null;
                 let didLink = false;
                 try {
+                    const linkUser = firebaseAdapter.getCurrentUserSync();
+                    const linkEmail = (linkUser && linkUser.email) || '';
+                    // Enforce email OTP verification before linking OAuth provider
+                    if (linkEmail) {
+                        try {
+                            await promptOtpVerification({ email: linkEmail, securityAction: 'link_provider' });
+                        } catch (otpErr) {
+                            setButtonLoading(linkBtn, false);
+                            isAuthActionInFlight = false;
+                            setAllAuthActionButtonsDisabled(false);
+                            await showAuthPopup(`${meta.label} linking cancelled: verification was not completed.`, 'error', 'Verification Cancelled');
+                            return;
+                        }
+                    }
                     await firebaseAdapter.linkOAuthProvider(meta.key);
                     await syncActiveProviderState();
                     await populateAccountData();
@@ -8086,6 +8280,20 @@ export function attachAuthHandlers() {
                 let pendingPopup = null;
                 let didUnlink = false;
                 try {
+                    const unlinkUser = firebaseAdapter.getCurrentUserSync();
+                    const unlinkEmail = (unlinkUser && unlinkUser.email) || '';
+                    // Enforce email OTP verification before unlinking OAuth provider
+                    if (unlinkEmail) {
+                        try {
+                            await promptOtpVerification({ email: unlinkEmail, securityAction: 'unlink_provider' });
+                        } catch (otpErr) {
+                            setButtonLoading(unlinkBtn, false);
+                            isAuthActionInFlight = false;
+                            setAllAuthActionButtonsDisabled(false);
+                            await showAuthPopup(`${meta.label} unlinking cancelled: verification was not completed.`, 'error', 'Verification Cancelled');
+                            return;
+                        }
+                    }
                     await firebaseAdapter.unlinkOAuthProvider(meta.key);
                     await syncActiveProviderState();
                     await populateAccountData();

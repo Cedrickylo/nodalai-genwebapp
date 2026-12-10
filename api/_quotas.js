@@ -173,6 +173,20 @@ export function measureUtf8Bytes(val) {
     }
 }
 
+export function measureEffectiveDocBytes(doc) {
+    if (!doc || typeof doc !== 'object') return 0;
+    const clean = { ...doc };
+    delete clean._id;
+    const firestoreBytes = measureUtf8Bytes(clean);
+    if (doc.archivedToR2 === true) {
+        const archivedBytes = Number(doc.sizeBytes);
+        if (Number.isFinite(archivedBytes) && archivedBytes > 0) {
+            return Math.max(firestoreBytes, Math.round(archivedBytes));
+        }
+    }
+    return firestoreBytes;
+}
+
 export async function hashClientIp(ip) {
     const raw = String(ip || 'unknown').trim() || 'unknown';
     const bytes = new TextEncoder().encode(raw);
@@ -331,9 +345,7 @@ export async function reconcileUserStorageLedger(uid, deps = {}) {
             });
             for (const doc of page?.docs || []) {
                 if (!doc?._id) continue;
-                const clean = { ...doc };
-                delete clean._id;
-                docBytes[`${col}/${doc._id}`] = measureUtf8Bytes(clean);
+                docBytes[`${col}/${doc._id}`] = measureEffectiveDocBytes(doc);
             }
             pageToken = page?.nextPageToken || '';
         } while (pageToken);
@@ -372,9 +384,7 @@ export async function buildUserStorageBreakdown(uid, deps = {}) {
             });
             for (const doc of page?.docs || []) {
                 if (!doc?._id) continue;
-                const clean = { ...doc };
-                delete clean._id;
-                const bytes = measureUtf8Bytes(clean);
+                const bytes = measureEffectiveDocBytes(doc);
                 if (!Number.isFinite(bytes) || bytes <= 0) continue;
 
                 const entryKey = `${col}/${doc._id}`;

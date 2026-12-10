@@ -75,6 +75,7 @@ export function mergeAndFilterAdminUsers(authUsers = [], firestoreDocs = [], fil
             isCustom: Boolean(effTier.hasCustomQuota)
         };
 
+        const lastOnlineAtMs = normalizeTimestampMs(fs.lastOnlineAtMs || fs.lastOnlineAt);
         const record = {
             uid,
             email: au.email || fs.email || null,
@@ -93,6 +94,8 @@ export function mergeAndFilterAdminUsers(authUsers = [], firestoreDocs = [], fil
             createdAt: normalizeTimestampMs(au.createdAt) || normalizeTimestampMs(fs.createdAt),
             lastSignInAt: normalizeTimestampMs(au.lastLoginAt),
             lastActiveAt: normalizeTimestampMs(fs.lastActiveAt),
+            lastOnlineAt: lastOnlineAtMs ? new Date(lastOnlineAtMs).toISOString() : null,
+            lastOnlineAtMs,
             providerIds
         };
 

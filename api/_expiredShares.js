@@ -1,5 +1,10 @@
 import crypto from 'node:crypto';
 import { encodeFirestoreDocId } from './_quotas.js';
+import {
+    buildGeneratedQuizKey,
+    getJson as getR2JsonDefault,
+    isR2Configured
+} from './_r2Storage.js';
 
 export const SHARE_ID_REGEX = /^[a-zA-Z0-9_-]{6,32}$/;
 export const LIVE_ROOM_INACTIVITY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -35,6 +40,132 @@ export function verifyCronSecret(req, env = process.env) {
     } catch {
         return false;
     }
+}
+
+function extractQuizPayloadFromR2Object(raw, fallbackDoc = {}) {
+    if (!raw || typeof raw !== 'object') return null;
+    const source = raw.quiz && typeof raw.quiz === 'object' ? raw.quiz : raw;
+    const questions = Array.isArray(source.q)
+        ? source.q
+        : (Array.isArray(source.questions) ? source.questions : null);
+    if (!questions) return null;
+
+    return {
+        n: source.n || source.title || fallbackDoc.n || 'Shared Quiz',
+        c: source.c || source.config || fallbackDoc.c || {},
+        q: questions
+    };
+}
+
+function getCandidateR2QuizKeys(doc = {}) {
+    const keys = [];
+    const explicitKey = String(doc?.r2Key || '').trim();
+    if (explicitKey) keys.push(explicitKey);
+
+    const ownerUid = String(doc?.ownerUid || '').trim();
+    const quizId = String(doc?.quizId || '').trim();
+    const quizKey = String(doc?.quizKey || '').trim();
+
+    if (ownerUid && quizId) {
+        const candidate = buildGeneratedQuizKey(ownerUid, quizId);
+        if (!keys.includes(candidate)) keys.push(candidate);
+    }
+    if (ownerUid && quizKey && quizKey !== quizId) {
+        const candidate = buildGeneratedQuizKey(ownerUid, quizKey);
+        if (!keys.includes(candidate)) keys.push(candidate);
+    }
+    return keys;
+}
+
+/**
+ * Helper hook for sharing an R2-archived quiz: reads the quiz payload from R2
+ * on demand without copying the full question payload back into Firestore.
+ */
+export async function resolveR2QuizPayloadForShare(doc = {}, deps = {}) {
+    const getR2Json = typeof deps.getR2Json === 'function' ? deps.getR2Json : getR2JsonDefault;
+    const r2Context = deps.r2Bucket || deps.env || null;
+    const candidateKeys = getCandidateR2QuizKeys(doc);
+
+    for (const key of candidateKeys) {
+        const raw = await getR2Json(key, r2Context).catch(() => null);
+        const extracted = extractQuizPayloadFromR2Object(raw, doc);
+        if (extracted) {
+            return {
+                found: true,
+                source: 'r2',
+                r2Key: key,
+                n: extracted.n,
+                c: extracted.c,
+                q: extracted.q
+            };
+        }
+    }
+
+    return {
+        found: false,
+        source: null,
+        r2Key: candidateKeys[0] || null,
+        n: doc?.n || 'Shared Quiz',
+        c: doc?.c || {},
+        q: Array.isArray(doc?.q) ? doc.q : []
+    };
+}
+
+/**
+ * Helper hook for creating a `sharedQuizzes` Firestore document when sharing an
+ * R2-archived quiz: resolves metadata from R2 if needed and returns a lightweight
+ * Firestore pointer record without storing the full `q` array back in Firestore.
+ */
+export async function buildR2BackedShareRecord(input = {}, deps = {}) {
+    const shareId = String(input.shareId || '').trim();
+    if (!isValidShareId(shareId)) {
+        throw new Error('Invalid shareId for shared quiz record.');
+    }
+
+    const ownerUid = input.ownerUid ? String(input.ownerUid).trim() : null;
+    const quizKey = input.quizKey ? String(input.quizKey).trim() : null;
+    const quizId = input.quizId ? String(input.quizId).trim() : null;
+    const resolvedFromR2 = input.skipR2Read
+        ? null
+        : await resolveR2QuizPayloadForShare(
+            {
+                r2Key: input.r2Key,
+                ownerUid,
+                quizId,
+                quizKey,
+                n: input.n,
+                c: input.c,
+                q: input.q
+            },
+            deps
+        );
+
+    const r2Key = String(input.r2Key || resolvedFromR2?.r2Key || '').trim();
+    if (!r2Key) {
+        throw new Error('R2 key or owner/quiz identifiers are required for an R2-backed share.');
+    }
+
+    const title = String(input.n || resolvedFromR2?.n || 'Shared Quiz');
+    const config = input.c && typeof input.c === 'object'
+        ? input.c
+        : (resolvedFromR2?.c && typeof resolvedFromR2.c === 'object' ? resolvedFromR2.c : {});
+    const questionCount = Number.isFinite(Number(input.questionCount))
+        ? Number(input.questionCount)
+        : (Array.isArray(resolvedFromR2?.q) ? resolvedFromR2.q.length : 0);
+
+    return {
+        shareId,
+        ownerUid,
+        quizKey,
+        quizId,
+        r2Key,
+        storage: 'r2',
+        n: title,
+        c: config,
+        questionCount,
+        expiryTimestamp: input.expiryTimestamp ?? null,
+        createdAt: input.createdAt ?? Date.now()
+    };
 }
 
 export async function clearOwnerQuizShareFlag(ownerUid, quizKey, shareId, deps = {}, now = Date.now()) {
@@ -111,6 +242,35 @@ export async function resolveOrExpireSharedQuiz(shareId, deps = {}) {
             status: 410,
             body: { error: 'The link you opened has expired.', expired: true }
         };
+    }
+
+    const hasInlineQuestions = Array.isArray(doc.q) && doc.q.length > 0;
+    const isR2Pointer = Boolean(doc.r2Key || doc.storage === 'r2' || doc.archivedToR2);
+    const shouldCheckR2 = isR2Pointer || (!hasInlineQuestions && Boolean(doc.ownerUid && (doc.quizId || doc.quizKey)));
+
+    if (!hasInlineQuestions && shouldCheckR2) {
+        const hasR2Reader = typeof deps.getR2Json === 'function' || isR2Configured(deps.r2Bucket || deps.env || null);
+        if (hasR2Reader) {
+            const r2Resolved = await resolveR2QuizPayloadForShare(doc, deps);
+            if (r2Resolved.found) {
+                return {
+                    status: 200,
+                    body: {
+                        shareId: doc.shareId || cleanId,
+                        n: r2Resolved.n || doc.n || 'Shared Quiz',
+                        c: r2Resolved.c || doc.c || {},
+                        q: r2Resolved.q,
+                        expiryTimestamp: doc.expiryTimestamp ?? null
+                    }
+                };
+            }
+        }
+        if (isR2Pointer) {
+            return {
+                status: 404,
+                body: { error: 'Shared quiz payload is no longer available.', expired: false }
+            };
+        }
     }
 
     return {

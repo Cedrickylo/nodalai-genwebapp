@@ -1,246 +1,378 @@
 // api/_r2Storage.js
-// Cloudflare R2 Object Storage integration helper module for Nodal AI.
-// Handles Hot -> Cold tiering of quizzes (>30d), stats, closed live rooms,
-// and system audit log archives with write-before-delete guarantees.
+// Cloudflare R2 storage helper for QUIZ_R2_BUCKET with safe local/dev fallback,
+// canonical key builders, idempotent writes, and write-before-delete verification.
 
-export function getR2Bucket(env = null) {
-    if (env?.QUIZ_R2_BUCKET) return env.QUIZ_R2_BUCKET;
-    if (typeof globalThis !== 'undefined' && globalThis.__CF_ENV__?.QUIZ_R2_BUCKET) {
-        return globalThis.__CF_ENV__.QUIZ_R2_BUCKET;
+const ARCHIVE_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+function isR2BucketLike(candidate) {
+    return Boolean(
+        candidate &&
+        typeof candidate === 'object' &&
+        typeof candidate.get === 'function' &&
+        typeof candidate.put === 'function' &&
+        typeof candidate.delete === 'function'
+    );
+}
+
+/**
+ * Resolves the Cloudflare R2 bucket binding from an explicit bucket, request/env context,
+ * Worker globals, or process.env. Returns null when unbound (local/dev fallback).
+ */
+export function resolveR2Bucket(bucketOrEnv = null) {
+    if (isR2BucketLike(bucketOrEnv)) return bucketOrEnv;
+    if (isR2BucketLike(bucketOrEnv?.r2Bucket)) return bucketOrEnv.r2Bucket;
+    if (isR2BucketLike(bucketOrEnv?.QUIZ_R2_BUCKET)) return bucketOrEnv.QUIZ_R2_BUCKET;
+    if (isR2BucketLike(bucketOrEnv?.env?.QUIZ_R2_BUCKET)) return bucketOrEnv.env.QUIZ_R2_BUCKET;
+    if (isR2BucketLike(bucketOrEnv?.bucket)) return bucketOrEnv.bucket;
+
+    if (typeof globalThis !== 'undefined') {
+        if (isR2BucketLike(globalThis.__QUIZ_R2_BUCKET)) return globalThis.__QUIZ_R2_BUCKET;
+        if (isR2BucketLike(globalThis.__CF_ENV__?.QUIZ_R2_BUCKET)) return globalThis.__CF_ENV__.QUIZ_R2_BUCKET;
     }
-    if (typeof process !== 'undefined' && process.env?.QUIZ_R2_BUCKET) {
+
+    if (typeof process !== 'undefined' && process.env && isR2BucketLike(process.env.QUIZ_R2_BUCKET)) {
         return process.env.QUIZ_R2_BUCKET;
     }
+
     return null;
 }
 
-export function isR2Configured(env = null) {
-    const bucket = getR2Bucket(env);
-    return Boolean(bucket && typeof bucket.put === 'function' && typeof bucket.get === 'function');
+export function isR2Configured(bucketOrEnv = null) {
+    return Boolean(resolveR2Bucket(bucketOrEnv));
+}
+
+export function normalizeR2Key(key) {
+    const clean = String(key || '').trim().replace(/^\/+/, '').replace(/\/+$/, '');
+    if (!clean) {
+        throw new Error('R2 object key must be a non-empty string.');
+    }
+    const segments = clean.split('/');
+    for (const seg of segments) {
+        if (!seg || seg === '.' || seg === '..') {
+            throw new Error(`Invalid R2 object key: "${key}".`);
+        }
+    }
+    return clean;
+}
+
+function sanitizeKeySegment(value, label = 'segment') {
+    const raw = String(value ?? '').trim();
+    if (!raw || raw === '.' || raw === '..') {
+        throw new Error(`R2 key ${label} is required.`);
+    }
+    return encodeURIComponent(raw);
+}
+
+export function formatArchiveDate(dateInput = new Date()) {
+    if (typeof dateInput === 'string') {
+        const trimmed = dateInput.trim();
+        if (ARCHIVE_DATE_REGEX.test(trimmed)) return trimmed;
+        const parsed = new Date(trimmed);
+        if (!Number.isNaN(parsed.getTime())) {
+            return parsed.toISOString().slice(0, 10);
+        }
+        throw new Error(`Invalid archive date: "${dateInput}". Expected YYYY-MM-DD.`);
+    }
+    const dateObj = dateInput instanceof Date ? dateInput : new Date(dateInput);
+    if (Number.isNaN(dateObj.getTime())) {
+        throw new Error('Invalid archive date value.');
+    }
+    return dateObj.toISOString().slice(0, 10);
+}
+
+// --- Canonical R2 Key Builders ---
+
+export function buildGeneratedQuizKey(uid, quizId) {
+    return `users/${sanitizeKeySegment(uid, 'uid')}/generated-quizzes/${sanitizeKeySegment(quizId, 'quizId')}.json`;
+}
+
+export function buildQuizStatsKey(uid, quizId, attemptId) {
+    return `stats/quiz/${sanitizeKeySegment(uid, 'uid')}/${sanitizeKeySegment(quizId, 'quizId')}/${sanitizeKeySegment(attemptId, 'attemptId')}.json`;
+}
+
+export function buildLiveStatsKey(sessionId) {
+    return `stats/live/${sanitizeKeySegment(sessionId, 'sessionId')}.json`;
+}
+
+export function buildLogArchiveKey(dateOrTimestamp, logId) {
+    const dateStr = formatArchiveDate(dateOrTimestamp ?? new Date());
+    return `logs/archive/${dateStr}/${sanitizeKeySegment(logId, 'logId')}.json`;
+}
+
+export function buildLiveQuizKey(sessionId) {
+    return `live-quizzes/${sanitizeKeySegment(sessionId, 'sessionId')}.json`;
+}
+
+export const R2_KEY_BUILDERS = {
+    generatedQuiz: buildGeneratedQuizKey,
+    quizStats: buildQuizStatsKey,
+    liveStats: buildLiveStatsKey,
+    logArchive: buildLogArchiveKey,
+    liveQuiz: buildLiveQuizKey
+};
+
+function normalizeCustomMetadata(metadata) {
+    if (!metadata || typeof metadata !== 'object') return {};
+    const out = {};
+    for (const [k, v] of Object.entries(metadata)) {
+        if (v === undefined || v === null) continue;
+        const cleanKey = String(k || '').trim();
+        if (!cleanKey) continue;
+        out[cleanKey] = typeof v === 'string' ? v : String(v);
+    }
+    return out;
 }
 
 /**
- * Puts a JSON object into R2 and verifies write completion.
+ * Checks object metadata in R2. Returns null if the key does not exist or R2 is unbound.
  */
-export async function putR2Json(key, data, metadata = {}, env = null) {
-    const bucket = getR2Bucket(env);
-    if (!bucket) {
-        return { ok: false, skipped: true, error: 'R2 bucket binding not configured.' };
+export async function headKey(key, bucketOrEnv = null) {
+    const cleanKey = normalizeR2Key(key);
+    const bucket = resolveR2Bucket(bucketOrEnv);
+    if (!bucket) return null;
+    if (typeof bucket.head !== 'function') {
+        const obj = await bucket.get(cleanKey);
+        return obj || null;
+    }
+    const head = await bucket.head(cleanKey);
+    return head || null;
+}
+
+/**
+ * Reads and parses a JSON object from R2. Returns null if missing or R2 is unbound.
+ */
+export async function getJson(key, bucketOrEnv = null) {
+    const cleanKey = normalizeR2Key(key);
+    const bucket = resolveR2Bucket(bucketOrEnv);
+    if (!bucket) return null;
+
+    const obj = await bucket.get(cleanKey);
+    if (!obj) return null;
+
+    if (typeof obj.json === 'function') {
+        return await obj.json();
+    }
+    const text = typeof obj.text === 'function' ? await obj.text() : String(obj.body ?? '');
+    if (!text) return null;
+    return JSON.parse(text);
+}
+
+/**
+ * Writes a JSON payload to R2. Safely no-ops when QUIZ_R2_BUCKET is unbound.
+ * Supports `options.skipIfExists` / `options.ifAbsent` for idempotency and `options.verify` for post-write head verification.
+ */
+export async function putJson(key, data, metadata = {}, options = {}) {
+    if (data === undefined) {
+        throw new Error('putJson requires a defined JSON-serializable payload.');
     }
 
-    const cleanKey = String(key || '').trim().replace(/^\/+/, '');
-    if (!cleanKey) throw new Error('Invalid R2 key');
+    const cleanKey = normalizeR2Key(key);
+    const bucket = resolveR2Bucket(options?.bucket || options?.env || options);
+    if (!bucket) {
+        return {
+            ok: false,
+            skipped: true,
+            fallback: true,
+            reason: 'r2_unbound',
+            key: cleanKey
+        };
+    }
 
-    const jsonString = typeof data === 'string' ? data : JSON.stringify(data);
-    const sizeBytes = new TextEncoder().encode(jsonString).length;
+    if (options?.skipIfExists || options?.ifAbsent) {
+        const existing = await headKey(cleanKey, bucket);
+        if (existing) {
+            return {
+                ok: true,
+                skipped: true,
+                fallback: false,
+                reason: 'already_exists',
+                key: cleanKey,
+                etag: existing.etag || existing.httpEtag || null,
+                size: Number(existing.size ?? 0),
+                head: existing
+            };
+        }
+    }
 
-    const customMetadata = {
-        sizeBytes: String(sizeBytes),
-        savedAt: String(Date.now()),
-        ...metadata
-    };
-
-    const obj = await bucket.put(cleanKey, jsonString, {
+    const serialized = JSON.stringify(data);
+    const customMetadata = normalizeCustomMetadata(metadata);
+    const putOptions = {
         httpMetadata: {
             contentType: 'application/json; charset=utf-8'
-        },
-        customMetadata
-    });
+        }
+    };
+    if (Object.keys(customMetadata).length > 0) {
+        putOptions.customMetadata = customMetadata;
+    }
+
+    const putResult = await bucket.put(cleanKey, serialized, putOptions);
+    if (!putResult) {
+        throw new Error(`R2 put returned an empty result for key "${cleanKey}".`);
+    }
+
+    if (options?.verify) {
+        const verifiedHead = await headKey(cleanKey, bucket);
+        if (!verifiedHead) {
+            throw new Error(`R2 write verification failed for key "${cleanKey}".`);
+        }
+    }
 
     return {
         ok: true,
+        skipped: false,
+        fallback: false,
         key: cleanKey,
-        sizeBytes,
-        etag: obj?.etag || null,
-        uploadedAt: Date.now()
+        etag: putResult.etag || putResult.httpEtag || null,
+        size: Number(putResult.size ?? serialized.length)
     };
 }
 
 /**
- * Reads a JSON object from R2.
+ * Deletes an object from R2. Safely no-ops when QUIZ_R2_BUCKET is unbound.
  */
-export async function getR2Json(key, env = null) {
-    const bucket = getR2Bucket(env);
-    if (!bucket) return null;
-
-    const cleanKey = String(key || '').trim().replace(/^\/+/, '');
-    if (!cleanKey) return null;
-
-    const object = await bucket.get(cleanKey);
-    if (!object) return null;
-
-    const text = await object.text();
-    try {
+export async function deleteKey(key, bucketOrEnv = null) {
+    const cleanKey = normalizeR2Key(key);
+    const bucket = resolveR2Bucket(bucketOrEnv);
+    if (!bucket) {
         return {
-            key: cleanKey,
-            data: JSON.parse(text),
-            metadata: object.customMetadata || {},
-            sizeBytes: object.size
-        };
-    } catch {
-        return {
-            key: cleanKey,
-            data: text,
-            metadata: object.customMetadata || {},
-            sizeBytes: object.size
+            ok: false,
+            deleted: false,
+            skipped: true,
+            fallback: true,
+            reason: 'r2_unbound',
+            key: cleanKey
         };
     }
-}
-
-/**
- * Deletes an object from R2.
- */
-export async function deleteR2Object(key, env = null) {
-    const bucket = getR2Bucket(env);
-    if (!bucket) return false;
-
-    const cleanKey = String(key || '').trim().replace(/^\/+/, '');
-    if (!cleanKey) return false;
 
     await bucket.delete(cleanKey);
-    return true;
+    return {
+        ok: true,
+        deleted: true,
+        skipped: false,
+        fallback: false,
+        key: cleanKey
+    };
 }
 
 /**
- * Sweeps quizzes older than 30 days from Firestore to R2.
- * Replaces Firestore document with lightweight pointer to preserve history lists.
+ * Idempotently archives a JSON payload to R2: skips writing if `headKey(key)` already exists,
+ * otherwise writes and verifies the object is readable/present in R2.
  */
-export async function sweepOldQuizzesToR2(deps = {}, options = {}) {
-    const {
-        listFirestoreCollection,
-        listFirestoreCollectionGroup,
-        getFirestoreDoc,
-        patchFirestoreDoc,
-        writeSystemAuditLog,
-        env = null
-    } = deps;
-
-    if (!isR2Configured(env)) {
-        return { ok: false, skipped: true, reason: 'R2 bucket binding not configured.' };
-    }
-
-    const now = typeof deps.now === 'function' ? deps.now() : Date.now();
-    const thirtyDaysAgoMs = now - (30 * 24 * 60 * 60 * 1000);
-    const maxMigrate = Math.max(1, Number(options.maxMigrate) || 100);
-
-    let scanned = 0;
-    let migrated = 0;
-
-    let candidateDocs = [];
-    if (typeof listFirestoreCollectionGroup === 'function') {
-        try {
-            candidateDocs = await listFirestoreCollectionGroup('quizzes', 200, env);
-        } catch (err) {
-            console.warn('[R2Sweep] listFirestoreCollectionGroup failed:', err?.message || err);
-        }
-    }
-
-    for (const doc of candidateDocs) {
-        if (migrated >= maxMigrate) break;
-        scanned++;
-
-        if (doc.archivedToR2) continue; // Idempotency check
-
-        const docTs = Number(doc.timestamp || doc.createdAt || 0);
-        if (!docTs || docTs > thirtyDaysAgoMs) continue; // Under 30 days old
-
-        const uid = doc._parentUid || doc.ownerUid || doc.uid;
-        const quizId = doc._id || doc.id || doc.quizKey;
-        if (!uid || !quizId) continue;
-
-        const r2Key = `users/${uid}/generated-quizzes/${quizId}.json`;
-        const payloadToArchive = {
-            id: quizId,
-            ownerUid: uid,
-            title: doc.title || doc.fileName || 'Archived Quiz',
-            fileName: doc.fileName || null,
-            questions: doc.questions || doc.q || [],
-            config: doc.config || doc.c || {},
-            timestamp: docTs,
-            migratedAt: now
+export async function archiveJson(key, data, metadata = {}, options = {}) {
+    const cleanKey = normalizeR2Key(key);
+    const bucket = resolveR2Bucket(options?.bucket || options?.env || options);
+    if (!bucket) {
+        return {
+            ok: false,
+            archived: false,
+            skipped: true,
+            fallback: true,
+            reason: 'r2_unbound',
+            key: cleanKey
         };
+    }
 
-        const putResult = await putR2Json(r2Key, payloadToArchive, { uid, quizId }, env);
-        if (!putResult.ok) {
-            console.error(`[R2Sweep] Failed to put quiz ${quizId} to R2:`, putResult.error);
-            continue;
+    const existing = await headKey(cleanKey, bucket);
+    if (existing) {
+        return {
+            ok: true,
+            archived: false,
+            alreadyArchived: true,
+            skipped: true,
+            fallback: false,
+            reason: 'already_archived',
+            key: cleanKey,
+            etag: existing.etag || existing.httpEtag || null,
+            size: Number(existing.size ?? 0),
+            head: existing
+        };
+    }
+
+    const writeResult = await putJson(cleanKey, data, metadata, {
+        ...options,
+        bucket,
+        skipIfExists: false,
+        verify: true
+    });
+
+    if (options?.verifyContent) {
+        const readBack = await getJson(cleanKey, bucket);
+        if (readBack === null || readBack === undefined) {
+            throw new Error(`R2 content verification failed for key "${cleanKey}".`);
         }
-
-        // Write-before-delete guarantee: replace heavy question body with pointer
-        const docPath = `users/${uid}/quizzes/${quizId}`;
-        await patchFirestoreDoc(docPath, {
-            archivedToR2: true,
-            r2Key,
-            archivedAt: now,
-            sizeBytes: putResult.sizeBytes,
-            fileName: doc.fileName || doc.title || 'Archived Quiz',
-            title: doc.title || doc.fileName || 'Archived Quiz',
-            questionCount: Array.isArray(doc.questions) ? doc.questions.length : (Array.isArray(doc.q) ? doc.q.length : 0),
-            config: doc.config || doc.c || {},
-            timestamp: docTs,
-            questions: [], // Free hot space
-            q: []
-        }, env);
-
-        migrated++;
     }
 
-    if (migrated > 0 && typeof writeSystemAuditLog === 'function') {
-        writeSystemAuditLog({
-            action: 'quizzes_archived_to_r2',
-            category: 'system',
-            actorType: 'system',
-            details: { scanned, migrated }
-        }, env).catch(() => {});
-    }
-
-    return { ok: true, scanned, migrated };
+    return {
+        ok: true,
+        archived: true,
+        alreadyArchived: false,
+        skipped: false,
+        fallback: false,
+        key: cleanKey,
+        etag: writeResult.etag,
+        size: writeResult.size
+    };
 }
 
 /**
- * Sweeps system audit logs older than 30 days from Firestore to R2.
+ * Verifies an archived R2 object exists (and optionally parses as valid JSON) before invoking
+ * a source-deletion callback. Never deletes the source if R2 is unbound or verification fails.
  */
-export async function sweepOldAuditLogsToR2(deps = {}, options = {}) {
-    const {
-        listFirestoreCollection,
-        deleteFirestoreDoc,
-        writeSystemAuditLog,
-        env = null
-    } = deps;
-
-    if (!isR2Configured(env)) {
-        return { ok: false, skipped: true, reason: 'R2 bucket binding not configured.' };
+export async function archiveAndDeleteSource(
+    { key, data, metadata = {}, deleteSource, verifyContent = false } = {},
+    options = {}
+) {
+    const cleanKey = normalizeR2Key(key);
+    const bucket = resolveR2Bucket(options?.bucket || options?.env || options);
+    if (!bucket) {
+        return {
+            ok: false,
+            archived: false,
+            alreadyArchived: false,
+            deletedSource: false,
+            skipped: true,
+            fallback: true,
+            reason: 'r2_unbound',
+            key: cleanKey
+        };
     }
 
-    const now = typeof deps.now === 'function' ? deps.now() : Date.now();
-    const thirtyDaysAgoMs = now - (30 * 24 * 60 * 60 * 1000);
-    const maxLogs = Math.max(1, Number(options.maxLogs) || 200);
+    const archiveResult = await archiveJson(cleanKey, data, metadata, {
+        ...options,
+        bucket,
+        verifyContent
+    });
 
-    let pageToken = '';
-    let scanned = 0;
-    let archived = 0;
-
-    const page = await listFirestoreCollection('systemAuditLogs', { pageSize: maxLogs, pageToken }, env);
-    const docs = Array.isArray(page?.docs) ? page.docs : [];
-    scanned = docs.length;
-
-    for (const doc of docs) {
-        const docId = doc._id || doc.id;
-        if (!docId) continue;
-
-        const ts = Number(doc.createdAtMs || doc.timestamp || 0);
-        if (!ts || ts > thirtyDaysAgoMs) continue;
-
-        const dateStr = new Date(ts).toISOString().slice(0, 10);
-        const r2Key = `logs/archive/${dateStr}/${docId}.json`;
-
-        const putResult = await putR2Json(r2Key, doc, { docId }, env);
-        if (!putResult.ok) continue;
-
-        // Delete Firestore document only after verified R2 upload
-        await deleteFirestoreDoc(`systemAuditLogs/${docId}`, env);
-        archived++;
+    const verifiedHead = await headKey(cleanKey, bucket);
+    if (!verifiedHead || Number(verifiedHead.size ?? 1) <= 0) {
+        throw new Error(`Write-before-delete verification failed for key "${cleanKey}": object missing or empty.`);
     }
 
-    return { ok: true, scanned, archived };
+    if (verifyContent && archiveResult.alreadyArchived) {
+        const readBack = await getJson(cleanKey, bucket);
+        if (readBack === null || readBack === undefined) {
+            throw new Error(`Write-before-delete content verification failed for key "${cleanKey}".`);
+        }
+    }
+
+    let deletedSource = false;
+    if (typeof deleteSource === 'function') {
+        await deleteSource({
+            key: cleanKey,
+            etag: archiveResult.etag || verifiedHead.etag || null,
+            alreadyArchived: Boolean(archiveResult.alreadyArchived)
+        });
+        deletedSource = true;
+    }
+
+    return {
+        ok: true,
+        archived: Boolean(archiveResult.archived),
+        alreadyArchived: Boolean(archiveResult.alreadyArchived),
+        deletedSource,
+        fallback: false,
+        key: cleanKey,
+        etag: archiveResult.etag || verifiedHead.etag || null,
+        size: Number(verifiedHead.size ?? archiveResult.size ?? 0)
+    };
 }

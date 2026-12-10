@@ -1,6 +1,6 @@
 import { initializeAudio, initializeAppState, attachAuthHandlers, updateAuthUI, prepareSavedProgress, initWelcomeModal, initRouter, isCustomizingQuizGeneration, initComplianceAndGovernance, refreshHistory, populateAccountData, getActiveViewId, initAutoReduceMotionCheck, shouldBypassServiceWorker, cleanupWebsiteServiceWorkerCacheOnly, shouldReloadOnServiceWorkerControllerChange, capturePendingDeepLinkFromUrl, extractDeepLinkFromSearch, getPendingDeepLink, persistPendingDeepLink, clearPendingDeepLink, setActiveDeepLink } from './helpers.js';
 import { attachQuizEventListeners, loadSharedQuiz } from './quiz.js';
-import { showToast, syncHistoryWithCloud, validateAllInputs, setSyncing, cleanupExpiredSharedQuizzes, flushPendingDataDeletionRequests, customAlert, openAccountAsModal } from './helpers.js';
+import { showToast, syncHistoryWithCloud, validateAllInputs, setSyncing, cleanupExpiredSharedQuizzes, flushPendingDataDeletionRequests, customAlert, openAccountAsModal, openFirstLaunchLoginScreen, closeFirstLaunchLoginScreen } from './helpers.js';
 import { flushPendingAuditLogs } from './auditLogger.js';
 import { constants, elements, state } from './state.js';
 import { syncTutorialStateFromCloud } from './tutorial.js';
@@ -176,6 +176,10 @@ async function initApp() {
         prepareSavedProgress();
         initComplianceAndGovernance();
 
+        if (!isAnyCloudAccountSignedIn() && sessionStorage.getItem('nodal_guest_session') !== 'true') {
+            openFirstLaunchLoginScreen().catch(() => {});
+        }
+
         // Start Background Auth & Cloud Hydration BEFORE initRouter so direct #account refreshes
         // observe state.initialAuthBootstrapPromise and display the skeleton instead of the login screen.
         let firebaseAuthBootstrapStarted = false;
@@ -202,7 +206,10 @@ async function initApp() {
                         if (!user) return;
                     }
                     if (user) {
+                        closeFirstLaunchLoginScreen();
                         await checkServerReachability({ force: true, silent: true }).catch(() => {});
+                    } else if (sessionStorage.getItem('nodal_guest_session') !== 'true') {
+                        openFirstLaunchLoginScreen().catch(() => {});
                     }
                     if (state.pendingEmailVerification && user && !user.emailVerified) {
                         await populateAccountData().catch(() => {});
@@ -256,6 +263,10 @@ async function initApp() {
                             }
                         })
                         .catch(() => {});
+                }
+
+                if (!isAnyCloudAccountSignedIn() && sessionStorage.getItem('nodal_guest_session') !== 'true') {
+                    await openFirstLaunchLoginScreen().catch(() => {});
                 }
 
                 await updateAuthUI().catch((authError) => {

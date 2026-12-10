@@ -30,6 +30,8 @@ export function promptOtpVerification({ email, securityAction = 'login' }) {
             feedback.textContent = '';
         }
 
+        let activeChallengeId = null;
+
         // Request server to send OTP
         try {
             const sendRes = await fetch('/api/otp', {
@@ -39,15 +41,16 @@ export function promptOtpVerification({ email, securityAction = 'login' }) {
                     'x-csrf-token': 'nodal-cloud-sync'
                 },
                 body: JSON.stringify({
-                    action: 'send-otp',
+                    operation: 'send',
                     email,
-                    securityAction
+                    action: securityAction
                 })
             });
-            const sendData = await sendRes.json();
+            const sendData = await sendRes.json().catch(() => ({}));
             if (!sendRes.ok) {
                 return reject(new Error(sendData.error || 'Failed to dispatch verification code.'));
             }
+            activeChallengeId = sendData.challengeId || null;
         } catch (err) {
             return reject(err);
         }
@@ -78,14 +81,26 @@ export function promptOtpVerification({ email, securityAction = 'login' }) {
                 timerText.classList.remove('hidden');
                 timerText.textContent = 'Sending...';
                 try {
-                    await fetch('/api/otp', {
+                    const resendRes = await fetch('/api/otp', {
                         method: 'POST',
                         headers: {
                             'Content-Type': 'application/json',
                             'x-csrf-token': 'nodal-cloud-sync'
                         },
-                        body: JSON.stringify({ action: 'send-otp', email, securityAction })
+                        body: JSON.stringify({ operation: 'send', email, action: securityAction })
                     });
+                    const resendData = await resendRes.json().catch(() => ({}));
+                    if (!resendRes.ok) {
+                        if (feedback) {
+                            feedback.className = 'text-xs text-center p-2 rounded-lg bg-red-900/40 text-red-300 border border-red-700/60';
+                            feedback.textContent = resendData.error || 'Failed to resend verification code.';
+                            feedback.classList.remove('hidden');
+                        }
+                        resendBtn.classList.remove('hidden');
+                        timerText.classList.add('hidden');
+                        return;
+                    }
+                    activeChallengeId = resendData.challengeId || activeChallengeId;
                     secondsLeft = 60;
                     resendTimerInterval = setInterval(() => {
                         secondsLeft--;
@@ -130,14 +145,15 @@ export function promptOtpVerification({ email, securityAction = 'login' }) {
                         'x-csrf-token': 'nodal-cloud-sync'
                     },
                     body: JSON.stringify({
-                        action: 'verify-otp',
+                        operation: 'verify',
+                        challengeId: activeChallengeId,
                         email,
-                        securityAction,
+                        action: securityAction,
                         code
                     })
                 });
 
-                const verifyData = await verifyRes.json();
+                const verifyData = await verifyRes.json().catch(() => ({}));
                 if (!verifyRes.ok) {
                     if (feedback) {
                         feedback.className = 'text-xs text-center p-2 rounded-lg bg-red-900/40 text-red-300 border border-red-700/60';

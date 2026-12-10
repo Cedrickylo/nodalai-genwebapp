@@ -1,126 +1,301 @@
 // api/otp.js
-// Handles OTP request and verification for security-sensitive operations.
-import { applyCors, validateCsrf, getClientIp, checkRateLimit } from './_security.js';
-import { getFirestoreDoc, setFirestoreDoc, deleteFirestoreDoc, patchFirestoreDoc } from './_firebaseServer.js';
-import { generateOtpCode, hashOtp, sendOtpEmail, OTP_EXPIRY_MS, MAX_VERIFICATION_ATTEMPTS } from './_otp.js';
+// Email OTP send & verify endpoint using Resend, Firestore, and api/_security.js protections.
 
-export default async function handleOtp(req, res) {
-    const corsAllowed = applyCors(req, res);
-    if (!corsAllowed) {
-        return res.status(403).json({ error: 'Forbidden: Origin not permitted.' });
+import {
+    applyCors,
+    checkRateLimit,
+    getClientIp,
+    logSecurityEvent,
+    rollbackRateLimit,
+    validateCsrf
+} from './_security.js';
+import { verifyIdToken } from './_firebaseServer.js';
+import {
+    createAndSendOtpChallenge,
+    isValidEmail,
+    isValidOtpAction,
+    isValidOtpCode,
+    normalizeEmail,
+    OTP_ALLOWED_ACTIONS,
+    verifyOtpChallenge
+} from './_otp.js';
+
+const SEND_IP_MAX = 10;
+const SEND_IP_WINDOW_MS = 15 * 60 * 1000;
+
+const SEND_EMAIL_MAX = 5;
+const SEND_EMAIL_WINDOW_MS = 15 * 60 * 1000;
+
+const SEND_COOLDOWN_MAX = 1;
+const SEND_COOLDOWN_WINDOW_MS = 60 * 1000;
+
+const VERIFY_IP_MAX = 20;
+const VERIFY_IP_WINDOW_MS = 15 * 60 * 1000;
+
+const VERIFY_CHALLENGE_MAX = 10;
+const VERIFY_CHALLENGE_WINDOW_MS = 15 * 60 * 1000;
+
+const VERIFY_EMAIL_MAX = 15;
+const VERIFY_EMAIL_WINDOW_MS = 15 * 60 * 1000;
+
+function parseBody(req) {
+    if (!req.body) return {};
+    if (typeof req.body === 'string') {
+        try {
+            return JSON.parse(req.body);
+        } catch {
+            return {};
+        }
+    }
+    return typeof req.body === 'object' ? req.body : {};
+}
+
+function sendRateLimited(res, retryAfterSeconds, message) {
+    const retry = Math.max(1, Number(retryAfterSeconds) || 60);
+    res.setHeader('Retry-After', String(retry));
+    return res.status(429).json({
+        error: message,
+        retryAfterSeconds: retry
+    });
+}
+
+async function resolveOptionalAuthUid(req, env) {
+    const authHeader = req.headers?.authorization || req.headers?.Authorization;
+    if (!authHeader || !/^Bearer\s+/i.test(String(authHeader))) {
+        return { uid: null, error: null };
+    }
+    try {
+        const decoded = await verifyIdToken(req, env);
+        return { uid: decoded.uid || null, error: null };
+    } catch (err) {
+        return { uid: null, error: err };
+    }
+}
+
+export default async function handler(req, res, context = {}) {
+    const env = context?.env || req?.env || null;
+
+    if (!applyCors(req, res)) {
+        return res.status(403).json({ error: 'Origin not allowed.' });
     }
 
     if (req.method === 'OPTIONS') {
-        return res.status(200).end();
+        return res.status(204).end();
     }
 
     if (req.method !== 'POST') {
-        return res.status(405).json({ error: 'Method Not Allowed' });
+        return res.status(405).json({ error: 'Method not allowed. Use POST.' });
     }
 
     if (!validateCsrf(req)) {
-        return res.status(403).json({ error: 'Forbidden: Missing CSRF header.' });
+        return res.status(403).json({ error: 'Invalid CSRF token or origin.' });
     }
 
+    const body = parseBody(req);
+    const operation = String(body.operation || body.mode || req.query?.operation || '').trim().toLowerCase();
     const clientIp = getClientIp(req);
-    const body = req.body || {};
-    const action = String(body.action || '').trim();
 
-    if (action === 'send-otp') {
-        const email = String(body.email || '').trim().toLowerCase();
-        const securityAction = String(body.securityAction || 'login').trim();
-
-        if (!email || !email.includes('@')) {
-            return res.status(400).json({ error: 'Valid email address required.' });
-        }
-
-        // Rate limit by IP and email
-        const ipRate = checkRateLimit(`otp_send_ip_${clientIp}`, 5, 15 * 60 * 1000);
-        if (!ipRate.allowed) {
-            res.setHeader('Retry-After', String(ipRate.retryAfterSeconds));
-            return res.status(429).json({ error: 'Too many OTP requests. Please wait a few minutes.' });
-        }
-
-        const emailRate = checkRateLimit(`otp_send_email_${email}`, 3, 15 * 60 * 1000);
-        if (!emailRate.allowed) {
-            res.setHeader('Retry-After', String(emailRate.retryAfterSeconds));
-            return res.status(429).json({ error: 'Too many verification emails sent to this address. Please wait.' });
-        }
-
-        const code = generateOtpCode();
-        const codeHash = hashOtp(code);
-        const challengeId = Buffer.from(`${email}_${securityAction}`).toString('hex');
-        const now = Date.now();
-
-        await setFirestoreDoc(`otp_challenges/${challengeId}`, {
-            email,
-            securityAction,
-            codeHash,
-            createdAtMs: now,
-            expiresAtMs: now + OTP_EXPIRY_MS,
-            attemptsLeft: MAX_VERIFICATION_ATTEMPTS
+    const { uid, error: authError } = await resolveOptionalAuthUid(req, env);
+    if (authError) {
+        return res.status(authError.status || 401).json({
+            error: authError.message || 'Invalid authentication token.'
         });
+    }
+
+    if (operation === 'send' || operation === 'request') {
+        const email = normalizeEmail(body.email);
+        const action = String(body.action || '').trim();
+
+        if (!isValidEmail(email)) {
+            return res.status(400).json({ error: 'Please provide a valid email address.' });
+        }
+        if (!isValidOtpAction(action)) {
+            return res.status(400).json({
+                error: `Invalid action. Must be one of: ${OTP_ALLOWED_ACTIONS.join(', ')}.`
+            });
+        }
+
+        const ipKey = `otp:send:ip:${clientIp}`;
+        const ipLimit = checkRateLimit(ipKey, SEND_IP_MAX, SEND_IP_WINDOW_MS);
+        if (!ipLimit.allowed) {
+            logSecurityEvent('OTP_SEND_RATE_LIMITED_IP', { clientIp, action });
+            return sendRateLimited(
+                res,
+                ipLimit.retryAfterSeconds,
+                'Too many verification code requests from this IP. Please try again later.'
+            );
+        }
+
+        const emailKey = `otp:send:email:${email}`;
+        const emailLimit = checkRateLimit(emailKey, SEND_EMAIL_MAX, SEND_EMAIL_WINDOW_MS);
+        if (!emailLimit.allowed) {
+            rollbackRateLimit(ipKey);
+            logSecurityEvent('OTP_SEND_RATE_LIMITED_EMAIL', { clientIp, email, action });
+            return sendRateLimited(
+                res,
+                emailLimit.retryAfterSeconds,
+                'Too many verification code requests for this email. Please try again later.'
+            );
+        }
+
+        const cooldownKey = `otp:send:cooldown:${email}:${action}`;
+        const cooldownLimit = checkRateLimit(cooldownKey, SEND_COOLDOWN_MAX, SEND_COOLDOWN_WINDOW_MS);
+        if (!cooldownLimit.allowed) {
+            rollbackRateLimit(ipKey);
+            rollbackRateLimit(emailKey);
+            return sendRateLimited(
+                res,
+                cooldownLimit.retryAfterSeconds,
+                `Please wait ${cooldownLimit.retryAfterSeconds}s before requesting another verification code.`
+            );
+        }
 
         try {
-            await sendOtpEmail({ toEmail: email, code, action: securityAction });
+            const result = await createAndSendOtpChallenge(
+                { email, action, uid, ip: clientIp },
+                env
+            );
+            logSecurityEvent('OTP_SENT', {
+                clientIp,
+                email,
+                action,
+                challengeId: result.challengeId,
+                uid: uid || null
+            });
             return res.status(200).json({
                 ok: true,
-                message: 'Verification code sent.',
-                expiresInSeconds: Math.floor(OTP_EXPIRY_MS / 1000)
+                challengeId: result.challengeId,
+                email: result.email,
+                action: result.action,
+                expiresAt: result.expiresAt,
+                expiresInSeconds: result.expiresInSeconds
             });
         } catch (err) {
-            console.error('[OTP] Dispatch error:', err);
-            return res.status(502).json({ error: 'Failed to send verification email. Please try again later.' });
+            rollbackRateLimit(ipKey);
+            rollbackRateLimit(emailKey);
+            rollbackRateLimit(cooldownKey);
+            logSecurityEvent('OTP_SEND_ERROR', {
+                clientIp,
+                email,
+                action,
+                message: err?.message || String(err)
+            });
+            return res.status(err?.status || 500).json({
+                error: err?.message || 'Failed to send verification code.'
+            });
         }
     }
 
-    if (action === 'verify-otp') {
-        const email = String(body.email || '').trim().toLowerCase();
-        const securityAction = String(body.securityAction || 'login').trim();
+    if (operation === 'verify') {
+        const challengeId = String(body.challengeId || '').trim();
+        const action = String(body.action || '').trim();
         const code = String(body.code || '').trim();
+        const email = body.email ? normalizeEmail(body.email) : null;
 
-        if (!email || !code) {
-            return res.status(400).json({ error: 'Email and verification code are required.' });
+        if (!challengeId) {
+            return res.status(400).json({ error: 'challengeId is required.' });
+        }
+        if (!isValidOtpAction(action)) {
+            return res.status(400).json({
+                error: `Invalid action. Must be one of: ${OTP_ALLOWED_ACTIONS.join(', ')}.`
+            });
+        }
+        if (!isValidOtpCode(code)) {
+            return res.status(400).json({ error: 'Verification code must be a 6-digit number.' });
+        }
+        if (email !== null && !isValidEmail(email)) {
+            return res.status(400).json({ error: 'Invalid email address.' });
         }
 
-        const challengeId = Buffer.from(`${email}_${securityAction}`).toString('hex');
-        const challenge = await getFirestoreDoc(`otp_challenges/${challengeId}`);
-
-        if (!challenge) {
-            return res.status(400).json({ error: 'No active verification challenge found. Please request a new code.' });
+        const ipKey = `otp:verify:ip:${clientIp}`;
+        const ipLimit = checkRateLimit(ipKey, VERIFY_IP_MAX, VERIFY_IP_WINDOW_MS);
+        if (!ipLimit.allowed) {
+            logSecurityEvent('OTP_VERIFY_RATE_LIMITED_IP', { clientIp, challengeId, action });
+            return sendRateLimited(
+                res,
+                ipLimit.retryAfterSeconds,
+                'Too many verification attempts from this IP. Please try again later.'
+            );
         }
 
-        const now = Date.now();
-        if (challenge.expiresAtMs && challenge.expiresAtMs < now) {
-            await deleteFirestoreDoc(`otp_challenges/${challengeId}`).catch(() => {});
-            return res.status(400).json({ error: 'Verification code has expired. Please request a new one.' });
+        const challengeKey = `otp:verify:challenge:${challengeId}`;
+        const challengeLimit = checkRateLimit(challengeKey, VERIFY_CHALLENGE_MAX, VERIFY_CHALLENGE_WINDOW_MS);
+        if (!challengeLimit.allowed) {
+            logSecurityEvent('OTP_VERIFY_RATE_LIMITED_CHALLENGE', { clientIp, challengeId, action });
+            return sendRateLimited(
+                res,
+                challengeLimit.retryAfterSeconds,
+                'Too many verification attempts for this challenge. Please request a new code.'
+            );
         }
 
-        if (challenge.attemptsLeft <= 0) {
-            await deleteFirestoreDoc(`otp_challenges/${challengeId}`).catch(() => {});
-            return res.status(400).json({ error: 'Maximum attempts exceeded. Please request a new verification code.' });
-        }
-
-        const computedHash = hashOtp(code);
-        if (computedHash !== challenge.codeHash) {
-            const nextAttempts = challenge.attemptsLeft - 1;
-            if (nextAttempts <= 0) {
-                await deleteFirestoreDoc(`otp_challenges/${challengeId}`).catch(() => {});
-                return res.status(400).json({ error: 'Incorrect code. Maximum attempts exceeded. Please request a new code.' });
+        if (email) {
+            const emailKey = `otp:verify:email:${email}`;
+            const emailLimit = checkRateLimit(emailKey, VERIFY_EMAIL_MAX, VERIFY_EMAIL_WINDOW_MS);
+            if (!emailLimit.allowed) {
+                logSecurityEvent('OTP_VERIFY_RATE_LIMITED_EMAIL', { clientIp, email, action });
+                return sendRateLimited(
+                    res,
+                    emailLimit.retryAfterSeconds,
+                    'Too many verification attempts for this email. Please try again later.'
+                );
             }
-            await patchFirestoreDoc(`otp_challenges/${challengeId}`, { attemptsLeft: nextAttempts }).catch(() => {});
-            return res.status(400).json({ error: `Incorrect code. ${nextAttempts} attempts remaining.`, attemptsLeft: nextAttempts });
         }
 
-        // Single-use invalidation
-        await deleteFirestoreDoc(`otp_challenges/${challengeId}`).catch(() => {});
+        try {
+            const result = await verifyOtpChallenge(
+                { challengeId, email, action, code, uid },
+                env
+            );
 
-        return res.status(200).json({
-            ok: true,
-            verified: true,
-            message: 'Verification successful.'
-        });
+            if (!result.ok) {
+                logSecurityEvent('OTP_VERIFY_FAILED', {
+                    clientIp,
+                    challengeId,
+                    action,
+                    email: email || null,
+                    reason: result.securityReason || result.error,
+                    remainingAttempts: result.remainingAttempts
+                });
+                return res.status(result.status || 400).json({
+                    ok: false,
+                    error: result.error,
+                    ...(result.remainingAttempts !== undefined
+                        ? { remainingAttempts: result.remainingAttempts }
+                        : {})
+                });
+            }
+
+            logSecurityEvent('OTP_VERIFY_SUCCESS', {
+                clientIp,
+                challengeId: result.challengeId,
+                action: result.action,
+                email: result.email,
+                uid: uid || null
+            });
+
+            return res.status(200).json({
+                ok: true,
+                challengeId: result.challengeId,
+                email: result.email,
+                action: result.action,
+                verificationToken: result.verificationToken,
+                expiresInSeconds: result.expiresInSeconds
+            });
+        } catch (err) {
+            logSecurityEvent('OTP_VERIFY_ERROR', {
+                clientIp,
+                challengeId,
+                action,
+                message: err?.message || String(err)
+            });
+            return res.status(err?.status || 500).json({
+                error: err?.message || 'Failed to verify code.'
+            });
+        }
     }
 
-    return res.status(400).json({ error: 'Unsupported action.' });
+    return res.status(400).json({
+        error: 'Invalid OTP operation. Expected "send" or "verify".'
+    });
 }

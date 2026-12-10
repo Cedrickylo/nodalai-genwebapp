@@ -398,11 +398,9 @@ async function handleDeleteFile(event) {
                 : `${state.currentFiles.length} Documents Selected`;
         }
 
-        // Update the file name if needed (strictly capped at 35 characters for quiz name)
-        if (state.currentFiles.length === 1 && !editQuizNameInput?.value?.trim()) {
-            const rawName = state.currentFiles[0].name;
-            state.currentFileName = rawName.length > 35 ? rawName.slice(0, 35) : rawName;
-            editQuizNameInput.value = state.currentFileName;
+        // Keep Quiz Name input empty unless the user manually typed one so blank triggers AI title generation
+        if (!editQuizNameInput?.value?.trim()) {
+            state.currentFileName = '';
         }
         validateAllInputs();
         hideLoadingOverlay();
@@ -483,17 +481,9 @@ export async function handleFileSelect(event) {
         state.fileContent = combinedText;
         state.fileHash = CryptoJS.SHA256(state.fileContent).toString();
         
-        // Maintain custom quiz name if user previously typed one; otherwise default to first file name (max 35 chars)
-        const existingCustomName = editQuizNameInput?.value?.trim();
-        if (!existingCustomName || !isAddMore) {
-            const rawFileName = state.currentFiles.length === 1 
-                ? state.currentFiles[0].name 
-                : (state.currentFiles[0]?.name || 'Combined Quiz');
-            state.currentFileName = rawFileName.length > 35 ? rawFileName.slice(0, 35) : rawFileName;
-            if (editQuizNameInput) {
-                editQuizNameInput.value = state.currentFileName;
-            }
-        }
+        // Keep Quiz Name input empty unless the user manually typed one so blank triggers AI title generation
+        const existingCustomName = editQuizNameInput?.value?.trim() || '';
+        state.currentFileName = existingCustomName;
 
         if (fileNameDisplay) {
             const displayHeaderName = state.currentFiles.length === 1 

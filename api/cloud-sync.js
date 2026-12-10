@@ -1,5 +1,5 @@
 // api/cloud-sync.js
-// Server-authoritative quota & Firestore cloud storage endpoint.
+// Server-authoritative quota, R2 storage tiering, audit logging, and Firestore cloud storage endpoint.
 // Enforces Cloud Storage Quotas (50 MB Free / 250 MB Pro) and exposes verified server quota snapshots.
 
 import {
@@ -28,11 +28,19 @@ import {
     verifyCronSecret as defaultVerifyCronSecret,
     resolveOrExpireSharedQuiz,
     sweepExpiredSharedQuizzes,
-    sweepExpiredLiveRooms
+    isLiveRoomExpiredOnServer
 } from './_expiredShares.js';
 import {
-    sweepOldQuizzesToR2,
-    sweepOldAuditLogsToR2
+    isR2Configured as defaultIsR2Configured,
+    buildGeneratedQuizKey,
+    buildQuizStatsKey,
+    buildLiveStatsKey,
+    buildLogArchiveKey,
+    buildLiveQuizKey,
+    getJson as defaultGetR2Json,
+    putJson as defaultPutR2Json,
+    archiveJson as defaultArchiveR2Json,
+    archiveAndDeleteSource as defaultArchiveAndDeleteR2Source
 } from './_r2Storage.js';
 import {
     ALLOWED_CLIENT_AUDIT_ACTIONS,
@@ -40,7 +48,6 @@ import {
 } from './_audit.js';
 import {
     TIER_LIMITS,
-    GENERATION_WINDOW_MS,
     encodeFirestoreDocId,
     decodeFirestoreDocId,
     sanitizeForServerFirestore,
@@ -64,6 +71,8 @@ const GUEST_ALLOWED_AUDIT_ACTIONS = new Set([
 ]);
 
 const MAX_CLOUD_SYNC_BODY_BYTES = Math.floor(2.5 * 1024 * 1024);
+const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+const LIVE_ROOM_CODE_REGEX = /^[A-Z0-9]{4,10}$/;
 
 function buildQuotaExceededBody(tierInfo, usedBytes, projectedBytes) {
     return {
@@ -76,6 +85,459 @@ function buildQuotaExceededBody(tierInfo, usedBytes, projectedBytes) {
         maxBytes: tierInfo.maxStorageBytes,
         maxStorageLabel: tierInfo.maxStorageLabel,
         message: `Your ${tierInfo.label} account has reached its ${tierInfo.maxStorageLabel} cloud storage quota. Delete older quizzes in History to free up cloud space.`
+    };
+}
+
+function parseTimestampMs(raw) {
+    if (raw === null || raw === undefined || raw === '') return 0;
+    if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+    if (typeof raw === 'string') {
+        const trimmed = raw.trim();
+        if (/^\d+$/.test(trimmed)) {
+            const num = Number(trimmed);
+            return Number.isFinite(num) ? num : 0;
+        }
+        const parsed = Date.parse(trimmed);
+        return Number.isFinite(parsed) ? parsed : 0;
+    }
+    return 0;
+}
+
+function buildLiveLeaderboard(playersMap = {}) {
+    const playerEntries = Object.entries(playersMap || {}).filter(([, p]) => p && typeof p === 'object');
+    return playerEntries
+        .map(([pUid, p]) => {
+            const answeredCount = Number(p.answeredCount) || 0;
+            const correctCount = Number(p.correctCount) || 0;
+            return {
+                uid: pUid,
+                nickname: String(p.nickname || 'Player'),
+                score: Number(p.score) || 0,
+                streak: Number(p.streak) || 0,
+                bestStreak: Number(p.bestStreak) || Number(p.streak) || 0,
+                correctCount,
+                answeredCount,
+                accuracyPct: answeredCount > 0 ? Math.round((correctCount / answeredCount) * 100) : 0,
+                currentStep: Number(p.currentStep) || 0,
+                isHost: Boolean(p.isHost),
+                connected: p.connected !== false,
+                joinedAt: Number(p.joinedAt) || 0
+            };
+        })
+        .sort((a, b) => (
+            (b.score - a.score) ||
+            (b.correctCount - a.correctCount) ||
+            (b.bestStreak - a.bestStreak) ||
+            (a.joinedAt - b.joinedAt)
+        ));
+}
+
+function extractRoomSessionId(code, room, now = Date.now()) {
+    const rematchNum = Number(room?.rematchCount) || 0;
+    const createdAt = Number(room?.createdAt) || now;
+    return rematchNum > 0 ? `${code}_${createdAt}_r${rematchNum}` : `${code}_${createdAt}`;
+}
+
+function isClosedNonRehostableRoom(room) {
+    if (!room || typeof room !== 'object') return false;
+    const status = String(room.status || '').trim().toLowerCase();
+    if (status === 'closed' || room.closed === true) {
+        return room.canRehost !== true;
+    }
+    if (status === 'ended' && (room.canRehost === false || room.rehostable === false || room.allowRematch === false)) {
+        return true;
+    }
+    return false;
+}
+
+function isAuthorizedForLiveArchive(uid, payload, hasUserRecord = false) {
+    if (!uid) return false;
+    if (hasUserRecord) return true;
+    if (!payload || typeof payload !== 'object') return false;
+    if (String(payload.hostUid || '') === String(uid)) return true;
+    if (Array.isArray(payload.participantUids) && payload.participantUids.map(String).includes(String(uid))) {
+        return true;
+    }
+    if (Array.isArray(payload.leaderboard) && payload.leaderboard.some((p) => String(p?.uid || '') === String(uid))) {
+        return true;
+    }
+    if (payload.players && typeof payload.players === 'object' && Object.prototype.hasOwnProperty.call(payload.players, uid)) {
+        return true;
+    }
+    return false;
+}
+
+async function sweepOldQuizzesToR2({
+    listFirestoreCollection,
+    setFirestoreDoc,
+    writeSystemAuditLog,
+    archiveR2Json,
+    isR2Configured,
+    r2Context,
+    now = Date.now(),
+    maxUsers = 200,
+    maxArchives = 100
+}) {
+    if (!isR2Configured(r2Context)) {
+        return { ok: true, skipped: true, reason: 'r2_unbound', scanned: 0, archived: 0 };
+    }
+
+    let scanned = 0;
+    let archived = 0;
+    let usersScanned = 0;
+    let capped = false;
+    let userPageToken = '';
+
+    do {
+        const userPage = await listFirestoreCollection('users', { pageSize: 100, pageToken: userPageToken });
+        const users = Array.isArray(userPage?.docs) ? userPage.docs : [];
+        for (const userDoc of users) {
+            if (usersScanned >= maxUsers || archived >= maxArchives) {
+                capped = true;
+                break;
+            }
+            const uid = String(userDoc?._id || userDoc?.uid || '').trim();
+            if (!uid) continue;
+            usersScanned++;
+
+            let quizPageToken = '';
+            do {
+                const quizPage = await listFirestoreCollection(`users/${uid}/quizzes`, {
+                    pageSize: 100,
+                    pageToken: quizPageToken
+                }).catch(() => ({ docs: [] }));
+                const quizzes = Array.isArray(quizPage?.docs) ? quizPage.docs : [];
+
+                for (const doc of quizzes) {
+                    if (!doc?._id) continue;
+                    scanned++;
+                    if (doc.archivedToR2 === true) continue;
+
+                    const docTs = parseTimestampMs(doc.updatedAt) || parseTimestampMs(doc.timestamp) || parseTimestampMs(doc.createdAt);
+                    if (!docTs || (now - docTs) <= THIRTY_DAYS_MS) continue;
+
+                    if (archived >= maxArchives) {
+                        capped = true;
+                        break;
+                    }
+
+                    const quizId = String(doc._quizKey || decodeFirestoreDocId(doc._id));
+                    const r2Key = buildGeneratedQuizKey(uid, quizId);
+                    const fullPayload = { ...doc };
+                    delete fullPayload._id;
+
+                    const archiveRes = await archiveR2Json(
+                        r2Key,
+                        fullPayload,
+                        { uid, quizId, type: 'generated-quiz' },
+                        { bucket: r2Context?.bucket || r2Context, env: r2Context?.env, verifyContent: true }
+                    );
+                    if (!archiveRes?.ok) continue;
+
+                    const sizeBytes = Number(archiveRes.size) || measureUtf8Bytes(fullPayload);
+                    const stubDoc = {
+                        archivedToR2: true,
+                        r2Key,
+                        archivedAt: new Date(now).toISOString(),
+                        sizeBytes,
+                        _quizKey: quizId,
+                        fileName: doc.fileName || doc.title || quizId,
+                        config: doc.config ?? doc.c ?? {},
+                        timestamp: doc.timestamp ?? docTs,
+                        updatedAt: doc.updatedAt || new Date(docTs).toISOString()
+                    };
+                    if (doc.share !== undefined) stubDoc.share = doc.share;
+                    if (doc.questionCount !== undefined || Array.isArray(doc.questions)) {
+                        stubDoc.questionCount = Number.isFinite(Number(doc.questionCount))
+                            ? Number(doc.questionCount)
+                            : (Array.isArray(doc.questions) ? doc.questions.length : 0);
+                    }
+
+                    await setFirestoreDoc(`users/${uid}/quizzes/${doc._id}`, stubDoc);
+                    archived++;
+                }
+
+                if (capped) break;
+                quizPageToken = quizPage?.nextPageToken || '';
+            } while (quizPageToken);
+
+            if (capped) break;
+        }
+        if (capped) break;
+        userPageToken = userPage?.nextPageToken || '';
+    } while (userPageToken);
+
+    if (archived > 0 && typeof writeSystemAuditLog === 'function') {
+        writeSystemAuditLog({
+            category: 'system',
+            action: 'quizzes_r2_archived_sweep',
+            severity: 'info',
+            actorType: 'system',
+            summary: `Archived ${archived} quiz${archived === 1 ? '' : 'zes'} (>30 days) to R2`,
+            details: { scanned, archived, usersScanned, capped },
+            source: 'server'
+        }).catch(() => {});
+    }
+
+    return { ok: true, skipped: false, scanned, archived, usersScanned, capped };
+}
+
+async function sweepOldAuditLogsToR2({
+    listFirestoreCollection,
+    deleteFirestoreDoc,
+    writeSystemAuditLog,
+    archiveAndDeleteR2Source,
+    isR2Configured,
+    r2Context,
+    now = Date.now(),
+    maxPages = 10,
+    maxArchives = 200
+}) {
+    if (!isR2Configured(r2Context)) {
+        return { ok: true, skipped: true, reason: 'r2_unbound', scanned: 0, archivedDeleted: 0 };
+    }
+
+    let scanned = 0;
+    let archivedDeleted = 0;
+    let capped = false;
+    let pageToken = '';
+
+    for (let pageIdx = 0; pageIdx < maxPages; pageIdx++) {
+        const page = await listFirestoreCollection('systemAuditLogs', { pageSize: 100, pageToken });
+        const docs = Array.isArray(page?.docs) ? page.docs : [];
+        scanned += docs.length;
+
+        for (const doc of docs) {
+            if (!doc?._id) continue;
+            const logTs = parseTimestampMs(doc.createdAtMs) || parseTimestampMs(doc.createdAt);
+            if (!logTs || (now - logTs) <= THIRTY_DAYS_MS) continue;
+
+            if (archivedDeleted >= maxArchives) {
+                capped = true;
+                break;
+            }
+
+            const r2Key = buildLogArchiveKey(logTs, doc._id);
+            const cleanLog = { ...doc };
+            delete cleanLog._id;
+            cleanLog.id = doc._id;
+
+            const result = await archiveAndDeleteR2Source(
+                {
+                    key: r2Key,
+                    data: cleanLog,
+                    metadata: {
+                        logId: doc._id,
+                        category: doc.category || 'system',
+                        action: doc.action || 'unknown'
+                    },
+                    verifyContent: true,
+                    deleteSource: () => deleteFirestoreDoc(`systemAuditLogs/${doc._id}`)
+                },
+                { bucket: r2Context?.bucket || r2Context, env: r2Context?.env }
+            );
+            if (result?.deletedSource) {
+                archivedDeleted++;
+            }
+        }
+
+        if (capped || !page?.nextPageToken) break;
+        pageToken = page.nextPageToken;
+        if (pageIdx === maxPages - 1 && pageToken) {
+            capped = true;
+        }
+    }
+
+    if (archivedDeleted > 0 && typeof writeSystemAuditLog === 'function') {
+        writeSystemAuditLog({
+            category: 'system',
+            action: 'audit_logs_r2_archived_sweep',
+            severity: 'info',
+            actorType: 'system',
+            summary: `Archived and pruned ${archivedDeleted} audit log${archivedDeleted === 1 ? '' : 's'} (>30 days) to R2`,
+            details: { scanned, archivedDeleted, capped },
+            source: 'server'
+        }).catch(() => {});
+    }
+
+    return { ok: true, skipped: false, scanned, archivedDeleted, capped };
+}
+
+async function sweepAndArchiveLiveRooms({
+    getRtdbJson,
+    deleteRtdbNode,
+    writeSystemAuditLog,
+    archiveR2Json,
+    isR2Configured,
+    r2Context,
+    now = Date.now(),
+    maxDeletes = 200
+}) {
+    if (typeof getRtdbJson !== 'function' || typeof deleteRtdbNode !== 'function') {
+        return {
+            ok: true,
+            skipped: true,
+            scanned: 0,
+            archivedDeleted: 0,
+            expiredDeleted: 0,
+            orphanedKeysDeleted: 0,
+            capped: false
+        };
+    }
+
+    let rawSessions = null;
+    try {
+        rawSessions = await getRtdbJson('liveSessions');
+    } catch {
+        return {
+            ok: true,
+            skipped: true,
+            scanned: 0,
+            archivedDeleted: 0,
+            expiredDeleted: 0,
+            orphanedKeysDeleted: 0,
+            capped: false
+        };
+    }
+
+    const rawKeys = await getRtdbJson('liveSessionKeys', { shallow: true }).catch(() => null);
+    const sessionsMap = rawSessions && typeof rawSessions === 'object' ? rawSessions : {};
+    const keysMap = rawKeys && typeof rawKeys === 'object' ? rawKeys : {};
+    const r2Available = isR2Configured(r2Context);
+
+    let scanned = 0;
+    let archivedDeleted = 0;
+    let expiredDeleted = 0;
+    let orphanedKeysDeleted = 0;
+    let capped = false;
+    const activeCodes = new Set();
+    const deletedKeyCodes = new Set();
+
+    for (const [rawCode, room] of Object.entries(sessionsMap)) {
+        const code = String(rawCode || '').trim().toUpperCase();
+        scanned++;
+        if (!LIVE_ROOM_CODE_REGEX.test(code)) {
+            if (code) activeCodes.add(code);
+            continue;
+        }
+
+        const isExpired = isLiveRoomExpiredOnServer(room, now);
+        const isClosed = isClosedNonRehostableRoom(room);
+        if (!isExpired && !isClosed) {
+            activeCodes.add(code);
+            continue;
+        }
+
+        if (archivedDeleted + expiredDeleted + orphanedKeysDeleted >= maxDeletes) {
+            capped = true;
+            activeCodes.add(code);
+            continue;
+        }
+
+        if (r2Available && room && typeof room === 'object') {
+            const sessionId = extractRoomSessionId(code, room, now);
+            const playersMap = room.players && typeof room.players === 'object' ? room.players : {};
+            const participantUids = Object.keys(playersMap);
+            const leaderboard = buildLiveLeaderboard(playersMap);
+            const liveStatsKey = buildLiveStatsKey(sessionId);
+            const liveQuizKey = buildLiveQuizKey(sessionId);
+            const archivedAt = new Date(now).toISOString();
+
+            const liveStatsPayload = {
+                sessionId,
+                roomCode: code,
+                hostUid: String(room.hostUid || ''),
+                participantUids,
+                quizTitle: String(room.quizTitle || 'Live Quiz'),
+                totalQuestions: Number(room.totalQuestions) || (Array.isArray(room.questionsPublic) ? room.questionsPublic.length : 0),
+                playerCount: leaderboard.length,
+                leaderboard,
+                createdAt: Number(room.createdAt) || now,
+                endedAt: Number(room.endedAt) || now,
+                archivedAt
+            };
+
+            const liveQuizPayload = {
+                ...room,
+                sessionId,
+                roomCode: code,
+                hostUid: String(room.hostUid || ''),
+                participantUids,
+                archivedAt
+            };
+
+            const [statsRes, quizRes] = await Promise.all([
+                archiveR2Json(
+                    liveStatsKey,
+                    liveStatsPayload,
+                    { sessionId, roomCode: code, hostUid: room.hostUid || '', type: 'live-stats' },
+                    { bucket: r2Context?.bucket || r2Context, env: r2Context?.env, verifyContent: true }
+                ),
+                archiveR2Json(
+                    liveQuizKey,
+                    liveQuizPayload,
+                    { sessionId, roomCode: code, hostUid: room.hostUid || '', type: 'live-quiz' },
+                    { bucket: r2Context?.bucket || r2Context, env: r2Context?.env, verifyContent: true }
+                )
+            ]);
+
+            if (!statsRes?.ok || !quizRes?.ok) {
+                activeCodes.add(code);
+                continue;
+            }
+
+            await Promise.all([
+                deleteRtdbNode(`liveSessionKeys/${code}`).catch(() => {}),
+                deleteRtdbNode(`liveSessions/${code}`)
+            ]);
+            deletedKeyCodes.add(code);
+            archivedDeleted++;
+        } else if (isExpired) {
+            await Promise.all([
+                deleteRtdbNode(`liveSessionKeys/${code}`).catch(() => {}),
+                deleteRtdbNode(`liveSessions/${code}`)
+            ]);
+            deletedKeyCodes.add(code);
+            expiredDeleted++;
+        } else {
+            activeCodes.add(code);
+        }
+    }
+
+    for (const rawCode of Object.keys(keysMap)) {
+        const code = String(rawCode || '').trim().toUpperCase();
+        if (!LIVE_ROOM_CODE_REGEX.test(code) || activeCodes.has(code) || deletedKeyCodes.has(code)) continue;
+        if (archivedDeleted + expiredDeleted + orphanedKeysDeleted >= maxDeletes) {
+            capped = true;
+            break;
+        }
+        await deleteRtdbNode(`liveSessionKeys/${code}`).catch(() => {});
+        orphanedKeysDeleted++;
+    }
+
+    if ((archivedDeleted > 0 || expiredDeleted > 0 || orphanedKeysDeleted > 0) && typeof writeSystemAuditLog === 'function') {
+        writeSystemAuditLog({
+            action: 'live_rooms_expired_sweep',
+            category: 'system',
+            actorType: 'system',
+            details: {
+                scanned,
+                archivedDeleted,
+                expiredDeleted,
+                orphanedKeysDeleted,
+                capped
+            }
+        }).catch(() => {});
+    }
+
+    return {
+        ok: true,
+        skipped: false,
+        scanned,
+        archivedDeleted,
+        expiredDeleted,
+        orphanedKeysDeleted,
+        capped
     };
 }
 
@@ -105,6 +567,13 @@ export async function handleCloudSync(req, res, deps = {}) {
     const writeSystemAuditLogFn = deps.writeSystemAuditLog || defaultWriteSystemAuditLog;
     const checkRateLimitFn = deps.checkRateLimit || defaultCheckRateLimit;
 
+    const isR2ConfiguredFn = deps.isR2Configured || defaultIsR2Configured;
+    const getR2JsonFn = deps.getR2Json || defaultGetR2Json;
+    const putR2JsonFn = deps.putR2Json || defaultPutR2Json;
+    const archiveR2JsonFn = deps.archiveR2Json || defaultArchiveR2Json;
+    const archiveAndDeleteR2SourceFn = deps.archiveAndDeleteR2Source || defaultArchiveAndDeleteR2Source;
+    const r2Context = deps.r2Bucket || req.r2Bucket || req.env || process.env;
+
     const serverConfigured = Boolean(isFirebaseServerConfiguredFn());
     const quotaDeps = {
         verifyIdToken: verifyIdTokenFn,
@@ -114,7 +583,19 @@ export async function handleCloudSync(req, res, deps = {}) {
         listFirestoreCollection: listFirestoreCollectionFn
     };
 
-    // GET: Cron cleanup, on-demand shared quiz resolution, or authoritative server quota snapshot
+    const recordUserAuditAndTouchOnline = async (targetUid, entry, touchOnline = true) => {
+        const resLog = await writeSystemAuditLogFn(entry).catch(() => null);
+        if (touchOnline && targetUid && serverConfigured) {
+            const touchMs = Date.now();
+            await patchFirestoreDocFn(`users/${targetUid}`, {
+                lastOnlineAtMs: touchMs,
+                lastOnlineAt: new Date(touchMs).toISOString()
+            }).catch(() => {});
+        }
+        return resLog;
+    };
+
+    // GET: Cron cleanup, on-demand shared/R2 quiz & stats retrieval, or authoritative server quota snapshot
     if (req.method === 'GET') {
         const cronAction = String(req.query?.cron || '').trim();
         if (cronAction === 'cleanup-expired-shares') {
@@ -141,10 +622,13 @@ export async function handleCloudSync(req, res, deps = {}) {
                     patchFirestoreDoc: patchFirestoreDocFn,
                     writeSystemAuditLog: writeSystemAuditLogFn
                 }),
-                sweepExpiredLiveRooms({
+                sweepAndArchiveLiveRooms({
                     getRtdbJson: getRtdbJsonFn,
                     deleteRtdbNode: deleteRtdbNodeFn,
-                    writeSystemAuditLog: writeSystemAuditLogFn
+                    writeSystemAuditLog: writeSystemAuditLogFn,
+                    archiveR2Json: archiveR2JsonFn,
+                    isR2Configured: isR2ConfiguredFn,
+                    r2Context
                 }).catch((err) => ({
                     ok: false,
                     skipped: false,
@@ -152,16 +636,19 @@ export async function handleCloudSync(req, res, deps = {}) {
                 })),
                 sweepOldQuizzesToR2({
                     listFirestoreCollection: listFirestoreCollectionFn,
-                    getFirestoreDoc: getFirestoreDocFn,
-                    patchFirestoreDoc: patchFirestoreDocFn,
+                    setFirestoreDoc: setFirestoreDocFn,
                     writeSystemAuditLog: writeSystemAuditLogFn,
-                    env: req.env || process.env
+                    archiveR2Json: archiveR2JsonFn,
+                    isR2Configured: isR2ConfiguredFn,
+                    r2Context
                 }).catch((err) => ({ ok: false, error: err?.message })),
                 sweepOldAuditLogsToR2({
                     listFirestoreCollection: listFirestoreCollectionFn,
                     deleteFirestoreDoc: deleteFirestoreDocFn,
                     writeSystemAuditLog: writeSystemAuditLogFn,
-                    env: req.env || process.env
+                    archiveAndDeleteR2Source: archiveAndDeleteR2SourceFn,
+                    isR2Configured: isR2ConfiguredFn,
+                    r2Context
                 }).catch((err) => ({ ok: false, error: err?.message }))
             ]);
             return res.status(200).json({ ...summary, liveRooms, quizArchiving, auditArchiving });
@@ -184,7 +671,10 @@ export async function handleCloudSync(req, res, deps = {}) {
                 getFirestoreDoc: getFirestoreDocFn,
                 deleteFirestoreDoc: deleteFirestoreDocFn,
                 patchFirestoreDoc: patchFirestoreDocFn,
-                writeSystemAuditLog: writeSystemAuditLogFn
+                writeSystemAuditLog: writeSystemAuditLogFn,
+                getR2Json: getR2JsonFn,
+                r2Bucket: deps.r2Bucket || req.r2Bucket || null,
+                env: req.env || process.env
             });
             res.setHeader('Cache-Control', 'no-store');
             return res.status(result.status).json(result.body);
@@ -200,6 +690,129 @@ export async function handleCloudSync(req, res, deps = {}) {
             });
         }
         const now = Date.now();
+
+        // Authenticated on-demand quiz fetch (transparently resolves R2-archived quizzes without re-writing to Firestore)
+        if (req.query?.quizId !== undefined && String(req.query?.quizStats || '') !== '1') {
+            if (!caller.uid) {
+                return res.status(401).json({ error: 'Unauthorized: Sign in required to read saved quizzes.' });
+            }
+            if (!serverConfigured) {
+                return res.status(503).json({ error: 'Cloud storage unavailable.' });
+            }
+            const quizId = String(req.query.quizId || '').trim();
+            if (!quizId) {
+                return res.status(400).json({ error: 'Missing quizId.' });
+            }
+            const docId = encodeFirestoreDocId(quizId);
+            const doc = await getFirestoreDocFn(`users/${caller.uid}/quizzes/${docId}`).catch(() => null);
+            if (!doc) {
+                return res.status(404).json({ error: 'Quiz not found.' });
+            }
+            res.setHeader('Cache-Control', 'no-store');
+            if (doc.archivedToR2 === true || (!Array.isArray(doc.questions) && doc.r2Key)) {
+                const r2Key = String(doc.r2Key || buildGeneratedQuizKey(caller.uid, quizId));
+                const r2Quiz = await getR2JsonFn(r2Key, r2Context).catch(() => null);
+                if (!r2Quiz) {
+                    return res.status(404).json({ error: 'Archived quiz payload not found in R2.' });
+                }
+                return res.status(200).json({
+                    ok: true,
+                    source: 'r2',
+                    archivedToR2: true,
+                    r2Key,
+                    quiz: r2Quiz
+                });
+            }
+            return res.status(200).json({ ok: true, source: 'firestore', archivedToR2: false, quiz: doc });
+        }
+
+        // Authenticated R2 read endpoint: standard quiz attempt stats
+        if (String(req.query?.quizStats || '') === '1') {
+            if (!caller.uid) {
+                return res.status(401).json({ error: 'Unauthorized: Sign in required to read quiz statistics.' });
+            }
+            const targetUid = String(req.query?.uid || caller.uid).trim();
+            if (targetUid !== caller.uid) {
+                return res.status(403).json({ error: 'Forbidden: Only the quiz owner can access these statistics.' });
+            }
+            const quizId = String(req.query?.quizId || '').trim();
+            const attemptId = String(req.query?.attemptId || '').trim();
+            if (!quizId || !attemptId) {
+                return res.status(400).json({ error: 'Missing quizId or attemptId.' });
+            }
+            if (!isR2ConfiguredFn(r2Context) && typeof deps.getR2Json !== 'function') {
+                return res.status(503).json({ error: 'R2 storage is not configured.' });
+            }
+            const statsKey = buildQuizStatsKey(caller.uid, quizId, attemptId);
+            const stats = await getR2JsonFn(statsKey, r2Context).catch(() => null);
+            if (!stats) {
+                return res.status(404).json({ error: 'Quiz attempt statistics not found.' });
+            }
+            res.setHeader('Cache-Control', 'no-store');
+            return res.status(200).json({ ok: true, source: 'r2', r2Key: statsKey, stats });
+        }
+
+        // Authenticated R2 read endpoint: live quiz statistics (host or participant only)
+        if (String(req.query?.liveStats || '') === '1') {
+            if (!caller.uid) {
+                return res.status(401).json({ error: 'Unauthorized: Sign in required to read live statistics.' });
+            }
+            const sessionId = String(req.query?.sessionId || '').trim();
+            if (!sessionId) {
+                return res.status(400).json({ error: 'Missing sessionId.' });
+            }
+            if (!isR2ConfiguredFn(r2Context) && typeof deps.getR2Json !== 'function') {
+                return res.status(503).json({ error: 'R2 storage is not configured.' });
+            }
+            const statsKey = buildLiveStatsKey(sessionId);
+            const stats = await getR2JsonFn(statsKey, r2Context).catch(() => null);
+            if (!stats) {
+                return res.status(404).json({ error: 'Live statistics not found.' });
+            }
+            const docId = encodeFirestoreDocId(sessionId);
+            const [hostDoc, joinedDoc] = serverConfigured
+                ? await Promise.all([
+                    getFirestoreDocFn(`users/${caller.uid}/liveReports/${docId}`).catch(() => null),
+                    getFirestoreDocFn(`users/${caller.uid}/liveJoinedHistory/${docId}`).catch(() => null)
+                ])
+                : [null, null];
+            if (!isAuthorizedForLiveArchive(caller.uid, stats, Boolean(hostDoc || joinedDoc))) {
+                return res.status(403).json({ error: 'Forbidden: Only the host or participants can access these live statistics.' });
+            }
+            res.setHeader('Cache-Control', 'no-store');
+            return res.status(200).json({ ok: true, source: 'r2', r2Key: statsKey, stats });
+        }
+
+        // Authenticated R2 read endpoint: archived live quiz (host or participant only)
+        if (String(req.query?.liveQuiz || '') === '1') {
+            if (!caller.uid) {
+                return res.status(401).json({ error: 'Unauthorized: Sign in required to read archived live quizzes.' });
+            }
+            const sessionId = String(req.query?.sessionId || '').trim();
+            if (!sessionId) {
+                return res.status(400).json({ error: 'Missing sessionId.' });
+            }
+            if (!isR2ConfiguredFn(r2Context) && typeof deps.getR2Json !== 'function') {
+                return res.status(503).json({ error: 'R2 storage is not configured.' });
+            }
+            const liveQuizKey = buildLiveQuizKey(sessionId);
+            const liveQuiz = await getR2JsonFn(liveQuizKey, r2Context).catch(() => null);
+            if (!liveQuiz) {
+                return res.status(404).json({ error: 'Archived live quiz not found.' });
+            }
+            const docId = encodeFirestoreDocId(sessionId);
+            const [hostDoc, joinedDoc] = serverConfigured
+                ? await Promise.all([
+                    getFirestoreDocFn(`users/${caller.uid}/liveReports/${docId}`).catch(() => null),
+                    getFirestoreDocFn(`users/${caller.uid}/liveJoinedHistory/${docId}`).catch(() => null)
+                ])
+                : [null, null];
+            if (!isAuthorizedForLiveArchive(caller.uid, liveQuiz, Boolean(hostDoc || joinedDoc))) {
+                return res.status(403).json({ error: 'Forbidden: Only the host or participants can access this archived live quiz.' });
+            }
+            res.setHeader('Cache-Control', 'no-store');
+            return res.status(200).json({ ok: true, source: 'r2', r2Key: liveQuizKey, liveQuiz });
+        }
 
         if (caller.uid && serverConfigured) {
             const wantBreakdown = String(req.query?.breakdown || '') === '1';
@@ -398,9 +1011,10 @@ export async function handleCloudSync(req, res, deps = {}) {
             );
         }
 
-        await Promise.all(writeTasks);
+        const written = await Promise.all(writeTasks);
+        const acceptedCount = written.filter(Boolean).length;
 
-        if (tokenActor?.uid && serverConfigured) {
+        if (acceptedCount > 0 && tokenActor?.uid && serverConfigured) {
             patchFirestoreDocFn(`users/${tokenActor.uid}`, {
                 lastOnlineAtMs: nowMs,
                 lastOnlineAt: new Date(nowMs).toISOString()
@@ -452,7 +1066,7 @@ export async function handleCloudSync(req, res, deps = {}) {
     if (action === 'deleteAccountData') {
         await deleteUserFirestoreTreeFn(uid, null);
         logSecurityEvent('SERVER_ACCOUNT_TREE_DELETED', { uid });
-        writeSystemAuditLogFn({
+        await writeSystemAuditLogFn({
             category: 'account',
             action: 'account_deleted_self',
             severity: 'warning',
@@ -486,7 +1100,6 @@ export async function handleCloudSync(req, res, deps = {}) {
 
     const assertQuotaAllowsProjected = () => {
         const { totalBytes: projectedBytes } = sumLedgerFromDocBytes(nextDocBytes);
-        // Reject if projected usage exceeds quota and does NOT strictly reduce usage
         if (projectedBytes > tierInfo.maxStorageBytes && projectedBytes >= ledger.totalBytes) {
             logSecurityEvent('CLOUD_STORAGE_QUOTA_BLOCKED', {
                 uid,
@@ -495,7 +1108,7 @@ export async function handleCloudSync(req, res, deps = {}) {
                 projectedBytes,
                 maxBytes: tierInfo.maxStorageBytes
             });
-            writeSystemAuditLogFn({
+            recordUserAuditAndTouchOnline(uid, {
                 category: 'data',
                 action: 'storage_quota_exceeded',
                 severity: 'warning',
@@ -522,6 +1135,9 @@ export async function handleCloudSync(req, res, deps = {}) {
             }
             const docId = encodeFirestoreDocId(quizId);
             const payload = { ...cleanQuiz, _quizKey: quizId, updatedAt: new Date().toISOString() };
+            delete payload.archivedToR2;
+            delete payload.r2Key;
+            delete payload.archivedAt;
             nextDocBytes[`quizzes/${docId}`] = measureUtf8Bytes(payload);
 
             const quotaErr = assertQuotaAllowsProjected();
@@ -529,7 +1145,7 @@ export async function handleCloudSync(req, res, deps = {}) {
 
             await setFirestoreDocFn(`users/${uid}/quizzes/${docId}`, payload);
             const updatedLedger = await checkAndCommitLedger();
-            writeSystemAuditLogFn({
+            recordUserAuditAndTouchOnline(uid, {
                 category: 'quiz',
                 action: 'quiz_modified',
                 severity: 'info',
@@ -576,7 +1192,7 @@ export async function handleCloudSync(req, res, deps = {}) {
                 }).catch(() => {})
             ]);
             const updatedLedger = await checkAndCommitLedger();
-            writeSystemAuditLogFn({
+            recordUserAuditAndTouchOnline(uid, {
                 category: 'quiz',
                 action: 'quiz_deleted',
                 severity: 'warning',
@@ -605,7 +1221,7 @@ export async function handleCloudSync(req, res, deps = {}) {
 
             await deleteFirestoreDocFn(`users/${uid}/takes/${docId}`);
             const updatedLedger = await checkAndCommitLedger();
-            writeSystemAuditLogFn({
+            recordUserAuditAndTouchOnline(uid, {
                 category: 'quiz',
                 action: 'quiz_takes_deleted',
                 severity: 'warning',
@@ -639,7 +1255,7 @@ export async function handleCloudSync(req, res, deps = {}) {
                 delete nextDocBytes[`liveReports/${docId}`];
             }));
             const updatedLedger = await checkAndCommitLedger();
-            writeSystemAuditLogFn({
+            recordUserAuditAndTouchOnline(uid, {
                 category: 'live',
                 action: 'live_report_deleted',
                 severity: 'warning',
@@ -675,7 +1291,7 @@ export async function handleCloudSync(req, res, deps = {}) {
                 delete nextDocBytes[`liveJoinedHistory/${docId}`];
             }));
             const updatedLedger = await checkAndCommitLedger();
-            writeSystemAuditLogFn({
+            recordUserAuditAndTouchOnline(uid, {
                 category: 'live',
                 action: 'live_joined_deleted',
                 severity: 'warning',
@@ -717,31 +1333,8 @@ export async function handleCloudSync(req, res, deps = {}) {
 
             const playersMap = room.players && typeof room.players === 'object' ? room.players : {};
             const playerEntries = Object.entries(playersMap).filter(([, p]) => p && typeof p === 'object');
-            const leaderboard = playerEntries
-                .map(([pUid, p]) => {
-                    const answeredCount = Number(p.answeredCount) || 0;
-                    const correctCount = Number(p.correctCount) || 0;
-                    return {
-                        uid: pUid,
-                        nickname: String(p.nickname || 'Player'),
-                        score: Number(p.score) || 0,
-                        streak: Number(p.streak) || 0,
-                        bestStreak: Number(p.bestStreak) || Number(p.streak) || 0,
-                        correctCount,
-                        answeredCount,
-                        accuracyPct: answeredCount > 0 ? Math.round((correctCount / answeredCount) * 100) : 0,
-                        currentStep: Number(p.currentStep) || 0,
-                        isHost: Boolean(p.isHost),
-                        connected: p.connected !== false,
-                        joinedAt: Number(p.joinedAt) || 0
-                    };
-                })
-                .sort((a, b) => (
-                    (b.score - a.score) ||
-                    (b.correctCount - a.correctCount) ||
-                    (b.bestStreak - a.bestStreak) ||
-                    (a.joinedAt - b.joinedAt)
-                ));
+            const leaderboard = buildLiveLeaderboard(playersMap);
+            const participantUids = Object.keys(playersMap);
 
             const rawQuestions = room.questionsPublic;
             const questions = Array.isArray(rawQuestions)
@@ -768,10 +1361,48 @@ export async function handleCloudSync(req, res, deps = {}) {
                 roomStarted || (Number(p.answeredCount) || 0) > 0 || (Number(p.score) || 0) > 0
             ));
 
+            if (isR2ConfiguredFn(r2Context)) {
+                const liveStatsKey = buildLiveStatsKey(sessionId);
+                const liveQuizKey = buildLiveQuizKey(sessionId);
+                await Promise.all([
+                    archiveR2JsonFn(
+                        liveStatsKey,
+                        {
+                            sessionId,
+                            roomCode,
+                            hostUid: String(room.hostUid || uid),
+                            participantUids,
+                            quizTitle: String(room.quizTitle || 'Live Quiz'),
+                            totalQuestions,
+                            playerCount: leaderboard.length,
+                            leaderboard,
+                            createdAt,
+                            endedAt,
+                            archivedAt: nowIso
+                        },
+                        { sessionId, roomCode, hostUid: String(room.hostUid || uid), type: 'live-stats' },
+                        { bucket: r2Context?.bucket || r2Context, env: r2Context?.env, verifyContent: true }
+                    ).catch(() => null),
+                    archiveR2JsonFn(
+                        liveQuizKey,
+                        {
+                            ...room,
+                            sessionId,
+                            roomCode,
+                            hostUid: String(room.hostUid || uid),
+                            participantUids,
+                            archivedAt: nowIso
+                        },
+                        { sessionId, roomCode, hostUid: String(room.hostUid || uid), type: 'live-quiz' },
+                        { bucket: r2Context?.bucket || r2Context, env: r2Context?.env, verifyContent: true }
+                    ).catch(() => null)
+                ]);
+            }
+
             await Promise.all(archiveTargets.map(async ([playerUid, p]) => {
                 try {
                     const userDoc = await getFirestoreDocFn(`users/${playerUid}`).catch(() => null);
-                    if (!userDoc) return; // Skip guest/anonymous UIDs without a Nodal user profile
+                    if (!userDoc) return;
 
                     const docId = encodeFirestoreDocId(sessionId);
                     const existingJoined = await getFirestoreDocFn(`users/${playerUid}/liveJoinedHistory/${docId}`).catch(() => null);
@@ -864,7 +1495,7 @@ export async function handleCloudSync(req, res, deps = {}) {
                 deleteRtdbNodeFn(`liveSessions/${roomCode}`)
             ]);
 
-            writeSystemAuditLogFn({
+            recordUserAuditAndTouchOnline(uid, {
                 category: 'live',
                 action: 'live_room_ended',
                 severity: 'info',
@@ -882,6 +1513,169 @@ export async function handleCloudSync(req, res, deps = {}) {
             return res.status(200).json({ ok: true, roomCode, archivedPlayers });
         }
 
+        // Direct-to-R2 Standard Quiz Attempt Telemetry (keeps only lightweight summary counters in Firestore)
+        if (action === 'saveQuizStats') {
+            const quizId = String(body.quizId || '').trim();
+            const attemptId = String(body.attemptId || `${Date.now()}`).trim();
+            const statsData = body.statsData;
+            if (!quizId || !statsData || typeof statsData !== 'object') {
+                return res.status(400).json({ error: 'Invalid quizId or statsData.' });
+            }
+            const docId = encodeFirestoreDocId(quizId);
+            const r2Key = buildQuizStatsKey(uid, quizId, attemptId);
+            const nowIso = new Date().toISOString();
+            const r2Payload = {
+                ...statsData,
+                uid,
+                quizId,
+                attemptId,
+                savedAt: nowIso
+            };
+
+            let r2WriteOk = false;
+            let r2Size = measureUtf8Bytes(r2Payload);
+            if (isR2ConfiguredFn(r2Context) || typeof deps.putR2Json === 'function') {
+                const putRes = await putR2JsonFn(
+                    r2Key,
+                    r2Payload,
+                    { uid, quizId, attemptId, type: 'quiz-stats' },
+                    { bucket: r2Context?.bucket || r2Context, env: r2Context?.env }
+                );
+                r2WriteOk = Boolean(putRes?.ok);
+                if (putRes?.size) r2Size = Number(putRes.size) || r2Size;
+            }
+
+            const existingSummary = await getFirestoreDocFn(`users/${uid}/takes/${docId}`).catch(() => null);
+            const prevCount = Number(existingSummary?.attemptCount) || (Array.isArray(existingSummary?.items) ? existingSummary.items.length : 0);
+            const score = Number(statsData.score ?? statsData.percentage ?? 0) || 0;
+            const prevBest = Number(existingSummary?.bestScore) || 0;
+            const summaryDoc = sanitizeForServerFirestore({
+                _quizKey: quizId,
+                attemptCount: prevCount + 1,
+                lastScore: score,
+                bestScore: Math.max(prevBest, score),
+                lastAttemptAt: nowIso,
+                latestAttemptId: attemptId,
+                latestR2Key: r2Key,
+                archivedToR2: r2WriteOk,
+                sizeBytes: (Number(existingSummary?.sizeBytes) || 0) + r2Size,
+                updatedAt: nowIso
+            });
+
+            nextDocBytes[`takes/${docId}`] = r2WriteOk
+                ? Math.max(measureUtf8Bytes(summaryDoc), summaryDoc.sizeBytes)
+                : measureUtf8Bytes(summaryDoc);
+
+            const quotaErr = assertQuotaAllowsProjected();
+            if (quotaErr) return res.status(413).json(quotaErr);
+
+            await setFirestoreDocFn(`users/${uid}/takes/${docId}`, summaryDoc);
+            const updatedLedger = await checkAndCommitLedger();
+            recordUserAuditAndTouchOnline(uid, {
+                category: 'quiz',
+                action: 'quiz_taken',
+                severity: 'info',
+                actorType: 'user',
+                actorUid: uid,
+                actorEmail,
+                targetUid: uid,
+                targetId: quizId,
+                summary: `Recorded quiz attempt telemetry (${quizId})`,
+                details: { quizId, attemptId, r2Key: r2WriteOk ? r2Key : null },
+                source: 'server',
+                ipHash: shortIpHash
+            }).catch(() => {});
+
+            return res.status(200).json({
+                ok: true,
+                r2Key: r2WriteOk ? r2Key : null,
+                storage: formatStorageStatus(updatedLedger, tierInfo)
+            });
+        }
+
+        // Direct-to-R2 Finished/Closed Live Quiz Stats (never bulky stats in Firestore/RTDB)
+        if (action === 'saveLiveStats') {
+            const statsData = body.statsData;
+            if (!statsData || typeof statsData !== 'object') {
+                return res.status(400).json({ error: 'Invalid statsData.' });
+            }
+            const rawSessionId = String(body.sessionId || statsData.sessionId || `${statsData.roomCode || 'room'}_${Date.now()}`).trim();
+            const docId = encodeFirestoreDocId(rawSessionId);
+            const r2Key = buildLiveStatsKey(rawSessionId);
+            const nowIso = new Date().toISOString();
+            const participantUids = Array.isArray(statsData.participantUids)
+                ? statsData.participantUids.map(String)
+                : (Array.isArray(statsData.leaderboard) ? statsData.leaderboard.map((p) => String(p?.uid || '')).filter(Boolean) : []);
+
+            const r2Payload = {
+                ...statsData,
+                sessionId: rawSessionId,
+                hostUid: String(statsData.hostUid || uid),
+                participantUids,
+                archivedAt: nowIso
+            };
+
+            let r2WriteOk = false;
+            let r2Size = measureUtf8Bytes(r2Payload);
+            if (isR2ConfiguredFn(r2Context) || typeof deps.putR2Json === 'function') {
+                const putRes = await putR2JsonFn(
+                    r2Key,
+                    r2Payload,
+                    { sessionId: rawSessionId, hostUid: uid, type: 'live-stats' },
+                    { bucket: r2Context?.bucket || r2Context, env: r2Context?.env }
+                );
+                r2WriteOk = Boolean(putRes?.ok);
+                if (putRes?.size) r2Size = Number(putRes.size) || r2Size;
+            }
+
+            const lightweightMeta = sanitizeForServerFirestore({
+                sessionId: rawSessionId,
+                roomCode: statsData.roomCode || null,
+                quizTitle: statsData.quizTitle || 'Live Quiz',
+                hostUid: String(statsData.hostUid || uid),
+                participantUids,
+                playerCount: Number(statsData.playerCount ?? participantUids.length) || 0,
+                totalQuestions: Number(statsData.totalQuestions) || 0,
+                archivedToR2: r2WriteOk,
+                r2Key: r2WriteOk ? r2Key : null,
+                sizeBytes: r2Size,
+                endedAt: statsData.endedAt || Date.now(),
+                createdAt: statsData.createdAt || Date.now(),
+                archivedAt: nowIso
+            });
+
+            nextDocBytes[`liveReports/${docId}`] = r2WriteOk
+                ? Math.max(measureUtf8Bytes(lightweightMeta), r2Size)
+                : measureUtf8Bytes(lightweightMeta);
+
+            const quotaErr = assertQuotaAllowsProjected();
+            if (quotaErr) return res.status(413).json(quotaErr);
+
+            await setFirestoreDocFn(`users/${uid}/liveReports/${docId}`, lightweightMeta);
+            const updatedLedger = await checkAndCommitLedger();
+            recordUserAuditAndTouchOnline(uid, {
+                category: 'live',
+                action: 'live_report_archived',
+                severity: 'info',
+                actorType: 'user',
+                actorUid: uid,
+                actorEmail,
+                targetUid: uid,
+                targetId: statsData.roomCode || rawSessionId,
+                summary: `Saved live quiz stats to R2 (${statsData.roomCode || rawSessionId})`,
+                details: { roomCode: statsData.roomCode || null, sessionId: rawSessionId, r2Key: r2WriteOk ? r2Key : null },
+                source: 'server',
+                ipHash: shortIpHash
+            }).catch(() => {});
+
+            return res.status(200).json({
+                ok: true,
+                sessionId: docId,
+                r2Key: r2WriteOk ? r2Key : null,
+                storage: formatStorageStatus(updatedLedger, tierInfo)
+            });
+        }
+
         if (action === 'saveTakes') {
             const quizId = String(body.quizId || '');
             if (!quizId) {
@@ -889,7 +1683,28 @@ export async function handleCloudSync(req, res, deps = {}) {
             }
             const docId = encodeFirestoreDocId(quizId);
             const cleanItems = sanitizeForServerFirestore(Array.isArray(body.takesArray) ? body.takesArray : []) || [];
-            const payload = { items: cleanItems, _quizKey: quizId, updatedAt: new Date().toISOString() };
+            const nowIso = new Date().toISOString();
+
+            let r2Key = null;
+            let r2WriteOk = false;
+            if ((isR2ConfiguredFn(r2Context) || typeof deps.putR2Json === 'function') && cleanItems.length > 0) {
+                const attemptId = String(body.attemptId || Date.now());
+                r2Key = buildQuizStatsKey(uid, quizId, attemptId);
+                const putRes = await putR2JsonFn(
+                    r2Key,
+                    { uid, quizId, attemptId, items: cleanItems, updatedAt: nowIso },
+                    { uid, quizId, attemptId, type: 'quiz-stats' },
+                    { bucket: r2Context?.bucket || r2Context, env: r2Context?.env }
+                ).catch(() => null);
+                r2WriteOk = Boolean(putRes?.ok);
+            }
+
+            const payload = {
+                items: cleanItems,
+                _quizKey: quizId,
+                latestR2Key: r2WriteOk ? r2Key : null,
+                updatedAt: nowIso
+            };
             nextDocBytes[`takes/${docId}`] = measureUtf8Bytes(payload);
 
             const quotaErr = assertQuotaAllowsProjected();
@@ -897,7 +1712,7 @@ export async function handleCloudSync(req, res, deps = {}) {
 
             await setFirestoreDocFn(`users/${uid}/takes/${docId}`, payload);
             const updatedLedger = await checkAndCommitLedger();
-            writeSystemAuditLogFn({
+            recordUserAuditAndTouchOnline(uid, {
                 category: 'quiz',
                 action: 'quiz_taken',
                 severity: 'info',
@@ -907,11 +1722,11 @@ export async function handleCloudSync(req, res, deps = {}) {
                 targetUid: uid,
                 targetId: quizId,
                 summary: `Recorded quiz take (${cleanItems.length} total takes)`,
-                details: { quizId, takeCount: cleanItems.length },
+                details: { quizId, takeCount: cleanItems.length, r2Key: r2WriteOk ? r2Key : null },
                 source: 'server',
                 ipHash: shortIpHash
             }).catch(() => {});
-            return res.status(200).json({ ok: true, storage: formatStorageStatus(updatedLedger, tierInfo) });
+            return res.status(200).json({ ok: true, r2Key: r2WriteOk ? r2Key : null, storage: formatStorageStatus(updatedLedger, tierInfo) });
         }
 
         if (action === 'saveLiveReport') {
@@ -919,21 +1734,54 @@ export async function handleCloudSync(req, res, deps = {}) {
             if (!reportData || typeof reportData !== 'object') {
                 return res.status(400).json({ error: 'Invalid reportData.' });
             }
-            const sessionId = encodeFirestoreDocId(
-                reportData.sessionId || `${reportData.roomCode || 'room'}_${Date.now()}`
-            );
-            const payload = {
+            const rawSessionId = String(reportData.sessionId || `${reportData.roomCode || 'room'}_${Date.now()}`);
+            const sessionId = encodeFirestoreDocId(rawSessionId);
+            const nowIso = new Date().toISOString();
+            const fullReport = {
                 ...(sanitizeForServerFirestore(reportData) || {}),
-                archivedAt: new Date().toISOString()
+                archivedAt: nowIso
             };
-            nextDocBytes[`liveReports/${sessionId}`] = measureUtf8Bytes(payload);
+
+            let payload = fullReport;
+            let r2WriteOk = false;
+            const r2Key = buildLiveStatsKey(rawSessionId);
+            if (isR2ConfiguredFn(r2Context) || typeof deps.putR2Json === 'function') {
+                const putRes = await putR2JsonFn(
+                    r2Key,
+                    fullReport,
+                    { sessionId: rawSessionId, hostUid: uid, type: 'live-stats' },
+                    { bucket: r2Context?.bucket || r2Context, env: r2Context?.env }
+                ).catch(() => null);
+                if (putRes?.ok) {
+                    r2WriteOk = true;
+                    const sizeBytes = Number(putRes.size) || measureUtf8Bytes(fullReport);
+                    payload = sanitizeForServerFirestore({
+                        sessionId: rawSessionId,
+                        roomCode: reportData.roomCode || null,
+                        quizTitle: reportData.quizTitle || 'Live Quiz',
+                        hostUid: String(reportData.hostUid || uid),
+                        playerCount: reportData.playerCount || null,
+                        totalQuestions: reportData.totalQuestions || null,
+                        archivedToR2: true,
+                        r2Key,
+                        sizeBytes,
+                        endedAt: reportData.endedAt || null,
+                        createdAt: reportData.createdAt || null,
+                        archivedAt: nowIso
+                    });
+                }
+            }
+
+            nextDocBytes[`liveReports/${sessionId}`] = r2WriteOk
+                ? Math.max(measureUtf8Bytes(payload), Number(payload.sizeBytes) || 0)
+                : measureUtf8Bytes(payload);
 
             const quotaErr = assertQuotaAllowsProjected();
             if (quotaErr) return res.status(413).json(quotaErr);
 
             await setFirestoreDocFn(`users/${uid}/liveReports/${sessionId}`, payload);
             const updatedLedger = await checkAndCommitLedger();
-            writeSystemAuditLogFn({
+            recordUserAuditAndTouchOnline(uid, {
                 category: 'live',
                 action: 'live_report_archived',
                 severity: 'info',
@@ -943,11 +1791,11 @@ export async function handleCloudSync(req, res, deps = {}) {
                 targetUid: uid,
                 targetId: reportData.roomCode || sessionId,
                 summary: `Archived hosted live quiz report (${reportData.roomCode || sessionId})`,
-                details: { roomCode: reportData.roomCode || null, sessionId, playerCount: reportData.playerCount || null },
+                details: { roomCode: reportData.roomCode || null, sessionId, playerCount: reportData.playerCount || null, r2Key: r2WriteOk ? r2Key : null },
                 source: 'server',
                 ipHash: shortIpHash
             }).catch(() => {});
-            return res.status(200).json({ ok: true, sessionId, storage: formatStorageStatus(updatedLedger, tierInfo) });
+            return res.status(200).json({ ok: true, sessionId, r2Key: r2WriteOk ? r2Key : null, storage: formatStorageStatus(updatedLedger, tierInfo) });
         }
 
         if (action === 'saveJoinedLiveRecord') {
@@ -969,7 +1817,7 @@ export async function handleCloudSync(req, res, deps = {}) {
 
             await setFirestoreDocFn(`users/${uid}/liveJoinedHistory/${sessionId}`, payload);
             const updatedLedger = await checkAndCommitLedger();
-            writeSystemAuditLogFn({
+            recordUserAuditAndTouchOnline(uid, {
                 category: 'live',
                 action: 'live_report_archived',
                 severity: 'info',
@@ -1003,6 +1851,9 @@ export async function handleCloudSync(req, res, deps = {}) {
                 if (!cleanQuiz || typeof cleanQuiz !== 'object') continue;
                 const docId = encodeFirestoreDocId(key);
                 const payload = { ...cleanQuiz, _quizKey: String(key), updatedAt: nowIso };
+                delete payload.archivedToR2;
+                delete payload.r2Key;
+                delete payload.archivedAt;
                 nextDocBytes[`quizzes/${docId}`] = measureUtf8Bytes(payload);
                 quizWrites.push({ docId, payload });
             }
@@ -1047,7 +1898,7 @@ export async function handleCloudSync(req, res, deps = {}) {
             if (quizWrites.length > 0 || takeWrites.length > 0 || deleteDocPaths.length > 0) {
                 const deletedCount = deleteKeys.filter((k) => !(k in items)).length;
                 if (quizWrites.length > 0) {
-                    writeSystemAuditLogFn({
+                    recordUserAuditAndTouchOnline(uid, {
                         category: 'quiz',
                         action: quizWrites.length === 1 ? 'quiz_modified' : 'quiz_synced',
                         severity: 'info',
@@ -1068,7 +1919,7 @@ export async function handleCloudSync(req, res, deps = {}) {
                     }).catch(() => {});
                 }
                 if (takeWrites.length > 0) {
-                    writeSystemAuditLogFn({
+                    recordUserAuditAndTouchOnline(uid, {
                         category: 'quiz',
                         action: 'quiz_taken',
                         severity: 'info',
@@ -1087,7 +1938,7 @@ export async function handleCloudSync(req, res, deps = {}) {
                     }).catch(() => {});
                 }
                 if (deletedCount > 0) {
-                    writeSystemAuditLogFn({
+                    recordUserAuditAndTouchOnline(uid, {
                         category: 'quiz',
                         action: 'quiz_deleted',
                         severity: 'warning',

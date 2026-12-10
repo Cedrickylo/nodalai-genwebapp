@@ -37,6 +37,9 @@ export async function requestQuizFromVercel(systemPrompt, userPrompt = '', signa
         if (Number.isFinite(Number(routingHints.questionCount)) && Number(routingHints.questionCount) > 0) {
             payloadBody.questionCount = Math.round(Number(routingHints.questionCount));
         }
+        if (typeof routingHints.title === 'string') {
+            payloadBody.title = routingHints.title.trim();
+        }
     }
 
     const fetchOptions = {
