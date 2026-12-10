@@ -31,6 +31,10 @@ import {
     sweepExpiredLiveRooms
 } from './_expiredShares.js';
 import {
+    sweepOldQuizzesToR2,
+    sweepOldAuditLogsToR2
+} from './_r2Storage.js';
+import {
     ALLOWED_CLIENT_AUDIT_ACTIONS,
     sanitizeAuditDetails
 } from './_audit.js';
@@ -129,7 +133,7 @@ export async function handleCloudSync(req, res, deps = {}) {
             if (!serverConfigured) {
                 return res.status(503).json({ error: 'Firebase server credentials not configured.' });
             }
-            const [summary, liveRooms] = await Promise.all([
+            const [summary, liveRooms, quizArchiving, auditArchiving] = await Promise.all([
                 sweepExpiredSharedQuizzes({
                     listFirestoreCollection: listFirestoreCollectionFn,
                     getFirestoreDoc: getFirestoreDocFn,
@@ -145,9 +149,22 @@ export async function handleCloudSync(req, res, deps = {}) {
                     ok: false,
                     skipped: false,
                     error: err?.message || 'Live room sweep failed.'
-                }))
+                })),
+                sweepOldQuizzesToR2({
+                    listFirestoreCollection: listFirestoreCollectionFn,
+                    getFirestoreDoc: getFirestoreDocFn,
+                    patchFirestoreDoc: patchFirestoreDocFn,
+                    writeSystemAuditLog: writeSystemAuditLogFn,
+                    env: req.env || process.env
+                }).catch((err) => ({ ok: false, error: err?.message })),
+                sweepOldAuditLogsToR2({
+                    listFirestoreCollection: listFirestoreCollectionFn,
+                    deleteFirestoreDoc: deleteFirestoreDocFn,
+                    writeSystemAuditLog: writeSystemAuditLogFn,
+                    env: req.env || process.env
+                }).catch((err) => ({ ok: false, error: err?.message }))
             ]);
-            return res.status(200).json({ ...summary, liveRooms });
+            return res.status(200).json({ ...summary, liveRooms, quizArchiving, auditArchiving });
         }
 
         if (req.query?.sharedId !== undefined) {
@@ -382,6 +399,14 @@ export async function handleCloudSync(req, res, deps = {}) {
         }
 
         await Promise.all(writeTasks);
+
+        if (tokenActor?.uid && serverConfigured) {
+            patchFirestoreDocFn(`users/${tokenActor.uid}`, {
+                lastOnlineAtMs: nowMs,
+                lastOnlineAt: new Date(nowMs).toISOString()
+            }).catch(() => {});
+        }
+
         return res.status(200).json({ ok: true, accepted: writeTasks.length });
     }
 

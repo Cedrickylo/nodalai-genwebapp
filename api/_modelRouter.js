@@ -8,6 +8,34 @@ export const GEMMA_OVERFLOW_MAX_QUESTIONS = 20;
 export const LARGE_QUIZ_FAST_LANE_THRESHOLD = 35;
 
 export const GEMINI_MODEL_SPECS = Object.freeze({
+    'gemini-2.5-flash': Object.freeze({
+        supportsThinkingLevel: true,
+        supportsJsonMimeType: true,
+        tierGroup: 'workhorse',
+        maxPromptChars: Infinity,
+        maxQuestionCount: 100
+    }),
+    'gemini-2.5-flash-lite': Object.freeze({
+        supportsThinkingLevel: true,
+        supportsJsonMimeType: true,
+        tierGroup: 'workhorse',
+        maxPromptChars: Infinity,
+        maxQuestionCount: 100
+    }),
+    'gemini-2.0-flash': Object.freeze({
+        supportsThinkingLevel: false,
+        supportsJsonMimeType: true,
+        tierGroup: 'workhorse',
+        maxPromptChars: Infinity,
+        maxQuestionCount: 100
+    }),
+    'gemini-1.5-flash': Object.freeze({
+        supportsThinkingLevel: false,
+        supportsJsonMimeType: true,
+        tierGroup: 'workhorse',
+        maxPromptChars: Infinity,
+        maxQuestionCount: 100
+    }),
     'gemini-3.5-flash-lite': Object.freeze({
         supportsThinkingLevel: true,
         supportsJsonMimeType: true,
@@ -64,14 +92,20 @@ export const ALLOWED_GEMINI_MODELS = new Set(Object.keys(GEMINI_MODEL_SPECS));
 const SMART_FIRST_GEMINI_ORDER = [
     'gemini-3.8-flash',
     'gemini-3.6-flash',
+    'gemini-2.5-flash',
     'gemini-4-hydrogen',
     'gemini-3.5-flash-lite',
+    'gemini-2.5-flash-lite',
     'gemini-3.1-flash-lite'
 ];
 
 const WORKHORSE_FIRST_GEMINI_ORDER = [
+    'gemini-2.5-flash-lite',
     'gemini-3.5-flash-lite',
+    'gemini-2.5-flash',
     'gemini-3.1-flash-lite',
+    'gemini-2.0-flash',
+    'gemini-1.5-flash',
     'gemini-3.8-flash',
     'gemini-3.6-flash',
     'gemini-4-hydrogen'
