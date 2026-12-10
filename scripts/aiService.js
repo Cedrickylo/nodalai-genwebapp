@@ -74,6 +74,8 @@ export async function requestQuizFromVercel(systemPrompt, userPrompt = '', signa
         err.status = response.status;
         if (errorData.code) err.code = errorData.code;
         if (errorData.tier) err.tier = errorData.tier;
+        if (errorData.maxQuestions !== undefined) err.maxQuestions = errorData.maxQuestions;
+        if (errorData.requestedQuestions !== undefined) err.requestedQuestions = errorData.requestedQuestions;
         if (errorData.label) err.label = errorData.label;
         if (errorData.usedBytes !== undefined) err.usedBytes = errorData.usedBytes;
         if (errorData.projectedBytes !== undefined) err.projectedBytes = errorData.projectedBytes;

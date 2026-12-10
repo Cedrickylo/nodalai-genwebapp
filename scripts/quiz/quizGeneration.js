@@ -712,6 +712,18 @@ ${state.fileContent || ''}`;
         const isDeprecation = error.isDeprecated || 
             /deprecated|no longer available|shut down|retired|models\/.*is not found/i.test(error.message || '');
 
+        if (error.code === 'QUESTION_LIMIT_EXCEEDED') {
+            const { customAlert } = await import('../helpers.js');
+            showView('start', false);
+            const tierName = (error.tier || 'your').toUpperCase();
+            await customAlert(
+                `Your ${tierName} account allows up to ${error.maxQuestions || 10} questions per generation (requested ${error.requestedQuestions}).\n\nPlease reduce the question count or sign in to generate larger quizzes.`,
+                'Tier Question Limit Exceeded',
+                'OK'
+            );
+            return;
+        }
+
         if (error.status === 413 || error.code === 'STORAGE_QUOTA_EXCEEDED') {
             const { showQuotaReachedModal, refreshCloudStorageQuotaUI } = await import('../helpers.js');
             refreshCloudStorageQuotaUI();

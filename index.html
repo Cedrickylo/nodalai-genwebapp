@@ -448,7 +448,7 @@
                         
                         <div id="rename-container" class="hidden">
                             <label for="edit-quiz-name" class="block text-sm font-medium text-gray-300 mb-2">Quiz Name</label>
-                            <input type="text" id="edit-quiz-name" maxlength="35" autocomplete="off" data-1p-ignore data-bwignore class="w-full bg-gray-700 border border-blue-500 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="Enter quiz name (max 35 chars)...">                        </div>
+                            <input type="text" id="edit-quiz-name" maxlength="35" autocomplete="off" data-1p-ignore data-bwignore class="w-full bg-gray-700 border border-blue-500 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="e.g. Cellular Respiration (Leave blank to auto-generate title)...">                        </div>
 
                         <div id="selected-files-container" class="hidden p-4 bg-gray-700/30 border border-gray-600 rounded-lg w-full min-w-0 overflow-hidden">
                             <div class="flex justify-between items-center mb-2">
@@ -558,6 +558,14 @@
                                 </div>
                             </div>
                         </div>
+
+                        <!-- Collapsible Advanced Settings Accordion -->
+                        <details id="generation-advanced-settings-accordion" class="bg-gray-900/40 border border-gray-700/70 rounded-xl overflow-hidden mt-4">
+                            <summary class="p-4 cursor-pointer font-semibold text-blue-400 hover:text-blue-300 transition flex items-center justify-between text-sm select-none">
+                                <span>Advanced settings</span>
+                                <svg class="w-4 h-4 transition-transform duration-200 details-chevron" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+                            </summary>
+                            <div class="p-4 space-y-6 border-t border-gray-700/50">
 
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                             <!-- Timed Quiz Configurations Block -->
@@ -682,6 +690,9 @@
                                 </div>
                             </div>
                         </div>
+
+                            </div>
+                        </details>
                     </div>
                 </div>
                 
@@ -3897,6 +3908,14 @@
                 </div>
                 <p class="text-xs text-gray-400 leading-relaxed">Previous Nodal AI Puter users can import their old quizzes into a Nodal Account. First-time users must create a Nodal Account above.</p>
                 <button id="account-login-btn" type="button" class="w-full bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/40 font-semibold py-2.5 px-4 rounded-xl transition text-xs sm:text-sm text-center cursor-pointer">Migrate from Legacy Puter Account</button>
+
+            <!-- First-Launch Guest Option Container -->
+            <div id="first-launch-guest-container" class="hidden pt-2 border-t border-gray-800">
+                <button id="first-launch-guest-btn" type="button" class="w-full bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white font-semibold py-3 px-4 rounded-xl border border-gray-700 transition text-sm cursor-pointer flex items-center justify-center gap-2">
+                    <span>Continue as guest</span>
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>
+                </button>
+            </div>
             </div>
             <details id="account-advanced-options-logged-out" class="advanced-options-disclosure bg-gray-900/40 border border-gray-700/70 rounded-xl overflow-hidden">
                 <summary class="advanced-options-summary px-4 py-3.5 text-sm font-semibold text-gray-200 hover:bg-gray-800/60 transition-colors select-none">
@@ -3943,8 +3962,33 @@
     </div>
 </div>
 
+
+
 </div>
 
+
+
+<!-- Email OTP Verification Modal -->
+<div id="otp-modal-overlay" class="hidden fixed inset-0 z-[220] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+    <div class="bg-gray-800 w-full max-w-sm rounded-2xl shadow-2xl border border-gray-700 p-6 space-y-4 relative">
+        <button id="otp-modal-close-btn" type="button" class="absolute top-4 right-4 text-gray-400 hover:text-white transition cursor-pointer">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+        </button>
+        <div class="text-center space-y-1">
+            <h4 class="text-lg font-bold text-white">Enter Verification Code</h4>
+            <p class="text-xs text-gray-400">A 6-digit verification code was sent via email to <strong id="otp-target-email" class="text-blue-300 break-all">---</strong>.</p>
+        </div>
+        <form id="otp-verification-form" class="space-y-4" novalidate>
+            <input id="otp-code-input" type="text" maxlength="6" pattern="[0-9]{6}" autocomplete="one-time-code" placeholder="123456" class="w-full bg-gray-900 border border-gray-600 focus:border-blue-500 rounded-xl px-4 py-3 text-center text-2xl font-mono tracking-widest text-white outline-none transition">
+            <div id="otp-feedback" class="hidden text-xs text-center p-2 rounded-lg"></div>
+            <button id="otp-submit-btn" type="submit" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 px-4 rounded-xl transition shadow-md text-sm cursor-pointer flex items-center justify-center gap-2">Verify Code</button>
+        </form>
+        <div class="text-center pt-2 border-t border-gray-700/60 flex items-center justify-between text-xs">
+            <span id="otp-timer-text" class="text-gray-400">Resend in 60s</span>
+            <button id="otp-resend-btn" type="button" class="hidden text-blue-400 hover:underline bg-transparent border-0 font-semibold cursor-pointer">Resend Code</button>
+        </div>
+    </div>
+</div>
 <!-- 2-Step Change Email Modal (Firebase Email/Password Users) -->
 <div id="change-email-modal" class="hidden fixed inset-0 z-[210] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
     <div class="bg-gray-800 w-full max-w-md rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[90vh]">
@@ -4024,6 +4068,8 @@
     </div>
 </div>
 
+
+
 <!-- Change Password Modal (Nodal Email/Password Accounts) -->
 <div id="change-password-modal" class="hidden fixed inset-0 z-[210] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
     <div class="bg-gray-800 w-full max-w-md rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[90vh]">
@@ -4092,6 +4138,8 @@
     </div>
 </div>
 
+
+
 <!-- Add Password Modal (Google-Signed-In Nodal Accounts) -->
 <div id="add-password-modal" class="hidden fixed inset-0 z-[210] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
     <div class="bg-gray-800 w-full max-w-md rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[90vh]">
@@ -4148,6 +4196,8 @@
     </div>
 </div>
 
+
+
 <!-- Change Username Modal (Firebase Accounts) -->
 <div id="change-username-modal" class="hidden fixed inset-0 z-[210] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
     <div class="bg-gray-800 w-full max-w-md rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[90vh]">
@@ -4181,6 +4231,8 @@
         </div>
     </div>
 </div>
+
+
 
 
 <div id="share-modal" class="hidden fixed inset-0 z-[200] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
@@ -4287,6 +4339,8 @@
         </div>
     </div>
 </div>
+
+
 
 <!-- Unified Data Migration Popup Modal -->
 <div id="migration-modal" class="hidden fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 transition-opacity duration-300">
@@ -4563,6 +4617,8 @@
     </div>
 </div>
 
+
+
 <!-- Data Migration: Error Modal -->
 <div id="migration-error-modal" class="hidden fixed inset-0 z-[220] flex items-center justify-center bg-black/75 backdrop-blur-md p-4 transition-opacity duration-300">
     <div class="bg-gray-800 w-full max-w-md rounded-2xl shadow-2xl border border-red-500/40 p-6 flex flex-col items-center text-center space-y-4">
@@ -4581,6 +4637,8 @@
         </button>
     </div>
 </div>
+
+
 
 
 
@@ -4661,6 +4719,8 @@
     </div>
 </div>
 
+
+
 <div id="ai-prompt-modal" class="hidden fixed inset-0 z-[200] flex items-center justify-center bg-black/70 backdrop-blur-md p-4 transition-opacity duration-300">
     <div class="bg-gray-800 w-full max-w-2xl rounded-2xl shadow-2xl border border-gray-700 overflow-hidden transform scale-100 transition-transform duration-300 flex flex-col max-h-[92vh]">
         
@@ -4736,6 +4796,8 @@
     </div>
 </div>
 
+
+
 <!-- Import Choice Modal -->
 <div id="import-choice-modal" class="hidden fixed inset-0 z-[200] flex items-center justify-center bg-black/70 backdrop-blur-md p-4">
     <div class="bg-gray-800 w-full max-w-md rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col">
@@ -4793,6 +4855,8 @@
     </div>
 </div>
 
+
+
 <!-- Paste Quiz JSON Modal -->
 <div id="paste-json-modal" class="hidden fixed inset-0 z-[200] flex items-center justify-center bg-black/70 backdrop-blur-md p-4">
     <div class="bg-gray-800 w-full max-w-xl rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[92vh]">
@@ -4830,6 +4894,8 @@
         </div>
     </div>
 </div>
+
+
 
 <!-- Remedial Quiz Setup Popup Modal -->
 <div id="remedial-setup-modal" class="hidden fixed inset-0 z-[200] flex items-center justify-center bg-black/70 backdrop-blur-md p-4 transition-opacity duration-300">
@@ -5046,6 +5112,8 @@
         </div>
     </div>
 </div>
+
+
 
     <!-- Unanswered Questions Review Modal -->
     <div id="unanswered-modal" class="hidden fixed inset-0 z-[200] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 transition-opacity duration-300">
