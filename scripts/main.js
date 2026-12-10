@@ -117,27 +117,40 @@ async function initApp() {
         }
         bindUserGestureToStartAudio();
 
-        // Register connectivity listener before starting monitor
+        // Register connectivity listener before starting monitor with alert stabilization delay
+        let pendingConnectivityToastTimer = null;
+        let lastAnnouncedOnlineState = null;
+
         onConnectivityChange(async ({ online, silent }) => {
+            if (pendingConnectivityToastTimer) {
+                clearTimeout(pendingConnectivityToastTimer);
+                pendingConnectivityToastTimer = null;
+            }
+
             if (online) {
-                if (!silent) {
-                    showToast('Connection to servers restored! Reconnecting...', 3000, 'success');
-                }
                 syncHistoryWithCloud(false).catch(() => {});
                 flushPendingDataDeletionRequests().catch(() => {});
                 flushPendingAuditLogs().catch(() => {});
                 validateAllInputs();
                 refreshHistory();
             } else {
-                if (!silent) {
-                    showToast('No internet available, offline mode.', 4000, 'warning');
-                }
                 setSyncing('offline');
                 validateAllInputs();
                 refreshHistory();
             }
 
             liveMultiplayerModule.syncLiveOfflineOverlays?.({ refreshIfOnline: online });
+
+            if (!silent && lastAnnouncedOnlineState !== online) {
+                pendingConnectivityToastTimer = setTimeout(() => {
+                    lastAnnouncedOnlineState = online;
+                    if (online) {
+                        showToast('Connection to servers restored! Reconnecting...', 3000, 'success');
+                    } else {
+                        showToast('No internet available, offline mode.', 4000, 'warning');
+                    }
+                }, 2500);
+            }
 
             const currentView = getActiveViewId();
             if (currentView === 'history-fullscreen') {

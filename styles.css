@@ -9,6 +9,19 @@
             width: 100%;
         }
 
+        html.scroll-locked,
+        body.scroll-locked {
+            overflow: hidden !important;
+            touch-action: none;
+            -webkit-overflow-scrolling: auto;
+        }
+        body.scroll-locked {
+            position: fixed !important;
+            left: 0;
+            right: 0;
+            width: 100%;
+        }
+
         /* ==================================================================
            APPLE FLUID DESIGN: OPTICAL TRACKING & TYPOGRAPHY
            Tighter headers, balanced body, airy micro-labels

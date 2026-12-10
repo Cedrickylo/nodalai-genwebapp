@@ -237,11 +237,9 @@ export function attachBottomSheetGestures({ modalContainer, contentEl, backdropE
             const finishSnap = () => {
                 contentEl.style.transition = '';
                 contentEl.style.transform = '';
-                contentEl.style.animation = '';
                 if (backdropEl) {
                     backdropEl.style.transition = '';
                     backdropEl.style.opacity = '';
-                    backdropEl.style.animation = '';
                 }
                 currentTranslateY = 0;
             };

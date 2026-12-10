@@ -381,11 +381,37 @@ const setVisibility = (element, isVisible) => {
     element.classList.toggle('hidden', !isVisible);
 };
 
+let overlayScrollLockCount = 0;
+let overlaySavedScrollY = 0;
+
+export function lockBackgroundScroll() {
+    if (overlayScrollLockCount === 0) {
+        overlaySavedScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+        document.documentElement.classList.add('scroll-locked');
+        document.body.classList.add('scroll-locked');
+        document.body.style.top = `-${overlaySavedScrollY}px`;
+    }
+    overlayScrollLockCount++;
+}
+
+export function unlockBackgroundScroll() {
+    overlayScrollLockCount = Math.max(0, overlayScrollLockCount - 1);
+    if (overlayScrollLockCount === 0) {
+        document.documentElement.classList.remove('scroll-locked');
+        document.body.classList.remove('scroll-locked');
+        const restoreY = Math.abs(parseInt(document.body.style.top || '0', 10)) || overlaySavedScrollY;
+        document.body.style.top = '';
+        window.scrollTo({ top: restoreY, behavior: 'instant' });
+    }
+}
+
 // Apple Spatial Consistency & Interruptibility Modal Controllers
 export function openModalWithAnimation(modal, triggerSource = null) {
     if (!modal) return;
     const modalEl = typeof modal === 'string' ? document.getElementById(modal) : modal;
     if (!modalEl) return;
+
+    lockBackgroundScroll();
 
     // Interrupt any active closing animation immediately
     if (modalEl._closeTimer) {
@@ -436,6 +462,7 @@ export function closeModalWithAnimation(modal, onClosed) {
         }
         modalEl.classList.add('hidden');
         modalEl.classList.remove('modal-closing');
+        unlockBackgroundScroll();
         if (typeof onClosed === 'function') onClosed();
         return;
     }
@@ -451,6 +478,7 @@ export function closeModalWithAnimation(modal, onClosed) {
         modalEl.classList.add('hidden');
         modalEl.classList.remove('modal-closing');
         modalEl._closeTimer = null;
+        unlockBackgroundScroll();
         if (typeof onClosed === 'function') onClosed();
     }, 180);
 }
