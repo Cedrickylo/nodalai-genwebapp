@@ -3,6 +3,7 @@ import shortenHandler from "../api/shorten.js";
 import firebaseConfigHandler from "../api/firebase-config.js";
 import cloudSyncHandler from "../api/cloud-sync.js";
 import dataDeletionHandler from "../api/data-deletion-request.js";
+import otpHandler from "../api/otp.js";
 
 import adminAuditLogsHandler from "../api/admin/audit-logs.js";
 import adminDeletionRequestsHandler from "../api/admin/deletion-requests.js";
@@ -18,6 +19,7 @@ const ROUTES = {
   "/api/firebase-config": firebaseConfigHandler,
   "/api/cloud-sync": cloudSyncHandler,
   "/api/data-deletion-request": dataDeletionHandler,
+  "/api/otp": otpHandler,
   "/api/admin/audit-logs": adminAuditLogsHandler,
   "/api/admin/deletion-requests": adminDeletionRequestsHandler,
   "/api/admin/live-actions": adminLiveActionsHandler,
@@ -33,12 +35,21 @@ const DEFAULT_ALLOWED_ORIGINS = [
 ];
 
 function syncEnvToProcess(env, requestOrigin = null) {
+  if (typeof globalThis !== "undefined") {
+    globalThis.__CF_ENV__ = env || {};
+  }
+
   if (typeof process === "undefined" || !process.env) return;
 
   for (const [key, value] of Object.entries(env || {})) {
     if (typeof value === "string") {
       process.env[key] = value;
     }
+  }
+
+  // Ensure R2 bucket and non-string bindings are accessible on process.env as well
+  if (env?.QUIZ_R2_BUCKET) {
+    process.env.QUIZ_R2_BUCKET = env.QUIZ_R2_BUCKET;
   }
 
   // Ensure Cloudflare custom domain is permitted by api/_security.js CORS/CSRF checks
@@ -59,7 +70,7 @@ function syncEnvToProcess(env, requestOrigin = null) {
   process.env.ALLOWED_ORIGINS = configured.join(",");
 }
 
-async function runVercelHandler(mod, request) {
+async function runVercelHandler(mod, request, env = null) {
   const handler = mod?.default || mod;
   const url = new URL(request.url);
 
@@ -181,7 +192,7 @@ async function runVercelHandler(mod, request) {
     };
 
     try {
-      await handler(req, res);
+      await handler(req, res, { env, r2Bucket: env?.QUIZ_R2_BUCKET });
       if (!settled) {
         finish(null);
       }
@@ -228,7 +239,7 @@ export default {
       }
 
       try {
-        return await runVercelHandler(handler, request);
+        return await runVercelHandler(handler, request, env);
       } catch (err) {
         console.error(`API error on ${cleanPath}:`, err);
         return new Response(
@@ -253,6 +264,6 @@ export default {
       "https://nodal.cedrickylo.cc/api/cloud-sync?cron=cleanup-expired-shares",
       { method: "GET", headers }
     );
-    await runVercelHandler(cloudSyncHandler, cronRequest);
+    await runVercelHandler(cloudSyncHandler, cronRequest, env);
   },
 };
