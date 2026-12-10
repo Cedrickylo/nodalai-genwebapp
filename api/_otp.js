@@ -341,7 +341,12 @@ export async function sendOtpEmail({ to, code, action }, env = null) {
 
     if (!res.ok) {
         const errBody = await res.text().catch(() => '');
-        const err = new Error(`Failed to send verification email via Resend (${res.status}).`);
+        let detail = '';
+        try {
+            const parsed = JSON.parse(errBody);
+            detail = parsed?.message ? ` ${parsed.message}` : '';
+        } catch {}
+        const err = new Error(`Failed to send verification email via Resend (${res.status}).${detail}`);
         err.status = res.status >= 500 ? 502 : 400;
         err.upstreamBody = errBody;
         throw err;

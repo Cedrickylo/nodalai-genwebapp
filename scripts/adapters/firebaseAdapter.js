@@ -736,6 +736,9 @@ export const firebaseAdapter = {
         if (!isFirebaseConfigured()) return () => {};
         const [auth, { onAuthStateChanged }] = await Promise.all([getFirebaseAuth(), authMod()]);
         return onAuthStateChanged(auth, async (user) => {
+            if (state.pendingLoginOtp) {
+                return;
+            }
             firebaseAuthStateResolved = true;
             currentFirebaseUser = user || null;
             if (!user || user.isAnonymous) {
