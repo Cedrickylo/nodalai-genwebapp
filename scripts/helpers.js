@@ -2910,6 +2910,11 @@ export function syncLegacyMigrationState(visible) {
     if (firstLaunchLegacy) firstLaunchLegacy.classList.toggle('hidden', !isVisible);
 }
 
+export function isFirstLaunchScreenVisible() {
+    const screen = document.getElementById('firstLaunchAuthScreen');
+    return Boolean(screen && !screen.classList.contains('hidden'));
+}
+
 export async function openFirstLaunchLoginScreen() {
     if (sessionStorage.getItem('nodal_guest_session') === 'true' || isAnyCloudAccountSignedIn()) {
         const screen = document.getElementById('firstLaunchAuthScreen');
@@ -2919,6 +2924,7 @@ export async function openFirstLaunchLoginScreen() {
     const screen = document.getElementById('firstLaunchAuthScreen');
     if (!screen) return;
 
+    deferTutorialPromptIfOpen();
     syncSharedSocialAuthContainer('first-launch');
     syncLegacyMigrationState();
 
@@ -2927,9 +2933,16 @@ export async function openFirstLaunchLoginScreen() {
 
 export function closeFirstLaunchLoginScreen() {
     const screen = document.getElementById('firstLaunchAuthScreen');
+    const wasVisible = Boolean(screen && !screen.classList.contains('hidden'));
     if (screen) screen.classList.add('hidden');
 
     syncSharedSocialAuthContainer('account');
+
+    if (wasVisible) {
+        try {
+            window.dispatchEvent(new CustomEvent('nodal:first-launch-dismissed'));
+        } catch {}
+    }
 }
 
 export async function openAccountAsModal(pushHash = true) {

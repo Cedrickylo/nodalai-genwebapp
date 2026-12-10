@@ -1,6 +1,6 @@
 import { initializeAudio, initializeAppState, attachAuthHandlers, updateAuthUI, prepareSavedProgress, initWelcomeModal, initRouter, isCustomizingQuizGeneration, initComplianceAndGovernance, refreshHistory, populateAccountData, getActiveViewId, initAutoReduceMotionCheck, shouldBypassServiceWorker, cleanupWebsiteServiceWorkerCacheOnly, shouldReloadOnServiceWorkerControllerChange, capturePendingDeepLinkFromUrl, extractDeepLinkFromSearch, getPendingDeepLink, persistPendingDeepLink, clearPendingDeepLink, setActiveDeepLink } from './helpers.js';
 import { attachQuizEventListeners, loadSharedQuiz } from './quiz.js';
-import { showToast, syncHistoryWithCloud, validateAllInputs, setSyncing, cleanupExpiredSharedQuizzes, flushPendingDataDeletionRequests, customAlert, openAccountAsModal, openFirstLaunchLoginScreen, closeFirstLaunchLoginScreen } from './helpers.js';
+import { showToast, syncHistoryWithCloud, validateAllInputs, setSyncing, cleanupExpiredSharedQuizzes, flushPendingDataDeletionRequests, customAlert, openAccountAsModal, openFirstLaunchLoginScreen, closeFirstLaunchLoginScreen, isFirstLaunchScreenVisible } from './helpers.js';
 import { flushPendingAuditLogs } from './auditLogger.js';
 import { constants, elements, state } from './state.js';
 import { syncTutorialStateFromCloud } from './tutorial.js';
@@ -174,10 +174,33 @@ async function initApp() {
         attachAuthHandlers();
         attachQuizEventListeners();
         prepareSavedProgress();
-        initComplianceAndGovernance();
+
+        let complianceInitialized = false;
+        const ensureComplianceInitialized = () => {
+            if (complianceInitialized || isFirstLaunchScreenVisible()) return;
+            complianceInitialized = true;
+            initComplianceAndGovernance();
+        };
+
+        let welcomeModalInitialized = false;
+        const ensureWelcomeModalInitialized = () => {
+            if (welcomeModalInitialized || isFirstLaunchScreenVisible()) return;
+            const earlyUpdating = (sessionStorage.getItem('nodal_is_updating') === 'true');
+            if (earlyUpdating) return;
+            welcomeModalInitialized = true;
+            initWelcomeModal();
+        };
+
+        window.addEventListener('nodal:first-launch-dismissed', () => {
+            ensureComplianceInitialized();
+            ensureWelcomeModalInitialized();
+        });
 
         if (!isAnyCloudAccountSignedIn() && sessionStorage.getItem('nodal_guest_session') !== 'true') {
             openFirstLaunchLoginScreen().catch(() => {});
+        } else {
+            closeFirstLaunchLoginScreen();
+            ensureComplianceInitialized();
         }
 
         // Start Background Auth & Cloud Hydration BEFORE initRouter so direct #account refreshes
@@ -267,6 +290,8 @@ async function initApp() {
 
                 if (!isAnyCloudAccountSignedIn() && sessionStorage.getItem('nodal_guest_session') !== 'true') {
                     await openFirstLaunchLoginScreen().catch(() => {});
+                } else {
+                    closeFirstLaunchLoginScreen();
                 }
 
                 await updateAuthUI().catch((authError) => {
@@ -305,7 +330,8 @@ async function initApp() {
                 }
                 const earlyUpdating = (sessionStorage.getItem('nodal_is_updating') === 'true');
                 if (!earlyUpdating) {
-                    initWelcomeModal();
+                    ensureComplianceInitialized();
+                    ensureWelcomeModalInitialized();
                 }
 
             }

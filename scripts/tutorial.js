@@ -904,6 +904,17 @@ function hasBlockingDeepLinkState() {
     return false;
 }
 
+function isFirstLaunchOverlayVisible() {
+    const screen = document.getElementById('firstLaunchAuthScreen');
+    return Boolean(screen && !screen.classList.contains('hidden'));
+}
+
+function isCookiePopupVisible() {
+    return Boolean(document.querySelector(
+        '#cookie-consent-banner:not(.hidden), #cookie-banner:not(.hidden), #cookie-consent-modal:not(.hidden), #cookie-preferences-modal:not(.hidden), #cookie-prefs-modal:not(.hidden)'
+    ));
+}
+
 function shouldAutoTriggerForView(viewId) {
     let isUpdating = false;
     try {
@@ -916,8 +927,13 @@ function shouldAutoTriggerForView(viewId) {
     );
 
     const promptDialog = elements.tutorialPromptDialog || document.getElementById('tutorial-prompt-dialog');
-    const openModal = document.querySelector('#custom-confirm-modal:not(.hidden), #data-deletion-modal:not(.hidden), #privacy-modal:not(.hidden), #terms-modal:not(.hidden), #cookie-prefs-modal:not(.hidden), #shared-quiz-modal:not(.hidden), #live-join-modal:not(.hidden), #loading-overlay:not(.hidden), #account-modal-overlay:not(.hidden), #imported-quiz-modal:not(.hidden)');
-    const hasOpenBlockingModal = Boolean(openModal || (promptDialog && promptDialog.open));
+    const openModal = document.querySelector('#custom-confirm-modal:not(.hidden), #data-deletion-modal:not(.hidden), #privacy-modal:not(.hidden), #terms-modal:not(.hidden), #cookie-prefs-modal:not(.hidden), #cookie-preferences-modal:not(.hidden), #cookie-consent-banner:not(.hidden), #cookie-banner:not(.hidden), #cookie-consent-modal:not(.hidden), #shared-quiz-modal:not(.hidden), #live-join-modal:not(.hidden), #loading-overlay:not(.hidden), #account-modal-overlay:not(.hidden), #imported-quiz-modal:not(.hidden)');
+    const hasOpenBlockingModal = Boolean(
+        openModal ||
+        isFirstLaunchOverlayVisible() ||
+        isCookiePopupVisible() ||
+        (promptDialog && promptDialog.open)
+    );
     const hasPendingDeepLink = hasBlockingDeepLinkState();
 
     return shouldAutoShowTutorialPrompt({
@@ -1159,25 +1175,34 @@ export function initTutorialSystem() {
         }
     });
 
-    // Trigger initial check once app-init-loader clears
-    const waitForLoaderAndTrigger = (attempts = 0) => {
-        const loader = document.getElementById('app-init-loader');
-        const isLoaderVisible = loader && !loader.classList.contains('hidden') && !loader.classList.contains('opacity-0');
-        if (isLoaderVisible && attempts < 20) {
-            setTimeout(() => waitForLoaderAndTrigger(attempts + 1), 250);
-            return;
-        }
-        let currentView = 'start';
+    // Trigger initial check once app-init-loader, first-launch screen, and cookie popup clear
+    const getActiveViewName = () => {
         if (elements.views) {
             for (const [id, el] of Object.entries(elements.views)) {
                 if (el && el.classList.contains('active')) {
-                    currentView = id;
-                    break;
+                    return id;
                 }
             }
         }
-        onViewChanged(currentView);
+        return 'start';
     };
 
-    setTimeout(() => waitForLoaderAndTrigger(0), 350);
+    const waitForOverlaysAndTrigger = (attempts = 0) => {
+        const loader = document.getElementById('app-init-loader');
+        const isLoaderVisible = loader && !loader.classList.contains('hidden') && !loader.classList.contains('opacity-0');
+        if (isFirstLaunchOverlayVisible()) {
+            return; // Wait for nodal:first-launch-dismissed event
+        }
+        if ((isLoaderVisible || isCookiePopupVisible()) && attempts < 120) {
+            setTimeout(() => waitForOverlaysAndTrigger(attempts + 1), 350);
+            return;
+        }
+        onViewChanged(getActiveViewName());
+    };
+
+    window.addEventListener('nodal:first-launch-dismissed', () => {
+        setTimeout(() => waitForOverlaysAndTrigger(0), 200);
+    });
+
+    setTimeout(() => waitForOverlaysAndTrigger(0), 350);
 }

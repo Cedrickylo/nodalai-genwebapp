@@ -4067,6 +4067,28 @@
     </div>
 </div>
 
+<script>
+    (function() {
+        try {
+            var isGuest = sessionStorage.getItem('nodal_guest_session') === 'true';
+            var hasUser = Boolean(localStorage.getItem('nodal_firebase_profile_cache_v1'));
+            if (!hasUser) {
+                for (var i = 0; i < localStorage.length; i++) {
+                    var k = localStorage.key(i);
+                    if (k && k.indexOf('firebase:authUser:') === 0) {
+                        var u = JSON.parse(localStorage.getItem(k) || 'null');
+                        if (u && u.uid && !u.isAnonymous) { hasUser = true; break; }
+                    }
+                }
+            }
+            if (isGuest || hasUser) {
+                var fl = document.getElementById('firstLaunchAuthScreen');
+                if (fl) fl.classList.add('hidden');
+            }
+        } catch (e) {}
+    })();
+</script>
+
 <!-- Email OTP Verification Modal -->
 <div id="otp-modal-overlay" class="hidden fixed inset-0 z-[220] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
     <div class="bg-gray-800 w-full max-w-sm rounded-2xl shadow-2xl border border-gray-700 p-6 space-y-4 relative">
