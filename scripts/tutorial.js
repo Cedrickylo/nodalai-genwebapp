@@ -35,6 +35,8 @@ let customizePreviewActive = false;
 let customizePreviewSnapshot = null;
 let pendingOpenTimer = null;
 let lastFocusedBeforeTour = null;
+let openedDetailsStack = new Map();
+let layoutTransitionCleanup = null;
 
 function isReducedMotionPreferred() {
     return document.documentElement.classList.contains('reduce-motion') ||
@@ -211,21 +213,106 @@ function isElementVisible(el) {
     if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
         return false;
     }
+    let p = el.parentElement;
+    while (p && p !== document.body) {
+        if (p.classList.contains('hidden') || window.getComputedStyle(p).display === 'none') {
+            return false;
+        }
+        p = p.parentElement;
+    }
     const rect = el.getBoundingClientRect();
-    return rect.width > 0 && rect.height > 0;
+    if (rect.width > 0 && rect.height > 0) {
+        return true;
+    }
+    const details = el.closest ? el.closest('details') : null;
+    if (details && details.open) {
+        return true;
+    }
+    return false;
+}
+
+function getNeededDetailsForStep(step, rawTargetEl = null) {
+    const needed = new Set();
+    if (!step) return needed;
+
+    if (step.openDetails) {
+        try {
+            const selectors = Array.isArray(step.openDetails) ? step.openDetails : [step.openDetails];
+            for (const sel of selectors) {
+                if (typeof sel === 'string') {
+                    document.querySelectorAll(sel).forEach((el) => {
+                        if (el instanceof HTMLDetailsElement) {
+                            needed.add(el);
+                        }
+                    });
+                } else if (sel instanceof HTMLDetailsElement) {
+                    needed.add(sel);
+                }
+            }
+        } catch (e) {}
+    }
+
+    if (rawTargetEl && rawTargetEl.isConnected) {
+        let curr = rawTargetEl;
+        while (curr && curr !== document.body) {
+            const det = curr.closest ? curr.closest('details') : null;
+            if (!det) break;
+            needed.add(det);
+            curr = det.parentElement;
+        }
+    }
+
+    return needed;
+}
+
+function syncAccordionStateForStep(step, rawTargetEl = null) {
+    const needed = getNeededDetailsForStep(step, rawTargetEl);
+
+    // Restore any previously tracked details that are no longer needed for this step
+    for (const [det, wasOpen] of openedDetailsStack.entries()) {
+        if (!needed.has(det)) {
+            if (det && det.isConnected) {
+                det.open = wasOpen;
+            }
+            openedDetailsStack.delete(det);
+        }
+    }
+
+    // Auto-expand needed details and record original state only the first time touched
+    for (const det of needed) {
+        if (!det || !det.isConnected) continue;
+        if (!openedDetailsStack.has(det)) {
+            openedDetailsStack.set(det, Boolean(det.open));
+        }
+        if (!det.open) {
+            det.open = true;
+        }
+    }
+}
+
+function restoreAllOpenedDetails() {
+    for (const [det, wasOpen] of openedDetailsStack.entries()) {
+        if (det && det.isConnected) {
+            det.open = wasOpen;
+        }
+    }
+    openedDetailsStack.clear();
 }
 
 function resolveTarget(step) {
     if (!step) return null;
+    if (step.openDetails) {
+        syncAccordionStateForStep(step, null);
+    }
+    let el = null;
     if (typeof step.getTarget === 'function') {
-        const el = step.getTarget();
-        return isElementVisible(el) ? el : null;
+        el = step.getTarget();
+    } else if (step.selector) {
+        el = document.querySelector(step.selector);
     }
-    if (step.selector) {
-        const el = document.querySelector(step.selector);
-        return isElementVisible(el) ? el : null;
-    }
-    return null;
+    if (!el || !el.isConnected) return null;
+    syncAccordionStateForStep(step, el);
+    return isElementVisible(el) ? el : null;
 }
 
 function enterCustomizePreview() {
@@ -313,13 +400,6 @@ export function getStepsForView(viewId) {
                     getTarget: () => document.getElementById('open-import-choice-btn')
                 },
                 {
-                    id: 'home-customize-instructions',
-                    title: 'Custom AI Instructions',
-                    body: 'After uploading a document, the Customize panel opens. Use Custom Prompt Instructions to focus the AI on specific chapters, formulas, or question styles.',
-                    onEnter: () => enterCustomizePreview(),
-                    getTarget: () => document.getElementById('custom-instructions-group')
-                },
-                {
                     id: 'home-customize-count-diff',
                     title: 'Question Count & Difficulty',
                     body: 'Choose between 5 and 100 questions and set the difficulty to Easy, Medium, or Hard to match your study goal.',
@@ -331,21 +411,47 @@ export function getStepsForView(viewId) {
                     title: 'Quiz Type & Mixed Counts',
                     body: 'Pick a single format (Multiple Choice, True/False, Identification, Enumeration) or keep Mixed Types to customize the exact count of each.',
                     onEnter: () => enterCustomizePreview(),
-                    getTarget: () => document.getElementById('quiz-type-group')
+                    getTarget: () => document.getElementById('quiz-type-group')?.parentElement
                 },
                 {
-                    id: 'home-customize-mode-timer',
-                    title: 'Interaction Mode, Timers & Attempts',
-                    body: 'Switch between Modern and Classic quiz layouts, add a quiz-wide or per-question timer, or limit wrong attempts for exam practice.',
+                    id: 'home-customize-advanced-accordion',
+                    title: 'Advanced Settings Accordion',
+                    body: 'Expand Advanced settings to access custom instructions, interaction modes, timers, attempt limits, answer validation, second chances, and randomization options.',
+                    openDetails: '#generation-advanced-settings-accordion',
+                    onEnter: () => enterCustomizePreview(),
+                    getTarget: () => document.getElementById('generation-advanced-settings-accordion')
+                },
+                {
+                    id: 'home-customize-instructions',
+                    title: 'Custom Prompt Instructions',
+                    body: 'Use Custom Prompt Instructions inside Advanced settings to focus the AI on specific chapters, formulas, or question styles (up to 300 characters).',
+                    openDetails: '#generation-advanced-settings-accordion',
+                    onEnter: () => enterCustomizePreview(),
+                    getTarget: () => document.getElementById('custom-instructions-group')
+                },
+                {
+                    id: 'home-customize-ui-mode',
+                    title: 'Mode of Interaction',
+                    body: 'Switch between Modern UI (with question counter, review drawer, and back navigation) and Classic single-question layout.',
+                    openDetails: '#generation-advanced-settings-accordion',
                     onEnter: () => enterCustomizePreview(),
                     getTarget: () => document.getElementById('ui-mode-group')
                 },
                 {
-                    id: 'home-customize-advanced',
-                    title: 'Summary-Only, Second Chance & Shuffle',
-                    body: 'Hide instant answer reveals until the end, grant extra chances on wrong answers, and randomize question or choice order.',
+                    id: 'home-customize-timers-limits',
+                    title: 'Timed Quiz, Attempt Limit & Summary-Only Rules',
+                    body: 'Configure quiz-wide or per-question time limits, set maximum wrong attempts before lockout, or defer answer validation until the final summary screen.',
+                    openDetails: '#generation-advanced-settings-accordion',
                     onEnter: () => enterCustomizePreview(),
-                    getTarget: () => document.getElementById('second-chance-container')?.closest('.grid')
+                    getTarget: () => document.getElementById('time-limit-toggle')?.closest('.grid') || document.getElementById('time-limit-toggle') || document.getElementById('attempt-limit-toggle') || document.getElementById('summary-only-toggle')
+                },
+                {
+                    id: 'home-customize-retries-shuffle',
+                    title: 'Second Chance, Allow Change & Randomization',
+                    body: 'Grant extra chances on wrong answers, allow updating choices before locking in, and randomize question or multiple-choice answer ordering.',
+                    openDetails: '#generation-advanced-settings-accordion',
+                    onEnter: () => enterCustomizePreview(),
+                    getTarget: () => document.getElementById('second-chance-container')?.closest('.grid') || document.getElementById('second-chance-container')?.parentElement || document.getElementById('second-chance-container') || document.getElementById('shuffle-questions-toggle')
                 },
                 {
                     id: 'home-generate',
@@ -499,8 +605,44 @@ export function getStepsForView(viewId) {
                     {
                         id: 'account-advanced',
                         title: 'Advanced Options',
-                        body: 'Expand Advanced Options for Reduce Motion, Data Migration (Import/Export), Replay Tutorial, Data Deletion Requests, and Permanent Wipe.',
+                        body: 'Expand Advanced Options for Appearance settings, Data Migration (Import/Export), Replay Tutorial, Data Deletion Requests, and Permanent Wipe.',
+                        openDetails: '#account-advanced-options',
                         getTarget: () => document.getElementById('account-advanced-options')
+                    },
+                    {
+                        id: 'account-reduce-motion',
+                        title: 'Appearance & Reduce Motion',
+                        body: 'Toggle animations and transitions across the entire website for smoother performance and reduced eye strain.',
+                        openDetails: '#account-advanced-options',
+                        getTarget: () => document.getElementById('theme-selector') || document.getElementById('reduce-motion-toggle')?.closest('.flex') || document.getElementById('reduce-motion-toggle')
+                    },
+                    {
+                        id: 'account-migration',
+                        title: 'Migrate Data (Import / Export)',
+                        body: 'Export your quizzes, history, and preferences to an encrypted backup file, or restore data from an existing backup.',
+                        openDetails: '#account-advanced-options',
+                        getTarget: () => document.getElementById('open-migration-btn')
+                    },
+                    {
+                        id: 'account-replay-tutorial',
+                        title: 'Replay Interactive Tutorial',
+                        body: 'Restart this interactive walkthrough anytime from the start to review features and options.',
+                        openDetails: '#account-advanced-options',
+                        getTarget: () => document.getElementById('replay-tutorial-btn')
+                    },
+                    {
+                        id: 'account-data-deletion',
+                        title: 'Data Deletion Request (GDPR / CCPA)',
+                        body: 'Submit a formal right to erasure request to permanently delete personal account records with a tracking receipt.',
+                        openDetails: '#account-advanced-options',
+                        getTarget: () => document.getElementById('data-deletion-request-btn')
+                    },
+                    {
+                        id: 'account-delete-profile',
+                        title: 'Delete Nodal Profile (Permanent Wipe)',
+                        body: 'Permanently erase your account profile, local device cache, and cloud quiz records.',
+                        openDetails: '#account-advanced-options',
+                        getTarget: () => document.getElementById('delete-profile-btn')
                     }
                 ]
                 : [
@@ -514,7 +656,43 @@ export function getStepsForView(viewId) {
                         id: 'account-advanced-out',
                         title: 'Advanced Options',
                         body: 'Open Advanced Options anytime to toggle Reduce Motion, import/export backups, replay this tutorial, or clear local device data.',
+                        openDetails: '#account-advanced-options-logged-out',
                         getTarget: () => document.getElementById('account-advanced-options-logged-out')
+                    },
+                    {
+                        id: 'account-reduce-motion-out',
+                        title: 'Appearance & Reduce Motion',
+                        body: 'Toggle animations and transitions across the entire website for smoother performance and reduced eye strain.',
+                        openDetails: '#account-advanced-options-logged-out',
+                        getTarget: () => document.getElementById('theme-selector-logged-out') || document.getElementById('reduce-motion-toggle-logged-out')?.closest('.flex') || document.getElementById('reduce-motion-toggle-logged-out')
+                    },
+                    {
+                        id: 'account-migration-out',
+                        title: 'Migrate Data (Import / Export)',
+                        body: 'Export local quiz data to an encrypted backup file or import previously saved quizzes.',
+                        openDetails: '#account-advanced-options-logged-out',
+                        getTarget: () => document.getElementById('open-migration-logged-out-btn')
+                    },
+                    {
+                        id: 'account-replay-tutorial-out',
+                        title: 'Replay Interactive Tutorial',
+                        body: 'Restart this interactive walkthrough anytime from the start to review features and options.',
+                        openDetails: '#account-advanced-options-logged-out',
+                        getTarget: () => document.getElementById('replay-tutorial-logged-out-btn')
+                    },
+                    {
+                        id: 'account-data-deletion-out',
+                        title: 'Data Deletion Request (GDPR / CCPA)',
+                        body: 'Submit a formal right to erasure request for device identifiers and cached data.',
+                        openDetails: '#account-advanced-options-logged-out',
+                        getTarget: () => document.getElementById('data-deletion-request-logged-out-btn')
+                    },
+                    {
+                        id: 'account-delete-profile-out',
+                        title: 'Delete Nodal Profile (Clear Local Data)',
+                        body: 'Permanently delete all local data, cached quizzes, and device preferences on this device.',
+                        openDetails: '#account-advanced-options-logged-out',
+                        getTarget: () => document.getElementById('delete-profile-logged-out-btn')
                     }
                 ];
 
@@ -587,6 +765,10 @@ export function getStepsForView(viewId) {
 }
 
 function clearTargetHighlight() {
+    if (layoutTransitionCleanup) {
+        layoutTransitionCleanup();
+        layoutTransitionCleanup = null;
+    }
     if (activeTargetEl) {
         activeTargetEl.classList.remove('tutorial-active-target');
         activeTargetEl = null;
@@ -616,6 +798,11 @@ function positionSpotlightAndPopover(targetEl) {
     }
 
     const rect = targetEl.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+        if (spotlightLayer) spotlightLayer.classList.add('hidden');
+        return;
+    }
+
     const pad = 6;
 
     if (spotlightLayer && spotlightRing) {
@@ -757,6 +944,69 @@ function renderActiveStep() {
     activeTargetEl = targetEl;
     activeTargetEl.classList.add('tutorial-active-target');
 
+    if (layoutTransitionCleanup) {
+        layoutTransitionCleanup();
+        layoutTransitionCleanup = null;
+    }
+
+    const startViewEl = document.getElementById('start-view');
+    const detailsAncestor = activeTargetEl.closest ? activeTargetEl.closest('details') : null;
+    const accountCardEl = document.getElementById('account-card');
+
+    const onLayoutChange = () => {
+        if (state.isTutorialActive && activeTargetEl) {
+            positionSpotlightAndPopover(activeTargetEl);
+        }
+    };
+
+    let resizeObs = null;
+    if (typeof ResizeObserver !== 'undefined') {
+        resizeObs = new ResizeObserver(() => onLayoutChange());
+        if (startViewEl) resizeObs.observe(startViewEl);
+        if (detailsAncestor) resizeObs.observe(detailsAncestor);
+        if (accountCardEl) resizeObs.observe(accountCardEl);
+        resizeObs.observe(activeTargetEl);
+    }
+
+    const onTransitionEnd = (e) => {
+        if (!e || !e.target ||
+            e.target === startViewEl || startViewEl?.contains(e.target) ||
+            e.target === detailsAncestor || detailsAncestor?.contains(e.target) ||
+            e.target === accountCardEl || accountCardEl?.contains(e.target)) {
+            onLayoutChange();
+        }
+    };
+
+    if (startViewEl) {
+        startViewEl.addEventListener('transitionend', onTransitionEnd);
+    }
+    if (detailsAncestor) {
+        detailsAncestor.addEventListener('transitionend', onTransitionEnd);
+    }
+
+    const isReducedMotion = isReducedMotionPreferred();
+    const activeTimers = [];
+    const scheduleMeasurement = (fn, delay) => {
+        const id = setTimeout(() => {
+            const idx = activeTimers.indexOf(id);
+            if (idx !== -1) activeTimers.splice(idx, 1);
+            fn();
+        }, delay);
+        activeTimers.push(id);
+    };
+
+    scheduleMeasurement(() => {
+        onLayoutChange();
+    }, isReducedMotion ? 50 : 320);
+
+    layoutTransitionCleanup = () => {
+        if (resizeObs) resizeObs.disconnect();
+        if (startViewEl) startViewEl.removeEventListener('transitionend', onTransitionEnd);
+        if (detailsAncestor) detailsAncestor.removeEventListener('transitionend', onTransitionEnd);
+        activeTimers.forEach((id) => clearTimeout(id));
+        activeTimers.length = 0;
+    };
+
     const badgeEl = document.getElementById('tutorial-page-badge');
     const counterEl = document.getElementById('tutorial-step-counter');
     const titleEl = document.getElementById('tutorial-step-title');
@@ -784,22 +1034,49 @@ function renderActiveStep() {
         // Scroll target cleanly into view before positioning
         try {
             targetEl.scrollIntoView({
-                behavior: isReducedMotionPreferred() ? 'instant' : 'smooth',
+                behavior: isReducedMotion ? 'instant' : 'smooth',
                 block: 'center',
                 inline: 'nearest'
             });
         } catch (e) {}
 
-        requestAnimationFrame(() => {
-            positionSpotlightAndPopover(activeTargetEl);
+        if (isReducedMotion) {
             requestAnimationFrame(() => {
                 positionSpotlightAndPopover(activeTargetEl);
             });
-        });
+            scheduleMeasurement(() => {
+                positionSpotlightAndPopover(activeTargetEl);
+            }, 50);
+        } else {
+            // Settle sequence: RAF plus intermediate intervals and 320ms settle timer
+            requestAnimationFrame(() => {
+                positionSpotlightAndPopover(activeTargetEl);
+                requestAnimationFrame(() => {
+                    positionSpotlightAndPopover(activeTargetEl);
+                });
+            });
 
-        setTimeout(() => {
-            positionSpotlightAndPopover(activeTargetEl);
-        }, isReducedMotionPreferred() ? 20 : 220);
+            scheduleMeasurement(() => {
+                positionSpotlightAndPopover(activeTargetEl);
+            }, 120);
+
+            scheduleMeasurement(() => {
+                positionSpotlightAndPopover(activeTargetEl);
+            }, 220);
+
+            scheduleMeasurement(() => {
+                if (state.isTutorialActive && activeTargetEl) {
+                    try {
+                        activeTargetEl.scrollIntoView({
+                            behavior: 'smooth',
+                            block: 'center',
+                            inline: 'nearest'
+                        });
+                    } catch (e) {}
+                    positionSpotlightAndPopover(activeTargetEl);
+                }
+            }, 320);
+        }
 
         if (activeStepIndex === 0 && nextBtn) {
             nextBtn.focus({ preventScroll: true });
@@ -834,6 +1111,7 @@ export function closeActiveTutorial({ markComplete = false, restoreFocus = true 
     }
 
     clearTargetHighlight();
+    restoreAllOpenedDetails();
     exitCustomizePreview();
 
     if (markComplete && activeViewId) {
@@ -1158,7 +1436,7 @@ export function initTutorialSystem() {
         }
     };
     window.addEventListener('resize', reposition, { passive: true });
-    window.addEventListener('scroll', reposition, { passive: true });
+    window.addEventListener('scroll', reposition, { passive: true, capture: true });
     window.addEventListener('orientationchange', () => setTimeout(reposition, 120), { passive: true });
 
     window.addEventListener('keydown', (e) => {
