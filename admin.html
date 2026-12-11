@@ -403,6 +403,28 @@
         </div>
     </div>
 
+    <!-- Email OTP Verification Modal -->
+    <div id="otp-modal-overlay" class="hidden fixed inset-0 z-[220] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+        <div class="bg-gray-800 w-full max-w-sm rounded-2xl shadow-2xl border border-gray-700 p-6 space-y-4 relative">
+            <button id="otp-modal-close-btn" type="button" class="absolute top-4 right-4 text-gray-400 hover:text-white transition cursor-pointer">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+            </button>
+            <div class="text-center space-y-1">
+                <h4 class="text-lg font-bold text-white">Enter Verification Code</h4>
+                <p class="text-xs text-gray-400">A 6-digit verification code was sent via email to <strong id="otp-target-email" class="text-blue-300 break-all">---</strong>.</p>
+            </div>
+            <form id="otp-verification-form" class="space-y-4" novalidate>
+                <input id="otp-code-input" type="text" maxlength="6" pattern="[0-9]{6}" autocomplete="one-time-code" placeholder="123456" class="w-full bg-gray-900 border border-gray-600 focus:border-blue-500 rounded-xl px-4 py-3 text-center text-2xl font-mono tracking-widest text-white outline-none transition">
+                <div id="otp-feedback" class="hidden text-xs text-center p-2 rounded-lg"></div>
+                <button id="otp-submit-btn" type="submit" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 px-4 rounded-xl transition shadow-md text-sm cursor-pointer flex items-center justify-center gap-2">Verify Code</button>
+            </form>
+            <div class="text-center pt-2 border-t border-gray-700/60 flex items-center justify-between text-xs">
+                <span id="otp-timer-text" class="text-gray-400">Resend in 60s</span>
+                <button id="otp-resend-btn" type="button" class="hidden text-blue-400 hover:underline bg-transparent border-0 font-semibold cursor-pointer">Resend Code</button>
+            </div>
+        </div>
+    </div>
+
     <script type="module" src="/scripts/adminPage.js"></script>
 </body>
 </html>
