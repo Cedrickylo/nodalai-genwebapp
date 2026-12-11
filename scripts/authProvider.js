@@ -5,14 +5,14 @@ import {
   initializeApp,
   getApps,
   getApp,
-} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
+} from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js';
 import {
   getAuth,
   signInWithEmailAndPassword,
   GoogleAuthProvider,
   signInWithPopup,
   signOut,
-} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
+} from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js';
 
 class AuthProvider {
   constructor() {
@@ -30,7 +30,17 @@ class AuthProvider {
       return this.app;
     }
 
-    // 1. Try any initializer exported by firebaseAdapter.js
+    // 1. Prefer firebaseConfig.js's built-in getFirebaseApp() (uses SDK 11.6.0 & multi-endpoint fallback)
+    if (typeof fbConfigMod.getFirebaseApp === 'function') {
+      try {
+        this.app = await fbConfigMod.getFirebaseApp();
+        if (this.app) return this.app;
+      } catch (e) {
+        console.warn('[AuthProvider] fbConfigMod.getFirebaseApp warning:', e);
+      }
+    }
+
+    // 2. Try any initializer exported by firebaseAdapter.js
     const adapterInits = [
       fbAdapter.initFirebase,
       fbAdapter.initializeFirebase,
@@ -52,18 +62,19 @@ class AuthProvider {
       }
     }
 
-    // 2. Try config loader from scripts/firebaseConfig.js
+    // 3. Try config loaders from scripts/firebaseConfig.js
     let config =
       fbConfigMod.firebaseConfig ||
       fbConfigMod.FIREBASE_CONFIG ||
       fbConfigMod.default ||
+      window.__NODAL_FIREBASE_CONFIG__ ||
       window.__FIREBASE_CONFIG__ ||
       null;
 
     if (!config || !config.apiKey) {
       const configLoaders = [
-        fbConfigMod.getFirebaseConfig,
         fbConfigMod.loadFirebaseConfig,
+        fbConfigMod.getFirebaseConfig,
         fbConfigMod.fetchFirebaseConfig,
       ].filter((fn) => typeof fn === 'function');
 
@@ -78,14 +89,24 @@ class AuthProvider {
       }
     }
 
-    // 3. Fallback: fetch /api/firebase-config directly
+    // 4. Fallback: try local /api/firebase-config, then nodal.cedrickylo.cc directly
     if (!config || !config.apiKey) {
-      const resp = await fetch('/api/firebase-config', { cache: 'no-store' });
-      if (!resp.ok) {
-        throw new Error(`Failed to fetch /api/firebase-config (${resp.status})`);
+      const endpoints = [
+        '/api/firebase-config',
+        'https://nodal.cedrickylo.cc/api/firebase-config',
+      ];
+      for (const url of endpoints) {
+        try {
+          const resp = await fetch(url, { cache: 'no-store' });
+          if (!resp.ok) continue;
+          const data = await resp.json();
+          const candidate = data?.config || data?.firebaseConfig || data;
+          if (candidate && candidate.apiKey) {
+            config = candidate;
+            break;
+          }
+        } catch (_) {}
       }
-      const data = await resp.json();
-      config = data?.firebaseConfig || data?.config || data;
     }
 
     if (!config || !config.apiKey) {
@@ -96,19 +117,32 @@ class AuthProvider {
     return this.app;
   }
 
-  _resolveAuth() {
+  async _resolveAuth() {
     if (this.auth) return this.auth;
+
+    if (typeof fbConfigMod.getFirebaseAuth === 'function') {
+      try {
+        const a = await fbConfigMod.getFirebaseAuth();
+        if (a) {
+          this.auth = a;
+          return this.auth;
+        }
+      } catch (_) {}
+    }
+
     if (typeof fbAdapter.getFirebaseAuth === 'function') {
-      const a = fbAdapter.getFirebaseAuth();
+      const a = await fbAdapter.getFirebaseAuth();
       if (a) {
         this.auth = a;
         return this.auth;
       }
     }
+
     if (fbAdapter.auth) {
       this.auth = fbAdapter.auth;
       return this.auth;
     }
+
     const app = getApps().length > 0 ? getApp() : this.app;
     this.auth = app ? getAuth(app) : getAuth();
     return this.auth;
@@ -118,7 +152,7 @@ class AuthProvider {
     if (this.initialized) return;
 
     await this._ensureFirebaseApp();
-    const auth = this._resolveAuth();
+    const auth = await this._resolveAuth();
 
     this.firebaseUser = await new Promise((resolve) => {
       const unsub = auth.onAuthStateChanged((user) => {
@@ -190,7 +224,7 @@ class AuthProvider {
     if (typeof fn === 'function') {
       cred = await fn(email, password);
     } else {
-      const auth = this._resolveAuth();
+      const auth = await this._resolveAuth();
       cred = await signInWithEmailAndPassword(auth, email, password);
     }
 
@@ -210,7 +244,7 @@ class AuthProvider {
     if (typeof fn === 'function') {
       cred = await fn('google');
     } else {
-      const auth = this._resolveAuth();
+      const auth = await this._resolveAuth();
       cred = await signInWithPopup(auth, new GoogleAuthProvider());
     }
 
@@ -248,7 +282,8 @@ class AuthProvider {
       if (typeof fbOut === 'function') {
         await fbOut();
       } else if (getApps().length > 0) {
-        await signOut(this._resolveAuth());
+        const auth = await this._resolveAuth();
+        await signOut(auth);
       }
     } catch (e) {
       console.warn('[AuthProvider] Firebase signOut warning:', e);

@@ -1,8 +1,7 @@
 // scripts/firebaseConfig.js
 // Loads public Firebase Web SDK configuration from Vercel Env Vars (/api/firebase-config)
-// so this open-source repository stays free of project-specific keys.
-// For local static dev without Vercel CLI, create a gitignored `scripts/firebaseConfig.local.js`
-// or set `window.__NODAL_FIREBASE_CONFIG__`.
+// with fallback to the production domain (nodal.cedrickylo.cc) so the stripped legacy portal
+// never fails when local env vars are absent.
 
 export const FIREBASE_SDK_VERSION = '11.6.0';
 
@@ -17,6 +16,11 @@ export const FIREBASE_WEB_CONFIG = {
 };
 
 const FIREBASE_CONFIG_CACHE_KEY = 'nodal_firebase_web_config_v1';
+
+const CONFIG_ENDPOINTS = [
+    '/api/firebase-config',
+    'https://nodal.cedrickylo.cc/api/firebase-config'
+];
 
 function isValidFirebaseConfigObject(cfg) {
     if (!cfg || typeof cfg !== 'object') return false;
@@ -43,6 +47,28 @@ function writeCachedFirebaseConfig(cfg) {
     } catch {
         // Ignore quota / private-mode storage failures
     }
+}
+
+async function fetchConfigFromEndpoints(signal) {
+    for (const url of CONFIG_ENDPOINTS) {
+        try {
+            const res = await fetch(url, {
+                method: 'GET',
+                headers: { Accept: 'application/json' },
+                cache: 'no-store',
+                signal
+            });
+            if (!res.ok) continue;
+            const data = await res.json().catch(() => null);
+            const candidate = data?.config || data?.firebaseConfig || data;
+            if (isValidFirebaseConfigObject(candidate)) {
+                return candidate;
+            }
+        } catch {
+            // Try next endpoint
+        }
+    }
+    return null;
 }
 
 let loadedRemoteConfig = readCachedFirebaseConfig();
@@ -85,23 +111,18 @@ export function isFirebaseConfigured() {
 }
 
 /**
- * Fetches Firebase Web config from `/api/firebase-config` (or optional local override on localhost).
- * Safe & non-throwing if unconfigured or when running on a static dev server without `/api/`.
+ * Fetches Firebase Web config from `/api/firebase-config` or `https://nodal.cedrickylo.cc/api/firebase-config`
+ * (or optional local override on localhost).
  */
 export async function loadFirebaseConfig({ force = false } = {}) {
     if (!force && isFirebaseConfigured()) {
         if (!hasRefreshedRemoteConfig && typeof fetch === 'function') {
             hasRefreshedRemoteConfig = true;
-            // Refresh cached public config silently in the background without blocking startup
-            fetch('/api/firebase-config', {
-                method: 'GET',
-                headers: { Accept: 'application/json' }
-            })
-                .then((res) => (res.ok ? res.json().catch(() => null) : null))
-                .then((data) => {
-                    if (data?.configured && isValidFirebaseConfigObject(data?.config)) {
-                        loadedRemoteConfig = data.config;
-                        writeCachedFirebaseConfig(data.config);
+            fetchConfigFromEndpoints()
+                .then((cfg) => {
+                    if (cfg) {
+                        loadedRemoteConfig = cfg;
+                        writeCachedFirebaseConfig(cfg);
                     }
                 })
                 .catch(() => {});
@@ -115,26 +136,19 @@ export async function loadFirebaseConfig({ force = false } = {}) {
 
     inFlightConfigLoad = (async () => {
         const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        const timer = controller ? setTimeout(() => controller.abort(), 4000) : null;
+        const timer = controller ? setTimeout(() => controller.abort(), 5000) : null;
 
         try {
             if (typeof fetch === 'function') {
-                const res = await fetch('/api/firebase-config', {
-                    method: 'GET',
-                    headers: { Accept: 'application/json' },
-                    signal: controller ? controller.signal : undefined
-                });
-                if (res.ok) {
-                    const data = await res.json().catch(() => null);
-                    if (data?.configured && isValidFirebaseConfigObject(data?.config)) {
-                        loadedRemoteConfig = data.config;
-                        writeCachedFirebaseConfig(data.config);
-                        hasRefreshedRemoteConfig = true;
-                    }
+                const cfg = await fetchConfigFromEndpoints(controller ? controller.signal : undefined);
+                if (cfg) {
+                    loadedRemoteConfig = cfg;
+                    writeCachedFirebaseConfig(cfg);
+                    hasRefreshedRemoteConfig = true;
                 }
             }
         } catch {
-            // Live /api/firebase-config unavailable; local override fallback handles localhost below.
+            // Fallback to local override below if available
         } finally {
             if (timer !== null) clearTimeout(timer);
         }
@@ -150,7 +164,7 @@ export async function loadFirebaseConfig({ force = false } = {}) {
                         writeCachedFirebaseConfig(localCfg);
                     }
                 } catch {
-                    // Optional gitignored local override file is absent; stay safely unconfigured.
+                    // Optional gitignored local override file is absent
                 }
             }
         }
