@@ -46,6 +46,7 @@ import {
     extractShareId,
     closeModalWithAnimation,
     openModalWithAnimation,
+    unlockBackgroundScroll,
     updateResumeButtonVisibility,
     getGenerationCooldownWarning,
     confirmLeaveCustomizeIfActive
@@ -97,6 +98,7 @@ import {
     handleRemedialTimeToggle,
     handleRemedialAttemptToggle,
     handleRemedialTimePresetChange,
+    autoBalanceRemedialMixedCounts,
     validateRemedialInputs
 } from './quiz/quizResults.js';
 
@@ -225,7 +227,17 @@ export function attachQuizEventListeners() {
     generateQuizBtn.addEventListener('click', () => handleQuizGeneration(false, false));
     saveCustomizeBtn?.addEventListener('click', () => handleQuizGeneration(false, true));
     difficultyRadios.forEach(r => r.addEventListener('change', handleDifficultyChange));
-    questionCountInput.addEventListener('input', validateAllInputs);
+    const syncMixedCountsOnTotalChange = () => {
+        if ((customQuestionTypeSelect?.value || 'mixed') === 'mixed') {
+            const totalCount = parseInt(questionCountInput.value, 10);
+            if (Number.isInteger(totalCount) && totalCount > 0) {
+                autoBalanceMixedCounts(totalCount);
+            }
+        }
+        validateAllInputs();
+    };
+    questionCountInput.addEventListener('input', syncMixedCountsOnTotalChange);
+    questionCountInput.addEventListener('change', syncMixedCountsOnTotalChange);
     customQuestionTypeSelect.addEventListener('change', handleCustomTypeChange);
     document.querySelectorAll('.custom-count').forEach(i => {
         i.addEventListener('input', validateAllInputs);
@@ -1175,7 +1187,17 @@ export function attachQuizEventListeners() {
     remedialDifficultyRadios.forEach(r => r.addEventListener('change', handleRemedialDifficultyChange));
     remedialCustomQuestionTypeSelect?.addEventListener('change', handleRemedialCustomTypeChange);
     remedialCustomCountInputs.forEach(i => i.addEventListener('input', validateRemedialInputs));
-    remedialQuestionCountInput?.addEventListener('input', validateRemedialInputs);
+    const syncRemedialMixedCountsOnTotalChange = () => {
+        if ((remedialCustomQuestionTypeSelect?.value || 'mixed') === 'mixed') {
+            const totalCount = parseInt(remedialQuestionCountInput?.value, 10);
+            if (Number.isInteger(totalCount) && totalCount > 0) {
+                autoBalanceRemedialMixedCounts(totalCount);
+            }
+        }
+        validateRemedialInputs();
+    };
+    remedialQuestionCountInput?.addEventListener('input', syncRemedialMixedCountsOnTotalChange);
+    remedialQuestionCountInput?.addEventListener('change', syncRemedialMixedCountsOnTotalChange);
     remedialTimeLimitToggle?.addEventListener('change', handleRemedialTimeToggle);
     remedialAttemptLimitToggle?.addEventListener('change', handleRemedialAttemptToggle);
     remedialTimePresetRadios.forEach(r => r.addEventListener('change', handleRemedialTimePresetChange));
@@ -1236,13 +1258,23 @@ export function attachQuizEventListeners() {
     if (elements.historyActionsCancelBtn) {
         elements.historyActionsCancelBtn.addEventListener('click', () => closeHistoryActionsModal(false));
     }
+    const dismissHistoryActionsImmediately = () => {
+        clearSubState('#history-actions');
+        if (elements.historyActionsModal) {
+            if (elements.historyActionsModal._closeTimer) {
+                clearTimeout(elements.historyActionsModal._closeTimer);
+                elements.historyActionsModal._closeTimer = null;
+            }
+            elements.historyActionsModal.classList.add('hidden');
+            elements.historyActionsModal.classList.remove('modal-closing');
+            unlockBackgroundScroll(elements.historyActionsModal);
+        }
+    };
     if (elements.historySubmenuOfflineBtn) {
         elements.historySubmenuOfflineBtn.addEventListener('click', async () => {
             const key = state.activeHistoryMenuKey;
             clearSubState('#history-actions');
-            if (elements.historyActionsModal) {
-                elements.historyActionsModal.classList.add('hidden');
-            }
+            dismissHistoryActionsImmediately();
             if (key) {
                 state.lastHistoryMenuKey = key;
                 const { openOfflineModal } = await import('./quiz/quizOffline.js');
@@ -1263,9 +1295,7 @@ export function attachQuizEventListeners() {
                 ? 'downloads'
                 : 'history';
             clearSubState('#history-actions');
-            if (elements.historyActionsModal) {
-                elements.historyActionsModal.classList.add('hidden');
-            }
+            dismissHistoryActionsImmediately();
             if (key) {
                 state.lastHistoryMenuKey = key;
                 const { openQuizStatistics } = await import('./quiz/quizStatistics.js');
@@ -1280,10 +1310,7 @@ export function attachQuizEventListeners() {
             const originView = state.historyMenuOriginView || getActiveViewId();
             const originScrollY = state.historyMenuPreScrollY ?? (window.scrollY || document.documentElement.scrollTop || 0);
             clearSubState('#history-actions');
-            if (elements.historyActionsModal) {
-                elements.historyActionsModal.classList.add('hidden');
-                elements.historyActionsModal.classList.remove('modal-closing');
-            }
+            dismissHistoryActionsImmediately();
             if (key) {
                 state.lastHistoryMenuKey = key;
                 const { openHostLiveSetup } = await import('./liveMultiplayer.js');
@@ -1338,9 +1365,7 @@ export function attachQuizEventListeners() {
                 scrollY: state.historyMenuPreScrollY ?? (window.scrollY || document.documentElement.scrollTop || 0)
             };
             clearSubState('#history-actions');
-            if (elements.historyActionsModal) {
-                elements.historyActionsModal.classList.add('hidden');
-            }
+            dismissHistoryActionsImmediately();
             if (key) {
                 state.lastHistoryMenuKey = key;
                 handleHistoryClick({ target: { closest: (sel) => (sel === 'button' ? { dataset: { key, action: 'customize' } } : null) } });
@@ -1599,23 +1624,6 @@ export {
     saveAndGoHome
 };
 
-// Initialize
-const clearFilesBtn = document.getElementById('clear-files-btn');
-if (clearFilesBtn) {
-    clearFilesBtn.addEventListener('click', async () => {
-        const confirmed = await customConfirm(
-            'Are you sure you want to clear the selected files? This action cannot be undone.',
-            'Clear Files',
-            'Clear',
-            'Cancel',
-            true // true makes the button red (destructive)
-        );
-
-        if (confirmed) {
-            resetApp();
-        }
-    });
-}
 
 // Initialize Offline downloads listeners and prune expired downloads on startup
 import('./quiz/quizOffline.js').then(({ initQuizOfflineListeners, pruneExpiredOfflineDownloads }) => {

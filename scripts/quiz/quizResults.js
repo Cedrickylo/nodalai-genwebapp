@@ -9,6 +9,7 @@ import {
     clearSubState,
     closeModalWithAnimation,
     syncHistoryWithCloud,
+    openModalWithAnimation,
     escapeHtml
 } from '../helpers.js';
 
@@ -310,6 +311,24 @@ export function handleRemedialCustomTypeChange() {
         elements.remedialCustomMixedCountsDiv.classList.toggle('hidden', sel !== 'mixed');
     }
     validateRemedialInputs();
+}
+
+export function autoBalanceRemedialMixedCounts(totalCount) {
+    if (!totalCount || totalCount <= 0) return;
+    const rMc = document.getElementById('remedial-mc-count');
+    const rTf = document.getElementById('remedial-tf-count');
+    const rId = document.getElementById('remedial-id-count');
+    const rEn = document.getElementById('remedial-en-count');
+    if (rMc && rTf && rId && rEn) {
+        const mc = Math.round(totalCount * 0.4);
+        const tf = Math.round(totalCount * 0.2);
+        const id = Math.round(totalCount * 0.2);
+        const en = Math.max(0, totalCount - mc - tf - id);
+        rMc.value = mc;
+        rTf.value = tf;
+        rId.value = id;
+        rEn.value = en;
+    }
 }
 
 export function handleRemedialTimerModeChange() {

@@ -11,6 +11,7 @@ import {
     persistQuizHistoryState,
     persistQuizTakesDb,
     getQuizDB,
+    openModalWithAnimation,
     closeModalWithAnimation,
     handleDeleteProfile,
     customConfirm
@@ -42,7 +43,7 @@ let stagedImportPayload = null;
 export function openMigrationModal(step = 'choice', pushHash = true) {
     const modal = document.getElementById('migration-modal');
     if (!modal) return;
-    modal.classList.remove('hidden');
+    openModalWithAnimation(modal);
 
     navigateToMigrationStep(step);
 
@@ -206,7 +207,7 @@ export function showMigrationErrorModal(errorMessage) {
     }
     const msgEl = document.getElementById('migration-error-message');
     if (msgEl) msgEl.textContent = errorMessage;
-    modal.classList.remove('hidden');
+    openModalWithAnimation(modal);
     pushSubState('#migration-error');
 }
 

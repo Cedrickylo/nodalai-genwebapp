@@ -385,22 +385,26 @@ const setVisibility = (element, isVisible) => {
     element.classList.toggle('hidden', !isVisible);
 };
 
-let overlayScrollLockCount = 0;
+const lockedScrollOwners = new Set();
 let overlaySavedScrollY = 0;
 
-export function lockBackgroundScroll() {
-    if (overlayScrollLockCount === 0) {
+export function lockBackgroundScroll(owner = '__global__') {
+    const key = owner || '__global__';
+    if (lockedScrollOwners.has(key)) return;
+    if (lockedScrollOwners.size === 0) {
         overlaySavedScrollY = window.scrollY || document.documentElement.scrollTop || 0;
         document.documentElement.classList.add('scroll-locked');
         document.body.classList.add('scroll-locked');
         document.body.style.top = `-${overlaySavedScrollY}px`;
     }
-    overlayScrollLockCount++;
+    lockedScrollOwners.add(key);
 }
 
-export function unlockBackgroundScroll() {
-    overlayScrollLockCount = Math.max(0, overlayScrollLockCount - 1);
-    if (overlayScrollLockCount === 0) {
+export function unlockBackgroundScroll(owner = '__global__') {
+    const key = owner || '__global__';
+    if (!lockedScrollOwners.has(key)) return;
+    lockedScrollOwners.delete(key);
+    if (lockedScrollOwners.size === 0) {
         document.documentElement.classList.remove('scroll-locked');
         document.body.classList.remove('scroll-locked');
         const restoreY = Math.abs(parseInt(document.body.style.top || '0', 10)) || overlaySavedScrollY;
@@ -415,7 +419,7 @@ export function openModalWithAnimation(modal, triggerSource = null) {
     const modalEl = typeof modal === 'string' ? document.getElementById(modal) : modal;
     if (!modalEl) return;
 
-    lockBackgroundScroll();
+    lockBackgroundScroll(modalEl);
 
     // Interrupt any active closing animation immediately
     if (modalEl._closeTimer) {
@@ -456,6 +460,7 @@ export function closeModalWithAnimation(modal, onClosed) {
     }
     const modalEl = typeof modal === 'string' ? document.getElementById(modal) : modal;
     if (!modalEl || modalEl.classList.contains('hidden')) {
+        if (modalEl) unlockBackgroundScroll(modalEl);
         if (typeof onClosed === 'function') onClosed();
         return;
     }
@@ -466,7 +471,7 @@ export function closeModalWithAnimation(modal, onClosed) {
         }
         modalEl.classList.add('hidden');
         modalEl.classList.remove('modal-closing');
-        unlockBackgroundScroll();
+        unlockBackgroundScroll(modalEl);
         if (typeof onClosed === 'function') onClosed();
         return;
     }
@@ -482,7 +487,7 @@ export function closeModalWithAnimation(modal, onClosed) {
         modalEl.classList.add('hidden');
         modalEl.classList.remove('modal-closing');
         modalEl._closeTimer = null;
-        unlockBackgroundScroll();
+        unlockBackgroundScroll(modalEl);
         if (typeof onClosed === 'function') onClosed();
     }, 180);
 }
@@ -2604,7 +2609,7 @@ export function openCookiePreferencesModal() {
         prefStorageToggle.checked = isStorageCacheAllowed();
     }
     if (cookiePrefsModal) {
-        cookiePrefsModal.classList.remove('hidden');
+        openModalWithAnimation(cookiePrefsModal);
     }
 }
 
@@ -6966,7 +6971,7 @@ export function closeAiPromptModal(fromPopState = false) {
 export function openImportChoiceModal(fromPopState = false) {
     const modal = elements.importChoiceModal || document.getElementById('import-choice-modal');
     if (!modal) return;
-    modal.classList.remove('hidden');
+    openModalWithAnimation(modal);
     if (!fromPopState) {
         pushSubState('#import-choice');
     }
@@ -6988,7 +6993,7 @@ export function openPasteJsonModal(fromPopState = false) {
     const textarea = elements.pasteJsonTextarea || document.getElementById('paste-json-textarea');
     if (!modal) return;
     if (textarea) textarea.value = '';
-    modal.classList.remove('hidden');
+    openModalWithAnimation(modal);
     if (!fromPopState) {
         if (window.location.hash === '#ai-prompt') {
             clearSubState('#ai-prompt');
@@ -7833,11 +7838,7 @@ export function attachAuthHandlers() {
         resetPasswordToggle('change-email-current-password');
         setChangeEmailFeedback('');
         setChangeEmailStep(1);
-        if (changeEmailModal._closeTimer) {
-            clearTimeout(changeEmailModal._closeTimer);
-            changeEmailModal._closeTimer = null;
-        }
-        changeEmailModal.classList.remove('modal-closing', 'hidden');
+        openModalWithAnimation(changeEmailModal);
         setTimeout(() => changeEmailCurrentPwdInput?.focus(), 60);
     };
 
@@ -8066,11 +8067,7 @@ export function attachAuthHandlers() {
         }
         if (!canShowChangePasswordForAccount(getActiveAuthProvider(), firebaseAdapter.getCurrentUserSync())) return;
         resetChangePasswordModalInputs();
-        if (changePasswordModal._closeTimer) {
-            clearTimeout(changePasswordModal._closeTimer);
-            changePasswordModal._closeTimer = null;
-        }
-        changePasswordModal.classList.remove('modal-closing', 'hidden');
+        openModalWithAnimation(changePasswordModal);
         setTimeout(() => changePasswordOldInput?.focus(), 60);
     };
 
@@ -8199,11 +8196,7 @@ export function attachAuthHandlers() {
             addPasswordEmailDisplay.textContent = user.email || '---';
         }
         resetAddPasswordModalInputs();
-        if (addPasswordModal._closeTimer) {
-            clearTimeout(addPasswordModal._closeTimer);
-            addPasswordModal._closeTimer = null;
-        }
-        addPasswordModal.classList.remove('modal-closing', 'hidden');
+        openModalWithAnimation(addPasswordModal);
         setTimeout(() => addPasswordNewInput?.focus(), 60);
     };
 
@@ -8489,11 +8482,7 @@ export function attachAuthHandlers() {
         if (changeUsernameInput) changeUsernameInput.value = user.username || '';
         setChangeUsernameFeedback('');
         setUsernameAvailabilityHint('');
-        if (changeUsernameModal._closeTimer) {
-            clearTimeout(changeUsernameModal._closeTimer);
-            changeUsernameModal._closeTimer = null;
-        }
-        changeUsernameModal.classList.remove('modal-closing', 'hidden');
+        openModalWithAnimation(changeUsernameModal);
         setTimeout(() => changeUsernameInput?.focus(), 60);
     };
 
@@ -9574,7 +9563,7 @@ export function initComplianceAndGovernance() {
 
     if (closeCookiePrefsBtn && cookiePrefsModal) {
         closeCookiePrefsBtn.onclick = () => {
-            cookiePrefsModal.classList.add('hidden');
+            closeModalWithAnimation(cookiePrefsModal);
         };
     }
 
@@ -9583,7 +9572,7 @@ export function initComplianceAndGovernance() {
             const isPref = prefStorageToggle ? prefStorageToggle.checked : false;
             const consentObj = { essential: true, preferences: isPref, timestamp: Date.now() };
             try { localStorage.setItem(COOKIE_CONSENT_KEY, JSON.stringify(consentObj)); } catch (e) {}
-            cookiePrefsModal.classList.add('hidden');
+            closeModalWithAnimation(cookiePrefsModal);
             if (cookieBanner) cookieBanner.classList.add('hidden');
             showToast(`Preferences updated: ${isPref ? 'Full storage active' : 'Strictly necessary only'}`, 3000, 'info');
             logAuditEvent('consent_updated', { type: 'cookie', essential: true, preferences: isPref }).catch(() => {});
@@ -9596,10 +9585,10 @@ export function initComplianceAndGovernance() {
     const closePrivacyFooterBtn = document.getElementById('close-privacy-footer-btn');
 
     const openPrivacy = () => {
-        if (privacyModal) privacyModal.classList.remove('hidden');
+        if (privacyModal) openModalWithAnimation(privacyModal);
     };
     const closePrivacy = () => {
-        if (privacyModal) privacyModal.classList.add('hidden');
+        if (privacyModal) closeModalWithAnimation(privacyModal);
     };
 
     if (closePrivacyModalBtn) closePrivacyModalBtn.onclick = closePrivacy;
@@ -9618,10 +9607,10 @@ export function initComplianceAndGovernance() {
     const closeTermsFooterBtn = document.getElementById('close-terms-footer-btn');
 
     const openTerms = () => {
-        if (termsModal) termsModal.classList.remove('hidden');
+        if (termsModal) openModalWithAnimation(termsModal);
     };
     const closeTerms = () => {
-        if (termsModal) termsModal.classList.add('hidden');
+        if (termsModal) closeModalWithAnimation(termsModal);
     };
 
     if (closeTermsModalBtn) closeTermsModalBtn.onclick = closeTerms;
@@ -9701,7 +9690,7 @@ export function initComplianceAndGovernance() {
             submitDeletionRequestBtn.disabled = false;
         }
         updateDataDeletionOfflineUI();
-        if (dataDeletionModal) dataDeletionModal.classList.remove('hidden');
+        if (dataDeletionModal) openModalWithAnimation(dataDeletionModal);
     };
 
     onConnectivityChange(() => {
@@ -9711,7 +9700,7 @@ export function initComplianceAndGovernance() {
     });
 
     const closeDataDeletionModal = () => {
-        if (dataDeletionModal) dataDeletionModal.classList.add('hidden');
+        if (dataDeletionModal) closeModalWithAnimation(dataDeletionModal);
     };
 
     const aboutOpenCookiesBtn = document.getElementById('about-open-cookies-btn');
