@@ -11,3 +11,13 @@ vercel.json
 package.json
 package-lock.json
 README.md
+docs/
+scripts/admin/
+firestore.rules
+firestore.indexes.json
+database.rules.json
+deploy.sh
+bitbucket-pipelines.yml
+*.mjs
+*.md
+scripts/firebaseConfig.local.example.js

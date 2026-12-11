@@ -1,6 +1,6 @@
 // api/_audit.js
-// Shared audit-log schema, action allowlist, sanitization, and severity utilities.
-// Underscore-prefixed so Vercel does NOT count it as a separate serverless function.
+// Shared audit-log schema, action allowlist, sanitization, and severity utilities
+// for Cloudflare Workers.
 
 export const AUDIT_CATEGORIES = Object.freeze([
     'auth',

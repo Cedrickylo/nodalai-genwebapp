@@ -9,7 +9,7 @@ import {
     rollbackRateLimit,
     validateCsrf
 } from './_security.js';
-import { verifyIdToken } from './_firebaseServer.js';
+import { requireAuth } from './_firebaseServer.js';
 import {
     createAndSendOtpChallenge,
     isValidEmail,
@@ -59,19 +59,6 @@ function sendRateLimited(res, retryAfterSeconds, message) {
     });
 }
 
-async function resolveOptionalAuthUid(req, env) {
-    const authHeader = req.headers?.authorization || req.headers?.Authorization;
-    if (!authHeader || !/^Bearer\s+/i.test(String(authHeader))) {
-        return { uid: null, error: null };
-    }
-    try {
-        const decoded = await verifyIdToken(req, env);
-        return { uid: decoded.uid || null, error: null };
-    } catch (err) {
-        return { uid: null, error: err };
-    }
-}
-
 export default async function handler(req, res, context = {}) {
     const env = context?.env || req?.env || null;
 
@@ -95,24 +82,41 @@ export default async function handler(req, res, context = {}) {
     const operation = String(body.operation || body.mode || req.query?.operation || '').trim().toLowerCase();
     const clientIp = getClientIp(req);
 
-    const { uid, error: authError } = await resolveOptionalAuthUid(req, env);
-    if (authError) {
-        return res.status(authError.status || 401).json({
-            error: authError.message || 'Invalid authentication token.'
+    let decoded;
+    try {
+        decoded = await requireAuth(req, env);
+    } catch (authError) {
+        return res.status(authError?.status || 401).json({
+            error: authError?.message || 'Authentication required.'
         });
     }
+    const uid = decoded.uid;
 
     if (operation === 'send' || operation === 'request') {
-        const email = normalizeEmail(body.email);
         const action = String(body.action || '').trim();
-
-        if (!isValidEmail(email)) {
-            return res.status(400).json({ error: 'Please provide a valid email address.' });
-        }
         if (!isValidOtpAction(action)) {
             return res.status(400).json({
                 error: `Invalid action. Must be one of: ${OTP_ALLOWED_ACTIONS.join(', ')}.`
             });
+        }
+
+        const tokenEmail = decoded.email ? normalizeEmail(decoded.email) : '';
+        const suppliedEmail = body.email ? normalizeEmail(body.email) : '';
+        let email;
+        if (action === 'change_email') {
+            email = suppliedEmail;
+        } else {
+            if (!tokenEmail) {
+                return res.status(403).json({ error: 'Authenticated account does not have an email address.' });
+            }
+            if (suppliedEmail && suppliedEmail !== tokenEmail) {
+                return res.status(403).json({ error: 'Email does not match authenticated account.' });
+            }
+            email = tokenEmail;
+        }
+
+        if (!isValidEmail(email)) {
+            return res.status(400).json({ error: 'Please provide a valid email address.' });
         }
 
         const ipKey = `otp:send:ip:${clientIp}`;
@@ -180,8 +184,11 @@ export default async function handler(req, res, context = {}) {
                 action,
                 message: err?.message || String(err)
             });
-            return res.status(err?.status || 500).json({
-                error: err?.message || 'Failed to send verification code.'
+            const status = err?.status || 500;
+            return res.status(status).json({
+                error: status >= 500
+                    ? 'Failed to send verification code.'
+                    : (err?.message || 'Failed to send verification code.')
             });
         }
     }
@@ -190,7 +197,6 @@ export default async function handler(req, res, context = {}) {
         const challengeId = String(body.challengeId || '').trim();
         const action = String(body.action || '').trim();
         const code = String(body.code || '').trim();
-        const email = body.email ? normalizeEmail(body.email) : null;
 
         if (!challengeId) {
             return res.status(400).json({ error: 'challengeId is required.' });
@@ -203,7 +209,19 @@ export default async function handler(req, res, context = {}) {
         if (!isValidOtpCode(code)) {
             return res.status(400).json({ error: 'Verification code must be a 6-digit number.' });
         }
-        if (email !== null && !isValidEmail(email)) {
+
+        const tokenEmail = decoded.email ? normalizeEmail(decoded.email) : '';
+        const suppliedEmail = body.email ? normalizeEmail(body.email) : null;
+        let email = suppliedEmail;
+        if (action !== 'change_email') {
+            if (!tokenEmail) {
+                return res.status(403).json({ error: 'Authenticated account does not have an email address.' });
+            }
+            if (suppliedEmail !== null && suppliedEmail !== tokenEmail) {
+                return res.status(403).json({ error: 'Email does not match authenticated account.' });
+            }
+            email = tokenEmail;
+        } else if (email !== null && !isValidEmail(email)) {
             return res.status(400).json({ error: 'Invalid email address.' });
         }
 
@@ -289,8 +307,11 @@ export default async function handler(req, res, context = {}) {
                 action,
                 message: err?.message || String(err)
             });
-            return res.status(err?.status || 500).json({
-                error: err?.message || 'Failed to verify code.'
+            const status = err?.status || 500;
+            return res.status(status).json({
+                error: status >= 500
+                    ? 'Failed to verify code.'
+                    : (err?.message || 'Failed to verify code.')
             });
         }
     }

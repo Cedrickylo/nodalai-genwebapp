@@ -1,5 +1,4 @@
 import generateQuizHandler from "../api/generate-quiz.js";
-import shortenHandler from "../api/shorten.js";
 import firebaseConfigHandler from "../api/firebase-config.js";
 import cloudSyncHandler from "../api/cloud-sync.js";
 import dataDeletionHandler from "../api/data-deletion-request.js";
@@ -15,7 +14,6 @@ import adminUsersHandler from "../api/admin/users.js";
 
 const ROUTES = {
   "/api/generate-quiz": generateQuizHandler,
-  "/api/shorten": shortenHandler,
   "/api/firebase-config": firebaseConfigHandler,
   "/api/cloud-sync": cloudSyncHandler,
   "/api/data-deletion-request": dataDeletionHandler,
@@ -88,7 +86,7 @@ function syncEnvToProcess(env, requestOrigin = null) {
   process.env.ALLOWED_ORIGINS = configured.join(",");
 }
 
-async function runVercelHandler(mod, request, env = null) {
+async function runApiHandler(mod, request, env = null) {
   const handler = mod?.default || mod;
   const url = new URL(request.url);
   const r2Bucket = env?.QUIZ_R2_BUCKET || globalThis.__QUIZ_R2_BUCKET || null;
@@ -109,14 +107,50 @@ async function runVercelHandler(mod, request, env = null) {
 
   // Forward Cloudflare's real client IP so api/_security.js getClientIp() works accurately
   const cfIp = request.headers.get("cf-connecting-ip");
-  if (cfIp && !headers["x-real-ip"]) {
+  if (cfIp) {
     headers["x-real-ip"] = cfIp;
+    delete headers["x-vercel-forwarded-for"];
   }
 
   let body = undefined;
   if (request.method !== "GET" && request.method !== "HEAD") {
+    const MAX_BODY_BYTES = 1048576; // 1 MB
+    const contentLength = Number(headers["content-length"]);
+    if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
+      return new Response(
+        JSON.stringify({ error: "Payload Too Large" }),
+        { status: 413, headers: { "Content-Type": "application/json" } }
+      );
+    }
+
+    let rawText = "";
+    if (request.body) {
+      const reader = request.body.getReader();
+      const chunks = [];
+      let totalBytes = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        totalBytes += value.byteLength;
+        if (totalBytes > MAX_BODY_BYTES) {
+          await reader.cancel().catch(() => {});
+          return new Response(
+            JSON.stringify({ error: "Payload Too Large" }),
+            { status: 413, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        chunks.push(value);
+      }
+      const combined = new Uint8Array(totalBytes);
+      let offset = 0;
+      for (const chunk of chunks) {
+        combined.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      rawText = new TextDecoder().decode(combined);
+    }
+
     const contentType = headers["content-type"] || "";
-    const rawText = await request.text();
     if (rawText) {
       if (contentType.includes("application/json")) {
         try {
@@ -146,6 +180,10 @@ async function runVercelHandler(mod, request, env = null) {
     let statusCode = 200;
     const responseHeaders = new Headers({
       "X-Content-Type-Options": "nosniff",
+      "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload",
+      "Referrer-Policy": "strict-origin-when-cross-origin",
+      "X-Frame-Options": "DENY",
+      "Cache-Control": "no-store",
     });
     let settled = false;
 
@@ -260,11 +298,11 @@ export default {
       }
 
       try {
-        return await runVercelHandler(handler, request, env);
+        return await runApiHandler(handler, request, env);
       } catch (err) {
         console.error(`API error on ${cleanPath}:`, err);
         return new Response(
-          JSON.stringify({ error: "Internal Server Error", message: err?.message || String(err) }),
+          JSON.stringify({ error: "Internal Server Error" }),
           { status: 500, headers: { "Content-Type": "application/json" } }
         );
       }
@@ -288,7 +326,7 @@ export default {
       "https://nodal.cedrickylo.cc/api/cloud-sync?cron=cleanup-expired-shares",
       { method: "GET", headers }
     );
-    const response = await runVercelHandler(cloudSyncHandler, cronRequest, env);
+    const response = await runApiHandler(cloudSyncHandler, cronRequest, env);
     if (!response.ok) {
       const errBody = await response.text().catch(() => "");
       console.error(`Scheduled cleanup failed (${response.status}): ${errBody}`);

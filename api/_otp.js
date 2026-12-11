@@ -1,6 +1,6 @@
 // api/_otp.js
-// Email OTP verification helpers using Resend, Firestore (otpChallenges), and Web Crypto.
-// Works identically on Vercel Serverless (Node 20+) and Cloudflare Workers.
+// Email OTP verification helpers using Resend, Firestore (otpChallenges), and Web Crypto
+// for Cloudflare Workers.
 
 import {
     deleteFirestoreDoc,
@@ -483,7 +483,7 @@ export async function verifyOtpChallenge(
         };
     }
 
-    if (challenge.uid && uid && challenge.uid !== String(uid)) {
+    if (challenge.uid && challenge.uid !== String(uid || '')) {
         return {
             ok: false,
             status: 403,

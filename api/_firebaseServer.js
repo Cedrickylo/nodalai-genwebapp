@@ -1,7 +1,6 @@
 // api/_firebaseServer.js
 // Zero-dependency Firebase server utilities using standard Web Crypto (crypto.subtle)
-// and native fetch(). Works identically on Vercel Serverless (Node 20+) and
-// Cloudflare Workers (Stage 7 portability) without firebase-admin/gRPC dependencies.
+// and native fetch() for Cloudflare Workers without firebase-admin/gRPC dependencies.
 
 import { buildSystemAuditRecord, inferAdminActionSeverity } from './_audit.js';
 
@@ -626,7 +625,7 @@ export async function createFirestoreDoc(colPath, dataObj, docId = null, env = n
         }
     }
     const qs = docId ? `?documentId=${encodeURIComponent(docId)}` : '';
-    const res = await fetch(`${base}/${colPath.replace(/^\/+/, '')}${qs}`, {
+    const res = await fetch(`${base}/${encodeFirestoreRestPath(colPath)}${qs}`, {
         method: 'POST',
         headers: {
             Authorization: `Bearer ${token}`,
@@ -690,22 +689,22 @@ export async function deleteUserFirestoreTree(uid, knownUsername = null, env = n
     return { deletedSubdocs, deletedUsername: username || null };
 }
 
-function rtdbNodeUrl(nodePath, token, shallow = false, env = null) {
+function rtdbNodeUrl(nodePath, shallow = false, env = null) {
     const rawDbUrl = getEnv('FIREBASE_DATABASE_URL', env);
     if (!rawDbUrl) return null;
     const dbUrl = String(rawDbUrl).replace(/\/+$/, '');
     const cleanPath = String(nodePath || '').replace(/^\/+/, '').replace(/\/+$/, '');
-    const params = new URLSearchParams({ access_token: token });
-    if (shallow) params.set('shallow', 'true');
-    return `${dbUrl}/${cleanPath}.json?${params.toString()}`;
+    return shallow ? `${dbUrl}/${cleanPath}.json?shallow=true` : `${dbUrl}/${cleanPath}.json`;
 }
 
 export async function getRtdbJson(nodePath, { shallow = false } = {}, env = null) {
     if (!getEnv('FIREBASE_DATABASE_URL', env)) return null;
     const token = await getServiceAccountAccessToken(env);
-    const url = rtdbNodeUrl(nodePath, token, shallow, env);
+    const url = rtdbNodeUrl(nodePath, shallow, env);
     if (!url) return null;
-    const res = await fetch(url);
+    const res = await fetch(url, {
+        headers: { Authorization: `Bearer ${token}` }
+    });
     if (res.status === 404) return null;
     if (!res.ok) {
         const text = await res.text().catch(() => '');
@@ -719,10 +718,13 @@ export async function patchRtdbJson(nodePath, dataObj, env = null) {
         throw new Error('FIREBASE_DATABASE_URL is not configured.');
     }
     const token = await getServiceAccountAccessToken(env);
-    const url = rtdbNodeUrl(nodePath, token, false, env);
+    const url = rtdbNodeUrl(nodePath, false, env);
     const res = await fetch(url, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json'
+        },
         body: JSON.stringify(dataObj || {})
     });
     if (!res.ok) {
@@ -737,8 +739,11 @@ export async function deleteRtdbNode(nodePath, env = null) {
         throw new Error('FIREBASE_DATABASE_URL is not configured.');
     }
     const token = await getServiceAccountAccessToken(env);
-    const url = rtdbNodeUrl(nodePath, token, false, env);
-    const res = await fetch(url, { method: 'DELETE' });
+    const url = rtdbNodeUrl(nodePath, false, env);
+    const res = await fetch(url, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+    });
     if (!res.ok && res.status !== 404) {
         const text = await res.text().catch(() => '');
         throw new Error(`RTDB DELETE ${nodePath} failed (${res.status}): ${text}`);

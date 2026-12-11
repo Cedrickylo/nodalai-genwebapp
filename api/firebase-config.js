@@ -1,6 +1,6 @@
 // api/firebase-config.js
-// Vercel Serverless Function returning public Firebase Web App config from
-// Vercel Environment Variables so open-source repos never hardcode project keys.
+// Cloudflare Workers API handler returning public Firebase Web App config from
+// Worker Environment Variables so open-source repos never hardcode project keys.
 
 import { applyCors } from './_security.js';
 import { handleMigrateSession } from './_migrateSession.js';

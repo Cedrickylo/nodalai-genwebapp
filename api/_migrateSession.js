@@ -24,19 +24,30 @@ export async function handleMigrateSession(req, res) {
         return res.status(403).json({ error: 'Invalid CSRF token' });
     }
 
-    const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+    let body;
+    try {
+        body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+    } catch {
+        return res.status(400).json({ error: 'Invalid JSON body' });
+    }
     const { action } = body;
 
     if (action === 'create') {
         let decoded;
         try {
-            decoded = await verifyIdToken(req);
+            decoded = await verifyIdToken(req, null, { checkRevoked: true });
         } catch (err) {
             return res.status(err?.status || 401).json({ error: err?.message || 'Unauthorized' });
         }
 
         if (!decoded?.uid || decoded?.firebase?.sign_in_provider === 'anonymous') {
             return res.status(401).json({ error: 'Authentication required' });
+        }
+
+        const uidRate = checkRateLimit(`migrate-create:${decoded.uid}`, 5, 15 * 60 * 1000);
+        if (!uidRate.allowed) {
+            res.setHeader('Retry-After', String(uidRate.retryAfterSeconds));
+            return res.status(429).json({ error: 'Too many requests' });
         }
 
         const code = globalThis.crypto.randomUUID();

@@ -1,11 +1,14 @@
 // scripts/authOtp.js
 // Client-side OTP flow coordinator for security-sensitive actions.
 
+import { firebaseAdapter } from './adapters/firebaseAdapter.js';
+import { closeModalWithAnimation, openModalWithAnimation } from './helpers.js';
+
 let activeOtpResolve = null;
 let activeOtpReject = null;
 let resendTimerInterval = null;
 
-export function promptOtpVerification({ email, securityAction = 'login' }) {
+export function promptOtpVerification({ email, securityAction = 'login', idToken = null }) {
     return new Promise(async (resolve, reject) => {
         activeOtpResolve = resolve;
         activeOtpReject = reject;
@@ -32,14 +35,23 @@ export function promptOtpVerification({ email, securityAction = 'login' }) {
 
         let activeChallengeId = null;
 
+        const getOtpRequestHeaders = async () => {
+            const token = idToken || (await firebaseAdapter.getIdToken().catch(() => null));
+            const headers = {
+                'Content-Type': 'application/json',
+                'x-csrf-token': 'nodal-cloud-sync'
+            };
+            if (token) {
+                headers.Authorization = `Bearer ${token}`;
+            }
+            return headers;
+        };
+
         // Request server to send OTP
         try {
             const sendRes = await fetch('/api/otp', {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'x-csrf-token': 'nodal-cloud-sync'
-                },
+                headers: await getOtpRequestHeaders(),
                 body: JSON.stringify({
                     operation: 'send',
                     email,
@@ -59,7 +71,7 @@ export function promptOtpVerification({ email, securityAction = 'login' }) {
 
         // Ensure OTP modal always sits above #firstLaunchAuthScreen and #loading-overlay
         overlay.style.zIndex = '650';
-        overlay.classList.remove('hidden', 'modal-closing');
+        openModalWithAnimation(overlay);
         setTimeout(() => codeInput.focus(), 50);
 
         const startResendCountdown = (initialSeconds = 60) => {
@@ -91,10 +103,7 @@ export function promptOtpVerification({ email, securityAction = 'login' }) {
                 try {
                     const resendRes = await fetch('/api/otp', {
                         method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json',
-                            'x-csrf-token': 'nodal-cloud-sync'
-                        },
+                        headers: await getOtpRequestHeaders(),
                         body: JSON.stringify({ operation: 'send', email, action: securityAction })
                     });
                     const resendData = await resendRes.json().catch(() => ({}));
@@ -119,7 +128,7 @@ export function promptOtpVerification({ email, securityAction = 'login' }) {
 
         if (closeBtn) {
             closeBtn.onclick = () => {
-                overlay.classList.add('hidden');
+                closeModalWithAnimation(overlay);
                 clearInterval(resendTimerInterval);
                 if (activeOtpReject) {
                     const cancelErr = new Error('OTP verification cancelled.');
@@ -145,10 +154,7 @@ export function promptOtpVerification({ email, securityAction = 'login' }) {
                 try {
                     const verifyRes = await fetch('/api/otp', {
                         method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json',
-                            'x-csrf-token': 'nodal-cloud-sync'
-                        },
+                        headers: await getOtpRequestHeaders(),
                         body: JSON.stringify({
                             operation: 'verify',
                             challengeId: activeChallengeId,
@@ -168,7 +174,7 @@ export function promptOtpVerification({ email, securityAction = 'login' }) {
                         return;
                     }
 
-                    overlay.classList.add('hidden');
+                    closeModalWithAnimation(overlay);
                     clearInterval(resendTimerInterval);
                     if (activeOtpResolve) activeOtpResolve(verifyData);
                 } catch (err) {

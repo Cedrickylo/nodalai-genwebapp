@@ -1,12 +1,12 @@
 // api/_security.js
-// Shared Security Helpers for Nodal AI Vercel Serverless Functions
+// Shared Security Helpers for Nodal AI Cloudflare Workers API Handlers
 
 function escapeRegexLiteral(str) {
     return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function getAllowedOriginPatterns() {
-    const isProd = process.env.VERCEL_ENV === 'production';
+    const allowLocalhost = process.env.ALLOW_LOCALHOST_ORIGINS === 'true';
     const patterns = [];
 
     if (process.env.ALLOWED_ORIGINS) {
@@ -18,15 +18,7 @@ function getAllowedOriginPatterns() {
         }
     }
 
-    if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
-        patterns.push(new RegExp(`^https://${escapeRegexLiteral(String(process.env.VERCEL_PROJECT_PRODUCTION_URL).trim())}$`));
-    }
-
-    if (process.env.VERCEL_URL) {
-        patterns.push(new RegExp(`^https://${escapeRegexLiteral(String(process.env.VERCEL_URL).trim())}$`));
-    }
-
-    if (!isProd) {
+    if (allowLocalhost) {
         patterns.push(/^http:\/\/localhost(:\d+)?$/);
         patterns.push(/^http:\/\/127\.0\.0\.1(:\d+)?$/);
     }
@@ -133,9 +125,9 @@ export function rollbackRateLimit(key) {
  * @returns {string}
  */
 export function getClientIp(req) {
-    const vercelIp = req.headers['x-vercel-forwarded-for'] || req.headers['x-real-ip'];
-    if (vercelIp) {
-        return String(vercelIp).split(',')[0].trim();
+    const realIp = req.headers['cf-connecting-ip'] || req.headers['x-real-ip'];
+    if (realIp) {
+        return String(realIp).split(',')[0].trim();
     }
     const forwarded = req.headers['x-forwarded-for'];
     if (forwarded) {
