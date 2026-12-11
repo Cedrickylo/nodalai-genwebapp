@@ -718,7 +718,7 @@ function renderLiveSessionsList() {
                 return `
                     <div class="flex items-center justify-between gap-2 bg-gray-900/60 border border-gray-700/60 rounded-lg px-2.5 py-1.5 text-xs">
                         <div class="flex items-center gap-2 min-w-0">
-                            <span class="w-2 h-2 rounded-full shrink-0 ${p.connected ? 'bg-emerald-400' : 'bg-gray-500'}"></span>
+                            <span class="w-2 h-2 rounded-full shrink-0 ${p.connected ? 'bg-emerald-400' : 'bg-gray-500'}" title="${p.connected ? 'Connected' : 'Offline'}" aria-hidden="true"></span><span class="sr-only">${p.connected ? 'Connected' : 'Offline'}</span>
                             <span class="font-medium text-white truncate">${pName}</span>
                             ${p.isHost ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/25 text-purple-200 border border-purple-500/40 shrink-0">Host</span>' : ''}
                             <span class="font-mono text-purple-300 shrink-0">${Number(p.score) || 0} pts</span>

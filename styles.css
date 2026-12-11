@@ -1,6 +1,35 @@
+:root {
+            /* Surfaces */
+            --surface-canvas: #0f172a;
+            --surface-card: #1f2937;
+            --surface-elevated: #283548;
+
+            /* Text */
+            --text-primary: #f9fafb;
+            --text-secondary: #d1d5db;
+            --text-muted: #9ca3af;
+
+            /* Borders */
+            --border-subtle: rgba(148, 163, 184, 0.22);
+            --border-control: #6b7280;
+
+            /* Semantic Z-Index Layers */
+            --z-header: 20;
+            --z-nav: 50;
+            --z-modal: 200;
+            --z-popover: 300;
+            --z-loader: 500;
+            --z-tutorial: 9500;
+            --z-toast: 10000;
+
+            /* Typography */
+            --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+            --font-body: 'DM Sans', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+        }
+
         /* Mobile Responsiveness & Apple Fluid Design Layout */
         html, body { 
-            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "SF Pro", "Inter", system-ui, sans-serif; 
+            font-family: var(--font-body); 
             -webkit-font-smoothing: antialiased;
             -moz-osx-font-smoothing: grayscale;
             text-rendering: optimizeLegibility;
@@ -27,6 +56,7 @@
            Tighter headers, balanced body, airy micro-labels
            ================================================================== */
         h1, h2, h3, .heading-tight {
+            font-family: var(--font-display);
             letter-spacing: -0.022em;
         }
         .text-xs, .text-caption, .badge, [class*="badge"] {
@@ -109,7 +139,6 @@
         }
 
         @media (max-width: 768px) {
-            body { padding-bottom: 120px; }
             body { padding-bottom: 120px; }
             /* Safe area spacing buffer to keep content above the bottom nav */
             .view { padding-bottom: 80px; }
@@ -213,8 +242,8 @@
             background: transparent;
         }
         #file-upload-input, #import-quiz-input { display: none; }
-        .correct { background-color: #10B981 !important; border-color: #059669 !important; color: white !important; }
-        .incorrect { background-color: #EF4444 !important; border-color: #DC2626 !important; color: white !important; }
+        .correct { background-color: #047857 !important; border-color: #059669 !important; color: white !important; }
+        .incorrect { background-color: #B91C1C !important; border-color: #DC2626 !important; color: white !important; }
         .disabled-options .option-btn, .disabled-options input, .disabled-options textarea, .disabled-options button:not(#next-question-btn):not(#skip-question-btn) { pointer-events: none; opacity: 0.7; }
         .summary-item { border-left-width: 4px; word-break: break-word; overflow-wrap: anywhere; white-space: normal; }
         .summary-correct { border-left-color: #10B981; }
@@ -230,7 +259,8 @@
         .tooltip-container { position: relative; display: inline-block; cursor: help; }
         .tooltip-icon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background-color: #4B5563; color: #D1D5DB; font-size: 11px; font-weight: bold; user-select: none; }
         .tooltip-text { visibility: hidden; width: 220px; background-color: #111827; color: #fff; text-align: left; font-size: 12px; font-weight: 400; border: 1px solid #374151; border-radius: 6px; padding: 8px; position: absolute; z-index: 50; bottom: 130%; left: 50%; margin-left: -110px; opacity: 0; transition: opacity 0.2s; pointer-events: none; }
-        .tooltip-container:hover .tooltip-text { visibility: visible; opacity: 1; }
+        .tooltip-container:hover .tooltip-text,
+        .tooltip-container:focus-within .tooltip-text { visibility: visible; opacity: 1; }
 
         /* Help and About page presentation */
         #help-view,
@@ -1405,6 +1435,8 @@
    ================================================================== */
 
 /* Prevent Tailwind transition property conflicts with keyframes */
+[role="dialog"]:not(#mobile-menu-modal):not(#history-actions-modal),
+[role="dialog"]:not(#mobile-menu-modal):not(#history-actions-modal) > div,
 #account-modal-overlay,
 #share-modal,
 #share-modal > div,
@@ -1429,6 +1461,7 @@
 }
 
 /* Modal Overlays & Backdrops - Entrance */
+[role="dialog"]:not(#mobile-menu-modal):not(#history-actions-modal):not(.hidden):not(.modal-closing),
 #account-modal-overlay:not(.hidden):not(.modal-closing),
 #share-modal:not(.hidden):not(.modal-closing),
 #migration-modal:not(.hidden):not(.modal-closing),
@@ -1448,6 +1481,7 @@
 }
 
 /* Modal Content Cards - Pop-In Entrance */
+[role="dialog"]:not(#mobile-menu-modal):not(#history-actions-modal):not(.hidden):not(.modal-closing) > div,
 #account-modal-overlay:not(.hidden):not(.modal-closing) > #account-card,
 #share-modal:not(.hidden):not(.modal-closing) > div,
 #migration-modal:not(.hidden):not(.modal-closing) > div,
@@ -1495,6 +1529,7 @@
    ================================================================== */
 
 /* Modal Overlays & Backdrops - Exit */
+[role="dialog"]:not(#mobile-menu-modal):not(#history-actions-modal).modal-closing,
 #account-modal-overlay.modal-closing,
 #share-modal.modal-closing,
 #migration-modal.modal-closing,
@@ -1514,6 +1549,7 @@
 }
 
 /* Modal Content Cards - Exit Pop-Out */
+[role="dialog"]:not(#mobile-menu-modal):not(#history-actions-modal).modal-closing > div,
 #account-modal-overlay.modal-closing > #account-card,
 #share-modal.modal-closing > div,
 #migration-modal.modal-closing > div,

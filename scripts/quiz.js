@@ -203,7 +203,10 @@ export function attachQuizEventListeners() {
         });
         primaryUploadLabel.addEventListener('keydown', (e) => {
             if (e.key === 'Enter' || e.key === ' ') {
-                blockDocumentUploadIfOffline(e);
+                if (!blockDocumentUploadIfOffline(e)) {
+                    e.preventDefault();
+                    fileUploadInput.click();
+                }
             }
         });
     }
