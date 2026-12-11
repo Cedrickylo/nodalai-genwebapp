@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Nodal AI - AI-Powered Quiz Generator &amp; Interactive Study Companion</title>
     <meta name="description" content="Nodal AI is an AI-powered quiz generator and interactive study companion that transforms your study documents into tailored practice assessments instantly.">
     <link rel="canonical" href="https://nodal.cedrickylo.cc/">
@@ -74,7 +74,7 @@
         })();
     </script>
     <script src="https://cdn.tailwindcss.com"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js" integrity="sha512-sG5Q7boJL+ft/weuz6Mmi9XBD+bEzE9AI2FMP4YMFxp3FpTFUQSQQm5K5cSgJCyed6bWs3W8f8h0lp36lHXhQA==" crossorigin="anonymous"></script>
     <link rel="modulepreload" href="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.min.mjs" integrity="sha512-K759UcqPOazaRfbfxhXn1AEIDPCD6G7v8GJtV2nnAxWkrsVAZ4aIPqqiak9jch/1fCrMClzcJ8CGwsS/kv6yUg==" crossorigin="anonymous">
     <script type="module">
@@ -102,7 +102,7 @@
 </head>
 <body class="bg-gray-900 text-white flex min-h-screen p-4">
     <!-- Accessible Skip to Main Content Link for Keyboard Navigation -->
-    <a href="#start-view" class="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[999] focus:bg-blue-600 focus:text-white focus:font-semibold focus:px-4 focus:py-2.5 focus:rounded-xl focus:shadow-2xl focus:outline-none focus:ring-2 focus:ring-white focus:ring-offset-2 focus:ring-offset-gray-900">Skip to main content</a>
+    <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[999] focus:bg-blue-600 focus:text-white focus:font-semibold focus:px-4 focus:py-2.5 focus:rounded-xl focus:shadow-2xl focus:outline-none focus:ring-2 focus:ring-white focus:ring-offset-2 focus:ring-offset-gray-900">Skip to main content</a>
 
     <!-- Startup Initial Loading Screen (Shown ONLY on first-time install or when service worker is updating) -->
     <div id="app-init-loader" class="hidden fixed inset-0 z-[500] flex flex-col items-center justify-center bg-gray-900 transition-opacity duration-300">
@@ -382,7 +382,7 @@
         </div>
     </aside>
 
-    <div class="w-full min-w-0 flex items-center justify-center" style="flex: 1;">
+    <main id="main-content" class="w-full min-w-0 flex items-center justify-center" style="flex: 1;">
         <div id="start-view" class="view w-full max-w-xl mx-auto">
              <div class="bg-gray-800 p-6 sm:p-8 rounded-xl shadow-2xl relative pt-16 sm:pt-12 w-full max-w-full overflow-hidden">
                 <!-- Drag and Drop Overlay for Homepage Uploads -->
@@ -422,7 +422,7 @@
                         </svg>
                         <span id="file-name" class="truncate"><span class="sm:hidden">Select Documents</span><span class="hidden sm:inline">Select Documents to Generate Quiz</span></span>
                     </label>
-                    <button id="open-import-choice-btn" type="button" class="w-12 h-12 flex items-center justify-center bg-teal-600 hover:bg-teal-700 text-white rounded-xl transition cursor-pointer flex-shrink-0 shadow-md focus:outline-none focus:ring-2 focus:ring-teal-400 focus:ring-offset-2 focus:ring-offset-gray-800" title="Import Quiz" aria-label="Import Quiz from File or Text">
+                    <button id="open-import-choice-btn" type="button" class="w-12 h-12 flex items-center justify-center bg-teal-700 hover:bg-teal-600 text-white rounded-xl transition cursor-pointer flex-shrink-0 shadow-md focus:outline-none focus:ring-2 focus:ring-teal-400 focus:ring-offset-2 focus:ring-offset-gray-800" title="Import Quiz" aria-label="Import Quiz from File or Text">
                         <svg class="w-5 h-5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                             <polyline points="7 10 12 15 17 10"></polyline>
@@ -482,7 +482,7 @@
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                             <div id="question-count-group">
                                 <label for="question-count" class="block text-sm font-medium text-gray-300 mb-2">Number of Questions</label>
-                                <input type="number" id="question-count" class="w-full bg-gray-700 border border-gray-600 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-blue-500" value="10" min="5" max="100">
+                                <input type="number" id="question-count" class="w-full bg-gray-700 border border-gray-500 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-blue-500" value="10" min="5" max="100">
                             </div>
                             <div id="difficulty-group">
                                 <label class="block text-sm font-medium text-gray-300 mb-2">Difficulty</label>
@@ -498,7 +498,7 @@
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                             <div id="quiz-type-group" class="order-1 md:order-1 md:col-span-2 bg-gray-700/50 p-4 rounded-lg space-y-2">
                                 <label for="custom-question-type" class="block text-sm font-medium text-gray-300">Quiz Type</label>
-                                <select id="custom-question-type" class="w-full bg-gray-700 border border-gray-600 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                <select id="custom-question-type" class="w-full bg-gray-700 border border-gray-500 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
                                     <option value="mixed" selected>Mixed Types</option>
                                     <option value="multiple-choice">Multiple Choice Only</option>
                                     <option value="true-or-false">True / False Only</option>
@@ -513,10 +513,10 @@
                                 <div id="custom-mixed-counts">
                                     <p class="text-sm font-medium text-gray-300 mb-3 text-center">Specify counts for mixed type:</p>
                                     <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                                        <div><label for="mc-count" class="block text-xs text-gray-400">Multiple Choice</label><input type="number" id="mc-count" class="w-full bg-gray-700 border border-gray-600 rounded-md px-2 py-1 custom-count" value="4" min="0"></div>
-                                        <div><label for="tf-count" class="block text-xs text-gray-400">True / False</label><input type="number" id="tf-count" class="w-full bg-gray-700 border border-gray-600 rounded-md px-2 py-1 custom-count" value="2" min="0"></div>
-                                        <div><label for="id-count" class="block text-xs text-gray-400">Identification</label><input type="number" id="id-count" class="w-full bg-gray-700 border border-gray-600 rounded-md px-2 py-1 custom-count" value="2" min="0"></div>
-                                        <div><label for="en-count" class="block text-xs text-gray-400">Enumeration</label><input type="number" id="en-count" class="w-full bg-gray-700 border border-gray-600 rounded-md px-2 py-1 custom-count" value="2" min="0"></div>
+                                        <div><label for="mc-count" class="block text-xs text-gray-300">Multiple Choice</label><input type="number" id="mc-count" class="w-full bg-gray-700 border border-gray-500 rounded-md px-2 py-1 custom-count" value="4" min="0"></div>
+                                        <div><label for="tf-count" class="block text-xs text-gray-300">True / False</label><input type="number" id="tf-count" class="w-full bg-gray-700 border border-gray-500 rounded-md px-2 py-1 custom-count" value="2" min="0"></div>
+                                        <div><label for="id-count" class="block text-xs text-gray-300">Identification</label><input type="number" id="id-count" class="w-full bg-gray-700 border border-gray-500 rounded-md px-2 py-1 custom-count" value="2" min="0"></div>
+                                        <div><label for="en-count" class="block text-xs text-gray-300">Enumeration</label><input type="number" id="en-count" class="w-full bg-gray-700 border border-gray-500 rounded-md px-2 py-1 custom-count" value="2" min="0"></div>
                                     </div>
                                     <p id="custom-total-feedback" class="text-xs text-center mt-3 h-4"></p>
                                 </div>
@@ -536,12 +536,12 @@
                             <div class="flex justify-between items-center">
                                 <div class="flex items-center gap-1.5">
                                     <label for="custom-instructions-input" class="block text-sm font-medium text-gray-300">Custom Prompt Instructions <span class="text-xs text-gray-400 font-normal">(Optional)</span></label>
-                                    <span class="tooltip-container"><span class="tooltip-icon">?</span><span class="tooltip-text">Specify topical focus, chapter emphasis, or phrasing style for the AI quiz generation (max 300 characters).</span></span>
+                                    <span class="tooltip-container"><span class="tooltip-icon" tabindex="0">?</span><span class="tooltip-text">Specify topical focus, chapter emphasis, or phrasing style for the AI quiz generation (max 300 characters).</span></span>
                                 </div>
                                 <span id="custom-instructions-char-count" class="text-xs font-mono font-medium text-gray-400">0/300</span>
                             </div>
                             <div class="relative">
-                                <input type="text" id="custom-instructions-input" maxlength="300" autocomplete="off" spellcheck="false" data-1p-ignore data-bwignore class="w-full bg-gray-800 border border-gray-600 rounded-lg px-3.5 py-2 text-sm text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition pr-8" placeholder="e.g., Focus on Chapter 2 terms &amp; definitions (max 300 chars)...">
+                                <input type="text" id="custom-instructions-input" maxlength="300" autocomplete="off" spellcheck="false" data-1p-ignore data-bwignore class="w-full bg-gray-800 border border-gray-500 rounded-lg px-3.5 py-2 text-sm text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition pr-8" placeholder="e.g., Focus on Chapter 2 terms &amp; definitions (max 300 chars)...">
                                 <button type="button" id="custom-instructions-clear-btn" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-200 transition cursor-pointer" title="Clear instructions" aria-label="Clear custom instructions">
                                     <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                                 </button>
@@ -573,16 +573,16 @@
                             <!-- Timed Quiz Configurations Block -->
                             <div class="bg-gray-700/50 p-4 rounded-lg space-y-3">
                                 <div class="flex items-center gap-2">
-                                    <input type="checkbox" id="time-limit-toggle" class="h-5 w-5 rounded bg-gray-700 border-gray-600 text-blue-500 focus:ring-blue-600 cursor-pointer">
+                                    <input type="checkbox" id="time-limit-toggle" class="h-5 w-5 rounded bg-gray-700 border-gray-500 text-blue-500 focus:ring-blue-600 cursor-pointer">
                                     <label for="time-limit-toggle" class="font-medium text-gray-300 cursor-pointer">Enable Timed Quiz</label>
-                                    <span class="tooltip-container"><span class="tooltip-icon">?</span><span class="tooltip-text">Sets an assessment timer limit. Choose between a running countdown for the entire quiz or a fresh localized timer for each separate question.</span></span>
+                                    <span class="tooltip-container"><span class="tooltip-icon" tabindex="0">?</span><span class="tooltip-text">Sets an assessment timer limit. Choose between a running countdown for the entire quiz or a fresh localized timer for each separate question.</span></span>
                                 </div>
                                 
                                 <!-- Nested Timing System Layout Parameters -->
                                 <div id="time-limit-options" class="hidden space-y-4 pt-2 border-t border-gray-600/30 animate-fade-in">
                                     <div class="space-y-1">
                                         <label for="timer-mode-select" class="block text-xs font-semibold text-gray-400 uppercase tracking-wider">Timer Style</label>
-                                        <select id="timer-mode-select" class="w-full bg-gray-800 border border-gray-600 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500 cursor-pointer">
+                                        <select id="timer-mode-select" class="w-full bg-gray-800 border border-gray-500 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500 cursor-pointer">
                                             <option value="quiz" selected>Quiz-Wide (Total Time Limit)</option>
                                             <option value="question">Per-Question (Individual Time Limit)</option>
                                         </select>
@@ -600,7 +600,7 @@
                                             <div><input type="radio" id="time-custom" name="time_preset" value="custom" class="hidden peer"><label for="time-custom" class="block w-full text-center cursor-pointer p-2 rounded-lg border border-gray-600 bg-gray-800 text-gray-300 hover:bg-gray-700 peer-checked:bg-blue-600 peer-checked:border-blue-700 peer-checked:text-white transition text-sm font-medium">Custom</label></div>
                                         </div>
                                         <div id="custom-time-input-container" class="hidden flex items-center gap-2 pt-2 animate-fade-in">
-                                            <input type="number" id="custom-time-limit-input" class="w-20 bg-gray-800 border border-gray-600 rounded-lg px-2 py-1 text-white text-sm" value="15" min="1">
+                                            <input type="number" id="custom-time-limit-input" class="w-20 bg-gray-800 border border-gray-500 rounded-lg px-2 py-1 text-white text-sm" value="15" min="1">
                                             <label for="custom-time-limit-input" class="text-xs text-gray-400">minutes total</label>
                                         </div>
                                     </div>
@@ -609,7 +609,7 @@
                                     <div id="question-time-container" class="hidden space-y-1 animate-fade-in">
                                         <label for="question-time-input" class="block text-xs font-semibold text-gray-400 uppercase tracking-wider">Question Timeout Duration</label>
                                         <div class="flex items-center gap-2">
-                                            <input type="number" id="question-time-input" class="w-20 bg-gray-800 border border-gray-600 rounded-lg px-2 py-1 text-white text-sm focus:outline-none" value="30" min="5">
+                                            <input type="number" id="question-time-input" class="w-20 bg-gray-800 border border-gray-500 rounded-lg px-2 py-1 text-white text-sm focus:outline-none" value="30" min="5">
                                             <span class="text-xs text-gray-400">seconds per question</span>
                                         </div>
                                     </div>
@@ -618,14 +618,14 @@
 
                              <div class="bg-gray-700/50 p-4 rounded-lg space-y-3">
                                 <div class="flex items-center gap-2">
-                                    <input type="checkbox" id="attempt-limit-toggle" class="h-5 w-5 rounded bg-gray-700 border-gray-600 text-blue-500 focus:ring-blue-600">
+                                    <input type="checkbox" id="attempt-limit-toggle" class="h-5 w-5 rounded bg-gray-700 border-gray-500 text-blue-500 focus:ring-blue-600">
                                     <label for="attempt-limit-toggle" class="font-medium text-gray-300">Enable Attempt Limit</label>
-                                     <span class="tooltip-container"><span class="tooltip-icon">?</span><span class="tooltip-text">Sets a maximum number of incorrect answers allowed. The quiz will end if you exceed this limit.</span></span>
+                                     <span class="tooltip-container"><span class="tooltip-icon" tabindex="0">?</span><span class="tooltip-text">Sets a maximum number of incorrect answers allowed. The quiz will end if you exceed this limit.</span></span>
                                 </div>
                                 <div id="attempt-limit-options" class="hidden">
                                     <div class="flex items-center gap-2 pt-2">
                                         <label for="attempt-limit-input" class="text-sm font-medium text-gray-300">Max Attempts:</label>
-                                        <input type="number" id="attempt-limit-input" class="w-20 bg-gray-700 border border-gray-600 rounded-lg px-2 py-1" value="3" min="1">
+                                        <input type="number" id="attempt-limit-input" class="w-20 bg-gray-700 border border-gray-500 rounded-lg px-2 py-1" value="3" min="1">
                                     </div>
                                 </div>
                             </div>
@@ -634,9 +634,9 @@
                         <!-- Summary and Validation Options Component Row -->
                         <div class="bg-gray-700/50 p-4 rounded-lg space-y-2">
                             <div class="flex items-center gap-2">
-                                <input type="checkbox" id="summary-only-toggle" class="h-5 w-5 rounded bg-gray-700 border-gray-600 text-blue-500 focus:ring-blue-600 cursor-pointer">
+                                <input type="checkbox" id="summary-only-toggle" class="h-5 w-5 rounded bg-gray-700 border-gray-500 text-blue-500 focus:ring-blue-600 cursor-pointer">
                                 <label for="summary-only-toggle" class="font-medium text-gray-300 cursor-pointer">Don't auto-validate answers (Show in Summary Only)</label>
-                                <span class="tooltip-container"><span class="tooltip-icon">?</span><span class="tooltip-text">If checked, immediate correctness and audio feedback are hidden during the quiz. All answers and explanations appear only on the final results summary.</span></span>
+                                <span class="tooltip-container"><span class="tooltip-icon" tabindex="0">?</span><span class="tooltip-text">If checked, immediate correctness and audio feedback are hidden during the quiz. All answers and explanations appear only on the final results summary.</span></span>
                             </div>
                         </div>
                         <!-- Advanced Quiz Configurations Block Row -->
@@ -648,12 +648,12 @@
                                 <!-- Second Chance Engine Options Selector -->
                                 <div id="second-chance-container" class="space-y-2 pt-2 border-t border-gray-800/60 transition-all duration-200">
                                     <div class="flex items-center gap-2">
-                                        <input type="checkbox" id="second-chance-toggle" class="h-4 w-4 rounded bg-gray-800 border-gray-600 text-blue-500 focus:ring-blue-600 cursor-pointer">
+                                        <input type="checkbox" id="second-chance-toggle" class="h-4 w-4 rounded bg-gray-800 border-gray-500 text-blue-500 focus:ring-blue-600 cursor-pointer">
                                         <label for="second-chance-toggle" class="text-sm font-medium text-gray-300 cursor-pointer">Enable Second Chance</label>
                                     </div>
                                     <div id="second-chance-options" class="hidden flex items-center gap-2 pl-6 animate-fade-in">
                                         <label for="max-chances-input" class="text-xs text-gray-400">Max extra chances:</label>
-                                        <select id="max-chances-input" class="bg-gray-800 border border-gray-600 rounded-lg px-2 py-1 text-xs text-white">
+                                        <select id="max-chances-input" class="bg-gray-800 border border-gray-500 rounded-lg px-2 py-1 text-xs text-white">
                                             <option value="1" selected>1 Chance</option>
                                             <option value="2">2 Chances</option>
                                             <option value="3">3 Chances</option>
@@ -662,7 +662,7 @@
                                 </div>
                                 <div id="allow-change-container" class="space-y-2 pt-2 border-t border-gray-800/60 transition-all duration-200">
                                     <div class="flex items-center gap-2">
-                                        <input type="checkbox" id="allow-change-toggle" class="h-4 w-4 rounded bg-gray-800 border-gray-600 text-blue-500 focus:ring-blue-600 cursor-pointer">
+                                        <input type="checkbox" id="allow-change-toggle" class="h-4 w-4 rounded bg-gray-800 border-gray-500 text-blue-500 focus:ring-blue-600 cursor-pointer">
                                         <div class="flex flex-col">
                                             <label for="allow-change-toggle" class="text-sm font-medium text-gray-300 cursor-pointer">Allow changing selections before advancing</label>
                                             <span class="text-[11px] text-gray-400 leading-tight">Allows updating choices freely. Input locks only after hitting Next Question.</span>
@@ -676,7 +676,7 @@
                                 <h4 class="text-sm font-semibold text-blue-400 uppercase tracking-wider mb-2">Randomization Settings</h4>
                                 
                                 <div class="flex items-center gap-3">
-                                    <input type="checkbox" id="shuffle-questions-toggle" class="h-5 w-5 rounded bg-gray-800 border-gray-600 text-blue-500 focus:ring-blue-600 cursor-pointer" checked>
+                                    <input type="checkbox" id="shuffle-questions-toggle" class="h-5 w-5 rounded bg-gray-800 border-gray-500 text-blue-500 focus:ring-blue-600 cursor-pointer" checked>
                                     <div class="flex flex-col">
                                         <label for="shuffle-questions-toggle" class="text-sm font-medium text-gray-200 cursor-pointer">Shuffle Question Order</label>
                                         <span class="text-xs text-gray-400">Randomizes the sequence of questions served.</span>
@@ -684,7 +684,7 @@
                                 </div>
 
                                 <div class="flex items-center gap-3 pt-3 border-t border-gray-800/60">
-                                    <input type="checkbox" id="shuffle-choices-toggle" class="h-5 w-5 rounded bg-gray-800 border-gray-600 text-blue-500 focus:ring-blue-600 cursor-pointer" checked>
+                                    <input type="checkbox" id="shuffle-choices-toggle" class="h-5 w-5 rounded bg-gray-800 border-gray-500 text-blue-500 focus:ring-blue-600 cursor-pointer" checked>
                                     <div class="flex flex-col">
                                         <label for="shuffle-choices-toggle" class="text-sm font-medium text-gray-200 cursor-pointer">Shuffle Multiple-Choice Options</label>
                                         <span class="text-xs text-gray-400">Randomizes choice layout order on every load.</span>
@@ -698,8 +698,8 @@
                     </div>
                 </div>
                 
-                <button id="resume-quiz-btn" class="hidden w-full bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-4 rounded-lg transition shadow-lg mb-4">Resume Previous Quiz</button>
-                <button id="save-customize-btn" class="hidden w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 px-4 rounded-lg transition shadow-lg mb-3">Save Changes</button>
+                <button id="resume-quiz-btn" class="hidden w-full bg-green-700 hover:bg-green-600 text-white font-bold py-3 px-4 rounded-lg transition shadow-lg mb-4">Resume Previous Quiz</button>
+                <button id="save-customize-btn" class="hidden w-full bg-emerald-700 hover:bg-emerald-600 text-white font-bold py-3 px-4 rounded-lg transition shadow-lg mb-3">Save Changes</button>
                 <button id="generate-quiz-btn" class="hidden w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-4 rounded-lg transition shadow-lg cursor-pointer">Generate Quiz</button>
                 <button id="open-join-live-btn" type="button" class="w-full mt-2.5 bg-purple-600/15 hover:bg-purple-600/30 text-purple-200 border border-purple-500/35 font-semibold py-2.5 px-4 rounded-lg transition flex items-center justify-center gap-2 text-sm cursor-pointer">
                     <svg class="w-4 h-4 text-purple-300 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/></svg>
@@ -974,7 +974,7 @@
                                 <p class="text-xs sm:text-sm text-gray-300">Enter a 6-character room code to check availability and jump straight into a live classroom quiz.</p>
                             </div>
                             <form id="live-hub-join-form" class="flex flex-col sm:flex-row gap-2" novalidate>
-                                <input id="live-hub-join-code-input" type="text" maxlength="10" autocomplete="off" placeholder="Enter room code" class="flex-1 min-w-0 bg-gray-900/90 border border-gray-600/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm font-mono uppercase tracking-widest text-white placeholder-gray-500 outline-none">
+                                <input id="live-hub-join-code-input" type="text" maxlength="10" autocomplete="off" placeholder="Enter room code" class="flex-1 min-w-0 bg-gray-900/90 border border-gray-500/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm font-mono uppercase tracking-widest text-white placeholder-gray-400 outline-none">
                                 <button id="live-hub-join-btn" type="submit" class="bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl transition shadow-md text-sm shrink-0 cursor-pointer">Join Room</button>
                             </form>
                         </div>
@@ -1465,6 +1465,7 @@
 
                     <!-- Review Questions List (In presentation order) -->
                     <div id="review-questions-container" class="space-y-5"></div>
+                    <p class="mt-4 pt-3 border-t border-gray-700/60 text-[11px] text-gray-400 text-center">AI-generated questions and explanations may contain inaccuracies. Always verify against your study materials.</p>
                 </div>
             </div>
         </div>
@@ -1787,7 +1788,7 @@
                             <div id="attempt-display" class="hidden text-xs font-bold px-2.5 py-1 rounded-full bg-amber-950/70 text-amber-300 border border-amber-600/50 flex items-center gap-1 shadow-sm"></div>
                             
                             <!-- Classic Score Badge -->
-                            <div id="score" class="text-sm font-medium bg-blue-500 text-white px-3 py-1 rounded-full"></div>
+                            <div id="score" class="text-sm font-medium bg-blue-600 text-white px-3 py-1 rounded-full"></div>
                             
                             <!-- Modern Right/Wrong Counters -->
                             <div id="modern-score-stats" class="hidden items-center gap-2">
@@ -1865,10 +1866,11 @@
                         </button>
                         <button id="skip-question-btn" class="hidden w-1/3 bg-gray-600 hover:bg-gray-500 text-white font-bold py-3 px-4 rounded-lg transition">Skip</button>
                         <!-- NEW: Reveal Answer widget applied seamlessly for manual reveal configs -->
-                        <button id="reveal-answer-btn" class="hidden flex-grow bg-teal-600 hover:bg-teal-700 text-white font-bold py-3 px-4 rounded-lg transition shadow-lg">Reveal Answer</button>
+                        <button id="reveal-answer-btn" class="hidden flex-grow bg-teal-700 hover:bg-teal-600 text-white font-bold py-3 px-4 rounded-lg transition shadow-lg">Reveal Answer</button>
                         <button id="next-question-btn" class="hidden flex-grow bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-4 rounded-lg transition">Next Question</button>
                     </div>
                 </div>
+                <p class="mt-4 pt-3 border-t border-gray-700/60 text-[11px] text-gray-400 text-center">AI-generated questions and explanations may contain inaccuracies. Always verify against your study materials.</p>
 
             </div>
         </div>
@@ -1882,7 +1884,7 @@
                 
                 <div id="results-actions" class="flex gap-4 mt-8">
                     <button id="restart-quiz-btn" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-4 rounded-lg transition">Go to Home</button>
-                    <button id="review-quiz-btn" class="w-full bg-teal-600 hover:bg-teal-700 text-white font-bold py-3 px-4 rounded-lg transition flex items-center justify-center gap-2 cursor-pointer">
+                    <button id="review-quiz-btn" class="w-full bg-teal-700 hover:bg-teal-600 text-white font-bold py-3 px-4 rounded-lg transition flex items-center justify-center gap-2 cursor-pointer">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"></path>
                         </svg>
@@ -1896,8 +1898,9 @@
                     </button>
                 </div>
                 <div id="remedial-container" class="mt-4">
-                    <button id="create-remedial-btn" class="hidden w-full bg-yellow-600 hover:bg-yellow-700 text-white font-bold py-3 px-4 rounded-lg transition">Create Remedial Quiz from Incorrect Answers</button>
+                    <button id="create-remedial-btn" class="hidden w-full bg-amber-400 hover:bg-amber-300 text-gray-950 font-bold py-3 px-4 rounded-lg transition">Create Remedial Quiz from Incorrect Answers</button>
                 </div>
+                <p class="mt-4 pt-3 border-t border-gray-700/60 text-[11px] text-gray-400 text-center">AI-generated questions and explanations may contain inaccuracies. Always verify against your study materials.</p>
 
             </div>
         </div>
@@ -2647,7 +2650,7 @@
                                 <div id="live-host-kicked-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2"></div>
                             </div>
 
-                            <button id="live-host-start-btn" type="button" class="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-bold py-3 px-4 rounded-xl transition shadow-lg text-sm cursor-pointer">Start Live Quiz</button>
+                            <button id="live-host-start-btn" type="button" class="w-full bg-emerald-700 hover:bg-emerald-600 disabled:opacity-60 text-white font-bold py-3 px-4 rounded-xl transition shadow-lg text-sm cursor-pointer">Start Live Quiz</button>
                         </div>
 
                         <!-- Host Question / Active -->
@@ -2680,7 +2683,7 @@
                                     <p id="live-host-allow-change-note" class="hidden text-[11px] text-blue-300">You can change your selection before advancing.</p>
                                     <div class="flex flex-col sm:flex-row gap-2">
                                         <button id="live-host-submit-btn" type="button" class="hidden flex-1 bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl transition text-sm cursor-pointer">Submit Answer</button>
-                                        <button id="live-host-next-self-btn" type="button" class="hidden flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 px-4 rounded-xl transition text-sm cursor-pointer">Next Question</button>
+                                        <button id="live-host-next-self-btn" type="button" class="hidden flex-1 bg-emerald-700 hover:bg-emerald-600 text-white font-bold py-2.5 px-4 rounded-xl transition text-sm cursor-pointer">Next Question</button>
                                     </div>
                                     <p id="live-host-submitted-note" class="hidden text-xs text-emerald-300 font-semibold text-center">Answer locked in! Waiting for others...</p>
                                 </div>
@@ -2734,7 +2737,7 @@
                             <h3 class="text-base sm:text-lg font-bold text-white text-center">Live Leaderboard</h3>
                             <div id="live-host-leaderboard-list" class="space-y-2"></div>
                             <p id="live-host-lb-auto-advance-note" class="hidden text-center text-xs text-purple-300 font-semibold"></p>
-                            <button id="live-host-next-btn" type="button" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 px-4 rounded-xl transition shadow-md text-sm cursor-pointer">Next Question</button>
+                            <button id="live-host-next-btn" type="button" class="w-full bg-emerald-700 hover:bg-emerald-600 text-white font-bold py-3 px-4 rounded-xl transition shadow-md text-sm cursor-pointer">Next Question</button>
                         </div>
 
                         <!-- Host Finished -->
@@ -2758,7 +2761,7 @@
                                 <div id="live-host-summary-review" class="space-y-2 pt-3"></div>
                             </details>
                             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                                <button id="live-host-retry-same-room-btn" type="button" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 px-4 rounded-xl transition shadow-md text-xs sm:text-sm cursor-pointer">Retry Same Room</button>
+                                <button id="live-host-retry-same-room-btn" type="button" class="bg-emerald-700 hover:bg-emerald-600 text-white font-bold py-3 px-4 rounded-xl transition shadow-md text-xs sm:text-sm cursor-pointer">Retry Same Room</button>
                                 <button id="live-host-export-csv-btn" type="button" class="bg-gray-700 hover:bg-gray-600 text-gray-100 font-bold py-3 px-4 rounded-xl transition text-xs sm:text-sm border border-gray-600 cursor-pointer">Export CSV</button>
                                 <button id="live-host-rematch-btn" type="button" class="bg-purple-600 hover:bg-purple-500 text-white font-bold py-3 px-4 rounded-xl transition shadow-md text-xs sm:text-sm cursor-pointer">New Room</button>
                                 <button id="live-host-finish-cleanup-btn" type="button" class="bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 px-4 rounded-xl transition shadow-md text-xs sm:text-sm cursor-pointer">Close &amp; Clean Up</button>
@@ -2798,7 +2801,7 @@
                                 <p id="live-player-allow-change-note" class="hidden text-[11px] text-blue-300">You can change your selection before advancing.</p>
                                 <div class="flex flex-col sm:flex-row gap-2">
                                     <button id="live-player-submit-btn" type="button" class="hidden flex-1 bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl transition text-sm cursor-pointer">Submit Answer</button>
-                                    <button id="live-player-next-self-btn" type="button" class="hidden flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 px-4 rounded-xl transition text-sm cursor-pointer">Next Question</button>
+                                    <button id="live-player-next-self-btn" type="button" class="hidden flex-1 bg-emerald-700 hover:bg-emerald-600 text-white font-bold py-2.5 px-4 rounded-xl transition text-sm cursor-pointer">Next Question</button>
                                 </div>
                                 <p id="live-player-submitted-note" class="hidden text-xs text-emerald-300 font-semibold text-center">Answer locked in! Waiting for reveal...</p>
                             </div>
@@ -2867,10 +2870,10 @@
                 </div>
             </div>
         </div>
-    </div>
+    </main>
 
     <!-- Live Host Setup Modal -->
-    <div id="live-host-setup-modal" class="hidden fixed inset-0 z-[210] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+    <div id="live-host-setup-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[210] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
         <div class="bg-gray-800 w-full max-w-xl rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[88vh]">
             <div class="p-4 sm:p-5 border-b border-gray-700 flex items-center justify-between gap-3 shrink-0">
                 <div>
@@ -2890,7 +2893,7 @@
                 <!-- Host Participation -->
                 <div class="bg-gray-900/45 border border-gray-700/70 rounded-xl p-3.5 space-y-2.5">
                     <label class="flex items-start gap-2.5 text-xs sm:text-sm text-gray-200 cursor-pointer">
-                        <input id="live-host-participate-toggle" type="checkbox" class="mt-0.5 rounded bg-gray-800 border-gray-600 text-purple-500 focus:ring-purple-500 cursor-pointer">
+                        <input id="live-host-participate-toggle" type="checkbox" class="mt-0.5 rounded bg-gray-800 border-gray-500 text-purple-500 focus:ring-purple-500 cursor-pointer">
                         <div>
                             <span class="font-semibold">Play alongside participants</span>
                             <p class="text-[11px] text-gray-400">Join the game on this screen while keeping all host controls.</p>
@@ -2898,7 +2901,7 @@
                     </label>
                     <div id="live-host-nickname-wrap" class="hidden pl-6 space-y-1">
                         <label for="live-host-nickname-input" class="block text-[11px] font-semibold text-gray-400">Your In-Game Nickname</label>
-                        <input id="live-host-nickname-input" type="text" maxlength="28" placeholder="Host name" class="w-full bg-gray-800 border border-gray-600/80 focus:border-purple-500 rounded-lg px-3 py-1.5 text-xs sm:text-sm text-white outline-none">
+                        <input id="live-host-nickname-input" type="text" maxlength="28" placeholder="Host name" class="w-full bg-gray-800 border border-gray-500/80 focus:border-purple-500 rounded-lg px-3 py-1.5 text-xs sm:text-sm text-white outline-none">
                     </div>
                     <p id="live-host-account-name-note" class="hidden pl-6 text-xs text-blue-300">Playing with your account name: <strong id="live-host-account-name" class="text-white"></strong></p>
                 </div>
@@ -2907,14 +2910,14 @@
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div class="space-y-1">
                         <label for="live-host-pacing-select" class="block text-xs font-semibold text-gray-300">Progression Mode</label>
-                        <select id="live-host-pacing-select" class="w-full bg-gray-900/80 border border-gray-600/80 focus:border-purple-500 rounded-xl px-3 py-2 text-xs sm:text-sm text-white outline-none">
+                        <select id="live-host-pacing-select" class="w-full bg-gray-900/80 border border-gray-500/80 focus:border-purple-500 rounded-xl px-3 py-2 text-xs sm:text-sm text-white outline-none">
                             <option value="wait_all" selected>Wait for all players (Synchronized)</option>
                             <option value="self_paced">Continue without waiting (Self-Paced Race)</option>
                         </select>
                     </div>
                     <div class="space-y-1">
                         <label for="live-host-timer-mode-select" class="block text-xs font-semibold text-gray-300">Timer Style</label>
-                        <select id="live-host-timer-mode-select" class="w-full bg-gray-900/80 border border-gray-600/80 focus:border-purple-500 rounded-xl px-3 py-2 text-xs sm:text-sm text-white outline-none">
+                        <select id="live-host-timer-mode-select" class="w-full bg-gray-900/80 border border-gray-500/80 focus:border-purple-500 rounded-xl px-3 py-2 text-xs sm:text-sm text-white outline-none">
                             <option value="question" selected>Per-Question Timer</option>
                             <option value="quiz">Quiz-Wide Total Time</option>
                             <option value="none">Untimed</option>
@@ -2922,7 +2925,7 @@
                     </div>
                     <div id="live-host-duration-wrap" class="space-y-1">
                         <label for="live-host-duration-select" class="block text-xs font-semibold text-gray-300">Time Per Question</label>
-                        <select id="live-host-duration-select" class="w-full bg-gray-900/80 border border-gray-600/80 focus:border-purple-500 rounded-xl px-3 py-2 text-xs sm:text-sm text-white outline-none">
+                        <select id="live-host-duration-select" class="w-full bg-gray-900/80 border border-gray-500/80 focus:border-purple-500 rounded-xl px-3 py-2 text-xs sm:text-sm text-white outline-none">
                             <option value="15">15 seconds</option>
                             <option value="20" selected>20 seconds (Default)</option>
                             <option value="30">30 seconds</option>
@@ -2934,7 +2937,7 @@
                     </div>
                     <div id="live-host-quiz-time-wrap" class="hidden space-y-1">
                         <label for="live-host-quiz-time-select" class="block text-xs font-semibold text-gray-300">Total Quiz Duration</label>
-                        <select id="live-host-quiz-time-select" class="w-full bg-gray-900/80 border border-gray-600/80 focus:border-purple-500 rounded-xl px-3 py-2 text-xs sm:text-sm text-white outline-none">
+                        <select id="live-host-quiz-time-select" class="w-full bg-gray-900/80 border border-gray-500/80 focus:border-purple-500 rounded-xl px-3 py-2 text-xs sm:text-sm text-white outline-none">
                             <option value="300">5 minutes</option>
                             <option value="600" selected>10 minutes</option>
                             <option value="900">15 minutes</option>
@@ -2948,14 +2951,14 @@
                     <p class="text-[11px] font-bold uppercase tracking-wider text-purple-300">Randomization Settings</p>
                     <div class="space-y-1">
                         <label for="live-host-order-select" class="block text-xs font-semibold text-gray-300">Question Order</label>
-                        <select id="live-host-order-select" class="w-full bg-gray-800 border border-gray-600/80 focus:border-purple-500 rounded-xl px-3 py-2 text-xs sm:text-sm text-white outline-none">
+                        <select id="live-host-order-select" class="w-full bg-gray-800 border border-gray-500/80 focus:border-purple-500 rounded-xl px-3 py-2 text-xs sm:text-sm text-white outline-none">
                             <option value="original" selected>Original Order (Same for everyone)</option>
                             <option value="shared_shuffle">Shuffle Shared (Same shuffle for everyone)</option>
                             <option value="per_player">Random Per Player (Unique order per participant)</option>
                         </select>
                     </div>
                     <label class="flex items-center gap-2.5 text-xs sm:text-sm text-gray-300 cursor-pointer pt-1">
-                        <input id="live-host-shuffle-choices-toggle" type="checkbox" class="rounded bg-gray-800 border-gray-600 text-purple-500 focus:ring-purple-500 cursor-pointer">
+                        <input id="live-host-shuffle-choices-toggle" type="checkbox" class="rounded bg-gray-800 border-gray-500 text-purple-500 focus:ring-purple-500 cursor-pointer">
                         <span>Shuffle Multiple-Choice Options</span>
                     </label>
                 </div>
@@ -2964,7 +2967,7 @@
                 <div class="bg-gray-900/45 border border-gray-700/70 rounded-xl p-3.5 space-y-2.5">
                     <p class="text-[11px] font-bold uppercase tracking-wider text-blue-300">Quiz Answer Rules</p>
                     <label class="flex items-start gap-2.5 text-xs sm:text-sm text-gray-200 cursor-pointer">
-                        <input id="live-host-summary-only-toggle" type="checkbox" class="mt-0.5 rounded bg-gray-800 border-gray-600 text-purple-500 focus:ring-purple-500 cursor-pointer">
+                        <input id="live-host-summary-only-toggle" type="checkbox" class="mt-0.5 rounded bg-gray-800 border-gray-500 text-purple-500 focus:ring-purple-500 cursor-pointer">
                         <div>
                             <span>Don't auto-validate answers (Show in Summary Only)</span>
                             <p class="text-[11px] text-gray-400">Hides correct/incorrect feedback until the quiz finishes.</p>
@@ -2972,12 +2975,12 @@
                     </label>
                     <div class="space-y-2 pt-1 border-t border-gray-800/70">
                         <label class="flex items-center gap-2.5 text-xs sm:text-sm text-gray-200 cursor-pointer">
-                            <input id="live-host-second-chance-toggle" type="checkbox" class="rounded bg-gray-800 border-gray-600 text-purple-500 focus:ring-purple-500 cursor-pointer">
+                            <input id="live-host-second-chance-toggle" type="checkbox" class="rounded bg-gray-800 border-gray-500 text-purple-500 focus:ring-purple-500 cursor-pointer">
                             <span>Enable Second Chance</span>
                         </label>
                         <div id="live-host-max-chances-wrap" class="hidden flex items-center gap-2 pl-6">
                             <label for="live-host-max-chances-select" class="text-xs text-gray-400">Max extra chances:</label>
-                            <select id="live-host-max-chances-select" class="bg-gray-800 border border-gray-600 rounded-lg px-2 py-1 text-xs text-white">
+                            <select id="live-host-max-chances-select" class="bg-gray-800 border border-gray-500 rounded-lg px-2 py-1 text-xs text-white">
                                 <option value="1" selected>1 Chance</option>
                                 <option value="2">2 Chances</option>
                                 <option value="3">3 Chances</option>
@@ -2985,7 +2988,7 @@
                         </div>
                     </div>
                     <label class="flex items-start gap-2.5 text-xs sm:text-sm text-gray-200 cursor-pointer pt-1 border-t border-gray-800/70">
-                        <input id="live-host-allow-change-toggle" type="checkbox" class="mt-0.5 rounded bg-gray-800 border-gray-600 text-purple-500 focus:ring-purple-500 cursor-pointer">
+                        <input id="live-host-allow-change-toggle" type="checkbox" class="mt-0.5 rounded bg-gray-800 border-gray-500 text-purple-500 focus:ring-purple-500 cursor-pointer">
                         <div>
                             <span>Allow changing selections before advancing</span>
                             <p class="text-[11px] text-gray-400">Players can update their choice until reveal or Next Question.</p>
@@ -2997,14 +3000,14 @@
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div class="space-y-1">
                         <label for="live-host-scoring-select" class="block text-xs font-semibold text-gray-300">Scoring Mode</label>
-                        <select id="live-host-scoring-select" class="w-full bg-gray-900/80 border border-gray-600/80 focus:border-purple-500 rounded-xl px-3 py-2 text-xs sm:text-sm text-white outline-none">
+                        <select id="live-host-scoring-select" class="w-full bg-gray-900/80 border border-gray-500/80 focus:border-purple-500 rounded-xl px-3 py-2 text-xs sm:text-sm text-white outline-none">
                             <option value="speed_streak" selected>Speed + Streak Bonus</option>
                             <option value="accuracy_only">Accuracy Only (1000 pts flat)</option>
                         </select>
                     </div>
                     <div class="space-y-1">
                         <label for="live-host-max-players-select" class="block text-xs font-semibold text-gray-300">Max Players Cap</label>
-                        <select id="live-host-max-players-select" class="w-full bg-gray-900/80 border border-gray-600/80 focus:border-purple-500 rounded-xl px-3 py-2 text-xs sm:text-sm text-white outline-none">
+                        <select id="live-host-max-players-select" class="w-full bg-gray-900/80 border border-gray-500/80 focus:border-purple-500 rounded-xl px-3 py-2 text-xs sm:text-sm text-white outline-none">
                             <option value="20">20 players</option>
                             <option value="50" selected>50 players</option>
                             <option value="100">100 players</option>
@@ -3014,11 +3017,11 @@
 
                 <div class="space-y-2 pt-1">
                     <label class="flex items-center gap-2.5 text-xs sm:text-sm text-gray-300 cursor-pointer">
-                        <input id="live-host-late-join-toggle" type="checkbox" checked class="rounded bg-gray-800 border-gray-600 text-purple-500 focus:ring-purple-500 cursor-pointer">
+                        <input id="live-host-late-join-toggle" type="checkbox" checked class="rounded bg-gray-800 border-gray-500 text-purple-500 focus:ring-purple-500 cursor-pointer">
                         <span>Allow late join while room is unlocked</span>
                     </label>
                     <label id="live-host-auto-advance-wrap" class="flex items-center gap-2.5 text-xs sm:text-sm text-gray-300 cursor-pointer">
-                        <input id="live-host-auto-advance-toggle" type="checkbox" class="rounded bg-gray-800 border-gray-600 text-purple-500 focus:ring-purple-500 cursor-pointer">
+                        <input id="live-host-auto-advance-toggle" type="checkbox" class="rounded bg-gray-800 border-gray-500 text-purple-500 focus:ring-purple-500 cursor-pointer">
                         <span>Auto-advance Reveal &amp; Leaderboard (5s)</span>
                     </label>
                 </div>
@@ -3033,7 +3036,7 @@
     </div>
 
     <!-- Join Live Quiz Modal -->
-    <div id="live-join-modal" class="hidden fixed inset-0 z-[210] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+    <div id="live-join-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[210] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
         <div class="bg-gray-800 w-full max-w-sm rounded-2xl shadow-2xl border border-gray-700 overflow-hidden">
             <div class="p-4 sm:p-5 border-b border-gray-700 flex items-center justify-between gap-3">
                 <h3 class="text-base sm:text-lg font-bold text-white">Join Live Quiz</h3>
@@ -3048,14 +3051,14 @@
                 </div>
                 <div id="live-join-code-wrap" class="space-y-1">
                     <label for="live-join-code-input" class="block text-xs font-semibold text-gray-300">Room Code</label>
-                    <input id="live-join-code-input" type="text" maxlength="10" autocomplete="off" placeholder="Enter room code" class="w-full bg-gray-900/80 border border-gray-600/80 focus:border-purple-500 rounded-xl px-3.5 py-2.5 text-sm font-mono uppercase tracking-widest text-white placeholder-gray-500 outline-none">
+                    <input id="live-join-code-input" type="text" maxlength="10" autocomplete="off" placeholder="Enter room code" class="w-full bg-gray-900/80 border border-gray-500/80 focus:border-purple-500 rounded-xl px-3.5 py-2.5 text-sm font-mono uppercase tracking-widest text-white placeholder-gray-400 outline-none">
                 </div>
                 <div id="live-join-account-badge" class="hidden rounded-xl border border-blue-500/35 bg-blue-950/35 px-3 py-2 text-xs text-blue-200">
                     Joining with your Nodal Account as <strong id="live-join-account-name" class="text-white"></strong>
                 </div>
                 <div id="live-join-nickname-wrap" class="space-y-1">
                     <label for="live-join-nickname-input" class="block text-xs font-semibold text-gray-300">Your Nickname</label>
-                    <input id="live-join-nickname-input" type="text" maxlength="28" autocomplete="off" placeholder="Enter your name" class="w-full bg-gray-900/80 border border-gray-600/80 focus:border-purple-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500 outline-none">
+                    <input id="live-join-nickname-input" type="text" maxlength="28" autocomplete="off" placeholder="Enter your name" class="w-full bg-gray-900/80 border border-gray-500/80 focus:border-purple-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-400 outline-none">
                 </div>
                 <button type="submit" class="w-full bg-purple-600 hover:bg-purple-500 text-white font-bold py-2.5 px-4 rounded-xl transition shadow-md text-sm cursor-pointer">Join Room</button>
             </form>
@@ -3063,7 +3066,7 @@
     </div>
 
     <!-- Live Leaderboard Modal (Always Accessible) -->
-    <div id="live-leaderboard-modal" class="hidden fixed inset-0 z-[220] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+    <div id="live-leaderboard-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[220] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
         <div class="bg-gray-800 w-full max-w-md rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[82vh]">
             <div class="p-4 sm:p-5 border-b border-gray-700 flex items-center justify-between gap-3 shrink-0">
                 <div class="flex items-center gap-2.5">
@@ -3091,7 +3094,7 @@
     </div>
 
     <!-- Live Enlarged QR Modal -->
-    <div id="live-qr-modal" class="hidden fixed inset-0 z-[220] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+    <div id="live-qr-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[220] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
         <div class="bg-gray-800 w-full max-w-sm rounded-2xl shadow-2xl border border-gray-700 overflow-hidden text-center p-5 space-y-4">
             <div class="flex items-center justify-between">
                 <h3 class="text-base font-bold text-white">Scan to Join Live Quiz</h3>
@@ -3106,7 +3109,7 @@
     </div>
 
     <!-- Live Host Quiz Picker Modal (Pick Saved Quiz or Create/Upload New) -->
-    <div id="live-host-picker-modal" class="hidden fixed inset-0 z-[215] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+    <div id="live-host-picker-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[215] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
         <div class="bg-gray-800 w-full max-w-lg rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[88vh]">
             <div class="p-4 sm:p-5 border-b border-gray-700 flex items-center justify-between gap-3 shrink-0">
                 <div>
@@ -3122,7 +3125,7 @@
                 <button id="live-picker-tab-create" type="button" class="px-3.5 py-2 text-xs font-bold rounded-t-lg border-b-2 border-transparent text-gray-400 hover:text-gray-200 cursor-pointer">Create / Upload New</button>
             </div>
             <div id="live-picker-panel-saved" class="p-4 sm:p-5 space-y-3 overflow-y-auto flex-1">
-                <input id="live-picker-search-input" type="search" placeholder="Search your saved quizzes..." class="w-full bg-gray-900/80 border border-gray-600/80 focus:border-purple-500 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-white placeholder-gray-500 outline-none">
+                <input id="live-picker-search-input" type="search" placeholder="Search your saved quizzes..." class="w-full bg-gray-900/80 border border-gray-500/80 focus:border-purple-500 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-white placeholder-gray-400 outline-none">
                 <div id="live-picker-quiz-list" class="space-y-2"></div>
             </div>
             <div id="live-picker-panel-create" class="hidden p-4 sm:p-5 space-y-3 overflow-y-auto flex-1">
@@ -3159,7 +3162,7 @@
     </div>
 
     <!-- Live Session Statistics Modal (Joined My Statistics & Host Statistics) -->
-    <div id="live-stats-modal" class="hidden fixed inset-0 z-[225] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+    <div id="live-stats-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[225] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
         <div class="bg-gray-800 w-full max-w-2xl rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[88vh]">
             <div class="p-4 sm:p-5 border-b border-gray-700 flex items-center justify-between gap-3 shrink-0">
                 <div class="min-w-0">
@@ -3176,7 +3179,7 @@
         </div>
     </div>
 
-    <div id="mobile-menu-modal" class="hidden fixed inset-0 z-[100] flex flex-col md:hidden">
+    <div id="mobile-menu-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[100] flex flex-col md:hidden">
         <div class="flex-1 bg-black/60 backdrop-blur-sm" id="mobile-menu-backdrop"></div>
         <div class="w-full bg-gray-800 p-4 rounded-t-xl shadow-xl border-t border-gray-700">
             <div class="w-12 h-1.5 bg-gray-600 rounded-full mx-auto mb-3 cursor-grab sheet-drag-handle md:hidden" aria-hidden="true"></div>
@@ -3403,7 +3406,7 @@
     </script>
 
     <div id="live-reactions-stage" class="pointer-events-none fixed inset-0 z-[260] overflow-hidden" aria-hidden="true"></div>
-<div id="account-modal-overlay" class="hidden fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+<div id="account-modal-overlay" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
     
 <div id="account-card" class="bg-gray-800 w-full max-w-md rounded-2xl shadow-2xl border border-gray-700 overflow-hidden relative flex flex-col max-h-[90vh] sm:max-h-[85vh]">
     
@@ -3452,7 +3455,7 @@
                 <span id="modal-provider-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-500/20 text-blue-300 border border-blue-500/30">Nodal Account</span>
             </div>
             <div class="space-y-1">
-                <label id="modal-username-label" class="text-xs font-semibold text-gray-500 uppercase tracking-wider">Username</label>
+                <label id="modal-username-label" class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Username</label>
                 <div class="flex items-center gap-2">
                     <p id="modal-username" class="flex-1 min-w-0 text-lg font-medium text-white truncate">---</p>
                     <button id="firebase-edit-username-btn" type="button" class="hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold p-2 sm:px-3 sm:py-1.5 rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer inline-flex items-center justify-center gap-1.5" aria-label="Change Username" title="Change Username">
@@ -3465,11 +3468,11 @@
                 </div>
             </div>
             <div id="account-id-row" class="hidden space-y-1" hidden>
-                <label class="text-xs font-semibold text-gray-500 uppercase tracking-wider">Account ID</label>
+                <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Account ID</label>
                 <p id="modal-account-id" class="text-sm text-gray-300 truncate font-mono bg-gray-900/20 p-2 rounded border border-gray-700/30">---</p>
             </div>
             <div class="space-y-1.5">
-                <label class="text-xs font-semibold text-gray-500 uppercase tracking-wider">Email / Session</label>
+                <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Email / Session</label>
                 <div class="flex items-center gap-2">
                     <p id="modal-email" class="flex-1 min-w-0 text-sm text-gray-300 truncate font-mono bg-gray-900/20 p-2 rounded border border-gray-700/30">---</p>
                     <button id="change-email-btn" type="button" class="hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold p-2 sm:px-3 sm:py-2 rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer inline-flex items-center justify-center gap-1.5" aria-label="Change Email" title="Change Email">
@@ -3490,7 +3493,7 @@
                 </div>
             </div>
             <div id="account-password-row" class="hidden space-y-1.5" hidden>
-                <label class="text-xs font-semibold text-gray-500 uppercase tracking-wider">Password</label>
+                <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Password</label>
                 <div class="flex items-center gap-2">
                     <p id="account-password-status" class="flex-1 min-w-0 text-sm text-gray-300 truncate font-mono bg-gray-900/20 p-2 rounded border border-gray-700/30">••••••••••••</p>
                     <button id="change-password-btn" type="button" hidden class="hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold p-2 sm:px-3 sm:py-2 rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Change Password" title="Change Password">
@@ -3513,7 +3516,7 @@
                 <p id="account-password-hint" hidden class="hidden text-[11px] text-gray-400 leading-relaxed"></p>
             </div>
             <div id="account-connected-providers-section" class="hidden space-y-2" hidden>
-                <label class="text-xs font-semibold text-gray-500 uppercase tracking-wider">Connected Sign-In Accounts</label>
+                <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Connected Sign-In Accounts</label>
                 <div class="bg-gray-900/20 rounded-xl border border-gray-700/40 divide-y divide-gray-700/40 overflow-hidden">
                     <div id="account-google-row" class="hidden p-2.5 flex items-center gap-2.5" hidden>
                         <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
@@ -3630,7 +3633,7 @@
                         <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Generation Cooldown</label>
                         <span id="modal-cooldown-status" class="text-sm font-bold text-green-400">Loading...</span>
                     </div>
-                    <p id="modal-cooldown-detail" class="text-[10px] text-gray-500 mt-2 italic leading-relaxed"></p>
+                    <p id="modal-cooldown-detail" class="text-[10px] text-gray-400 mt-2 italic leading-relaxed"></p>
                 </div>
             </div>
 
@@ -3638,7 +3641,7 @@
                 <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Custom Display Name</label>
                 
                 <div class="flex flex-col sm:flex-row gap-2">
-                    <input type="text" id="display-name-input" class="w-full bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-white outline-none focus:border-blue-500 text-sm transition" placeholder="Enter preferred name">
+                    <input type="text" id="display-name-input" class="w-full bg-gray-700 border border-gray-500 rounded-lg px-3 py-2 text-white outline-none focus:border-blue-500 text-sm transition" placeholder="Enter preferred name">
                     <button id="save-display-name-btn" class="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded-lg font-bold text-sm transition-colors text-center whitespace-nowrap">Save</button>
                 </div>
                 <p id="display-name-hint" class="text-[11px] text-gray-400 leading-relaxed">Shown to other users. Display names do not need to be unique.</p>
@@ -3669,7 +3672,7 @@
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                     <div>
                         <label for="user-age-bracket" class="block text-gray-400 mb-1">Age Bracket</label>
-                        <select id="user-age-bracket" class="w-full bg-gray-700 border border-gray-600 rounded-lg px-2.5 py-1.5 text-white outline-none focus:border-blue-500">
+                        <select id="user-age-bracket" class="w-full bg-gray-700 border border-gray-500 rounded-lg px-2.5 py-1.5 text-white outline-none focus:border-blue-500">
                             <option value="">Select your age...</option>
                             <option value="under13">Under 13 (Requires Parental Consent)</option>
                             <option value="minor">13 to 17 (Minor Consent)</option>
@@ -3678,7 +3681,7 @@
                     </div>
                     <div>
                         <label for="user-birth-year" class="block text-gray-400 mb-1">Birth Year (Optional)</label>
-                        <input type="number" id="user-birth-year" min="1920" max="2026" placeholder="e.g. 2008" class="w-full bg-gray-700 border border-gray-600 rounded-lg px-2.5 py-1.5 text-white outline-none focus:border-blue-500">
+                        <input type="number" id="user-birth-year" min="1920" max="2026" placeholder="e.g. 2008" class="w-full bg-gray-700 border border-gray-500 rounded-lg px-2.5 py-1.5 text-white outline-none focus:border-blue-500">
                     </div>
                 </div>
 
@@ -3686,11 +3689,11 @@
                 <div id="coppa-parental-section" class="hidden bg-amber-500/10 border border-amber-500/30 rounded-lg p-3 space-y-2 text-xs">
                     <p class="font-semibold text-amber-300">COPPA Notice: Users under 13 require parental or legal guardian consent before using account features.</p>
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <input type="text" id="parent-guardian-name" placeholder="Parent/Guardian Full Name" class="bg-gray-800 border border-gray-600 rounded px-2.5 py-1.5 text-white outline-none">
-                        <input type="email" id="parent-guardian-email" placeholder="Parent/Guardian Email" class="bg-gray-800 border border-gray-600 rounded px-2.5 py-1.5 text-white outline-none">
+                        <input type="text" id="parent-guardian-name" placeholder="Parent/Guardian Full Name" class="bg-gray-800 border border-gray-500 rounded px-2.5 py-1.5 text-white outline-none">
+                        <input type="email" id="parent-guardian-email" placeholder="Parent/Guardian Email" class="bg-gray-800 border border-gray-500 rounded px-2.5 py-1.5 text-white outline-none">
                     </div>
                     <label class="flex items-start gap-2 text-gray-300 cursor-pointer pt-1">
-                        <input type="checkbox" id="parent-consent-checkbox" class="mt-0.5 rounded bg-gray-800 border-gray-600 text-blue-600 focus:ring-blue-500">
+                        <input type="checkbox" id="parent-consent-checkbox" class="mt-0.5 rounded bg-gray-800 border-gray-500 text-blue-600 focus:ring-blue-500">
                         <span>I confirm I am the parent/guardian and grant permission for my child to use Nodal AI for educational purposes under the <button type="button" class="text-blue-400 underline open-privacy-btn">Privacy Policy</button>.</span>
                     </label>
                 </div>
@@ -3698,7 +3701,7 @@
                 <!-- Minor Consent Section (13-17) -->
                 <div id="minor-consent-section" class="hidden bg-blue-500/10 border border-blue-500/30 rounded-lg p-3 space-y-2 text-xs">
                     <label class="flex items-start gap-2 text-gray-300 cursor-pointer">
-                        <input type="checkbox" id="minor-consent-checkbox" class="mt-0.5 rounded bg-gray-800 border-gray-600 text-blue-600 focus:ring-blue-500">
+                        <input type="checkbox" id="minor-consent-checkbox" class="mt-0.5 rounded bg-gray-800 border-gray-500 text-blue-600 focus:ring-blue-500">
                         <span>I am between 13 and 17 years old and confirm I have parent or guardian guidance to use Nodal AI.</span>
                     </label>
                 </div>
@@ -3721,7 +3724,7 @@
                             </label>
                             <p class="text-xs text-gray-400">Disable transitions and animations across the entire website for better performance.</p>
                         </div>
-                        <input type="checkbox" id="reduce-motion-toggle" class="h-5 w-5 rounded bg-gray-800 border-gray-600 text-blue-600 focus:ring-blue-500 cursor-pointer flex-shrink-0">
+                        <input type="checkbox" id="reduce-motion-toggle" class="h-5 w-5 rounded bg-gray-800 border-gray-500 text-blue-600 focus:ring-blue-500 cursor-pointer flex-shrink-0">
                     </div>
 
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -3789,18 +3792,18 @@
                 <form id="firebase-auth-form" class="space-y-3" novalidate>
                     <div id="firebase-username-group" class="hidden space-y-1">
                         <label for="firebase-username-input" class="block text-xs font-semibold text-gray-300">Username <span class="text-gray-400 font-normal">(Unique)</span></label>
-                        <input id="firebase-username-input" type="text" autocomplete="username" maxlength="24" placeholder="e.g. alex_99 (optional — auto-generated if blank)" class="w-full bg-gray-800 border border-gray-600/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+                        <input id="firebase-username-input" type="text" autocomplete="username" maxlength="24" placeholder="e.g. alex_99 (optional — auto-generated if blank)" class="w-full bg-gray-800 border border-gray-500/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-400 outline-none transition">
                         <p class="text-[11px] text-gray-400">3–24 letters, numbers, or underscores. Must be unique.</p>
                     </div>
 
                     <div id="firebase-display-name-group" class="hidden space-y-1">
                         <label for="firebase-display-name-input" class="block text-xs font-semibold text-gray-300">Display Name (Optional)</label>
-                        <input id="firebase-display-name-input" type="text" autocomplete="name" maxlength="60" placeholder="e.g. Alex" class="w-full bg-gray-800 border border-gray-600/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+                        <input id="firebase-display-name-input" type="text" autocomplete="name" maxlength="60" placeholder="e.g. Alex" class="w-full bg-gray-800 border border-gray-500/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-400 outline-none transition">
                     </div>
 
                     <div class="space-y-1">
                         <label for="firebase-email-input" class="block text-xs font-semibold text-gray-300">Email</label>
-                        <input id="firebase-email-input" type="email" autocomplete="email" required placeholder="you@example.com" class="w-full bg-gray-800 border border-gray-600/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+                        <input id="firebase-email-input" type="email" autocomplete="email" required placeholder="you@example.com" class="w-full bg-gray-800 border border-gray-500/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-400 outline-none transition">
                     </div>
 
                     <div class="space-y-1">
@@ -3809,7 +3812,7 @@
                             <button id="firebase-forgot-password-btn" type="button" class="text-xs font-medium text-blue-400 hover:text-blue-300 hover:underline bg-transparent border-0 p-0 cursor-pointer">Forgot Password?</button>
                         </div>
                         <div class="relative">
-                            <input id="firebase-password-input" type="password" autocomplete="current-password" minlength="6" required placeholder="Minimum 6 characters" class="w-full bg-gray-800 border border-gray-600/80 focus:border-blue-500 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+                            <input id="firebase-password-input" type="password" autocomplete="current-password" minlength="6" required placeholder="Minimum 6 characters" class="w-full bg-gray-800 border border-gray-500/80 focus:border-blue-500 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-gray-400 outline-none transition">
                             <button type="button" data-password-target="firebase-password-input" aria-label="Show password" aria-pressed="false" class="password-toggle-btn absolute inset-y-0 right-0 px-3 flex items-center justify-center text-gray-400 hover:text-white transition cursor-pointer bg-transparent border-0">
                                 <svg class="icon-eye-open w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                     <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
@@ -3826,7 +3829,7 @@
                     <div id="firebase-confirm-password-group" class="hidden space-y-1">
                         <label for="firebase-confirm-password-input" class="block text-xs font-semibold text-gray-300">Confirm Password</label>
                         <div class="relative">
-                            <input id="firebase-confirm-password-input" type="password" autocomplete="new-password" minlength="6" placeholder="Re-enter your password" class="w-full bg-gray-800 border border-gray-600/80 focus:border-blue-500 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+                            <input id="firebase-confirm-password-input" type="password" autocomplete="new-password" minlength="6" placeholder="Re-enter your password" class="w-full bg-gray-800 border border-gray-500/80 focus:border-blue-500 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-gray-400 outline-none transition">
                             <button type="button" data-password-target="firebase-confirm-password-input" aria-label="Show password" aria-pressed="false" class="password-toggle-btn absolute inset-y-0 right-0 px-3 flex items-center justify-center text-gray-400 hover:text-white transition cursor-pointer bg-transparent border-0">
                                 <svg class="icon-eye-open w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                     <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
@@ -3847,7 +3850,7 @@
 
                 <div class="relative flex items-center py-0.5">
                     <div class="flex-grow border-t border-gray-700/70"></div>
-                    <span class="flex-shrink mx-3 text-[11px] font-semibold uppercase tracking-wider text-gray-500">or</span>
+                    <span class="flex-shrink mx-3 text-[11px] font-semibold uppercase tracking-wider text-gray-400">or</span>
                     <div class="flex-grow border-t border-gray-700/70"></div>
                 </div>
 
@@ -3936,7 +3939,7 @@
                         </label>
                         <p class="text-xs text-gray-400">Disable transitions and animations across the entire website for better performance.</p>
                     </div>
-                    <input type="checkbox" id="reduce-motion-toggle-logged-out" class="h-5 w-5 rounded bg-gray-800 border-gray-600 text-blue-600 focus:ring-blue-500 cursor-pointer flex-shrink-0">
+                    <input type="checkbox" id="reduce-motion-toggle-logged-out" class="h-5 w-5 rounded bg-gray-800 border-gray-500 text-blue-600 focus:ring-blue-500 cursor-pointer flex-shrink-0">
                 </div>
                 <button id="open-migration-logged-out-btn" class="w-full bg-gray-700/60 hover:bg-gray-700 text-gray-200 border border-gray-600/60 font-semibold py-3 px-4 rounded-xl transition-all flex items-center justify-center gap-2 text-sm cursor-pointer">
                     <svg class="w-4 h-4 text-blue-400 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -3994,18 +3997,18 @@
                 <form id="first-launch-auth-form" class="space-y-3" novalidate>
                     <div id="first-launch-username-group" class="hidden space-y-1">
                         <label for="first-launch-username-input" class="block text-xs font-semibold text-gray-300">Username <span class="text-gray-400 font-normal">(Unique)</span></label>
-                        <input id="first-launch-username-input" type="text" autocomplete="username" maxlength="24" placeholder="e.g. alex_99 (optional — auto-generated if blank)" class="w-full bg-gray-800 border border-gray-600/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+                        <input id="first-launch-username-input" type="text" autocomplete="username" maxlength="24" placeholder="e.g. alex_99 (optional — auto-generated if blank)" class="w-full bg-gray-800 border border-gray-500/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-400 outline-none transition">
                         <p class="text-[11px] text-gray-400">3–24 letters, numbers, or underscores. Must be unique.</p>
                     </div>
 
                     <div id="first-launch-display-name-group" class="hidden space-y-1">
                         <label for="first-launch-display-name-input" class="block text-xs font-semibold text-gray-300">Display Name (Optional)</label>
-                        <input id="first-launch-display-name-input" type="text" autocomplete="name" maxlength="60" placeholder="e.g. Alex" class="w-full bg-gray-800 border border-gray-600/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+                        <input id="first-launch-display-name-input" type="text" autocomplete="name" maxlength="60" placeholder="e.g. Alex" class="w-full bg-gray-800 border border-gray-500/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-400 outline-none transition">
                     </div>
 
                     <div class="space-y-1">
                         <label for="first-launch-email-input" class="block text-xs font-semibold text-gray-300">Email</label>
-                        <input id="first-launch-email-input" type="email" autocomplete="email" required placeholder="you@example.com" class="w-full bg-gray-800 border border-gray-600/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+                        <input id="first-launch-email-input" type="email" autocomplete="email" required placeholder="you@example.com" class="w-full bg-gray-800 border border-gray-500/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-400 outline-none transition">
                     </div>
 
                     <div class="space-y-1">
@@ -4014,7 +4017,7 @@
                             <button id="first-launch-forgot-password-btn" type="button" class="text-xs font-medium text-blue-400 hover:text-blue-300 hover:underline bg-transparent border-0 p-0 cursor-pointer">Forgot Password?</button>
                         </div>
                         <div class="relative">
-                            <input id="first-launch-password-input" type="password" autocomplete="current-password" minlength="6" required placeholder="Minimum 6 characters" class="w-full bg-gray-800 border border-gray-600/80 focus:border-blue-500 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+                            <input id="first-launch-password-input" type="password" autocomplete="current-password" minlength="6" required placeholder="Minimum 6 characters" class="w-full bg-gray-800 border border-gray-500/80 focus:border-blue-500 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-gray-400 outline-none transition">
                             <button type="button" data-password-target="first-launch-password-input" aria-label="Show password" aria-pressed="false" class="password-toggle-btn absolute inset-y-0 right-0 px-3 flex items-center justify-center text-gray-400 hover:text-white transition cursor-pointer bg-transparent border-0">
                                 <svg class="icon-eye-open w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                     <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
@@ -4031,7 +4034,7 @@
                     <div id="first-launch-confirm-password-group" class="hidden space-y-1">
                         <label for="first-launch-confirm-password-input" class="block text-xs font-semibold text-gray-300">Confirm Password</label>
                         <div class="relative">
-                            <input id="first-launch-confirm-password-input" type="password" autocomplete="new-password" minlength="6" placeholder="Re-enter your password" class="w-full bg-gray-800 border border-gray-600/80 focus:border-blue-500 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+                            <input id="first-launch-confirm-password-input" type="password" autocomplete="new-password" minlength="6" placeholder="Re-enter your password" class="w-full bg-gray-800 border border-gray-500/80 focus:border-blue-500 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-gray-400 outline-none transition">
                             <button type="button" data-password-target="first-launch-confirm-password-input" aria-label="Show password" aria-pressed="false" class="password-toggle-btn absolute inset-y-0 right-0 px-3 flex items-center justify-center text-gray-400 hover:text-white transition cursor-pointer bg-transparent border-0">
                                 <svg class="icon-eye-open w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                     <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
@@ -4050,7 +4053,7 @@
 
                 <div class="relative flex items-center py-0.5">
                     <div class="flex-grow border-t border-gray-700/70"></div>
-                    <span class="flex-shrink mx-3 text-[11px] font-semibold uppercase tracking-wider text-gray-500">or</span>
+                    <span class="flex-shrink mx-3 text-[11px] font-semibold uppercase tracking-wider text-gray-400">or</span>
                     <div class="flex-grow border-t border-gray-700/70"></div>
                 </div>
 
@@ -4093,7 +4096,7 @@
 </script>
 
 <!-- Email OTP Verification Modal -->
-<div id="otp-modal-overlay" class="hidden fixed inset-0 z-[220] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+<div id="otp-modal-overlay" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[220] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
     <div class="bg-gray-800 w-full max-w-sm rounded-2xl shadow-2xl border border-gray-700 p-6 space-y-4 relative">
         <button id="otp-modal-close-btn" type="button" class="absolute top-4 right-4 text-gray-400 hover:text-white transition cursor-pointer">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
@@ -4103,7 +4106,7 @@
             <p class="text-xs text-gray-400">A 6-digit verification code was sent via email to <strong id="otp-target-email" class="text-blue-300 break-all">---</strong>.</p>
         </div>
         <form id="otp-verification-form" class="space-y-4" novalidate>
-            <input id="otp-code-input" type="text" maxlength="6" pattern="[0-9]{6}" autocomplete="one-time-code" placeholder="123456" class="w-full bg-gray-900 border border-gray-600 focus:border-blue-500 rounded-xl px-4 py-3 text-center text-2xl font-mono tracking-widest text-white outline-none transition">
+            <input id="otp-code-input" type="text" maxlength="6" pattern="[0-9]{6}" autocomplete="one-time-code" placeholder="123456" class="w-full bg-gray-900 border border-gray-500 focus:border-blue-500 rounded-xl px-4 py-3 text-center text-2xl font-mono tracking-widest text-white outline-none transition">
             <div id="otp-feedback" class="hidden text-xs text-center p-2 rounded-lg"></div>
             <button id="otp-submit-btn" type="submit" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 px-4 rounded-xl transition shadow-md text-sm cursor-pointer flex items-center justify-center gap-2">Verify Code</button>
         </form>
@@ -4114,7 +4117,7 @@
     </div>
 </div>
 <!-- 2-Step Change Email Modal (Firebase Email/Password Users) -->
-<div id="change-email-modal" class="hidden fixed inset-0 z-[210] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
+<div id="change-email-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[210] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
     <div class="bg-gray-800 w-full max-w-md rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[90vh]">
         <div class="p-4 sm:p-5 border-b border-gray-700 flex items-center justify-between gap-3">
             <h3 class="text-base sm:text-lg font-bold text-white">Change Email</h3>
@@ -4142,7 +4145,7 @@
                     <div class="space-y-1">
                         <label for="change-email-current-password" class="block text-xs font-semibold text-gray-300">Current Password</label>
                         <div class="relative">
-                            <input id="change-email-current-password" type="password" autocomplete="current-password" required placeholder="Enter your current password" class="w-full bg-gray-900/70 border border-gray-600/80 focus:border-blue-500 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+                            <input id="change-email-current-password" type="password" autocomplete="current-password" required placeholder="Enter your current password" class="w-full bg-gray-900/70 border border-gray-500/80 focus:border-blue-500 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-gray-400 outline-none transition">
                             <button type="button" data-password-target="change-email-current-password" aria-label="Show password" aria-pressed="false" class="password-toggle-btn absolute inset-y-0 right-0 px-3 flex items-center justify-center text-gray-400 hover:text-white transition cursor-pointer bg-transparent border-0">
                                 <svg class="icon-eye-open w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                     <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
@@ -4165,7 +4168,7 @@
                 <form id="change-email-step2-form" class="space-y-3" novalidate>
                     <div class="space-y-1">
                         <label for="change-email-new-input" class="block text-xs font-semibold text-gray-300">New Email Address</label>
-                        <input id="change-email-new-input" type="email" autocomplete="email" required placeholder="new-email@example.com" class="w-full bg-gray-900/70 border border-gray-600/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+                        <input id="change-email-new-input" type="email" autocomplete="email" required placeholder="new-email@example.com" class="w-full bg-gray-900/70 border border-gray-500/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-400 outline-none transition">
                     </div>
                     <p class="text-[11px] text-gray-400 leading-relaxed">We will send a clickable verification link to your new email. Your email updates once you click that link.</p>
                     <button id="change-email-send-link-btn" type="submit" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl transition shadow-md text-sm cursor-pointer flex items-center justify-center gap-2">Send Verification Link</button>
@@ -4195,7 +4198,7 @@
 
 
 <!-- Change Password Modal (Nodal Email/Password Accounts) -->
-<div id="change-password-modal" class="hidden fixed inset-0 z-[210] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
+<div id="change-password-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[210] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
     <div class="bg-gray-800 w-full max-w-md rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[90vh]">
         <div class="p-4 sm:p-5 border-b border-gray-700 flex items-center justify-between gap-3">
             <h3 class="text-base sm:text-lg font-bold text-white">Change Password</h3>
@@ -4208,7 +4211,7 @@
             <div class="space-y-1">
                 <label for="change-password-old-input" class="block text-xs font-semibold text-gray-300">Current Password</label>
                 <div class="relative">
-                    <input id="change-password-old-input" type="password" autocomplete="current-password" required placeholder="Enter current password" class="w-full bg-gray-900/70 border border-gray-600/80 focus:border-blue-500 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+                    <input id="change-password-old-input" type="password" autocomplete="current-password" required placeholder="Enter current password" class="w-full bg-gray-900/70 border border-gray-500/80 focus:border-blue-500 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-gray-400 outline-none transition">
                     <button type="button" data-password-target="change-password-old-input" aria-label="Show password" aria-pressed="false" class="password-toggle-btn absolute inset-y-0 right-0 px-3 flex items-center justify-center text-gray-400 hover:text-white transition cursor-pointer bg-transparent border-0">
                         <svg class="icon-eye-open w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
@@ -4225,7 +4228,7 @@
             <div class="space-y-1">
                 <label for="change-password-new-input" class="block text-xs font-semibold text-gray-300">New Password</label>
                 <div class="relative">
-                    <input id="change-password-new-input" type="password" autocomplete="new-password" required placeholder="At least 6 characters" class="w-full bg-gray-900/70 border border-gray-600/80 focus:border-blue-500 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+                    <input id="change-password-new-input" type="password" autocomplete="new-password" required placeholder="At least 6 characters" class="w-full bg-gray-900/70 border border-gray-500/80 focus:border-blue-500 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-gray-400 outline-none transition">
                     <button type="button" data-password-target="change-password-new-input" aria-label="Show password" aria-pressed="false" class="password-toggle-btn absolute inset-y-0 right-0 px-3 flex items-center justify-center text-gray-400 hover:text-white transition cursor-pointer bg-transparent border-0">
                         <svg class="icon-eye-open w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
@@ -4242,7 +4245,7 @@
             <div class="space-y-1">
                 <label for="change-password-confirm-input" class="block text-xs font-semibold text-gray-300">Confirm New Password</label>
                 <div class="relative">
-                    <input id="change-password-confirm-input" type="password" autocomplete="new-password" required placeholder="Re-enter new password" class="w-full bg-gray-900/70 border border-gray-600/80 focus:border-blue-500 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+                    <input id="change-password-confirm-input" type="password" autocomplete="new-password" required placeholder="Re-enter new password" class="w-full bg-gray-900/70 border border-gray-500/80 focus:border-blue-500 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-gray-400 outline-none transition">
                     <button type="button" data-password-target="change-password-confirm-input" aria-label="Show password" aria-pressed="false" class="password-toggle-btn absolute inset-y-0 right-0 px-3 flex items-center justify-center text-gray-400 hover:text-white transition cursor-pointer bg-transparent border-0">
                         <svg class="icon-eye-open w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
@@ -4265,7 +4268,7 @@
 
 
 <!-- Add Password Modal (Google-Signed-In Nodal Accounts) -->
-<div id="add-password-modal" class="hidden fixed inset-0 z-[210] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
+<div id="add-password-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[210] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
     <div class="bg-gray-800 w-full max-w-md rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[90vh]">
         <div class="p-4 sm:p-5 border-b border-gray-700 flex items-center justify-between gap-3">
             <h3 class="text-base sm:text-lg font-bold text-white">Add Account Password</h3>
@@ -4283,7 +4286,7 @@
             <div class="space-y-1">
                 <label for="add-password-new-input" class="block text-xs font-semibold text-gray-300">New Password</label>
                 <div class="relative">
-                    <input id="add-password-new-input" type="password" autocomplete="new-password" required placeholder="At least 6 characters" class="w-full bg-gray-900/70 border border-gray-600/80 focus:border-blue-500 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+                    <input id="add-password-new-input" type="password" autocomplete="new-password" required placeholder="At least 6 characters" class="w-full bg-gray-900/70 border border-gray-500/80 focus:border-blue-500 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-gray-400 outline-none transition">
                     <button type="button" data-password-target="add-password-new-input" aria-label="Show password" aria-pressed="false" class="password-toggle-btn absolute inset-y-0 right-0 px-3 flex items-center justify-center text-gray-400 hover:text-white transition cursor-pointer bg-transparent border-0">
                         <svg class="icon-eye-open w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
@@ -4300,7 +4303,7 @@
             <div class="space-y-1">
                 <label for="add-password-confirm-input" class="block text-xs font-semibold text-gray-300">Confirm Password</label>
                 <div class="relative">
-                    <input id="add-password-confirm-input" type="password" autocomplete="new-password" required placeholder="Re-enter password" class="w-full bg-gray-900/70 border border-gray-600/80 focus:border-blue-500 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+                    <input id="add-password-confirm-input" type="password" autocomplete="new-password" required placeholder="Re-enter password" class="w-full bg-gray-900/70 border border-gray-500/80 focus:border-blue-500 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder-gray-400 outline-none transition">
                     <button type="button" data-password-target="add-password-confirm-input" aria-label="Show password" aria-pressed="false" class="password-toggle-btn absolute inset-y-0 right-0 px-3 flex items-center justify-center text-gray-400 hover:text-white transition cursor-pointer bg-transparent border-0">
                         <svg class="icon-eye-open w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
@@ -4323,7 +4326,7 @@
 
 
 <!-- Change Username Modal (Firebase Accounts) -->
-<div id="change-username-modal" class="hidden fixed inset-0 z-[210] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
+<div id="change-username-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[210] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
     <div class="bg-gray-800 w-full max-w-md rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[90vh]">
         <div class="p-4 sm:p-5 border-b border-gray-700 flex items-center justify-between gap-3">
             <h3 class="text-base sm:text-lg font-bold text-white">Change Username</h3>
@@ -4341,7 +4344,7 @@
             <form id="change-username-form" class="space-y-3" novalidate>
                 <div class="space-y-1">
                     <label for="change-username-input" class="block text-xs font-semibold text-gray-300">New Username</label>
-                    <input id="change-username-input" type="text" autocomplete="username" maxlength="24" required placeholder="e.g. alex_99" class="w-full bg-gray-900/70 border border-gray-600/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition">
+                    <input id="change-username-input" type="text" autocomplete="username" maxlength="24" required placeholder="e.g. alex_99" class="w-full bg-gray-900/70 border border-gray-500/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-400 outline-none transition">
                     <div class="flex items-center justify-between gap-2 pt-0.5">
                         <p class="text-[11px] text-gray-400">3–24 letters, numbers, or underscores.</p>
                         <span id="change-username-availability-hint" class="text-[11px] font-semibold"></span>
@@ -4359,7 +4362,7 @@
 
 
 
-<div id="share-modal" class="hidden fixed inset-0 z-[200] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+<div id="share-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[200] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
     <div class="bg-gray-800 w-full max-w-sm rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[90vh]">
         
         <div class="p-4 border-b border-gray-700 flex justify-between items-center relative">
@@ -4411,7 +4414,7 @@
                 <div>
                     <label class="block text-xs font-medium text-gray-400 mb-1">Link Expiration</label>
                     <div class="relative">
-                        <select id="share-expiry-select" class="w-full bg-gray-900 border border-gray-600 text-white rounded-lg px-4 py-3 appearance-none focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors">
+                        <select id="share-expiry-select" class="w-full bg-gray-900 border border-gray-500 text-white rounded-lg px-4 py-3 appearance-none focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors">
                             <option value="1">Expires in 1 Day</option>
                             <option value="3">Expires in 3 Days</option>
                             <option value="7" selected>Expires in 7 Days</option>
@@ -4438,7 +4441,7 @@
                 </div>
 
                 <div class="relative">
-                    <input type="text" id="share-link-input" readonly class="w-full bg-gray-900 border border-gray-600 text-gray-300 rounded-lg pl-3 pr-12 py-3 text-sm focus:outline-none focus:border-blue-500 transition-colors cursor-text" value="">
+                    <input type="text" id="share-link-input" readonly class="w-full bg-gray-900 border border-gray-500 text-gray-300 rounded-lg pl-3 pr-12 py-3 text-sm focus:outline-none focus:border-blue-500 transition-colors cursor-text" value="">
                     <button type="button" id="copy-share-link-btn" class="absolute right-2 inset-y-0 my-auto h-fit p-2 text-gray-400 hover:text-white hover:bg-gray-700 rounded-md transition-colors" title="Copy to clipboard">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
                     </button>
@@ -4467,7 +4470,7 @@
 
 
 <!-- Unified Data Migration Popup Modal -->
-<div id="migration-modal" class="hidden fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 transition-opacity duration-300">
+<div id="migration-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 transition-opacity duration-300">
     <div class="bg-gray-800 w-full max-w-lg rounded-2xl shadow-2xl border border-gray-700 overflow-hidden transform scale-100 transition-transform duration-300 flex flex-col max-h-[90vh]">
         
         <!-- Modal Header (Dynamic Title & Centered Header with Absolute Left/Right Controls) -->
@@ -4553,7 +4556,7 @@
                     <!-- Quizzes -->
                     <label class="flex items-center justify-between p-3 bg-gray-900/60 hover:bg-gray-900/80 border border-gray-700/60 rounded-xl cursor-pointer transition">
                         <div class="flex items-center gap-3">
-                            <input type="checkbox" id="export-cb-quizzes" class="export-checkbox h-4 w-4 rounded bg-gray-800 border-gray-600 text-blue-600 focus:ring-blue-500 cursor-pointer" checked>
+                            <input type="checkbox" id="export-cb-quizzes" class="export-checkbox h-4 w-4 rounded bg-gray-800 border-gray-500 text-blue-600 focus:ring-blue-500 cursor-pointer" checked>
                             <div>
                                 <span class="text-sm font-semibold text-white">Quiz Library</span>
                                 <p class="text-[11px] text-gray-400">All questions, answers, and settings</p>
@@ -4568,7 +4571,7 @@
                     <!-- Takes -->
                     <label class="flex items-center justify-between p-3 bg-gray-900/60 hover:bg-gray-900/80 border border-gray-700/60 rounded-xl cursor-pointer transition">
                         <div class="flex items-center gap-3">
-                            <input type="checkbox" id="export-cb-takes" class="export-checkbox h-4 w-4 rounded bg-gray-800 border-gray-600 text-blue-600 focus:ring-blue-500 cursor-pointer" checked>
+                            <input type="checkbox" id="export-cb-takes" class="export-checkbox h-4 w-4 rounded bg-gray-800 border-gray-500 text-blue-600 focus:ring-blue-500 cursor-pointer" checked>
                             <div>
                                 <span class="text-sm font-semibold text-white">Quiz Statistics & Takes</span>
                                 <p class="text-[11px] text-gray-400">Timestamps, scores, and answer logs</p>
@@ -4583,7 +4586,7 @@
                     <!-- Offline -->
                     <label class="flex items-center justify-between p-3 bg-gray-900/60 hover:bg-gray-900/80 border border-gray-700/60 rounded-xl cursor-pointer transition">
                         <div class="flex items-center gap-3">
-                            <input type="checkbox" id="export-cb-offline" class="export-checkbox h-4 w-4 rounded bg-gray-800 border-gray-600 text-blue-600 focus:ring-blue-500 cursor-pointer" checked>
+                            <input type="checkbox" id="export-cb-offline" class="export-checkbox h-4 w-4 rounded bg-gray-800 border-gray-500 text-blue-600 focus:ring-blue-500 cursor-pointer" checked>
                             <div>
                                 <span class="text-sm font-semibold text-white">Offline Downloads</span>
                                 <p class="text-[11px] text-gray-400">Device offline registry</p>
@@ -4598,7 +4601,7 @@
                     <!-- Preferences -->
                     <label class="flex items-center justify-between p-3 bg-gray-900/60 hover:bg-gray-900/80 border border-gray-700/60 rounded-xl cursor-pointer transition">
                         <div class="flex items-center gap-3">
-                            <input type="checkbox" id="export-cb-settings" class="export-checkbox h-4 w-4 rounded bg-gray-800 border-gray-600 text-blue-600 focus:ring-blue-500 cursor-pointer" checked>
+                            <input type="checkbox" id="export-cb-settings" class="export-checkbox h-4 w-4 rounded bg-gray-800 border-gray-500 text-blue-600 focus:ring-blue-500 cursor-pointer" checked>
                             <div>
                                 <span class="text-sm font-semibold text-white">Preferences</span>
                                 <p class="text-[11px] text-gray-400">Display name and options</p>
@@ -4626,7 +4629,7 @@
                         </div>
                         <p class="text-xs sm:text-sm font-semibold text-white">Select or drop your .nodal file</p>
                         <p class="text-[11px] text-gray-400">Only encrypted .nodal backups from Nodal AI</p>
-                        <button type="button" id="select-import-file-btn" class="pointer-events-auto inline-flex items-center gap-1.5 bg-green-600 hover:bg-green-500 text-white text-xs font-bold py-2 px-4 rounded-lg transition shadow-md mt-1 cursor-pointer">
+                        <button type="button" id="select-import-file-btn" class="pointer-events-auto inline-flex items-center gap-1.5 bg-green-700 hover:bg-green-600 text-white text-xs font-bold py-2 px-4 rounded-lg transition shadow-md mt-1 cursor-pointer">
                             <span>Browse .nodal File</span>
                         </button>
                     </div>
@@ -4674,7 +4677,7 @@
                         <!-- Quizzes -->
                         <label class="flex items-center justify-between p-2.5 bg-gray-800/80 rounded-lg border border-gray-700/50 cursor-pointer">
                             <div class="flex items-center gap-2.5">
-                                <input type="checkbox" id="import-cb-quizzes" class="h-4 w-4 rounded bg-gray-700 border-gray-600 text-green-600 focus:ring-green-500 cursor-pointer" checked>
+                                <input type="checkbox" id="import-cb-quizzes" class="h-4 w-4 rounded bg-gray-700 border-gray-500 text-green-600 focus:ring-green-500 cursor-pointer" checked>
                                 <span class="text-xs font-medium text-white">Quizzes</span>
                             </div>
                             <span id="import-summary-quizzes-count" class="text-xs font-semibold text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded">0 quizzes</span>
@@ -4682,7 +4685,7 @@
                         <!-- Takes -->
                         <label class="flex items-center justify-between p-2.5 bg-gray-800/80 rounded-lg border border-gray-700/50 cursor-pointer">
                             <div class="flex items-center gap-2.5">
-                                <input type="checkbox" id="import-cb-takes" class="h-4 w-4 rounded bg-gray-700 border-gray-600 text-green-600 focus:ring-green-500 cursor-pointer" checked>
+                                <input type="checkbox" id="import-cb-takes" class="h-4 w-4 rounded bg-gray-700 border-gray-500 text-green-600 focus:ring-green-500 cursor-pointer" checked>
                                 <span class="text-xs font-medium text-white">Quiz Statistics & Takes</span>
                             </div>
                             <span id="import-summary-takes-count" class="text-xs font-semibold text-purple-400 bg-purple-500/10 px-2 py-0.5 rounded">0 takes</span>
@@ -4690,7 +4693,7 @@
                         <!-- Offline -->
                         <label class="flex items-center justify-between p-2.5 bg-gray-800/80 rounded-lg border border-gray-700/50 cursor-pointer">
                             <div class="flex items-center gap-2.5">
-                                <input type="checkbox" id="import-cb-offline" class="h-4 w-4 rounded bg-gray-700 border-gray-600 text-green-600 focus:ring-green-500 cursor-pointer" checked>
+                                <input type="checkbox" id="import-cb-offline" class="h-4 w-4 rounded bg-gray-700 border-gray-500 text-green-600 focus:ring-green-500 cursor-pointer" checked>
                                 <span class="text-xs font-medium text-white">Offline Downloads</span>
                             </div>
                             <span id="import-summary-offline-count" class="text-xs font-semibold text-cyan-400 bg-cyan-500/10 px-2 py-0.5 rounded">0 items</span>
@@ -4698,7 +4701,7 @@
                         <!-- Settings -->
                         <label class="flex items-center justify-between p-2.5 bg-gray-800/80 rounded-lg border border-gray-700/50 cursor-pointer">
                             <div class="flex items-center gap-2.5">
-                                <input type="checkbox" id="import-cb-settings" class="h-4 w-4 rounded bg-gray-700 border-gray-600 text-green-600 focus:ring-green-500 cursor-pointer" checked>
+                                <input type="checkbox" id="import-cb-settings" class="h-4 w-4 rounded bg-gray-700 border-gray-500 text-green-600 focus:ring-green-500 cursor-pointer" checked>
                                 <span class="text-xs font-medium text-white">Preferences & Profile</span>
                             </div>
                             <span class="text-xs font-semibold text-yellow-400 bg-yellow-500/10 px-2 py-0.5 rounded">Profile</span>
@@ -4710,7 +4713,7 @@
                     </div>
                 </div>
 
-                <button id="start-import-btn" type="button" class="w-full bg-green-600 hover:bg-green-500 text-white font-bold py-3 px-4 rounded-xl transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer disabled:bg-gray-700 disabled:text-gray-500 disabled:cursor-not-allowed text-sm" disabled>
+                <button id="start-import-btn" type="button" class="w-full bg-green-700 hover:bg-green-600 text-white font-bold py-3 px-4 rounded-xl transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer disabled:bg-gray-700 disabled:text-gray-500 disabled:cursor-not-allowed text-sm" disabled>
                     <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                     <span>Restore Selected Data</span>
                 </button>
@@ -4744,7 +4747,7 @@
 
 
 <!-- Data Migration: Error Modal -->
-<div id="migration-error-modal" class="hidden fixed inset-0 z-[220] flex items-center justify-center bg-black/75 backdrop-blur-md p-4 transition-opacity duration-300">
+<div id="migration-error-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[220] flex items-center justify-center bg-black/75 backdrop-blur-md p-4 transition-opacity duration-300">
     <div class="bg-gray-800 w-full max-w-md rounded-2xl shadow-2xl border border-red-500/40 p-6 flex flex-col items-center text-center space-y-4">
         <div class="w-12 h-12 rounded-full bg-red-500/20 text-red-400 flex items-center justify-center flex-shrink-0">
             <svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
@@ -4767,7 +4770,7 @@
 
 
 <!-- AI Choice Selection Modal -->
-<div id="ai-choice-modal" class="hidden fixed inset-0 z-[200] flex items-center justify-center bg-black/70 backdrop-blur-md p-4 transition-opacity duration-300">
+<div id="ai-choice-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[200] flex items-center justify-center bg-black/70 backdrop-blur-md p-4 transition-opacity duration-300">
     <div class="bg-gray-800 w-full max-w-xl rounded-2xl shadow-2xl border border-gray-700 overflow-hidden transform scale-100 transition-transform duration-300 flex flex-col max-h-[92vh]">
         
         <!-- Header -->
@@ -4845,7 +4848,7 @@
 
 
 
-<div id="ai-prompt-modal" class="hidden fixed inset-0 z-[200] flex items-center justify-center bg-black/70 backdrop-blur-md p-4 transition-opacity duration-300">
+<div id="ai-prompt-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[200] flex items-center justify-center bg-black/70 backdrop-blur-md p-4 transition-opacity duration-300">
     <div class="bg-gray-800 w-full max-w-2xl rounded-2xl shadow-2xl border border-gray-700 overflow-hidden transform scale-100 transition-transform duration-300 flex flex-col max-h-[92vh]">
         
         <div class="p-4 sm:p-5 border-b border-gray-700 flex justify-between items-center bg-gray-800/90 relative">
@@ -4911,7 +4914,7 @@
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
                 <span>Paste Quiz JSON</span>
             </button>
-            <button id="ai-prompt-import-btn" class="inline-flex items-center justify-center gap-2 bg-teal-600 hover:bg-teal-700 text-white font-bold py-2.5 px-4 rounded-xl transition shadow-lg text-sm">
+            <button id="ai-prompt-import-btn" class="inline-flex items-center justify-center gap-2 bg-teal-700 hover:bg-teal-600 text-white font-bold py-2.5 px-4 rounded-xl transition shadow-lg text-sm">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
                 <span>Import JSON File</span>
             </button>
@@ -4923,7 +4926,7 @@
 
 
 <!-- Import Choice Modal -->
-<div id="import-choice-modal" class="hidden fixed inset-0 z-[200] flex items-center justify-center bg-black/70 backdrop-blur-md p-4">
+<div id="import-choice-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[200] flex items-center justify-center bg-black/70 backdrop-blur-md p-4">
     <div class="bg-gray-800 w-full max-w-md rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col">
         <div class="p-4 sm:p-5 border-b border-gray-700 flex justify-between items-center bg-gray-800/90 relative">
             <div class="flex items-center gap-3">
@@ -4982,7 +4985,7 @@
 
 
 <!-- Paste Quiz JSON Modal -->
-<div id="paste-json-modal" class="hidden fixed inset-0 z-[200] flex items-center justify-center bg-black/70 backdrop-blur-md p-4">
+<div id="paste-json-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[200] flex items-center justify-center bg-black/70 backdrop-blur-md p-4">
     <div class="bg-gray-800 w-full max-w-xl rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[92vh]">
         <div class="p-4 sm:p-5 border-b border-gray-700 flex justify-between items-center bg-gray-800/90 relative">
             <div class="flex items-center gap-3">
@@ -5022,7 +5025,7 @@
 
 
 <!-- Remedial Quiz Setup Popup Modal -->
-<div id="remedial-setup-modal" class="hidden fixed inset-0 z-[200] flex items-center justify-center bg-black/70 backdrop-blur-md p-4 transition-opacity duration-300">
+<div id="remedial-setup-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[200] flex items-center justify-center bg-black/70 backdrop-blur-md p-4 transition-opacity duration-300">
     <div class="bg-gray-800 w-full max-w-2xl rounded-2xl shadow-2xl border border-gray-700 overflow-hidden transform scale-100 transition-transform duration-300 flex flex-col max-h-[92vh]">
         
         <!-- Modal Header -->
@@ -5056,7 +5059,7 @@
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div>
                     <label for="remedial-question-count" class="block text-sm font-medium text-gray-300 mb-2">Number of Questions</label>
-                    <input type="number" id="remedial-question-count" class="w-full bg-gray-700 border border-gray-600 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-yellow-500" value="10" min="5" max="100">
+                    <input type="number" id="remedial-question-count" class="w-full bg-gray-700 border border-gray-500 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-yellow-500" value="10" min="5" max="100">
                 </div>
                 <div>
                     <label class="block text-sm font-medium text-gray-300 mb-2">Difficulty</label>
@@ -5072,7 +5075,7 @@
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div class="bg-gray-700/50 p-4 rounded-lg space-y-2">
                     <label for="remedial-custom-question-type" class="block text-sm font-medium text-gray-300">Quiz Type</label>
-                    <select id="remedial-custom-question-type" class="w-full bg-gray-700 border border-gray-600 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-yellow-500">
+                    <select id="remedial-custom-question-type" class="w-full bg-gray-700 border border-gray-500 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-yellow-500">
                         <option value="mixed" selected>Mixed Types</option>
                         <option value="multiple-choice">Multiple Choice Only</option>
                         <option value="true-or-false">True / False Only</option>
@@ -5101,10 +5104,10 @@
                 <div id="remedial-custom-mixed-counts" class="md:col-span-2 bg-gray-700/50 p-4 rounded-lg space-y-4">
                     <p class="text-sm font-medium text-gray-300 mb-3 text-center">Specify counts for mixed type:</p>
                     <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                        <div><label for="remedial-mc-count" class="block text-xs text-gray-400">Multiple Choice</label><input type="number" id="remedial-mc-count" class="w-full bg-gray-700 border border-gray-600 rounded-md px-2 py-1 remedial-custom-count" value="4" min="0"></div>
-                        <div><label for="remedial-tf-count" class="block text-xs text-gray-400">True / False</label><input type="number" id="remedial-tf-count" class="w-full bg-gray-700 border border-gray-600 rounded-md px-2 py-1 remedial-custom-count" value="2" min="0"></div>
-                        <div><label for="remedial-id-count" class="block text-xs text-gray-400">Identification</label><input type="number" id="remedial-id-count" class="w-full bg-gray-700 border border-gray-600 rounded-md px-2 py-1 remedial-custom-count" value="2" min="0"></div>
-                        <div><label for="remedial-en-count" class="block text-xs text-gray-400">Enumeration</label><input type="number" id="remedial-en-count" class="w-full bg-gray-700 border border-gray-600 rounded-md px-2 py-1 remedial-custom-count" value="2" min="0"></div>
+                        <div><label for="remedial-mc-count" class="block text-xs text-gray-300">Multiple Choice</label><input type="number" id="remedial-mc-count" class="w-full bg-gray-700 border border-gray-500 rounded-md px-2 py-1 remedial-custom-count" value="4" min="0"></div>
+                        <div><label for="remedial-tf-count" class="block text-xs text-gray-300">True / False</label><input type="number" id="remedial-tf-count" class="w-full bg-gray-700 border border-gray-500 rounded-md px-2 py-1 remedial-custom-count" value="2" min="0"></div>
+                        <div><label for="remedial-id-count" class="block text-xs text-gray-300">Identification</label><input type="number" id="remedial-id-count" class="w-full bg-gray-700 border border-gray-500 rounded-md px-2 py-1 remedial-custom-count" value="2" min="0"></div>
+                        <div><label for="remedial-en-count" class="block text-xs text-gray-300">Enumeration</label><input type="number" id="remedial-en-count" class="w-full bg-gray-700 border border-gray-500 rounded-md px-2 py-1 remedial-custom-count" value="2" min="0"></div>
                     </div>
                     <p id="remedial-custom-total-feedback" class="text-xs text-center mt-3 h-4"></p>
                 </div>
@@ -5115,13 +5118,13 @@
                 <!-- Timed Quiz Configurations Block -->
                 <div class="bg-gray-700/50 p-4 rounded-lg space-y-3">
                     <div class="flex items-center gap-2">
-                        <input type="checkbox" id="remedial-time-limit-toggle" class="h-5 w-5 rounded bg-gray-700 border-gray-600 text-yellow-500 focus:ring-yellow-600 cursor-pointer">
+                        <input type="checkbox" id="remedial-time-limit-toggle" class="h-5 w-5 rounded bg-gray-700 border-gray-500 text-yellow-500 focus:ring-yellow-600 cursor-pointer">
                         <label for="remedial-time-limit-toggle" class="font-medium text-gray-300 cursor-pointer">Enable Timed Quiz</label>
                     </div>
                     <div id="remedial-time-limit-options" class="hidden space-y-4 pt-2 border-t border-gray-600/30">
                         <div class="space-y-1">
                             <label for="remedial-timer-mode-select" class="block text-xs font-semibold text-gray-400 uppercase tracking-wider">Timer Style</label>
-                            <select id="remedial-timer-mode-select" class="w-full bg-gray-800 border border-gray-600 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-yellow-500 cursor-pointer">
+                            <select id="remedial-timer-mode-select" class="w-full bg-gray-800 border border-gray-500 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-yellow-500 cursor-pointer">
                                 <option value="quiz" selected>Quiz-Wide (Total Time Limit)</option>
                                 <option value="question">Per-Question (Individual Time Limit)</option>
                             </select>
@@ -5139,7 +5142,7 @@
                                 <div><input type="radio" id="remedial-time-custom" name="remedial_time_preset" value="custom" class="hidden peer"><label for="remedial-time-custom" class="block w-full text-center cursor-pointer p-2 rounded-lg border border-gray-600 bg-gray-800 text-gray-300 hover:bg-gray-700 peer-checked:bg-yellow-600 peer-checked:border-yellow-700 peer-checked:text-gray-900 transition text-sm font-medium">Custom</label></div>
                             </div>
                             <div id="remedial-custom-time-input-container" class="hidden flex items-center gap-2 pt-2">
-                                <input type="number" id="remedial-custom-time-limit-input" class="w-20 bg-gray-800 border border-gray-600 rounded-lg px-2 py-1 text-white text-sm" value="15" min="1">
+                                <input type="number" id="remedial-custom-time-limit-input" class="w-20 bg-gray-800 border border-gray-500 rounded-lg px-2 py-1 text-white text-sm" value="15" min="1">
                                 <label for="remedial-custom-time-limit-input" class="text-xs text-gray-400">minutes total</label>
                             </div>
                         </div>
@@ -5148,7 +5151,7 @@
                         <div id="remedial-question-time-container" class="hidden space-y-1">
                             <label for="remedial-question-time-input" class="block text-xs font-semibold text-gray-400 uppercase tracking-wider">Question Timeout Duration</label>
                             <div class="flex items-center gap-2">
-                                <input type="number" id="remedial-question-time-input" class="w-20 bg-gray-800 border border-gray-600 rounded-lg px-2 py-1 text-white text-sm focus:outline-none" value="30" min="5">
+                                <input type="number" id="remedial-question-time-input" class="w-20 bg-gray-800 border border-gray-500 rounded-lg px-2 py-1 text-white text-sm focus:outline-none" value="30" min="5">
                                 <span class="text-xs text-gray-400">seconds per question</span>
                             </div>
                         </div>
@@ -5158,13 +5161,13 @@
                 <!-- Attempt Limit Block -->
                 <div class="bg-gray-700/50 p-4 rounded-lg space-y-3">
                     <div class="flex items-center gap-2">
-                        <input type="checkbox" id="remedial-attempt-limit-toggle" class="h-5 w-5 rounded bg-gray-700 border-gray-600 text-yellow-500 focus:ring-yellow-600 cursor-pointer">
+                        <input type="checkbox" id="remedial-attempt-limit-toggle" class="h-5 w-5 rounded bg-gray-700 border-gray-500 text-yellow-500 focus:ring-yellow-600 cursor-pointer">
                         <label for="remedial-attempt-limit-toggle" class="font-medium text-gray-300 cursor-pointer">Enable Attempt Limit</label>
                     </div>
                     <div id="remedial-attempt-limit-options" class="hidden">
                         <div class="flex items-center gap-2 pt-2">
                             <label for="remedial-attempt-limit-input" class="text-sm font-medium text-gray-300">Max Attempts:</label>
-                            <input type="number" id="remedial-attempt-limit-input" class="w-20 bg-gray-700 border border-gray-600 rounded-lg px-2 py-1 text-white" value="3" min="1">
+                            <input type="number" id="remedial-attempt-limit-input" class="w-20 bg-gray-700 border border-gray-500 rounded-lg px-2 py-1 text-white" value="3" min="1">
                         </div>
                     </div>
                 </div>
@@ -5173,7 +5176,7 @@
             <!-- Summary & Auto-Validation Toggle -->
             <div class="bg-gray-700/50 p-4 rounded-lg space-y-2">
                 <div class="flex items-center gap-2">
-                    <input type="checkbox" id="remedial-summary-only-toggle" class="h-5 w-5 rounded bg-gray-700 border-gray-600 text-yellow-500 focus:ring-yellow-600 cursor-pointer">
+                    <input type="checkbox" id="remedial-summary-only-toggle" class="h-5 w-5 rounded bg-gray-700 border-gray-500 text-yellow-500 focus:ring-yellow-600 cursor-pointer">
                     <label for="remedial-summary-only-toggle" class="font-medium text-gray-300 cursor-pointer">Don't auto-validate answers (Show in Summary Only)</label>
                 </div>
             </div>
@@ -5185,12 +5188,12 @@
                     <h4 class="text-sm font-semibold text-yellow-400 uppercase tracking-wider mb-2">Advanced Options</h4>
                     <div id="remedial-second-chance-container" class="space-y-2 pt-2 border-t border-gray-800/60 transition-all duration-200">
                         <div class="flex items-center gap-2">
-                            <input type="checkbox" id="remedial-second-chance-toggle" class="h-4 w-4 rounded bg-gray-800 border-gray-600 text-yellow-500 focus:ring-yellow-600 cursor-pointer">
+                            <input type="checkbox" id="remedial-second-chance-toggle" class="h-4 w-4 rounded bg-gray-800 border-gray-500 text-yellow-500 focus:ring-yellow-600 cursor-pointer">
                             <label for="remedial-second-chance-toggle" class="text-sm font-medium text-gray-300 cursor-pointer">Enable Second Chance</label>
                         </div>
                         <div id="remedial-second-chance-options" class="hidden flex items-center gap-2 pl-6">
                             <label for="remedial-max-chances-input" class="text-xs text-gray-400">Max extra chances:</label>
-                            <select id="remedial-max-chances-input" class="bg-gray-800 border border-gray-600 rounded-lg px-2 py-1 text-xs text-white">
+                            <select id="remedial-max-chances-input" class="bg-gray-800 border border-gray-500 rounded-lg px-2 py-1 text-xs text-white">
                                 <option value="1" selected>1 Chance</option>
                                 <option value="2">2 Chances</option>
                                 <option value="3">3 Chances</option>
@@ -5199,7 +5202,7 @@
                     </div>
                     <div id="remedial-allow-change-container" class="space-y-2 pt-2 border-t border-gray-800/60 transition-all duration-200">
                         <div class="flex items-center gap-2">
-                            <input type="checkbox" id="remedial-allow-change-toggle" class="h-4 w-4 rounded bg-gray-800 border-gray-600 text-yellow-500 focus:ring-yellow-600 cursor-pointer">
+                            <input type="checkbox" id="remedial-allow-change-toggle" class="h-4 w-4 rounded bg-gray-800 border-gray-500 text-yellow-500 focus:ring-yellow-600 cursor-pointer">
                             <div class="flex flex-col">
                                 <label for="remedial-allow-change-toggle" class="text-sm font-medium text-gray-300 cursor-pointer">Allow changing selections before advancing</label>
                                 <span class="text-[11px] text-gray-400 leading-tight">Allows updating choices freely. Input locks only after hitting Next Question.</span>
@@ -5212,14 +5215,14 @@
                 <div class="bg-gray-700/50 p-4 rounded-lg space-y-4">
                     <h4 class="text-sm font-semibold text-yellow-400 uppercase tracking-wider mb-2">Randomization Settings</h4>
                     <div class="flex items-center gap-3">
-                        <input type="checkbox" id="remedial-shuffle-questions-toggle" class="h-5 w-5 rounded bg-gray-800 border-gray-600 text-yellow-500 focus:ring-yellow-600 cursor-pointer" checked>
+                        <input type="checkbox" id="remedial-shuffle-questions-toggle" class="h-5 w-5 rounded bg-gray-800 border-gray-500 text-yellow-500 focus:ring-yellow-600 cursor-pointer" checked>
                         <div class="flex flex-col">
                             <label for="remedial-shuffle-questions-toggle" class="text-sm font-medium text-gray-200 cursor-pointer">Shuffle Question Order</label>
                             <span class="text-xs text-gray-400">Randomizes the sequence of questions served.</span>
                         </div>
                     </div>
                     <div class="flex items-center gap-3 pt-3 border-t border-gray-800/60">
-                        <input type="checkbox" id="remedial-shuffle-choices-toggle" class="h-5 w-5 rounded bg-gray-800 border-gray-600 text-yellow-500 focus:ring-yellow-600 cursor-pointer" checked>
+                        <input type="checkbox" id="remedial-shuffle-choices-toggle" class="h-5 w-5 rounded bg-gray-800 border-gray-500 text-yellow-500 focus:ring-yellow-600 cursor-pointer" checked>
                         <div class="flex flex-col">
                             <label for="remedial-shuffle-choices-toggle" class="text-sm font-medium text-gray-200 cursor-pointer">Shuffle Multiple-Choice Options</label>
                             <span class="text-xs text-gray-400">Randomizes choice layout order on every load.</span>
@@ -5240,7 +5243,7 @@
 
 
     <!-- Unanswered Questions Review Modal -->
-    <div id="unanswered-modal" class="hidden fixed inset-0 z-[200] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 transition-opacity duration-300">
+    <div id="unanswered-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[200] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 transition-opacity duration-300">
         <div class="bg-gray-800 w-full max-w-md rounded-2xl shadow-2xl border border-gray-700 overflow-hidden p-6 space-y-4">
             <div class="flex items-center gap-3">
                 <div class="p-2.5 bg-yellow-500/20 text-yellow-400 rounded-xl">
@@ -5266,14 +5269,14 @@
         </div>
     </div>
 
-    <div id="custom-confirm-modal" class="hidden fixed inset-0 z-[350] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 transition-opacity duration-300">
+    <div id="custom-confirm-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[350] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 transition-opacity duration-300">
         <div class="bg-gray-800 w-full max-w-sm rounded-2xl shadow-2xl border border-gray-700 overflow-hidden transform scale-100 transition-transform duration-300">
             <div class="p-6">
                 <h3 class="text-xl font-bold text-white mb-3" id="confirm-title">Confirm</h3>
                 <p id="confirm-message" class="text-gray-300 text-sm leading-relaxed mb-4"></p>
                 <div id="confirm-input-container" class="hidden mb-5">
                     <label id="confirm-input-label" for="confirm-input" class="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Type "CONFIRM" to proceed</label>
-                    <input type="text" id="confirm-input" class="w-full bg-gray-900 border border-gray-600 rounded-lg px-3 py-2 text-white outline-none focus:border-red-500 text-sm transition font-mono" placeholder="CONFIRM" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+                    <input type="text" id="confirm-input" class="w-full bg-gray-900 border border-gray-500 rounded-lg px-3 py-2 text-white outline-none focus:border-red-500 text-sm transition font-mono" placeholder="CONFIRM" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
                 </div>
                 <div class="flex flex-col sm:flex-row gap-2.5 sm:justify-end">
                     <button id="cancel-confirm-btn" class="px-4 py-2 bg-gray-700 hover:bg-gray-600 text-gray-300 font-semibold rounded-lg transition-colors">Cancel</button>
@@ -5284,7 +5287,7 @@
     </div>
 
     <!-- Dedicated Tier Question Limit Exceeded Modal -->
-    <div id="question-limit-modal" class="hidden fixed inset-0 z-[360] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4 transition-opacity duration-300">
+    <div id="question-limit-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[360] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4 transition-opacity duration-300">
         <div class="bg-gray-800 w-full max-w-md rounded-2xl shadow-2xl border border-gray-700 overflow-hidden transform scale-100 transition-transform duration-300">
             <div class="p-6">
                 <div class="flex items-start gap-3 mb-4">
@@ -5379,7 +5382,7 @@
     </dialog>
 
     <!-- History Actions Submenu Modal (Bottom Sheet on Mobile, Centered Popup Modal on Desktop) -->
-    <div id="history-actions-modal" class="hidden fixed inset-0 z-[110] flex flex-col justify-end md:justify-center md:items-center p-0 md:p-4 transition-all duration-200">
+    <div id="history-actions-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[110] flex flex-col justify-end md:justify-center md:items-center p-0 md:p-4 transition-all duration-200">
         <div class="fixed inset-0 bg-black/70 backdrop-blur-md" id="history-actions-backdrop"></div>
         <div class="w-full md:max-w-md bg-gray-800 border-t md:border border-gray-700 p-5 rounded-t-2xl md:rounded-2xl shadow-2xl space-y-4 relative z-10 max-h-[90vh] overflow-y-auto">
             <div class="w-12 h-1.5 bg-gray-600 rounded-full mx-auto mb-1 md:hidden cursor-grab sheet-drag-handle" aria-hidden="true"></div>
@@ -5472,7 +5475,7 @@
     </div>
 
     <!-- Offline Download & Management Modal -->
-    <div id="offline-modal" class="hidden fixed inset-0 z-[120] flex items-center justify-center bg-black/70 backdrop-blur-md p-4 transition-all duration-200">
+    <div id="offline-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[120] flex items-center justify-center bg-black/70 backdrop-blur-md p-4 transition-all duration-200">
         <div class="w-full max-w-md bg-gray-800 border border-gray-700 p-6 rounded-2xl shadow-2xl space-y-5 relative">
             <div class="flex justify-between items-center pb-2 border-b border-gray-700/60">
                 <div class="min-w-0 flex-1 mr-3">
@@ -5521,7 +5524,7 @@
     </div>
 
     <!-- Imported Quiz Action Modal -->
-    <div id="imported-quiz-modal" class="hidden fixed inset-0 z-[200] flex items-center justify-center bg-black/70 backdrop-blur-md p-4 transition-opacity duration-200">
+    <div id="imported-quiz-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[200] flex items-center justify-center bg-black/70 backdrop-blur-md p-4 transition-opacity duration-200">
         <div class="bg-gray-800/95 border border-gray-700/80 w-full max-w-md rounded-2xl shadow-2xl p-6 sm:p-7 text-center space-y-5">
             <div class="flex justify-center">
                 <div class="p-3.5 bg-teal-500/20 text-teal-400 rounded-2xl">
@@ -5561,7 +5564,7 @@
     </div>
 
     <!-- Shared Quiz Received Action Modal -->
-    <div id="shared-quiz-modal" class="hidden fixed inset-0 z-[200] flex items-center justify-center bg-black/70 backdrop-blur-md p-4 transition-opacity duration-200">
+    <div id="shared-quiz-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[200] flex items-center justify-center bg-black/70 backdrop-blur-md p-4 transition-opacity duration-200">
         <div class="bg-gray-800/95 border border-gray-700/80 w-full max-w-md rounded-2xl shadow-2xl p-6 sm:p-7 text-center space-y-5">
             <div class="flex justify-center">
                 <div class="p-3.5 bg-blue-500/20 text-blue-400 rounded-2xl">
@@ -5604,7 +5607,7 @@
     </div>
 
     <!-- Blurred Backdrop Global Loading Overlay (for link creation, sharing disable, import, and delete) -->
-    <div id="loading-overlay" class="hidden fixed inset-0 z-[250] flex items-center justify-center bg-black/60 backdrop-blur-md p-4">
+    <div id="loading-overlay" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[250] flex items-center justify-center bg-black/60 backdrop-blur-md p-4">
         <div class="bg-gray-800/95 border border-gray-700/80 rounded-2xl p-6 sm:p-8 max-w-sm w-full shadow-2xl flex flex-col items-center text-center space-y-4">
             <div class="relative w-14 h-14 flex items-center justify-center">
                 <div class="absolute inset-0 rounded-full border-4 border-blue-500/20"></div>
@@ -5851,8 +5854,8 @@
                         </svg>
                         <span>You are currently offline. Your request will be saved locally for now and automatically uploaded to the server after your internet connection is restored.</span>
                     </div>
-                    <input id="deletion-request-email" type="email" autocomplete="email" placeholder="Account email address" class="w-full bg-gray-800 border border-gray-600/80 focus:border-blue-500 rounded-xl px-3 py-2 text-xs text-white placeholder-gray-500 outline-none">
-                    <textarea id="deletion-request-reason" rows="2" maxlength="1000" placeholder="Optional details or providers linked (e.g., Google, GitHub, Microsoft)..." class="w-full bg-gray-800 border border-gray-600/80 focus:border-blue-500 rounded-xl px-3 py-2 text-xs text-white placeholder-gray-500 outline-none resize-none"></textarea>
+                    <input id="deletion-request-email" type="email" autocomplete="email" placeholder="Account email address" class="w-full bg-gray-800 border border-gray-500/80 focus:border-blue-500 rounded-xl px-3 py-2 text-xs text-white placeholder-gray-400 outline-none">
+                    <textarea id="deletion-request-reason" rows="2" maxlength="1000" placeholder="Optional details or providers linked (e.g., Google, GitHub, Microsoft)..." class="w-full bg-gray-800 border border-gray-500/80 focus:border-blue-500 rounded-xl px-3 py-2 text-xs text-white placeholder-gray-400 outline-none resize-none"></textarea>
                     <div id="deletion-request-status" class="hidden" role="status"></div>
                     <button id="submit-data-deletion-request-btn" type="button" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl text-xs transition shadow cursor-pointer">
                         Submit Deletion Request to Admin

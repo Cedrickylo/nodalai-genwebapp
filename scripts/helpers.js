@@ -413,11 +413,98 @@ export function unlockBackgroundScroll(owner = '__global__') {
     }
 }
 
+// Modal focus restoration and focus trap state
+const modalTriggerStack = new Map();
+let isGlobalModalKeydownBound = false;
+
+function getTopmostVisibleDialog() {
+    const dialogs = Array.from(document.querySelectorAll('[role="dialog"]:not(.hidden), dialog:not(.hidden)[open]'));
+    if (!dialogs.length) return null;
+    return dialogs.sort((a, b) => {
+        const getZ = (el) => {
+            const z = window.getComputedStyle(el).zIndex;
+            return parseInt(z, 10) || 0;
+        };
+        return getZ(b) - getZ(a);
+    })[0];
+}
+
+function initModalKeyboardTrap() {
+    if (isGlobalModalKeydownBound || typeof window === 'undefined') return;
+    isGlobalModalKeydownBound = true;
+
+    window.addEventListener('keydown', (e) => {
+        const topDialog = getTopmostVisibleDialog();
+        if (!topDialog) return;
+
+        // Escape handling
+        if (e.key === 'Escape') {
+            // Skip non-dismissible loading/migration overlays
+            if (topDialog.id === 'loading-overlay' || topDialog.id === 'database-migration-loader' || topDialog.id === 'app-init-loader') {
+                return;
+            }
+            e.preventDefault();
+            // Try standard close buttons or closeModalWithAnimation
+            const dismissBtn = topDialog.querySelector('[id*="close"], [id*="cancel"], [data-action="close"], button[aria-label="Close"]');
+            if (dismissBtn) {
+                dismissBtn.click();
+            } else {
+                closeModalWithAnimation(topDialog);
+            }
+            return;
+        }
+
+        // Focus Trap on Tab / Shift+Tab
+        if (e.key === 'Tab') {
+            const focusableElements = Array.from(topDialog.querySelectorAll(
+                'button:not([disabled]):not([aria-hidden="true"]), ' +
+                '[href]:not([aria-hidden="true"]), ' +
+                'input:not([disabled]):not([type="hidden"]):not([aria-hidden="true"]), ' +
+                'select:not([disabled]):not([aria-hidden="true"]), ' +
+                'textarea:not([disabled]):not([aria-hidden="true"]), ' +
+                '[tabindex]:not([tabindex="-1"]):not([aria-hidden="true"])'
+            )).filter(el => {
+                const style = window.getComputedStyle(el);
+                return style.display !== 'none' && style.visibility !== 'hidden' && el.offsetWidth > 0 && el.offsetHeight > 0;
+            });
+
+            if (focusableElements.length === 0) {
+                e.preventDefault();
+                return;
+            }
+
+            const firstEl = focusableElements[0];
+            const lastEl = focusableElements[focusableElements.length - 1];
+
+            if (e.shiftKey) {
+                if (document.activeElement === firstEl || !topDialog.contains(document.activeElement)) {
+                    e.preventDefault();
+                    lastEl.focus();
+                }
+            } else {
+                if (document.activeElement === lastEl || !topDialog.contains(document.activeElement)) {
+                    e.preventDefault();
+                    firstEl.focus();
+                }
+            }
+        }
+    });
+}
+
 // Apple Spatial Consistency & Interruptibility Modal Controllers
 export function openModalWithAnimation(modal, triggerSource = null) {
     if (!modal) return;
     const modalEl = typeof modal === 'string' ? document.getElementById(modal) : modal;
     if (!modalEl) return;
+
+    initModalKeyboardTrap();
+
+    // Save document.activeElement before opening modal
+    if (document.activeElement && document.activeElement !== document.body) {
+        modalTriggerStack.set(modalEl, document.activeElement);
+    } else if (triggerSource instanceof HTMLElement) {
+        modalTriggerStack.set(modalEl, triggerSource);
+    }
 
     lockBackgroundScroll(modalEl);
 
@@ -428,6 +515,19 @@ export function openModalWithAnimation(modal, triggerSource = null) {
     }
     modalEl.classList.remove('modal-closing');
     modalEl.classList.remove('hidden');
+
+    // Move focus into modal
+    requestAnimationFrame(() => {
+        const autofocusEl = modalEl.querySelector('[autofocus], input:not([type="hidden"]), button:not([aria-label="Close"]):not([disabled]), [tabindex="0"]');
+        if (autofocusEl && typeof autofocusEl.focus === 'function') {
+            autofocusEl.focus();
+        } else if (typeof modalEl.focus === 'function') {
+            if (!modalEl.hasAttribute('tabindex')) {
+                modalEl.setAttribute('tabindex', '-1');
+            }
+            modalEl.focus();
+        }
+    });
 
     // Apple Spatial Consistency: Anchor modal transform-origin to trigger source
     const cardEl = modalEl.querySelector('#account-card, [id$="-card"], .modal-content') || modalEl.lastElementChild;
@@ -464,6 +564,15 @@ export function closeModalWithAnimation(modal, onClosed) {
         if (typeof onClosed === 'function') onClosed();
         return;
     }
+
+    const restoreTrigger = () => {
+        const prevEl = modalTriggerStack.get(modalEl);
+        if (prevEl && typeof prevEl.focus === 'function' && document.body.contains(prevEl)) {
+            try { prevEl.focus(); } catch (_) {}
+        }
+        modalTriggerStack.delete(modalEl);
+    };
+
     if (state.isReduceMotion) {
         if (modalEl._closeTimer) {
             clearTimeout(modalEl._closeTimer);
@@ -472,6 +581,7 @@ export function closeModalWithAnimation(modal, onClosed) {
         modalEl.classList.add('hidden');
         modalEl.classList.remove('modal-closing');
         unlockBackgroundScroll(modalEl);
+        restoreTrigger();
         if (typeof onClosed === 'function') onClosed();
         return;
     }
@@ -488,6 +598,7 @@ export function closeModalWithAnimation(modal, onClosed) {
         modalEl.classList.remove('modal-closing');
         modalEl._closeTimer = null;
         unlockBackgroundScroll(modalEl);
+        restoreTrigger();
         if (typeof onClosed === 'function') onClosed();
     }, 180);
 }
@@ -2790,7 +2901,7 @@ export async function updateAuthUI() {
             if (elements.authBtnText) elements.authBtnText.textContent = label;
             if (elements.authBtn) {
                 elements.authBtn.classList.remove('bg-blue-600');
-                elements.authBtn.classList.add('bg-green-600');
+                elements.authBtn.classList.add('bg-green-700');
             }
 
             if (isAppOnline()) {
@@ -2813,7 +2924,7 @@ export async function updateAuthUI() {
             state.cloudHistoryPaging = { cursor: null, hasMore: false, loadedCount: 0, loadingMore: false, fullLoaded: false };
             if (elements.authBtnText) elements.authBtnText.textContent = 'Sign In';
             if (elements.authBtn) {
-                elements.authBtn.classList.remove('bg-green-600');
+                elements.authBtn.classList.remove('bg-green-700');
                 elements.authBtn.classList.add('bg-blue-600');
             }
             setSyncing('offline');
@@ -5852,7 +5963,7 @@ export function refreshHistory() {
                     </svg>
                     <span class="quiz-action-label">Option</span>
                 </button>
-                <button class="bg-yellow-600 hover:bg-yellow-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer" data-key="${safeKey}" data-action="customize" title="Edit" aria-label="Edit">
+                <button class="bg-amber-400 hover:bg-amber-300 text-gray-950 text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer" data-key="${safeKey}" data-action="customize" title="Edit" aria-label="Edit">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19.5 3 21l1.5-4L16.5 3.5z"/></svg>
                     <span class="quiz-action-label">Edit</span>
                 </button>

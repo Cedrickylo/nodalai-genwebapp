@@ -2806,7 +2806,7 @@ function renderHostView(room) {
                 playersGrid.innerHTML = leaderboard.map((p) => `
                     <div class="flex items-center justify-between gap-2 bg-gray-900/70 border ${p.isHost ? 'border-purple-500/45' : 'border-gray-700/70'} rounded-xl px-3 py-2 text-xs">
                         <div class="flex items-center gap-2 min-w-0">
-                            <span class="w-2 h-2 rounded-full shrink-0 ${p.connected ? 'bg-emerald-400' : 'bg-gray-500'}"></span>
+                            <span class="w-2 h-2 rounded-full shrink-0 ${p.connected ? 'bg-emerald-400' : 'bg-gray-500'}" title="${p.connected ? 'Connected' : 'Offline'}" aria-hidden="true"></span><span class="sr-only">${p.connected ? 'Connected' : 'Offline'}</span>
                             <span class="font-semibold text-white truncate">${escapeHtml(p.nickname)}</span>
                             ${p.isHost ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/25 text-purple-200 border border-purple-500/40 shrink-0">Host</span>' : ''}
                         </div>
@@ -4652,7 +4652,7 @@ function renderLiveHubActiveSection(cards = lastLiveActiveRooms) {
         const btnLabel = item.isHost ? 'Resume Hosting' : 'Rejoin Room';
         const btnCls = item.isHost
             ? 'bg-purple-600 hover:bg-purple-500 text-white'
-            : 'bg-emerald-600 hover:bg-emerald-500 text-white';
+            : 'bg-emerald-700 hover:bg-emerald-600 text-white';
         const deleteActiveBtn = item.isHost
             ? `<button type="button" class="live-hub-delete-active-room-btn px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 hover:text-rose-200 border border-rose-500/35 text-xs font-bold transition inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer" data-room-code="${escapeHtml(item.roomCode)}" data-quiz-title="${escapeHtml(item.quizTitle)}" title="Delete active live room" aria-label="Delete live room ${escapeHtml(item.roomCode)}">
                 <svg class="w-3.5 h-3.5 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
