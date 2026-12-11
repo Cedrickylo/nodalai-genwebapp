@@ -178,7 +178,7 @@ function bindEvents() {
         migratedItemsCount: latestBundle.totalItems,
       });
 
-      redirectToNewDomain({ migrateCode, migrated: '1' });
+      await redirectToNewDomain({ migrateCode });
     } catch (err) {
       showError(err?.message || 'Sync failed. Please try again.');
       els.btnSyncAndContinue.disabled = false;
@@ -186,14 +186,14 @@ function bindEvents() {
     }
   });
 
-  els.btnCancelRedirect?.addEventListener('click', () => {
-    redirectToNewDomain();
+  els.btnCancelRedirect?.addEventListener('click', async () => {
+    await redirectToNewDomain();
   });
 
   els.btnSignOutAll?.addEventListener('click', async () => {
     els.btnSignOutAll.disabled = true;
     await authProvider.signOutAll();
-    redirectToNewDomain();
+    await redirectToNewDomain();
   });
 }
 

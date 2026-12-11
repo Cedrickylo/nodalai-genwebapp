@@ -57,9 +57,23 @@ export function isMigrationModeActive() {
   return false;
 }
 
-/**
- * Extracts legacy Netlify migration payload from URL query or hash if present.
- */
+function isStandalonePwa() {
+  return Boolean(
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+      window.matchMedia?.('(display-mode: minimal-ui)').matches ||
+      window.matchMedia?.('(display-mode: fullscreen)').matches ||
+      window.navigator?.standalone === true
+  );
+}
+
+async function unregisterOldServiceWorkers() {
+  if (!('serviceWorker' in navigator)) return;
+  try {
+    const registrations = await navigator.serviceWorker.getRegistrations();
+    await Promise.all(registrations.map((reg) => reg.unregister()));
+  } catch (_) {}
+}
+
 export function extractNetlifyUrlPayload() {
   const params = new URLSearchParams(window.location.search);
   const hashParams = new URLSearchParams((window.location.hash || '').replace(/^#/, ''));
@@ -73,8 +87,7 @@ export function extractNetlifyUrlPayload() {
   if (!rawPayload) return null;
 
   try {
-    const decoded = decodeURIComponent(rawPayload);
-    return JSON.parse(decoded);
+    return JSON.parse(decodeURIComponent(rawPayload));
   } catch (_) {
     try {
       return JSON.parse(atob(rawPayload));
@@ -86,77 +99,65 @@ export function extractNetlifyUrlPayload() {
 }
 
 /**
- * Reads any CSRF cookie set by the backend or primes it via GET /api/firebase-config
- */
-export async function getCsrfHeaders(extraHeaders = {}) {
-  const match = document.cookie.match(/(?:^|;\s*)(?:csrf[_-]?token|XSRF-TOKEN|_csrf)=([^;]+)/i);
-  const csrfToken = match ? decodeURIComponent(match[1]) : null;
-
-  const headers = {
-    'Content-Type': 'application/json',
-    'X-Requested-With': 'XMLHttpRequest',
-    ...extraHeaders,
-  };
-
-  if (csrfToken) {
-    headers['X-CSRF-Token'] = csrfToken;
-    headers['X-XSRF-TOKEN'] = csrfToken;
-  }
-
-  return headers;
-}
-
-/**
- * Mints a one-time transfer code via POST /api/migrate-session (action: 'create')
+ * Matches nodal.cedrickylo.cc's exact /api/migrate-session contract:
+ * POST /api/migrate-session with header 'x-csrf-token': 'nodal-domain-migration'
  */
 export async function mintMigrationTransferCode(firebaseUser, extraMetadata = {}) {
   const idToken = firebaseUser ? await firebaseUser.getIdToken(true) : null;
-
-  const headers = await getCsrfHeaders(
-    idToken ? { Authorization: `Bearer ${idToken}` } : {}
-  );
+  if (!idToken) {
+    throw new Error('Firebase session token unavailable.');
+  }
 
   const response = await fetch('/api/migrate-session', {
     method: 'POST',
-    credentials: 'include',
-    headers,
+    headers: {
+      'Content-Type': 'application/json',
+      'x-csrf-token': 'nodal-domain-migration',
+      Authorization: `Bearer ${idToken}`,
+    },
     body: JSON.stringify({
       action: 'create',
       sourceOrigin: window.location.origin,
-      uid: firebaseUser?.uid || null,
-      email: firebaseUser?.email || null,
+      uid: firebaseUser.uid,
+      email: firebaseUser.email || null,
       ...extraMetadata,
     }),
   });
 
-  if (!response.ok) {
-    const errText = await response.text().catch(() => '');
-    throw new Error(`Failed to mint migration code (${response.status}): ${errText}`);
-  }
-
-  const data = await response.json();
-  if (!data || !data.code) {
-    throw new Error('Server did not return a valid migration code.');
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data?.code) {
+    throw new Error(data?.error || `Failed to mint migration code (${response.status})`);
   }
   return data.code;
 }
 
-export function redirectToNewDomain(params = {}) {
+/**
+ * Redirects to https://nodal.cedrickylo.cc/#migrate=<code>(&pwa=1) so captureAndClearMigrationHash()
+ * and completeMigrationHashHandoff() on the new domain immediately sign the user in.
+ */
+export async function redirectToNewDomain({ migrateCode = null } = {}) {
   setMigrationModeFlag(false);
-  const url = new URL('/', NEW_DOMAIN_ORIGIN);
-  Object.entries(params).forEach(([key, value]) => {
-    if (value !== undefined && value !== null && value !== '') {
-      url.searchParams.set(key, String(value));
-    }
-  });
-  window.location.replace(url.toString());
+
+  if (!migrateCode) {
+    window.location.replace(`${NEW_DOMAIN_ORIGIN}/`);
+    return;
+  }
+
+  const isPwa = isStandalonePwa();
+  if (isPwa) {
+    await unregisterOldServiceWorkers();
+  }
+  const pwaSuffix = isPwa ? '&pwa=1' : '';
+  window.location.replace(
+    `${NEW_DOMAIN_ORIGIN}/#migrate=${encodeURIComponent(migrateCode)}${pwaSuffix}`
+  );
 }
 
 /**
  * Handles normal visits (not in explicit migration mode):
  * - Signed out -> immediate redirect to https://nodal.cedrickylo.cc/
  * - Signed in (Firebase or Puter) -> auto-sync all local/IndexedDB/Puter data to Firebase/Nodal,
- *   mint one-time transfer code, and redirect to https://nodal.cedrickylo.cc/?migrateCode=<code>
+ *   mint one-time transfer code, and redirect to https://nodal.cedrickylo.cc/#migrate=<code>
  */
 export async function handleNormalVisitFlow(onStatusUpdate = () => {}) {
   if (isMigrationModeActive()) {
@@ -170,7 +171,7 @@ export async function handleNormalVisitFlow(onStatusUpdate = () => {}) {
 
   if (!firebaseUser && !puterUser) {
     onStatusUpdate('No active session found. Redirecting to Nodal AI...');
-    redirectToNewDomain();
+    await redirectToNewDomain();
     return;
   }
 
@@ -190,7 +191,7 @@ export async function handleNormalVisitFlow(onStatusUpdate = () => {}) {
       const migrateCode = await mintMigrationTransferCode(firebaseUser, {
         migratedItemsCount: extractedBundle.totalItems,
       });
-      redirectToNewDomain({ migrateCode });
+      await redirectToNewDomain({ migrateCode });
       return;
     }
 
