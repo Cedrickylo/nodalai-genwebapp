@@ -12,31 +12,42 @@
   <script>
     (function () {
       var MIGRATION_FLAG = 'nodal_legacy_migration_mode';
-      var params = new URLSearchParams(window.location.search);
-      var hash = window.location.hash || '';
+      var MIGRATION_TS_KEY = 'nodal_legacy_migration_ts';
+      var search = (window.location.search || '').toLowerCase();
+      var hash = (window.location.hash || '').toLowerCase();
+      var pathname = (window.location.pathname || '').toLowerCase();
+      var combined = search + '&' + hash + '&' + pathname;
 
-      var isPuterMode =
-        params.get('puterMigration') === '1' ||
-        params.get('mode') === 'puter-login' ||
-        params.has('puter.auth.token') ||
-        hash.indexOf('puter') !== -1;
+      // Match ANY Puter, migration, legacy, or Netlify signal regardless of exact param name
+      var hasMigrationKeyword =
+        combined.indexOf('puter') !== -1 ||
+        combined.indexOf('migrat') !== -1 ||
+        combined.indexOf('legacy') !== -1 ||
+        combined.indexOf('netlify') !== -1 ||
+        combined.indexOf('transfer') !== -1;
 
-      var isNetlifyMigration =
-        params.has('netlifyMigration') ||
-        params.has('legacyPayload') ||
-        params.has('fromNetlify') ||
-        hash.indexOf('netlifyMigration=') !== -1 ||
-        hash.indexOf('legacyData=') !== -1 ||
-        (document.referrer && document.referrer.indexOf('cedrickylo-nodal.netlify.app') !== -1);
+      var fromNetlify =
+        document.referrer && document.referrer.toLowerCase().indexOf('cedrickylo-nodal.netlify.app') !== -1;
 
       var persistedMode = false;
       try {
-        persistedMode = sessionStorage.getItem(MIGRATION_FLAG) === '1';
+        if (sessionStorage.getItem(MIGRATION_FLAG) === '1') {
+          persistedMode = true;
+        } else {
+          var ts = Number(localStorage.getItem(MIGRATION_TS_KEY) || 0);
+          // Valid for 15 minutes across OAuth popups/redirects that clear sessionStorage
+          if (ts && Date.now() - ts < 15 * 60 * 1000) {
+            persistedMode = true;
+          } else if (ts) {
+            localStorage.removeItem(MIGRATION_TS_KEY);
+          }
+        }
       } catch (e) {}
 
-      if (isPuterMode || isNetlifyMigration || persistedMode) {
+      if (hasMigrationKeyword || fromNetlify || persistedMode) {
         try {
           sessionStorage.setItem(MIGRATION_FLAG, '1');
+          localStorage.setItem(MIGRATION_TS_KEY, String(Date.now()));
         } catch (e) {}
         window.__NODAL_MIGRATION_ACTIVE__ = true;
       }

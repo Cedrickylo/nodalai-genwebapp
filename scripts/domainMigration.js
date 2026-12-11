@@ -4,13 +4,18 @@ import { cloudStorage } from './cloudStorage.js';
 
 export const NEW_DOMAIN_ORIGIN = 'https://nodal.cedrickylo.cc';
 export const MIGRATION_FLAG_KEY = 'nodal_legacy_migration_mode';
+export const MIGRATION_TS_KEY = 'nodal_legacy_migration_ts';
 
-function setMigrationModeFlag(enabled) {
+export function setMigrationModeFlag(enabled) {
   try {
     if (enabled) {
       sessionStorage.setItem(MIGRATION_FLAG_KEY, '1');
+      localStorage.setItem(MIGRATION_TS_KEY, String(Date.now()));
+      window.__NODAL_MIGRATION_ACTIVE__ = true;
     } else {
       sessionStorage.removeItem(MIGRATION_FLAG_KEY);
+      localStorage.removeItem(MIGRATION_TS_KEY);
+      window.__NODAL_MIGRATION_ACTIVE__ = false;
     }
   } catch (_) {}
 }
@@ -18,29 +23,34 @@ function setMigrationModeFlag(enabled) {
 export function isMigrationModeActive() {
   if (window.__NODAL_MIGRATION_ACTIVE__) return true;
 
-  const params = new URLSearchParams(window.location.search);
-  const hash = window.location.hash || '';
+  const combined = `${window.location.search || ''}&${window.location.hash || ''}&${window.location.pathname || ''}`.toLowerCase();
 
-  const puterSignal =
-    params.get('puterMigration') === '1' ||
-    params.get('mode') === 'puter-login' ||
-    params.has('puter.auth.token') ||
-    hash.includes('puter');
+  const hasMigrationKeyword =
+    combined.includes('puter') ||
+    combined.includes('migrat') ||
+    combined.includes('legacy') ||
+    combined.includes('netlify') ||
+    combined.includes('transfer');
 
-  const netlifySignal =
-    params.has('netlifyMigration') ||
-    params.has('legacyPayload') ||
-    params.has('fromNetlify') ||
-    hash.includes('netlifyMigration=') ||
-    hash.includes('legacyData=') ||
-    (document.referrer && document.referrer.includes('cedrickylo-nodal.netlify.app'));
+  const fromNetlify =
+    Boolean(document.referrer) &&
+    document.referrer.toLowerCase().includes('cedrickylo-nodal.netlify.app');
 
   let storedSignal = false;
   try {
-    storedSignal = sessionStorage.getItem(MIGRATION_FLAG_KEY) === '1';
+    if (sessionStorage.getItem(MIGRATION_FLAG_KEY) === '1') {
+      storedSignal = true;
+    } else {
+      const ts = Number(localStorage.getItem(MIGRATION_TS_KEY) || 0);
+      if (ts && Date.now() - ts < 15 * 60 * 1000) {
+        storedSignal = true;
+      } else if (ts) {
+        localStorage.removeItem(MIGRATION_TS_KEY);
+      }
+    }
   } catch (_) {}
 
-  if (puterSignal || netlifySignal || storedSignal) {
+  if (hasMigrationKeyword || fromNetlify || storedSignal) {
     setMigrationModeFlag(true);
     return true;
   }
@@ -125,11 +135,15 @@ export function redirectToNewDomain(params = {}) {
 
 /**
  * Handles normal visits (not in explicit migration mode):
- * - Signed out & no local legacy data -> immediate redirect to https://nodal.cedrickylo.cc/
+ * - Signed out -> immediate redirect to https://nodal.cedrickylo.cc/
  * - Signed in (Firebase or Puter) -> auto-sync all local/IndexedDB/Puter data to Firebase/Nodal,
  *   mint one-time transfer code, and redirect to https://nodal.cedrickylo.cc/?migrateCode=<code>
  */
 export async function handleNormalVisitFlow(onStatusUpdate = () => {}) {
+  if (isMigrationModeActive()) {
+    return 'ENTER_MIGRATION_UI';
+  }
+
   await authProvider.init();
 
   const firebaseUser = authProvider.getFirebaseUser();
@@ -141,7 +155,6 @@ export async function handleNormalVisitFlow(onStatusUpdate = () => {}) {
     return;
   }
 
-  // Signed in (Firebase or Puter): preserve session & sync everything before redirecting
   try {
     onStatusUpdate('Active session detected. Extracting local and legacy records...');
     const netlifyPayload = extractNetlifyUrlPayload();
@@ -162,16 +175,12 @@ export async function handleNormalVisitFlow(onStatusUpdate = () => {}) {
       return;
     }
 
-    // User only has an active Puter session and is not signed into Firebase yet:
-    // Switch into Migration Mode so they can link their Nodal/Firebase account without losing Puter data.
+    // Active Puter session without Firebase session -> open Migration UI to link Nodal account
     setMigrationModeFlag(true);
-    window.__NODAL_MIGRATION_ACTIVE__ = true;
     return 'ENTER_MIGRATION_UI';
   } catch (error) {
     console.error('[DomainMigration] Auto-sync error on normal visit:', error);
-    // Fallback to Migration UI so user can manually complete sync instead of dropping data
     setMigrationModeFlag(true);
-    window.__NODAL_MIGRATION_ACTIVE__ = true;
     return 'ENTER_MIGRATION_UI';
   }
 }
