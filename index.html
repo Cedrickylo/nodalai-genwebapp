@@ -5,24 +5,24 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>Nodal AI - AI-Powered Quiz Generator &amp; Interactive Study Companion</title>
     <meta name="description" content="Nodal AI is an AI-powered quiz generator and interactive study companion that transforms your study documents into tailored practice assessments instantly.">
-    <link rel="canonical" href="https://nodal-gamma.vercel.app/">
+    <link rel="canonical" href="https://nodal.cedrickylo.cc/">
 
     <!-- Open Graph / Social Sharing -->
     <meta property="og:type" content="website">
-    <meta property="og:url" content="https://nodal-gamma.vercel.app/">
+    <meta property="og:url" content="https://nodal.cedrickylo.cc/">
     <meta property="og:title" content="Nodal AI - AI-Powered Quiz Generator &amp; Interactive Study Companion">
     <meta property="og:description" content="Nodal AI is an AI-powered quiz generator and interactive study companion that transforms your study documents into tailored practice assessments instantly.">
-    <meta property="og:image" content="https://nodal-gamma.vercel.app/icons/og-preview.png">
+    <meta property="og:image" content="https://nodal.cedrickylo.cc/icons/og-preview.png">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
     <meta property="og:image:alt" content="Nodal AI Social Preview Card with glowing neural nodes">
 
     <!-- Twitter Card -->
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:url" content="https://nodal-gamma.vercel.app/">
+    <meta name="twitter:url" content="https://nodal.cedrickylo.cc/">
     <meta name="twitter:title" content="Nodal AI - AI-Powered Quiz Generator &amp; Interactive Study Companion">
     <meta name="twitter:description" content="Nodal AI is an AI-powered quiz generator and interactive study companion that transforms your study documents into tailored practice assessments instantly.">
-    <meta name="twitter:image" content="https://nodal-gamma.vercel.app/icons/og-preview.png">
+    <meta name="twitter:image" content="https://nodal.cedrickylo.cc/icons/og-preview.png">
     <meta name="twitter:image:alt" content="Nodal AI Social Preview Card">
 
     <!-- Web App Manifest & Standalone App Meta Tags -->
@@ -99,6 +99,7 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/lz-string/1.5.0/lz-string.min.js" integrity="sha512-qtX0GLM3qX8rxJN1gyDfcnMFFrKvixfoEOwbBib9VafR5vbChV5LeE5wSI/x+IlCkTY5ZFddFDCCfaVJJNnuKQ==" crossorigin="anonymous"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" integrity="sha512-XMVd28F1oH/O71fzwBnV7HucLxVwtxf26XV8P4wPk26EDxuGZ91N8bsOttmnomcCD3CS5ZMRL50H0GgOHvegtg==" crossorigin="anonymous"></script>
     <link rel="stylesheet" href="styles.css">
+</head>
 <body class="bg-gray-900 text-white flex min-h-screen p-4">
     <!-- Accessible Skip to Main Content Link for Keyboard Navigation -->
     <a href="#start-view" class="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[999] focus:bg-blue-600 focus:text-white focus:font-semibold focus:px-4 focus:py-2.5 focus:rounded-xl focus:shadow-2xl focus:outline-none focus:ring-2 focus:ring-white focus:ring-offset-2 focus:ring-offset-gray-900">Skip to main content</a>
@@ -1548,7 +1549,7 @@
 
                         <section class="info-card">
                             <h3>What are the quiz generation &amp; storage quotas?</h3>
-                            <p>Unauthenticated <strong>Guest</strong> sessions save quizzes locally on your device only (no cloud storage quota) and can generate <strong>1 quiz every 3 hours</strong>. Signed-in <strong>Free Nodal Accounts</strong> unlock <strong>50 MB</strong> of Nodal Cloud Storage quota and <strong>5 quiz generations every 3 hours</strong> (max <strong>1 generation per 3 minutes</strong>). If storage saving is turned off in Cookie Settings, saving quizzes and signing in to accounts are restricted until storage cookies are re-enabled.</p>
+                            <p>Unauthenticated <strong>Guest</strong> sessions save quizzes locally on your device only (no cloud storage quota) and can generate <strong>1 quiz every 3 hours</strong> (max <strong>10 questions</strong> per generation). Signed-in <strong>Free Nodal Accounts</strong> unlock <strong>50 MB</strong> of Nodal Cloud Storage quota (with automated <strong>Cloudflare R2</strong> cold archiving after 30 days) and <strong>5 quiz generations every 3 hours</strong> (max <strong>1 generation per 3 minutes</strong>, up to <strong>50 questions</strong> per generation). <strong>Pro</strong> accounts unlock <strong>250 MB</strong> of cloud storage and <strong>25 generations every 3 hours</strong> (max <strong>5 per 3 minutes</strong>, up to <strong>100 questions</strong> per generation). Sensitive account actions and verifications are protected by 6-digit <strong>Email OTP</strong> codes via Resend. If storage saving is turned off in Cookie Settings, saving quizzes and signing in to accounts are restricted until storage cookies are re-enabled.</p>
                         </section>
 
                         <section class="info-card md:col-span-2">
@@ -1609,7 +1610,7 @@
                             <ul class="list-disc list-inside mb-0 space-y-1">
                                 <li>Quality of questions depends on the clarity and structure of the source document.</li>
                                 <li>Processing large or scanned PDFs may be slower and may not extract text perfectly.</li>
-                                <li>Quiz generation and cloud storage quotas are enforced server-side: unauthenticated <strong>Guest</strong> sessions store data locally on-device only (no cloud storage quota) with <strong>1 generation every 3 hours</strong>; signed-in <strong>Free Nodal Accounts</strong> receive <strong>50 MB</strong> of Nodal Cloud Storage and <strong>5 generations every 3 hours</strong> (max <strong>1 per 3 minutes</strong>), and Administrators may assign custom limits.</li>
+                                <li>Quiz generation and cloud storage quotas are enforced server-side: unauthenticated <strong>Guest</strong> sessions store data locally on-device only (no cloud storage quota) with <strong>1 generation every 3 hours</strong> (max <strong>10 questions</strong>); signed-in <strong>Free Nodal Accounts</strong> receive <strong>50 MB</strong> of Nodal Cloud Storage and <strong>5 generations every 3 hours</strong> (max <strong>1 per 3 minutes</strong>, up to <strong>50 questions</strong>); <strong>Pro</strong> accounts receive <strong>250 MB</strong> of Nodal Cloud Storage and <strong>25 generations every 3 hours</strong> (max <strong>5 per 3 minutes</strong>, up to <strong>100 questions</strong>); and Administrators may assign custom limits.</li>
                                 <li>Active <strong>Live Quiz rooms</strong> stay open for up to <strong>7 days of inactivity</strong> before automatically closing; completed session statistics stay saved in your Live Quizzes history.</li>
                                 <li>Offline mode lets you take and review any downloaded or recent quiz without network connectivity; generating new quizzes requires an active internet connection.</li>
                             </ul>
@@ -1624,8 +1625,10 @@
                             <h3>Services &amp; Credits</h3>
                             <p>This project uses the following third-party services and libraries:</p>
                             <ul class="list-disc list-inside mb-0 space-y-1">
-                                <li><strong>Nodal Cloud Authentication &amp; Encrypted Sync</strong> — supports Email/Password, Google, GitHub, and Microsoft sign-in, Connected Accounts linking, Live Multiplayer state, and legacy account migration.</li>
-                                <li><strong>Google Gemini AI</strong> — ephemeral quiz generation via our Vercel serverless proxy.</li>
+                                <li><strong>Cloudflare Workers &amp; R2</strong> — global edge API proxy, static asset delivery, and R2 object storage for archived quizzes, live session archives, and archived audit logs.</li>
+                                <li><strong>Firebase (Auth, Firestore, Realtime Database)</strong> — Email/Password, Google, GitHub, and Microsoft sign-in, Connected Accounts linking, Anonymous Auth for Live guests, cloud-synced quizzes, and Live Multiplayer state.</li>
+                                <li><strong>Google Gemini / Gemma AI</strong> — ephemeral quiz generation via our Cloudflare Workers edge proxy.</li>
+                                <li><strong>Resend</strong> — transactional Email OTP verification codes for account security.</li>
                                 <li>mammoth.js — Word document parsing.</li>
                                 <li>pdf.js — PDF text extraction.</li>
                                 <li>tone.js — audio feedback (optional).</li>
@@ -1635,7 +1638,7 @@
 
                         <section class="info-card lg:col-span-2">
                             <h3>Privacy &amp; Data Transparency</h3>
-                            <p class="text-xs text-gray-300 leading-relaxed">Uploaded documents are extracted in-browser and transmitted ephemerally over TLS to Google Gemini via our serverless proxy without permanent document storage or AI model training. Cloud-synced quizzes and Live histories are protected by server-enforced private Nodal Cloud Storage (50 MB Free / 250 MB Pro, or admin-configured quotas; local-only with no cloud quota for Guests). Disabling cache saving in Cookie Consent restricts saving quizzes and account sign-in until re-enabled, and you can export data, trigger instant profile erasure, or submit an Admin-tracked GDPR/CCPA Data Deletion Request anytime.</p>
+                            <p class="text-xs text-gray-300 leading-relaxed">Uploaded documents are extracted in-browser and transmitted ephemerally over TLS to Google Gemini / Gemma AI via our Cloudflare Workers edge proxy without permanent document storage or AI model training. Cloud-synced quizzes and Live histories are protected by server-enforced private Nodal Cloud Storage (50 MB Free / 250 MB Pro, or admin-configured quotas; local-only with no cloud quota for Guests) with automated Cloudflare R2 archiving after 30 days. Disabling cache saving in Cookie Consent restricts saving quizzes and account sign-in until re-enabled, and you can export data, trigger instant profile erasure, or submit an Admin-tracked GDPR/CCPA Data Deletion Request anytime.</p>
                             <div class="flex flex-wrap gap-2 pt-2">
                                 <button type="button" class="open-privacy-btn px-3 py-1.5 bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 hover:text-white border border-blue-500/40 rounded-lg text-xs font-semibold transition cursor-pointer flex items-center gap-1.5">
                                     <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
@@ -1677,7 +1680,7 @@
                                 <p><span class="text-gray-400 font-semibold">Developer &amp; Creator:</span> John Cedrick Siason (<a href="https://github.com/cedrickylo" target="_blank" rel="noopener noreferrer" class="text-blue-400 hover:underline">@cedrickylo</a>)</p>
                                 <p><span class="text-gray-400 font-semibold">Support &amp; Inquiries:</span> <a href="mailto:jc.siason08@gmail.com" class="text-blue-400 hover:underline font-mono">jc.siason08@gmail.com</a></p>
                                 <p><span class="text-gray-400 font-semibold">Official Repository:</span> <a href="https://github.com/cedrickylo/nodalai-genwebapp" target="_blank" rel="noopener noreferrer" class="text-blue-400 hover:underline">github.com/cedrickylo/nodalai-genwebapp</a></p>
-                                <p><span class="text-gray-400 font-semibold">Jurisdiction &amp; Hosting:</span> Philippines &bull; Global Vercel Edge Network</p>
+                                <p><span class="text-gray-400 font-semibold">Jurisdiction &amp; Hosting:</span> Philippines &bull; Cloudflare Global Edge Network (Cloudflare Workers &amp; R2)</p>
                             </div>
                         </section>
                     </div>
@@ -5714,37 +5717,38 @@
             </div>
             <div class="p-5 sm:p-7 overflow-y-auto space-y-5 text-xs text-gray-300 leading-relaxed flex-1">
                 <div class="border-b border-gray-700/60 pb-3">
-                    <p class="text-gray-400">Effective Date: December 2026 &bull; Version 3.1</p>
+                    <p class="text-gray-400">Effective / Updated Date: December 11, 2026 &bull; Version 4.0</p>
                     <p class="mt-1">Nodal AI is built on <strong>Zero Unnecessary Data Collection</strong> and strong client-first, server-enforced protections across solo study, Live Multiplayer classrooms, and Nodal Cloud Accounts.</p>
                 </div>
 
                 <section class="space-y-1.5">
                     <h4 class="text-sm font-bold text-white">1. Information We Collect &amp; How It Is Handled</h4>
-                    <p><strong>Uploaded Study Documents:</strong> Files you supply (PDF, DOCX, PPTX, TXT) are extracted in-browser using client-side JavaScript. Only the extracted text needed to build questions is transmitted ephemerally over encrypted TLS to Google Gemini via our Vercel serverless proxy. <strong>Source documents are never stored permanently on remote servers</strong>, and API prompts are not used to train generative models.</p>
-                    <p><strong>Nodal Accounts, Connected Providers &amp; Server Quotas:</strong> When you sign in or link via Email &amp; Password, <strong>Google</strong>, <strong>GitHub</strong>, or <strong>Microsoft</strong>, your email address, username, display name, and provider IDs authenticate and isolate your private Nodal Cloud library. All cloud sync writes and quiz generations pass through server-side quota enforcement: Free accounts unlock <strong>50 MB</strong> of Nodal Cloud Storage and <strong>5 generations per 3 hours</strong> (max <strong>1 per 3 minutes</strong>), Pro tiers unlock <strong>250 MB</strong> and <strong>25 generations per 3 hours</strong>, and Administrators may assign custom per-account quota overrides. Unauthenticated Guest sessions save quizzes strictly locally on-device only (no cloud storage quota) with <strong>1 generation per 3 hours</strong> persisted server-side using a one-way SHA-256 hash of the network IP (raw IPs are not stored in quota records).</p>
+                    <p><strong>Uploaded Study Documents:</strong> Files you supply (PDF, DOCX, PPTX, TXT) are extracted in-browser using client-side JavaScript. Only the extracted text needed to build questions is transmitted ephemerally over HTTPS/TLS to Google Gemini / Gemma AI via our <strong>Cloudflare Workers</strong> edge proxy. <strong>Source documents are never stored permanently on remote servers</strong>, and API prompts are not used to train generative models.</p>
+                    <p><strong>Nodal Accounts, Connected Providers &amp; Server Quotas:</strong> When you sign in or link via Email &amp; Password, <strong>Google</strong>, <strong>GitHub</strong>, or <strong>Microsoft</strong> (or Anonymous Auth for Live guests), your email address, username, display name, and provider IDs authenticate and isolate your private Nodal Cloud library. All cloud sync writes and quiz generations pass through server-side quota enforcement: Free accounts unlock <strong>50 MB</strong> of Nodal Cloud Storage and <strong>5 generations per 3 hours</strong> (max <strong>1 per 3 minutes</strong>, up to <strong>50 questions</strong>); Pro tiers unlock <strong>250 MB</strong> and <strong>25 generations per 3 hours</strong> (max <strong>5 per 3 minutes</strong>, up to <strong>100 questions</strong>); and Administrators may assign custom per-account quota overrides. Unauthenticated Guest sessions save quizzes strictly locally on-device only (no cloud storage quota) with <strong>1 generation per 3 hours</strong> (max <strong>10 questions</strong>) persisted server-side using an HMAC-pseudonymized IP rate-limiting record (raw IPs are not stored in quota records).</p>
                     <p><strong>Cookie &amp; Cache Controls:</strong> Local cache and authentication persistence are governed by your Cookie &amp; Storage Preferences. Disabling Preferences &amp; Quiz Library Cache restricts saving quizzes locally and signing into any account until re-enabled.</p>
-                    <p><strong>Quiz History, Live Rooms &amp; Multi-Take Privacy:</strong> Local quizzes and retake logs are encrypted on your device (AES). In Live Multiplayer classrooms, active rooms automatically expire after <strong>7 days of inactivity</strong>, and personal Live Quiz statistics are filtered to takes you joined.</p>
+                    <p><strong>Local Storage, .nodal Exports &amp; Retention:</strong> Local quizzes, retake logs, and <code>.nodal</code> export files use client-side AES-256 encoding/obfuscation (not user-keyed zero-knowledge encryption); please treat exported <code>.nodal</code> files as private and store them securely. Offline caches are retained for up to <strong>1 week</strong>. Cloud quizzes and audit logs older than <strong>30 days</strong> are automatically archived to <strong>Cloudflare R2</strong>, and active Live Multiplayer rooms automatically expire after <strong>7 days of inactivity</strong> (with personal Live statistics filtered to takes you joined).</p>
                     <p><strong>Zero Ad Trackers:</strong> We do not maintain advertising identifiers, sell personal data, or run cross-site tracking pixels.</p>
                 </section>
 
                 <section class="space-y-1.5">
-                    <h4 class="text-sm font-bold text-white">2. Third-Party Service Providers</h4>
+                    <h4 class="text-sm font-bold text-white">2. Subprocessors &amp; Security Controls</h4>
                     <ul class="list-disc list-inside space-y-1 pl-1">
-                        <li><strong>Google Gemini AI:</strong> Processes quiz generation prompts ephemerally via Vercel serverless endpoints without model training retention.</li>
-                        <li><strong>Google, GitHub &amp; Microsoft OAuth:</strong> Optional identity providers linked strictly at your request for sign-in and Connected Accounts management.</li>
-                        <li><strong>Nodal Cloud Infrastructure:</strong> Stores server-validated encrypted quiz libraries, retake logs, quota ledgers, Live Multiplayer session state, and optional legacy migration data isolated to your account.</li>
-                        <li><strong>Vercel Edge Network:</strong> Hosts application assets and serverless endpoints under HSTS, CSP, CSRF validation, and server-side rate limiting.</li>
+                        <li><strong>Cloudflare, Inc.:</strong> Operates our Cloudflare Workers API proxy, Static Assets delivery, and Cloudflare R2 object storage for &gt;30-day archived quizzes, live session archives, and &gt;30-day archived audit logs.</li>
+                        <li><strong>Google LLC / Firebase:</strong> Provides Firebase Authentication (Email/Password, Google, GitHub, Microsoft OAuth, and Anonymous Auth for Live guests), Cloud Firestore, and Realtime Database for isolated user libraries and Live Multiplayer state.</li>
+                        <li><strong>Google LLC / Gemini &amp; Gemma AI:</strong> Processes ephemeral quiz generation prompts from client-extracted text via our Cloudflare Workers proxy with no permanent document storage or model training retention.</li>
+                        <li><strong>Resend, Inc.:</strong> Delivers transactional Email OTP verification codes for sensitive account actions and step-up verification.</li>
                     </ul>
+                    <p class="pt-1"><strong>Security Controls:</strong> All traffic is enforced over HTTPS/TLS with HSTS preload, strict CSP, and CSRF validation. Authentication uses RS256 JWTs with server-side revocation checks. Email verification uses salted SHA-256 6-digit OTPs (10-minute TTL, single-use, 5-attempt lockout), alongside HMAC-pseudonymized IP rate limiting and redacted audit logs.</p>
                 </section>
 
                 <section class="space-y-1.5">
                     <h4 class="text-sm font-bold text-white">3. Children's Privacy (COPPA &amp; Minor Protection)</h4>
-                    <p>Nodal AI is an educational tool. For users under 13 years of age, verified parental or legal guardian consent is required before enabling cloud sync features. Users aged 13–17 must acknowledge minor guidance consent.</p>
+                    <p>Nodal AI is an educational tool. Under COPPA and applicable minor-protection rules, users under 13 years of age require verified parental or legal guardian consent before enabling cloud sync features, and users aged 13–17 must acknowledge minor guidance consent.</p>
                 </section>
 
                 <section class="space-y-1.5">
-                    <h4 class="text-sm font-bold text-white">4. Your Rights: Instant Erasure, Admin Requests &amp; Portability</h4>
-                    <p>Under GDPR (Art. 17) and CCPA, you retain full control over your data. You can export quizzes anytime via encrypted <code>.nodal</code> or JSON files, run an immediate cascading wipe using <strong>Delete Nodal Profile</strong>, or submit a tracked <strong>Data Deletion Request</strong> to the Nodal AI Admin queue (or contact <a href="mailto:jc.siason08@gmail.com" class="text-blue-400 hover:underline">jc.siason08@gmail.com</a>).</p>
+                    <h4 class="text-sm font-bold text-white">4. Your Rights: GDPR, CCPA, COPPA &amp; Philippine Data Privacy Act (RA 10173)</h4>
+                    <p>Under the <strong>GDPR</strong> (including Art. 17 right to erasure), <strong>CCPA</strong>, <strong>COPPA</strong>, and the <strong>Philippine Data Privacy Act of 2012 (RA 10173)</strong>, you retain full rights to access, export, correct, and erase your personal data. You can export quizzes anytime via <code>.nodal</code> or JSON files, trigger an immediate cascading wipe using <strong>Delete Nodal Profile</strong> (which erases your Firebase Auth, Firestore, Cloudflare R2, and local browser records), or submit an Admin-tracked <code>REQ-DEL-...</code> Data Deletion Request (or contact <a href="mailto:jc.siason08@gmail.com" class="text-blue-400 hover:underline">jc.siason08@gmail.com</a>).</p>
                 </section>
 
                 <section class="space-y-1.5">
@@ -5774,8 +5778,8 @@
             </div>
             <div class="p-5 sm:p-7 overflow-y-auto space-y-5 text-xs text-gray-300 leading-relaxed flex-1">
                 <div class="border-b border-gray-700/60 pb-3">
-                    <p class="text-gray-400">Effective Date: December 2026 &bull; Version 3.1</p>
-                    <p class="mt-1">By using Nodal AI, you agree to these Terms &amp; Conditions governing solo study, Nodal Cloud Accounts, and Live Multiplayer quizzes.</p>
+                    <p class="text-gray-400">Last Updated: December 11, 2026 &bull; Version 4.0</p>
+                    <p class="mt-1">By using Nodal AI (hosted on Cloudflare Workers &amp; R2), you agree to these Terms &amp; Conditions governing solo study, Nodal Cloud Accounts, and Live Multiplayer quizzes.</p>
                 </div>
 
                 <section class="space-y-1.5">
@@ -5788,9 +5792,10 @@
                     <p>Users agree not to:</p>
                     <ul class="list-disc list-inside space-y-1 pl-1">
                         <li>Attempt prompt injection attacks, jailbreaks, or instruction overrides against AI endpoints.</li>
-                        <li>Script, scrape, flood, or programmatically abuse generation or cloud-sync endpoints.</li>
+                        <li>Script, scrape, flood, or programmatically abuse generation, Live Quiz, or cloud-sync APIs.</li>
+                        <li>Attempt unauthorized access to Live Multiplayer rooms, other users' data, or Admin endpoints.</li>
                         <li>Upload copyrighted materials, confidential records, or defamatory content without necessary rights.</li>
-                        <li>Attempt to bypass security headers, server-enforced generation/storage quotas, or access controls.</li>
+                        <li>Attempt to bypass security headers, server-enforced generation/storage quotas, rate limits, Email OTP step-up verification, or access controls.</li>
                     </ul>
                 </section>
 
@@ -5801,12 +5806,12 @@
 
                 <section class="space-y-1.5">
                     <h4 class="text-sm font-bold text-white">4. Server-Enforced Quotas, Cloud Storage &amp; Fair Use</h4>
-                    <p>Generation cooldowns and Nodal Cloud Storage quotas are validated server-side: unauthenticated Guest sessions save locally only (no cloud quota) with <strong>1 generation per 3 hours</strong>; Free signed-in accounts include <strong>50 MB</strong> Cloud Storage and <strong>5 generations per 3 hours</strong> (max <strong>1 per 3 minutes</strong>); Pro and Admin-assigned custom tiers expand these limits. Over-quota cloud uploads are rejected until older quizzes are deleted or an upgraded quota applies.</p>
+                    <p>Generation cooldowns, question caps, and Nodal Cloud Storage quotas are validated server-side: unauthenticated <strong>Guest</strong> sessions save locally only (no cloud quota) with <strong>1 generation per 3 hours</strong> (max <strong>10 questions</strong>); <strong>Free</strong> signed-in accounts include <strong>50 MB</strong> Cloud Storage and <strong>5 generations per 3 hours</strong> (max <strong>1 per 3 minutes</strong>, up to <strong>50 questions</strong>); <strong>Pro</strong> accounts include <strong>250 MB</strong> Cloud Storage and <strong>25 generations per 3 hours</strong> (max <strong>5 per 3 minutes</strong>, up to <strong>100 questions</strong>); and Administrators may assign custom per-account overrides. Over-quota cloud uploads are rejected until older quizzes are deleted or an upgraded quota applies.</p>
                 </section>
 
                 <section class="space-y-1.5">
-                    <h4 class="text-sm font-bold text-white">5. Live Multiplayer Classrooms &amp; Account Administration</h4>
-                    <p>Active Live Quiz rooms expire automatically after <strong>7 days of inactivity</strong>. Hosts and platform Administrators may moderate, pause, end, or remove abusive rooms, adjust per-account plans or quotas, disable accounts violating Acceptable Use, and process formal GDPR/CCPA data deletion requests.</p>
+                    <h4 class="text-sm font-bold text-white">5. Live Multiplayer Classrooms, Security Verification &amp; Account Administration</h4>
+                    <p>Active Live Quiz rooms expire automatically after <strong>7 days of inactivity</strong>. Sensitive account actions may require 6-digit <strong>Email OTP</strong> step-up verification. Hosts and platform Administrators may moderate, pause, end, or remove abusive rooms, adjust per-account plans or quotas, suspend or revoke accounts and active tokens violating Acceptable Use, and process formal GDPR/CCPA/RA 10173 data deletion requests.</p>
                 </section>
             </div>
             <div class="p-4 border-t border-gray-700 bg-gray-800/90 flex justify-end shrink-0">

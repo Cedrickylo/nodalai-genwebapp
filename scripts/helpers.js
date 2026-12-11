@@ -5374,7 +5374,7 @@ export async function initRouter() {
         import('./quiz/quizMigration.js').then(({ openMigrationModal }) => {
             openMigrationModal('import', false);
             showToast('Select your .nodal backup file to restore all your data.', {
-                title: 'Welcome to Nodal on Vercel!',
+                title: 'Welcome to Nodal AI!',
                 type: 'info',
                 duration: 7000
             });

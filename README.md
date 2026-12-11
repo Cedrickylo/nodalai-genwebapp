@@ -4,14 +4,14 @@
   <img src="icons/icon-192.png" alt="Nodal AI Logo" />
   <br />
   <a href="#installable-pwa"><img src="https://img.shields.io/badge/Platform-Web%20%7C%20PWA-blue.svg" alt="Platform" /></a>
-  <a href="https://deepmind.google/technologies/gemini/"><img src="https://img.shields.io/badge/AI%20Engine-Google%20Gemini%203.5%20Flash--Lite-4285F4.svg" alt="AI Engine" /></a>
-  <a href="https://puter.com"><img src="https://img.shields.io/badge/Cloud%20Sync-Puter.js-00d1b2.svg" alt="Cloud Sync" /></a>
+  <a href="https://deepmind.google/technologies/gemini/"><img src="https://img.shields.io/badge/AI%20Engine-Google%20Gemini%20%2F%20Gemma%20AI-4285F4.svg" alt="AI Engine" /></a>
+  <a href="https://workers.cloudflare.com/"><img src="https://img.shields.io/badge/Cloud%20%26%20Edge-Cloudflare%20Workers%20%2B%20R2-F38020.svg" alt="Cloud & Edge" /></a>
   <a href="#8-1-week-offline-retention--downloads"><img src="https://img.shields.io/badge/Offline%20Mode-1--Week%20Retention-success.svg" alt="Offline Mode" /></a>
   <a href="#terms-of-use"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License" /></a>
   <br /><br />
   <p><b>Transform any lecture slide, PDF, textbook chapter, or notes into tailored, interactive practice quizzes in seconds.</b></p>
   <p>
-    <a href="https://nodalai-genwebapp.vercel.app/"><b>Explore Live App</b></a> • 
+    <a href="https://nodal.cedrickylo.cc/"><b>Explore Live App</b></a> • 
     <a href="https://github.com/cedrickylo/nodalai-genwebapp/issues"><b>Report Bug</b></a> • 
     <a href="https://github.com/cedrickylo/nodalai-genwebapp/issues"><b>Request Feature</b></a>
   </p>
@@ -25,14 +25,14 @@
 - [Key Features](#key-features)
   - [1. Universal Multi-Format Document Ingestion](#1-universal-multi-format-document-ingestion)
   - [2. Raw Quiz JSON Pasting & Unified Import Modal](#2-raw-quiz-json-pasting--unified-import-modal)
-  - [3. Google Gemini 3.5 Flash-Lite Quiz Engine](#3-google-gemini-35-flash-lite-quiz-engine)
+  - [3. Google Gemini / Gemma AI Quiz Engine](#3-google-gemini--gemma-ai-quiz-engine)
   - [4. 4 Flexible Question Formats](#4-4-flexible-question-formats)
   - [5. Live Quiz Execution & Audio Feedback](#5-live-quiz-execution--audio-feedback)
   - [6. Remedial Quiz Generator](#6-remedial-quiz-generator)
   - [7. Quiz Statistics & Test Review](#7-quiz-statistics--test-review)
   - [8. 1-Week Offline Retention & Downloads](#8-1-week-offline-retention--downloads)
-  - [9. Encrypted Data Migration (.nodal)](#9-encrypted-data-migration-nodal)
-  - [10. Puter Cloud Sync & Account Dashboard](#10-puter-cloud-sync--account-dashboard)
+  - [9. Portable Data Migration (.nodal)](#9-portable-data-migration-nodal)
+  - [10. Nodal Cloud Sync (Firebase + R2) & Account Dashboard](#10-nodal-cloud-sync-firebase--r2--account-dashboard)
   - [11. Device Orientation Lock Check & Auto-Rotation Guard](#11-device-orientation-lock-check--auto-rotation-guard)
   - [12. Fluid 60fps GPU Transitions & Accessibility](#12-fluid-60fps-gpu-transitions--accessibility)
 - [System Architecture & Data Handling](#system-architecture--data-handling)
@@ -86,7 +86,7 @@ Studying from dense lecture presentations, 60-page PDF textbooks, and technical 
 ```mermaid
 flowchart LR
     A[📄 PDF / DOCX / PPT / Text] --> B[💻 Client-Side Extraction]
-    B --> C[⚡ Gemini 3.5 Flash-Lite API]
+    B --> C[⚡ Cloudflare Workers + Gemini / Gemma API]
     C --> D[🔄 Intelligent Self-Correction]
     D --> E[🎯 Interactive Quiz Assessment]
     E --> F[📊 Statistics & Answer Keys]
@@ -109,10 +109,10 @@ flowchart LR
 - **Pasting External AI Prompts**: If you prefer generating questions with external tools (ChatGPT, Claude, Gemini Web, DeepSeek), copy the JSON or markdown code block (` ```json `) and paste it directly into the app.
 - **Unified Import Modal (`#import-choice-modal`)**: Clean popup interface letting you select between importing a saved `.json` file from disk or pasting raw text.
 
-### 3. Google Gemini 3.5 Flash-Lite Quiz Engine
-- **Serverless Integration**: Hosted on Vercel Serverless Functions (`/api/generate-quiz`), keeping API credentials strictly secured away from client inspection.
+### 3. Google Gemini / Gemma AI Quiz Engine
+- **Cloudflare Workers Edge Proxy**: Hosted on Cloudflare Workers (`/api/generate-quiz`), keeping API credentials strictly secured away from client inspection.
 - **Intelligent Self-Correction Loop**: If the AI model returns malformed JSON or partial arrays, the engine automatically catches syntax errors, re-queries the model with missing indices, and truncates excess questions to precisely match your target question count.
-- **Zero-Wait AI Prompt Fallback**: If the serverless endpoint experiences temporary network outages, the app offers an instantaneous "Copy Prompt & Paste JSON" fallback flow.
+- **Zero-Wait AI Prompt Fallback**: If the edge endpoint experiences temporary network outages, the app offers an instantaneous "Copy Prompt & Paste JSON" fallback flow.
 
 ### 4. 4 Flexible Question Formats
 - **Multiple Choice**: 4 distinct, randomized choices with clean radio selection.
@@ -140,16 +140,15 @@ flowchart LR
 - **1-Week Retention Policy**: Automatic calculation of offline cache lifetime, complete with a one-click "Renew for 1 Week" extension button in the Downloads view.
 - **Downloads Storage Manager**: Real-time storage calculation showing disk space consumed by cached exams.
 
-### 9. Encrypted Data Migration (.nodal) & Netlify Grace Countdown
-- **Domain-to-Domain Portability**: Export your complete quiz database, retake histories, and statistics into an encrypted `.nodal` backup file.
-- **AES-256 Encryption & Cryptographic Checksums**: Encrypted with AES-256 and verified with cryptographic hashes to ensure zero data corruption during migration.
-- **Netlify Post-Migration 1-Week Grace Countdown**: Exclusive to the legacy Netlify deployment, confirming migration lets users choose between an automated 7-day scheduled profile countdown (with real-time banner display) or immediate forced deletion. Excluded from Vercel deployments.
+### 9. Portable Data Migration (.nodal)
+- **Domain-to-Domain Portability**: Export your complete quiz database, retake histories, and statistics into a `.nodal` backup file.
+- **AES-256 Encoding & Cryptographic Checksums**: Client-side AES-256 encoded/obfuscated and verified with cryptographic hashes to prevent accidental data corruption during migration (not user-keyed zero-knowledge encryption; keep `.nodal` files private).
 
-### 10. Puter Cloud Sync & Account Dashboard
-- **Cross-Device Syncing**: Sign in via Puter to automatically sync quizzes and scores across desktop, laptop, and mobile devices.
-- **Storage Meter & Profile Management**: Real-time calculation of cloud storage used across quizzes, takes, and cache files, with direct profile edit shortcuts.
-- **Fair Use Cooldown Protection**: Smart generation cooldown (2 generations per 3 minutes, 10 per 3 hours) with live countdown timers, preventing quota exhaustion while ensuring failed network requests never penalize your allowance.
-- **Permanent Profile Deletion (Signed-In & Signed-Out)**: Dedicated "Delete Nodal Profile" option protected by two-step verification and typing confirmation (`CONFIRM`). For signed-in users, it wipes Puter cloud files, KV keys, local/session storage, caches, and signs out. For guests, it skips cloud calls and purges all local quizzes, takes, and caches.
+### 10. Nodal Cloud Sync (Firebase + R2) & Account Dashboard
+- **Cross-Device Syncing**: Sign in via Firebase Auth (Email/Password, Google, GitHub, or Microsoft) to automatically sync quizzes and scores across desktop, laptop, and mobile devices, with automated Cloudflare R2 archiving for quizzes and audit logs older than 30 days and Resend Email OTP step-up verification.
+- **Storage Meter & Profile Management**: Real-time calculation of cloud storage used across quizzes, takes, and cache files (50 MB Free / 250 MB Pro), with direct profile edit shortcuts.
+- **Server-Enforced Quotas & Cooldowns**: Guest (1 generation per 3 hours, max 10 questions, local-only), Free (5 generations per 3 hours, max 1 per 3 minutes, up to 50 questions, 50 MB cloud), and Pro (25 generations per 3 hours, max 5 per 3 minutes, up to 100 questions, 250 MB cloud), with live countdown timers ensuring failed network requests never penalize your allowance.
+- **Permanent Profile Deletion (Signed-In & Signed-Out)**: Dedicated "Delete Nodal Profile" option protected by two-step verification and typing confirmation (`CONFIRM`). For signed-in users, it wipes Firebase Auth, Firestore, Cloudflare R2 archives, local/session storage, caches, and signs out. For guests, it skips cloud calls and purges all local quizzes, takes, and caches.
 
 ### 11. Device Orientation Lock Check & Auto-Rotation Guard
 - **Respects Device Orientation Lock**: Detects whether your mobile device or operating system has orientation lock enabled (e.g., Portrait Lock / Auto-rotate OFF).
@@ -175,38 +174,39 @@ Nodal AI prioritizes client-side data sovereignty. Data is structured across mod
 | **`localStorage`** | `nodal_reduce_motion` | User accessibility animation preferences |
 | **`sessionStorage`** | `nodal_last_review_take` | Active review take payload preserved across tab refreshes |
 | **Cache API** | `nodal-ai-cache-v44` | Pre-cached PWA app shell, scripts, styles, and font icons |
-| **Puter Filesystem** | `/app/nodal_ai/...` | Sandboxed cloud sync files for authenticated Puter users |
+| **Firebase (Firestore & RTDB)** | `users/{uid}/...`, `liveRooms/...` | Cloud-synced quizzes, retake logs, and Live Multiplayer state |
+| **Cloudflare R2** | `archives/...` | Cold object storage for >30-day archived quizzes, live session archives, and >30-day audit logs |
 
 ### Client-Side Document Processing
 When you select a document (PDF, Word, PowerPoint, or text):
 
 1. The file is read into memory using HTML5 `FileReader` and parsed strictly inside the browser worker/thread (`pdf.js` for PDFs, `mammoth.js` for Word, and `JSZip` for PowerPoint XML).
 2. The raw document file is **never uploaded** to an external file server.
-3. Only the sanitized, extracted text content required for question generation is sent over TLS to the serverless AI endpoint (`/api/generate-quiz`).
+3. Only the sanitized, extracted text content required for question generation is sent over TLS to the Cloudflare Workers AI edge endpoint (`/api/generate-quiz`).
 4. Once the questions are generated, the in-memory text buffer is discarded unless cached in local session memory.
 
 ---
 
 ## Privacy Policy
 
-**Effective Date:** September 10, 2026
+**Effective Date:** December 11, 2026
 
 At Nodal AI, we believe your educational materials and study habits are strictly your private business.
 
 1. **Zero Tracking & Zero Advertising**: We do not run third-party advertising networks, tracker pixels, cross-site telemetry, or data brokerage analytics.
 2. **No Document Retention**: We do not store, catalog, or train public AI models on the source documents you process. Document text is converted in your local browser and sent ephemerally to the AI generation function solely to create your quiz.
 3. **Guest Mode Sovereignty**: You can use Nodal AI completely anonymously without an account. All your quizzes, scores, and offline downloads remain safely contained within your local browser storage.
-4. **Cloud Sync Transparency & Right to Erasure**: If you choose to log in using Puter, your synced quizzes and take histories are stored inside your own sandboxed Puter cloud filesystem (`puter.com`). You can delete individual quizzes, export your entire library, or use the "Delete Nodal Profile" button to permanently erase all cloud and local records simultaneously.
-5. **Encrypted Portability**: The proprietary `.nodal` backup file format uses AES-256 encryption, allowing you to transport your personal data between devices without exposing plaintext content.
+4. **Cloud Sync Transparency & Right to Erasure**: If you choose to log in, your synced quizzes and take histories are stored in isolated Firebase Firestore / Realtime Database records (and archived to Cloudflare R2 after 30 days), with Email OTP verification delivered via Resend. You can delete individual quizzes, export your entire library, or use the "Delete Nodal Profile" button to permanently erase all cloud and local records simultaneously.
+5. **Portable Backups**: The `.nodal` backup file format uses client-side AES-256 encoding/obfuscation (not user-keyed zero-knowledge encryption) to transport your personal data between devices; keep exported `.nodal` files private.
 
 ---
 
 ## User Data Deletion
 
-Nodal AI supports both **instant self-service deletion** directly from the website and **manual deletion requests** by email under GDPR Article 17 / CCPA.
+Nodal AI supports both **instant self-service deletion** directly from the website and **manual deletion requests** by email under GDPR Article 17, CCPA, COPPA, and the Philippine Data Privacy Act of 2012 (RA 10173).
 
 ### Method 1: Instant Self-Service Deletion on the Website (`Delete Nodal Profile` / `Request Data Deletion`)
-1. Open [Nodal AI](https://nodal-gamma.vercel.app/) and go to **Account** (either from the top-right **Sign In / Account** button or the **Account** navigation item).
+1. Open [Nodal AI](https://nodal.cedrickylo.cc/) and go to **Account** (either from the top-right **Sign In / Account** button or the **Account** navigation item).
 2. Scroll to **Advanced Options** (available both when signed in and when signed out) and click to expand it.
 3. Choose either:
    - **Delete Nodal Profile** for direct permanent erasure, or
@@ -215,9 +215,8 @@ Nodal AI supports both **instant self-service deletion** directly from the websi
 
 **What is permanently erased:**
 - Your Nodal Account authentication profile and reserved `@username` (when signed in)
-- All cloud-synced quizzes, attempt/retake histories, consent metadata, and live quiz statistics/reports
+- All cloud-synced quizzes, attempt/retake histories, Cloudflare R2 archives, consent metadata, and live quiz statistics/reports
 - All local browser data (`localStorage`, `sessionStorage`), Service Worker caches, and offline downloaded quizzes on that device
-- Legacy Puter cloud files and key-value records (if deleting while signed into a Legacy Puter session)
 
 ### Method 2: Manual Data Deletion Request (Via Email)
 If you cannot access your account or prefer to request deletion manually:
@@ -240,7 +239,7 @@ Yes! Nodal AI is free to use. There are no paywalls, hidden subscriptions, or pr
 <details>
 <summary><strong>2. Do I need to create an account to take quizzes?</strong></summary>
 
-No. You can generate, customize, take, review, and save quizzes completely as a guest. An optional Puter account is only needed if you want your quizzes and scores to automatically synchronize across multiple devices.
+No. You can generate, customize, take, review, and save quizzes completely as a guest. An optional Nodal Account (via Firebase Auth: Email/Password, Google, GitHub, or Microsoft) is only needed if you want your quizzes and scores to automatically synchronize across multiple devices.
 
 </details>
 
@@ -267,7 +266,7 @@ Nodal AI features an automatic **Device Orientation Lock Check**. If your phone'
 <details>
 <summary><strong>5. How does the Generation Cooldown work?</strong></summary>
 
-To ensure reliable serverless performance and fair access for all users, Nodal AI enforces a fair-use rate limit of 2 generations per 3-minute window, and up to 10 generations per 3-hour period. If an AI request fails due to an upstream network timeout or temporary outage, it **does not** count against your quota.
+To ensure reliable edge performance and fair access for all users, Nodal AI enforces server-side quotas: **Guest** (1 generation per 3 hours, max 10 questions, local-only), **Free** (5 generations per 3 hours, max 1 per 3 minutes, up to 50 questions, 50 MB cloud), and **Pro** (25 generations per 3 hours, max 5 per 3 minutes, up to 100 questions, 250 MB cloud). If an AI request fails due to an upstream network timeout or temporary outage, it **does not** count against your quota.
 
 </details>
 
@@ -288,16 +287,14 @@ After completing any quiz, the results screen identifies all questions answered 
 <details>
 <summary><strong>8. How do I transfer my quizzes to a new computer?</strong></summary>
 
-Open the Account modal and click **Migrate Data (Import / Export)**. Choose **Export**, enter a passphrase to encrypt your data with AES-256, and download the `.nodal` file. On your new device, open the same menu, choose **Import**, select your `.nodal` file, and enter your passphrase to restore your library.
+Open the Account modal and click **Migrate Data (Import / Export)**. Choose **Export** to download your client-side AES-256 encoded `.nodal` backup file (keep it private, as it is not protected by a user-chosen passphrase). On your new device, open the same menu, choose **Import**, and select your `.nodal` file to restore your library.
 
 </details>
 
 <details>
 <summary><strong>9. How do I delete my profile and all stored data?</strong></summary>
 
-Open the Account modal (available for both signed-in Puter users and signed-out guests) and click <strong>Delete Nodal Profile</strong>. You will be guided through a two-step confirmation, requiring you to type <code>CONFIRM</code> to proceed. If signed in, this permanently deletes all your Puter cloud files and Key-Value records, erases your local quiz library and retakes, wipes offline caches, signs you out, and severs website association. If signed out as a guest, it skips cloud deletion and purges all local storage and caches.
-
-On the legacy Netlify website, users who confirm successful account migration to the new site can also schedule an automatic 1-week deletion countdown or force immediate deletion from the migration guide.
+Open the Account modal (available for both signed-in users and signed-out guests) and click <strong>Delete Nodal Profile</strong>. You will be guided through a two-step confirmation, requiring you to type <code>CONFIRM</code> to proceed. If signed in, this permanently deletes your Firebase Auth account, Firestore records, and Cloudflare R2 archives, erases your local quiz library and retakes, wipes offline caches, signs you out, and severs website association. If signed out as a guest, it skips cloud deletion and purges all local storage and caches.
 
 </details>
 
@@ -310,7 +307,7 @@ We welcome contributions from educators, designers, and developers! Follow these
 ### Prerequisites
 - [Node.js](https://nodejs.org/) (version 18+ recommended)
 - Modern web browser (Chrome, Edge, Firefox, or Safari)
-- Optional: [Vercel CLI](https://vercel.com/docs/cli) for testing serverless functions locally (`npm install -g vercel`)
+- Optional: [Wrangler CLI](https://developers.cloudflare.com/workers/wrangler/) for testing Cloudflare Workers & R2 locally (`npm install -g wrangler`)
 
 ### Local Setup & Development
 1. **Fork and Clone the Repository**:
@@ -330,12 +327,12 @@ We welcome contributions from educators, designers, and developers! Follow these
    ```
    Open `http://localhost:8080` in your browser.
 
-3. **Running Serverless API Functions (Optional)**:
-   If developing features that modify the Gemini API generation endpoint in `/api/`:
+3. **Running Cloudflare Workers Locally (Optional)**:
+   If developing features that modify the Workers API endpoints in `/api/`:
    ```bash
-   vercel dev
+   npx wrangler dev
    ```
-   Provide your `GEMINI_API_KEY` in a local `.env` file:
+   Provide your `GEMINI_API_KEY` (and any Firebase / Resend secrets) in a local `.dev.vars` file:
    ```env
    GEMINI_API_KEY=your_google_gemini_api_key_here
    ```
@@ -365,7 +362,7 @@ We are committed to fostering a welcoming, inclusive, and harassment-free educat
 ## Legal Disclaimer
 
 > [!IMPORTANT]
-> **Educational Use Notice:** Nodal AI is provided as an educational study and assessment aid. Quizzes generated by artificial intelligence are synthesized from the source text you provide. While Google Gemini 3.5 Flash-Lite is an advanced reasoning model, automated systems may occasionally produce factual imprecisions, ambiguous answer keys, or context misinterpretations. Always cross-reference generated quiz questions against your official primary textbooks, syllabus materials, and course instructor guidance.
+> **Educational Use Notice:** Nodal AI is provided as an educational study and assessment aid. Quizzes generated by artificial intelligence are synthesized from the source text you provide. While Google Gemini / Gemma AI are advanced reasoning models, automated systems may occasionally produce factual imprecisions, ambiguous answer keys, or context misinterpretations. Always cross-reference generated quiz questions against your official primary textbooks, syllabus materials, and course instructor guidance.
 
 ### Limitation of Liability
 The creator, developers, and contributors of Nodal AI shall not be held liable for:
@@ -379,7 +376,7 @@ The creator, developers, and contributors of Nodal AI shall not be held liable f
 
 ## Terms of Use
 
-**Last Updated:** September 10, 2026
+**Last Updated:** December 11, 2026
 
 By accessing or using **Nodal AI** (the "Service"), you agree to be bound by these Terms of Use ("Terms"). If you do not agree to these Terms, please do not use the Service.
 
@@ -400,7 +397,7 @@ You agree not to:
 - Use the Service to generate defamatory, obscene, harassing, or unlawful content.
 
 ### 4. Third-Party Services & Dependency Audits
-Nodal AI integrates third-party services, including Google Gemini API, Puter.js, and Vercel. For our exhaustive security and data privacy assessment of all external CDNs and subprocessors, review the official [Third-Party Security Audit](docs/SECURITY_AUDIT.md). All visual assets and icons are unencumbered, public domain, or open-source permissive as declared in the [Asset Licensing Notice](LICENSE-ASSETS.md).
+Nodal AI integrates third-party services, including Google Gemini / Gemma AI, Firebase, Cloudflare Workers & R2, and Resend. For our exhaustive security and data privacy assessment of all external CDNs and subprocessors, review the official [Third-Party Security Audit](docs/SECURITY_AUDIT.md). All visual assets and icons are unencumbered, public domain, or open-source permissive as declared in the [Asset Licensing Notice](LICENSE-ASSETS.md).
 
 ### 5. Termination & Modifications
 We reserve the right to suspend or restrict access to the Service for any user who violates these Terms or engages in abusive API consumption. We may update these Terms periodically; continued use of the Service following published updates constitutes acceptance of the modified Terms.

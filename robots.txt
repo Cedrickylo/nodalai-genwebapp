@@ -1,5 +1,7 @@
 User-agent: *
 Allow: /
 Disallow: /api/
+Disallow: /admin
+Disallow: /admin.html
 
-Sitemap: https://nodal-gamma.vercel.app/sitemap.xml
+Sitemap: https://nodal.cedrickylo.cc/sitemap.xml
