@@ -1,12 +1,37 @@
-import { getAdminAuth, getAdminDb, FieldValue } from './_firebaseServer.js';
+import * as fbServer from './_firebaseServer.js';
+import admin from 'firebase-admin';
 
 const MAX_BATCH_OPS = 450;
+
+function resolveServerInstances() {
+  if (typeof fbServer.initFirebaseAdmin === 'function') fbServer.initFirebaseAdmin();
+  if (typeof fbServer.ensureAdminInitialized === 'function') fbServer.ensureAdminInitialized();
+
+  const auth =
+    (typeof fbServer.getAdminAuth === 'function' && fbServer.getAdminAuth()) ||
+    fbServer.adminAuth ||
+    fbServer.auth ||
+    admin.auth();
+
+  const db =
+    (typeof fbServer.getAdminDb === 'function' && fbServer.getAdminDb()) ||
+    fbServer.adminDb ||
+    fbServer.db ||
+    admin.firestore();
+
+  const FieldValue = fbServer.FieldValue || admin.firestore.FieldValue;
+
+  return { auth, db, FieldValue };
+}
 
 function sanitizeRecord(record, fallbackPrefix) {
   if (!record || typeof record !== 'object') return null;
   const clean = JSON.parse(JSON.stringify(record));
   const id = String(
-    clean.id || clean.quizId || clean.takeId || `${fallbackPrefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+    clean.id ||
+      clean.quizId ||
+      clean.takeId ||
+      `${fallbackPrefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
   ).replace(/\//g, '_');
 
   clean.id = id;
@@ -37,8 +62,7 @@ export default async function handler(req, res) {
       return res.status(401).json({ error: 'Missing Authorization Bearer token.' });
     }
 
-    const auth = getAdminAuth();
-    const db = getAdminDb();
+    const { auth, db, FieldValue } = resolveServerInstances();
 
     const decoded = await auth.verifyIdToken(idToken);
     const uid = decoded.uid;
@@ -47,11 +71,6 @@ export default async function handler(req, res) {
 
     if (body.uid && body.uid !== uid) {
       return res.status(403).json({ error: 'Authenticated UID does not match payload UID.' });
-    }
-
-    const action = body.action || 'mergeMigrationBundle';
-    if (action !== 'mergeMigrationBundle') {
-      return res.status(400).json({ error: `Unsupported cloud-sync action: ${action}` });
     }
 
     const quizzes = Array.isArray(body.quizzes) ? body.quizzes : [];

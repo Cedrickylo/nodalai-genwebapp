@@ -1,4 +1,4 @@
-import { puterAdapter } from '../adapters/puterAdapter.js';
+import * as puterAdapter from '../adapters/puterAdapter.js';
 
 const LEGACY_STORAGE_KEYS = [
   'savedQuizzes',
@@ -16,14 +16,27 @@ const LEGACY_IDB_NAMES = [
   'cedrickylo-nodal-db',
 ];
 
+function tryParseJson(val) {
+  if (val === null || val === undefined) return null;
+  if (typeof val === 'object') return val;
+  if (typeof val !== 'string') return val;
+
+  const trimmed = val.trim();
+  if (!trimmed) return null;
+
+  // Only attempt JSON.parse if it looks like JSON object, array, quoted string, boolean, or number
+  const first = trimmed[0];
+  if (first === '{' || first === '[' || first === '"') {
+    try {
+      return JSON.parse(trimmed);
+    } catch (_) {
+      return trimmed;
+    }
+  }
+  return trimmed;
+}
+
 class QuizMigration {
-  /**
-   * Collects all quizzes, takes/history, and profile settings from:
-   * 1. Incoming Netlify migration URL/hash payload
-   * 2. LocalStorage (both Nodal and legacy Netlify keys)
-   * 3. IndexedDB stores
-   * 4. Legacy Puter KV & Puter FS (if connected)
-   */
   async collectAllLocalAndLegacyData({ includePuter = true, netlifyPayload = null } = {}) {
     const quizzesMap = new Map();
     const takesMap = new Map();
@@ -54,7 +67,10 @@ class QuizMigration {
 
       takes.forEach((t) => {
         if (!t || typeof t !== 'object') return;
-        const id = t.id || t.takeId || `${sourceLabel}_take_${t.quizId || 'q'}_${t.completedAt || t.timestamp || Date.now()}`;
+        const id =
+          t.id ||
+          t.takeId ||
+          `${sourceLabel}_take_${t.quizId || 'q'}_${t.completedAt || t.timestamp || Date.now()}`;
         takesMap.set(String(id), { ...t, id: String(id), _migratedFrom: sourceLabel });
       });
 
@@ -66,20 +82,13 @@ class QuizMigration {
       }
     };
 
-    // 1. Netlify URL/Hash Payload
     if (netlifyPayload) {
       ingestBundle(netlifyPayload, 'netlify_url');
     }
 
-    // 2. LocalStorage Extraction
-    const localBundle = this._extractFromLocalStorage();
-    ingestBundle(localBundle, 'local_storage');
+    ingestBundle(this._extractFromLocalStorage(), 'local_storage');
+    ingestBundle(await this._extractFromIndexedDB(), 'indexed_db');
 
-    // 3. IndexedDB Extraction
-    const idbBundle = await this._extractFromIndexedDB();
-    ingestBundle(idbBundle, 'indexed_db');
-
-    // 4. Puter KV & FS Extraction
     let puterExtractedCount = 0;
     if (includePuter) {
       const puterBundle = await this._extractFromPuter();
@@ -118,26 +127,23 @@ class QuizMigration {
 
         if (!isRelevant) continue;
 
-        const rawVal = localStorage.getItem(key);
-        if (!rawVal) continue;
+        const parsed = tryParseJson(localStorage.getItem(key));
+        if (!parsed || typeof parsed !== 'object') continue;
 
-        try {
-          const parsed = JSON.parse(rawVal);
-          if (Array.isArray(parsed)) {
-            if (key.toLowerCase().includes('history') || key.toLowerCase().includes('take')) {
-              takes.push(...parsed);
-            } else {
-              quizzes.push(...parsed);
-            }
-          } else if (parsed && typeof parsed === 'object') {
-            if (Array.isArray(parsed.quizzes)) quizzes.push(...parsed.quizzes);
-            if (Array.isArray(parsed.takes)) takes.push(...parsed.takes);
-            if (Array.isArray(parsed.history)) takes.push(...parsed.history);
-            if (key.toLowerCase().includes('profile') || key.toLowerCase().includes('setting')) {
-              profile = { ...profile, ...parsed };
-            }
+        if (Array.isArray(parsed)) {
+          if (key.toLowerCase().includes('history') || key.toLowerCase().includes('take')) {
+            takes.push(...parsed);
+          } else {
+            quizzes.push(...parsed);
           }
-        } catch (_) {}
+        } else {
+          if (Array.isArray(parsed.quizzes)) quizzes.push(...parsed.quizzes);
+          if (Array.isArray(parsed.takes)) takes.push(...parsed.takes);
+          if (Array.isArray(parsed.history)) takes.push(...parsed.history);
+          if (key.toLowerCase().includes('profile') || key.toLowerCase().includes('setting')) {
+            profile = { ...profile, ...parsed };
+          }
+        }
       }
     } catch (e) {
       console.warn('[QuizMigration] LocalStorage scan error:', e);
@@ -184,7 +190,6 @@ class QuizMigration {
       const req = indexedDB.open(dbName);
       req.onerror = () => resolve([]);
       req.onupgradeneeded = () => {
-        // Do not create empty DBs if it didn't exist
         req.transaction.abort();
         resolve([]);
       };
@@ -229,67 +234,111 @@ class QuizMigration {
   }
 
   async _extractFromPuter() {
+    const quizzes = [];
+    const takes = [];
+    let profile = {};
+
     try {
-      if (typeof puterAdapter.exportAllUserData === 'function') {
-        return await puterAdapter.exportAllUserData();
+      const adapterExport =
+        puterAdapter.exportAllUserData ||
+        puterAdapter.exportPuterData ||
+        puterAdapter.default?.exportAllUserData;
+
+      if (typeof adapterExport === 'function') {
+        const data = await adapterExport();
+        if (data && typeof data === 'object') {
+          return {
+            quizzes: data.quizzes || [],
+            takes: data.takes || data.history || [],
+            profile: data.profile || {},
+          };
+        }
       }
 
-      // Direct Puter KV + FS fallback extraction if adapter method name differs
-      if (!window.puter) return { quizzes: [], takes: [], profile: {} };
+      if (!window.puter) return { quizzes, takes, profile };
 
-      const quizzes = [];
-      const takes = [];
-      let profile = {};
-
-      // 1. Puter KV
+      // 1. Puter KV (resilient per-key parsing)
       if (window.puter.kv && typeof window.puter.kv.list === 'function') {
-        const keys = await window.puter.kv.list();
-        for (const k of keys) {
-          const val = await window.puter.kv.get(k);
-          if (!val) continue;
-          const parsed = typeof val === 'string' ? JSON.parse(val) : val;
-          if (Array.isArray(parsed)) {
-            if (k.toLowerCase().includes('history') || k.toLowerCase().includes('take')) {
-              takes.push(...parsed);
+        const entries = await window.puter.kv.list();
+        for (const entry of entries) {
+          try {
+            const key = typeof entry === 'string' ? entry : entry?.key;
+            if (!key) continue;
+
+            const rawVal =
+              typeof entry === 'object' && entry !== null && 'value' in entry
+                ? entry.value
+                : await window.puter.kv.get(key);
+
+            const parsed = tryParseJson(rawVal);
+
+            // Handle plain string profile fields (e.g. username = "Cedrickylo")
+            if (typeof parsed === 'string') {
+              const lowerKey = key.toLowerCase();
+              if (lowerKey.includes('name') || lowerKey.includes('user')) {
+                profile[key] = parsed;
+              }
+              continue;
+            }
+
+            if (!parsed || typeof parsed !== 'object') continue;
+
+            if (Array.isArray(parsed)) {
+              if (key.toLowerCase().includes('history') || key.toLowerCase().includes('take')) {
+                takes.push(...parsed);
+              } else {
+                quizzes.push(...parsed);
+              }
             } else {
-              quizzes.push(...parsed);
+              if (Array.isArray(parsed.quizzes)) quizzes.push(...parsed.quizzes);
+              if (Array.isArray(parsed.takes)) takes.push(...parsed.takes);
+              if (Array.isArray(parsed.history)) takes.push(...parsed.history);
+              // Single quiz or take object stored under its own key (e.g., quiz_123)
+              if (parsed.questions && Array.isArray(parsed.questions)) {
+                quizzes.push(parsed);
+              } else if (parsed.quizId && (parsed.score !== undefined || parsed.answers)) {
+                takes.push(parsed);
+              } else if (
+                key.toLowerCase().includes('profile') ||
+                key.toLowerCase().includes('settings')
+              ) {
+                profile = { ...profile, ...parsed };
+              }
             }
-          } else if (parsed && typeof parsed === 'object') {
-            if (Array.isArray(parsed.quizzes)) quizzes.push(...parsed.quizzes);
-            if (Array.isArray(parsed.takes)) takes.push(...parsed.takes);
-            if (Array.isArray(parsed.history)) takes.push(...parsed.history);
-            if (k.toLowerCase().includes('profile') || k.toLowerCase().includes('settings')) {
-              profile = { ...profile, ...parsed };
-            }
+          } catch (keyErr) {
+            console.warn('[QuizMigration] Skipping unreadable Puter KV key:', entry, keyErr);
           }
         }
       }
 
-      // 2. Puter FS (/nodal or app directory JSON backups)
+      // 2. Puter FS JSON backups
       if (window.puter.fs && typeof window.puter.fs.readdir === 'function') {
         const candidateDirs = ['nodal', 'nodal-ai', '.'];
         for (const dir of candidateDirs) {
           try {
-            const entries = await window.puter.fs.readdir(dir);
-            for (const entry of entries) {
-              if (entry.name && entry.name.endsWith('.json')) {
-                const fileBlob = await window.puter.fs.read(`${dir}/${entry.name}`);
-                const text = await fileBlob.text();
-                const parsed = JSON.parse(text);
+            const files = await window.puter.fs.readdir(dir);
+            for (const file of files) {
+              if (!file?.name || !file.name.endsWith('.json')) continue;
+              try {
+                const path = dir === '.' ? file.name : `${dir}/${file.name}`;
+                const blob = await window.puter.fs.read(path);
+                const text = await blob.text();
+                const parsed = tryParseJson(text);
+                if (!parsed || typeof parsed !== 'object') continue;
                 if (Array.isArray(parsed.quizzes)) quizzes.push(...parsed.quizzes);
                 if (Array.isArray(parsed.takes)) takes.push(...parsed.takes);
                 if (Array.isArray(parsed.history)) takes.push(...parsed.history);
-              }
+                if (parsed.questions && Array.isArray(parsed.questions)) quizzes.push(parsed);
+              } catch (_) {}
             }
           } catch (_) {}
         }
       }
-
-      return { quizzes, takes, profile };
     } catch (err) {
       console.warn('[QuizMigration] Puter extraction warning:', err);
-      return { quizzes: [], takes: [], profile: {} };
     }
+
+    return { quizzes, takes, profile };
   }
 }
 

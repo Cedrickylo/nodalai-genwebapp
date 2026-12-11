@@ -1,5 +1,6 @@
 import crypto from 'crypto';
-import { getAdminAuth, getAdminDb, FieldValue } from './_firebaseServer.js';
+import * as fbServer from './_firebaseServer.js';
+import admin from 'firebase-admin';
 
 const ALLOWED_ORIGINS = new Set([
   'https://nodal.cedrickylo.cc',
@@ -8,12 +9,37 @@ const ALLOWED_ORIGINS = new Set([
   process.env.OLD_DOMAIN_ORIGIN || '',
 ].filter(Boolean));
 
-const CODE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const CODE_TTL_MS = 10 * 60 * 1000;
 const COLLECTION = 'migration_sessions';
+
+function resolveServerInstances() {
+  if (typeof fbServer.initFirebaseAdmin === 'function') fbServer.initFirebaseAdmin();
+  if (typeof fbServer.ensureAdminInitialized === 'function') fbServer.ensureAdminInitialized();
+
+  const auth =
+    (typeof fbServer.getAdminAuth === 'function' && fbServer.getAdminAuth()) ||
+    fbServer.adminAuth ||
+    fbServer.auth ||
+    admin.auth();
+
+  const db =
+    (typeof fbServer.getAdminDb === 'function' && fbServer.getAdminDb()) ||
+    fbServer.adminDb ||
+    fbServer.db ||
+    admin.firestore();
+
+  const FieldValue = fbServer.FieldValue || admin.firestore.FieldValue;
+
+  return { auth, db, FieldValue };
+}
 
 function applyCors(req, res) {
   const origin = req.headers.origin || '';
-  if (ALLOWED_ORIGINS.has(origin) || origin.endsWith('.vercel.app') || origin.endsWith('.cedrickylo.cc')) {
+  if (
+    ALLOWED_ORIGINS.has(origin) ||
+    origin.endsWith('.vercel.app') ||
+    origin.endsWith('.cedrickylo.cc')
+  ) {
     res.setHeader('Access-Control-Allow-Origin', origin);
   }
   res.setHeader('Vary', 'Origin');
@@ -37,8 +63,7 @@ export default async function handler(req, res) {
   }
 
   try {
-    const db = getAdminDb();
-    const auth = getAdminAuth();
+    const { auth, db, FieldValue } = resolveServerInstances();
     const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {};
     const action = body.action || 'create';
 
@@ -60,8 +85,6 @@ export default async function handler(req, res) {
       const code = generateOneTimeCode();
       const expiresAt = Date.now() + CODE_TTL_MS;
 
-      // Mint a custom token so nodal.cedrickylo.cc can immediately sign the user in
-      // without forcing a second OAuth/password prompt after domain redirect
       const customToken = await auth.createCustomToken(uid, {
         migratedFrom: body.sourceOrigin || 'legacy-domain',
       });
@@ -78,11 +101,7 @@ export default async function handler(req, res) {
         createdAt: FieldValue.serverTimestamp(),
       });
 
-      return res.status(200).json({
-        ok: true,
-        code,
-        expiresAt,
-      });
+      return res.status(200).json({ ok: true, code, expiresAt });
     }
 
     if (action === 'redeem') {
@@ -109,7 +128,6 @@ export default async function handler(req, res) {
         return res.status(410).json({ error: 'Migration code has expired.' });
       }
 
-      // Mark as used and remove customToken from storage immediately
       await docRef.update({
         used: true,
         customToken: FieldValue.delete(),
