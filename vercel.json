@@ -30,16 +30,8 @@
   ],
   "rewrites": [
     {
-      "source": "/api/firebase-config",
-      "destination": "/api/firebase-config.js"
-    },
-    {
-      "source": "/api/migrate-session",
-      "destination": "/api/_migrateSession.js"
-    },
-    {
-      "source": "/api/cloud-sync",
-      "destination": "/api/cloud-sync.js"
+      "source": "/api/:path*",
+      "destination": "https://nodal.cedrickylo.cc/api/:path*"
     },
     {
       "source": "/(.*)",
