@@ -1,371 +1,97 @@
-import { initializeAudio, initializeAppState, attachAuthHandlers, updateAuthUI, prepareSavedProgress, initWelcomeModal, initRouter, isCustomizingQuizGeneration } from './helpers.js';
-import { attachQuizEventListeners, loadSharedQuiz } from './quiz.js';
-import { showToast, syncHistoryWithCloud, validateAllInputs, setSyncing, cleanupExpiredSharedQuizzes } from './helpers.js';
+import {
+    showToast,
+    syncHistoryWithCloud,
+    showLoadingOverlay,
+    hideLoadingOverlay
+} from './helpers.js';
 import { initNetlifyMigrationBannerAndNotice } from './quiz/quizMigration.js';
-import { executeDatabaseMigration } from './quiz/quizCrypto.js';
-import { elements, state } from './state.js';
+import {
+    executeDatabaseMigration,
+    getEncryptedStorageItem,
+    purgeLegacyLocalStorageKeys
+} from './quiz/quizCrypto.js';
+import { constants, state } from './state.js';
 
-// ==================================================================
-// GLOBAL UNHANDLED REJECTION SAFETY NET
-// Prevents asynchronous network failures inside third-party cloud SDKs
-// from triggering browser crash cascades when operating offline.
-// ==================================================================
+// Suppress benign offline/Puter rejections
 window.addEventListener('unhandledrejection', (event) => {
     const isPuterRelated = event.reason && (
-        event.reason.name === 'XMLHttpRequest' || 
-        String(event.reason).includes('puter') || 
+        event.reason.name === 'XMLHttpRequest' ||
+        String(event.reason).includes('puter') ||
         String(event.reason.message || '').includes('puter')
     );
     if (isPuterRelated || !navigator.onLine) {
-        console.warn('Globally intercepted and suppressed offline cloud promise rejection:', event.reason);
-        event.preventDefault(); // Silences the red error crash trigger
-    }
-});
-
-// ==================================================================
-// GLOBAL BROWSER REFRESH / CLOSE SAFETY GUARD (beforeunload)
-// Prevents accidental data loss or disruption during:
-// 1. Active Quiz session
-// 2. Pending or active AI Quiz Generation (loading view / API request)
-// 3. Active Quiz Customization
-// ==================================================================
-window.addEventListener('beforeunload', (event) => {
-    const isQuizActive = elements.views?.quiz && elements.views.quiz.classList.contains('active');
-    const isGenerationActive = (elements.views?.loading && elements.views.loading.classList.contains('active')) ||
-        state.aiGenerationInterval !== null || 
-        state.aiGenerationAbortController !== null;
-    const isCustomizing = isCustomizingQuizGeneration();
-
-    if (isQuizActive || isGenerationActive || isCustomizing) {
         event.preventDefault();
-        event.returnValue = '';
-        return '';
     }
 });
 
-// ==================================================================
-// CONDITIONAL APP LOADER CONTROLLER
-// Only displayed on first-time setup or during active service worker updates.
-// ==================================================================
-let updateLoaderTimeout = null;
-
-export function showAppLoader(title = 'Nodal AI', desc = 'Loading...') {
-    const loader = document.getElementById('app-init-loader');
-    if (!loader) return;
-    const titleEl = document.getElementById('app-init-loader-title');
-    const descEl = document.getElementById('app-init-loader-desc');
-    if (titleEl) titleEl.textContent = title;
-    if (descEl) descEl.textContent = desc;
-    loader.classList.remove('hidden', 'opacity-0', 'pointer-events-none');
-
-    // Never trap the user: auto-dismiss after 5s max under any condition
-    if (updateLoaderTimeout) clearTimeout(updateLoaderTimeout);
-    updateLoaderTimeout = setTimeout(() => {
-        hideAppLoader();
-    }, 5000);
-}
-
-export function hideAppLoader() {
-    if (updateLoaderTimeout) {
-        clearTimeout(updateLoaderTimeout);
-        updateLoaderTimeout = null;
+async function syncPuterCloudIfSignedIn({ showLoader = false } = {}) {
+    if (typeof puter === 'undefined' || !window.puter?.auth?.isSignedIn?.() || !navigator.onLine) {
+        return false;
     }
-    const loader = document.getElementById('app-init-loader');
-    if (!loader || loader.classList.contains('hidden')) return;
-    loader.classList.add('opacity-0', 'pointer-events-none');
-    setTimeout(() => {
-        loader.classList.add('hidden');
-    }, 300);
+    try {
+        if (showLoader) {
+            showLoadingOverlay('Syncing Puter Cloud...', 'Loading your cloud-synced quizzes before export...');
+        }
+        await syncHistoryWithCloud(false);
+        return true;
+    } catch (err) {
+        console.warn('[Migration Portal] Puter cloud sync warning:', err);
+        return false;
+    } finally {
+        if (showLoader) {
+            hideLoadingOverlay();
+        }
+    }
 }
 
-async function initApp() {
-    if (window.puter) puter.quiet = true;
-    try {
-        // Bind user gesture to resume AudioContext (Tone.js)
-        function bindUserGestureToStartAudio() {
-            const resumeAudio = async () => {
-                try {
-                    if (window.Tone && Tone.context && Tone.context.state === 'suspended') {
-                        await Tone.start();
-                        console.log('AudioContext resumed via Tone.start()');
-                    }
-                } catch (e) {
-                    console.warn('Tone.start() failed', e);
-                }
-            };
-            window.addEventListener('click', resumeAudio, { once: true });
-            window.addEventListener('keydown', resumeAudio, { once: true });
-        }
-        bindUserGestureToStartAudio();
-        initializeAudio();
+async function initMigrationPortal() {
+    if (window.puter) window.puter.quiet = true;
 
-        // Check and migrate legacy unencrypted data with fullscreen loader if needed
+    try {
+        // 1. Ensure any legacy unencrypted local quizzes are readable and loaded into state
         try {
             await executeDatabaseMigration();
         } catch (migErr) {
-            console.warn('[Startup] Database migration error handled gracefully:', migErr);
+            console.warn('[Migration Portal] Local crypto check warning:', migErr);
         }
 
-        initializeAppState();
-        attachAuthHandlers();
-        attachQuizEventListeners();
+        purgeLegacyLocalStorageKeys();
+        state.quizHistory = getEncryptedStorageItem(constants.DB_NAME, state.quizHistory || {});
 
-        // ==================================================================
-        // NON-BLOCKING BACKGROUND AUTHENTICATION & CLOUD INITIALIZATION
-        // Prevents spotty networks, blocked modems, or slow connections from
-        // delaying user interactivity. Runs in parallel while DOM is ready.
-        // ==================================================================
-        updateAuthUI().catch((authError) => {
-            console.warn('Non-fatal authentication UI initialization failure (handled gracefully offline):', authError);
-            setSyncing('offline');
-        });
-
-        // Proactively clean up any expired shared links from Puter disk and update local status
-        cleanupExpiredSharedQuizzes().catch((cleanupErr) => {
-            console.warn('Non-fatal expired share link cleanup error:', cleanupErr);
-        });
-
-        prepareSavedProgress();
-        initWelcomeModal();
-        await initRouter();
+        // 2. Wire the Netlify notice modal, guide modal, .nodal export, and 7-day deletion countdown
         initNetlifyMigrationBannerAndNotice();
 
-        // Dismiss setup loader overlay only if an update is not currently in progress
-        const isCurrentlyUpdating = (sessionStorage.getItem('nodal_is_updating') === 'true');
-        if (!isCurrentlyUpdating) {
-            hideAppLoader();
-            setTimeout(() => {
-                hideAppLoader();
-            }, 3500);
-        }
+        // 3. If already signed in to Puter, pull latest cloud quizzes in the background
+        syncPuterCloudIfSignedIn({ showLoader: false }).catch(() => {});
 
-        // ==================================================================
-        // SERVICE WORKER REGISTRATION & PWA LIFECYCLE (v41)
-        // ==================================================================
+        // 4. When user clicks "Sign in to Puter (Optional)", pull their Puter Cloud quizzes immediately
+        window.addEventListener('nodal:puter-signed-in', async () => {
+            const synced = await syncPuterCloudIfSignedIn({ showLoader: true });
+            if (synced) {
+                const count = Object.keys(state.quizHistory || {}).length;
+                showToast(`Puter synced! ${count} quiz${count === 1 ? '' : 'zes'} ready to export.`, 3500, 'success');
+            }
+        });
+
+        // 5. Permanently remove any lingering Service Worker & old website shell caches
         if ('serviceWorker' in navigator) {
-            const initServiceWorker = async () => {
-                try {
-                    const reg = await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
-                    console.log('[SW v41] ServiceWorker registered with scope:', reg.scope);
-
-                    // Proactively check for updates immediately
-                    reg.update().catch(() => {});
-
-                    // Check if an update is already waiting to activate
-                    if (reg.waiting && navigator.serviceWorker.controller) {
-                        console.log('[SW v41] Existing waiting worker found, activating...');
-                        sessionStorage.setItem('nodal_is_updating', 'true');
-                        showAppLoader('Updating Nodal AI', 'Applying the latest updates...');
-                        reg.waiting.postMessage({ type: 'SKIP_WAITING' });
-                    }
-
-                    // Listen for newly discovered updates
-                    reg.addEventListener('updatefound', () => {
-                        const newWorker = reg.installing;
-                        if (newWorker && navigator.serviceWorker.controller) {
-                            console.log('[SW v41] Service worker update found, displaying update loader...');
-                            sessionStorage.setItem('nodal_is_updating', 'true');
-                            showAppLoader('Updating Nodal AI', 'Applying the latest updates...');
-
-                            newWorker.addEventListener('statechange', () => {
-                                if (newWorker.state === 'installed') {
-                                    console.log('[SW v41] New version installed, triggering skipWaiting...');
-                                    newWorker.postMessage({ type: 'SKIP_WAITING' });
-                                } else if (newWorker.state === 'redundant') {
-                                    sessionStorage.removeItem('nodal_is_updating');
-                                    hideAppLoader();
-                                }
-                            });
-                        }
-                    });
-                } catch (swErr) {
-                    console.warn('[SW v41] ServiceWorker registration failed:', swErr);
-                    sessionStorage.removeItem('nodal_is_updating');
-                    hideAppLoader();
-                }
-            };
-
-            initServiceWorker();
-
-            // When new SW takes controller claim
-            navigator.serviceWorker.addEventListener('controllerchange', () => {
-                console.log('[SW v41] Controller changed - new version active');
-                if (sessionStorage.getItem('nodal_is_updating') === 'true') {
-                    // Reload so new code boots cleanly with the pre-update loader active
-                    window.location.reload();
-                } else {
-                    hideAppLoader();
-                    showToast('Nodal AI updated to the latest version!');
-                }
-            });
-
-            navigator.serviceWorker.addEventListener('message', (event) => {
-                if (event.data && event.data.type === 'SW_ACTIVATED') {
-                    console.log('[SW v41] Active version:', event.data.version);
-                    sessionStorage.removeItem('nodal_is_updating');
-                    hideAppLoader();
-                }
-            });
+            navigator.serviceWorker.getRegistrations()
+                .then((regs) => Promise.all(regs.map((reg) => reg.unregister())))
+                .catch(() => {});
         }
-
-        // ==================================================================
-        // PWA STANDALONE MODE & APP INSTALLATION PROMPTS
-        // ==================================================================
-        const isStandalone = window.matchMedia('(display-mode: standalone)').matches || 
-                             window.matchMedia('(display-mode: minimal-ui)').matches ||
-                             window.matchMedia('(display-mode: window-controls-overlay)').matches ||
-                             window.navigator.standalone === true;
-        if (isStandalone) {
-            document.documentElement.classList.add('pwa-standalone');
-            console.log('[PWA] Running in dedicated standalone window mode');
+        if (typeof caches !== 'undefined' && typeof caches.keys === 'function') {
+            caches.keys()
+                .then((names) => Promise.all(
+                    names
+                        .filter((name) => name.startsWith('nodal-ai-cache-'))
+                        .map((name) => caches.delete(name))
+                ))
+                .catch(() => {});
         }
-
-        let deferredInstallPrompt = null;
-        const desktopInstallBtn = elements.desktopNavInstallBtn;
-        const mobileInstallBtn = elements.mobileMenuInstallBtn;
-
-        function setInstallButtonsVisibility(show) {
-            if (isStandalone) {
-                desktopInstallBtn?.classList.add('hidden');
-                mobileInstallBtn?.classList.add('hidden');
-                return;
-            }
-            if (show) {
-                desktopInstallBtn?.classList.remove('hidden');
-                mobileInstallBtn?.classList.remove('hidden');
-            } else {
-                desktopInstallBtn?.classList.add('hidden');
-                mobileInstallBtn?.classList.add('hidden');
-            }
-        }
-
-        window.addEventListener('beforeinstallprompt', (event) => {
-            event.preventDefault();
-            deferredInstallPrompt = event;
-            setInstallButtonsVisibility(true);
-            console.log('[PWA] beforeinstallprompt captured; install affordance enabled');
-        });
-
-        async function handleAppInstall() {
-            if (deferredInstallPrompt) {
-                deferredInstallPrompt.prompt();
-                const choice = await deferredInstallPrompt.userChoice;
-                if (choice && choice.outcome === 'accepted') {
-                    showToast('Thanks for installing Nodal AI!', 3500, 'success');
-                }
-                deferredInstallPrompt = null;
-                setInstallButtonsVisibility(false);
-            } else {
-                const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
-                if (isIOS) {
-                    showToast("To install on iOS: tap the Share button in Safari, then choose 'Add to Home Screen'.", 6000, 'info');
-                } else {
-                    showToast("To install Nodal AI, look for the 'Install' icon in your browser address bar or menu.", 4500, 'info');
-                }
-            }
-        }
-
-        desktopInstallBtn?.addEventListener('click', handleAppInstall);
-        mobileInstallBtn?.addEventListener('click', handleAppInstall);
-
-        window.addEventListener('appinstalled', () => {
-            deferredInstallPrompt = null;
-            setInstallButtonsVisibility(false);
-            showToast('Nodal AI was successfully installed!', 3500, 'success');
-            console.log('[PWA] App successfully installed');
-        });
-
-        // For iOS Safari or browsers where beforeinstallprompt does not fire:
-        const isIOSDevice = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
-        if (!isStandalone && isIOSDevice) {
-            setInstallButtonsVisibility(true);
-        }
-
-        // ==================================================================
-        // NEW: LISTEN FOR CONNECTIVITY SHIFTS TO RE-DOCK NETWORK UTILITIES
-        // ==================================================================
-        window.addEventListener('online', () => {
-            showToast('You are back online! Reconnecting to Puter cloud...', 3000, 'success');
-            syncHistoryWithCloud(true);
-            validateAllInputs();
-        });
-
-        window.addEventListener('offline', () => {
-            showToast('Connection lost. Running in Offline Mode (Quiz Generation disabled).', 4000, 'warning');
-            setSyncing('offline');
-            validateAllInputs();
-        });
-
-        // ==================================================================
-        // MULTI-DEVICE AUTO-SYNC ON TAB VISIBILITY & WINDOW FOCUS
-        // Automatically fetches quizzes and test scores updated on another
-        // device as soon as the user returns to or focuses this window.
-        // ==================================================================
-        let lastBackgroundSyncTime = Date.now();
-        const AUTO_SYNC_COOLDOWN_MS = 30000; // 30-second cooldown prevents spamming Puter
-
-        const triggerAutoBackgroundSync = () => {
-            if (typeof puter === 'undefined' || !window.puter?.auth?.isSignedIn() || !navigator.onLine) {
-                return;
-            }
-            // Do not disrupt active quiz taking, customization, or AI generation
-            const isQuizActive = elements.views?.quiz && elements.views.quiz.classList.contains('active');
-            const isGenerationActive = (elements.views?.loading && elements.views.loading.classList.contains('active')) ||
-                state.aiGenerationInterval !== null || 
-                state.aiGenerationAbortController !== null;
-            const isCustomizing = isCustomizingQuizGeneration();
-            if (isQuizActive || isGenerationActive || isCustomizing) {
-                return;
-            }
-
-            const now = Date.now();
-            if (now - lastBackgroundSyncTime < AUTO_SYNC_COOLDOWN_MS) {
-                return;
-            }
-            lastBackgroundSyncTime = now;
-            console.log('[Auto-Sync] Tab active: syncing latest multi-device updates...');
-            syncHistoryWithCloud(false).catch((err) => {
-                console.warn('[Auto-Sync] Multi-device background sync error:', err);
-            });
-        };
-
-        document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'visible') {
-                triggerAutoBackgroundSync();
-            }
-        });
-
-        window.addEventListener('focus', () => {
-            triggerAutoBackgroundSync();
-        });
-
-        // Periodic 5-minute background sync pulse when tab is left open
-        setInterval(() => {
-            if (document.visibilityState === 'visible') {
-                triggerAutoBackgroundSync();
-            }
-        }, 5 * 60 * 1000);
-
-        const urlParams = new URLSearchParams(window.location.search);
-        const shareId = urlParams.get('share');
-        
-        if (shareId) {
-            window.history.replaceState({}, document.title, window.location.pathname);
-            loadSharedQuiz(shareId);
-        }
-                
     } catch (error) {
-        console.error('Critical Init Error:', error);
-        const appInitLoader = document.getElementById('app-init-loader');
-        if (appInitLoader) appInitLoader.classList.add('hidden');
-        document.body.innerHTML = `
-            <div style="max-width:400px; margin:50px auto; padding:20px; background-color:#400; border:1px solid #800; color:#fcc; text-align:center; font-family:sans-serif;">
-                <h1 style="font-size:1.2em; font-weight:bold; color:#f99;">App Failed</h1>
-                <p>A critical error occurred. Please check your connection and refresh the page.</p>
-                <p style="font-size:0.8em; color:#f77; margin-top:5px;">${error.message}</p>
-            </div>
-        `;
+        console.error('[Migration Portal] Init error:', error);
+        showToast('Failed to initialize migration portal. Please refresh.', 4000, 'error');
     }
 }
 
-window.addEventListener('DOMContentLoaded', initApp);
+window.addEventListener('DOMContentLoaded', initMigrationPortal);

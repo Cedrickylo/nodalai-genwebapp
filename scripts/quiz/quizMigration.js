@@ -734,14 +734,10 @@ export async function executeImport() {
         showMigrationErrorModal(`Import failed: ${err.message || 'Failed to restore data.'}`);
     }
 }
-
 // ==================================================================
-// NETLIFY TO VERCEL MIGRATION SYSTEM (ACTIVE ONLY ON NETLIFY HOST)
+// NETLIFY TO NODAL.CEDRICKYLO.CC MIGRATION SYSTEM
 // ==================================================================
 
-/**
- * Detects if the current host is the legacy Netlify deployment.
- */
 export function isNetlifyDeployment() {
     const hostname = (typeof window !== 'undefined' && window.location && window.location.hostname) || '';
     return hostname === 'cedrickylo-nodal.netlify.app' || hostname.endsWith('.netlify.app');
@@ -820,78 +816,50 @@ export function autoExportMigrationBundle() {
 
 /**
  * Handles the "Migrate Now" action from either the top banner or the initial notice modal.
- * Triggers 1-click download and opens the Step-by-Step Guide modal.
+ * Syncs Puter Cloud first if signed in, downloads the .nodal backup, and opens the Step-by-Step Guide modal.
  */
-export function handleNetlifyMigrateNow() {
+export async function handleNetlifyMigrateNow() {
+    if (typeof puter !== 'undefined' && window.puter?.auth?.isSignedIn?.() && navigator.onLine) {
+        try {
+            await syncHistoryWithCloud(false);
+        } catch (err) {
+            console.warn('[Migration] Pre-export Puter sync warning:', err);
+        }
+    }
+
     closeNetlifyMigrationNoticeModal();
     autoExportMigrationBundle();
     openNetlifyMigrationGuideModal();
-    showToast('Backup downloaded! Complete migration to Vercel.', 4000, 'success');
+    showToast('Backup downloaded! Complete migration on nodal.cedrickylo.cc.', 4000, 'success');
 }
 
-/**
- * Opens the initial Netlify notice modal.
- */
 export function openNetlifyMigrationNoticeModal() {
     const modal = document.getElementById('netlify-migration-notice-modal');
     if (modal) modal.classList.remove('hidden');
 }
 
-/**
- * Closes the initial Netlify notice modal.
- */
 export function closeNetlifyMigrationNoticeModal() {
     const modal = document.getElementById('netlify-migration-notice-modal');
     if (modal) modal.classList.add('hidden');
 }
 
-/**
- * Opens the step-by-step Netlify to Vercel migration guide modal.
- */
 export function openNetlifyMigrationGuideModal() {
     const modal = document.getElementById('netlify-migration-guide-modal');
     if (modal) modal.classList.remove('hidden');
 }
 
-/**
- * Closes the step-by-step Netlify to Vercel migration guide modal.
- */
 export function closeNetlifyMigrationGuideModal() {
     const modal = document.getElementById('netlify-migration-guide-modal');
     if (modal) modal.classList.add('hidden');
+    // Return to the main notice modal since this page is the bare-bones migration portal
+    openNetlifyMigrationNoticeModal();
 }
 
 /**
- * Initializes the Netlify migration banner and initial notice modal.
- * STRICTLY active only when running on cedrickylo-nodal.netlify.app (or *.netlify.app).
+ * Initializes the bare-bones Netlify migration portal controls and scheduled deletion countdown.
  */
 export function initNetlifyMigrationBannerAndNotice() {
-    if (!isNetlifyDeployment()) {
-        return;
-    }
-
-    // 1. Reveal top migration banner and adjust page padding
-    const banner = document.getElementById('netlify-migration-banner');
-    if (banner) {
-        banner.classList.remove('hidden');
-        document.body.classList.add('has-netlify-banner');
-
-        const updateBannerHeight = () => {
-            if (banner && !banner.classList.contains('hidden')) {
-                const height = banner.offsetHeight || 56;
-                document.documentElement.style.setProperty('--netlify-banner-height', `${height}px`);
-            } else {
-                document.documentElement.style.setProperty('--netlify-banner-height', '0px');
-            }
-        };
-        updateBannerHeight();
-        if (typeof ResizeObserver !== 'undefined') {
-            new ResizeObserver(updateBannerHeight).observe(banner);
-        }
-        window.addEventListener('resize', updateBannerHeight);
-    }
-
-    // 2. Wire Top Banner Button
+    // 1. Wire Top Banner Button
     const bannerMigrateBtn = document.getElementById('netlify-banner-migrate-btn');
     if (bannerMigrateBtn) {
         bannerMigrateBtn.onclick = () => {
@@ -899,16 +867,10 @@ export function initNetlifyMigrationBannerAndNotice() {
         };
     }
 
-    // 3. Check if initial popup was dismissed in this session
-    const isDismissed = sessionStorage.getItem('nodal_migration_notice_dismissed');
-    if (!isDismissed) {
-        // Show after a brief delay for smooth appearance
-        setTimeout(() => {
-            openNetlifyMigrationNoticeModal();
-        }, 400);
-    }
+    // 2. Ensure the Notice Modal is visible on boot
+    openNetlifyMigrationNoticeModal();
 
-    // 4. Wire Notice Modal Buttons
+    // 3. Wire Notice Modal Buttons
     const noticeNowBtn = document.getElementById('netlify-notice-now-btn');
     if (noticeNowBtn) {
         noticeNowBtn.onclick = () => {
@@ -916,15 +878,7 @@ export function initNetlifyMigrationBannerAndNotice() {
         };
     }
 
-    const noticeLaterBtn = document.getElementById('netlify-notice-later-btn');
-    if (noticeLaterBtn) {
-        noticeLaterBtn.onclick = () => {
-            closeNetlifyMigrationNoticeModal();
-            sessionStorage.setItem('nodal_migration_notice_dismissed', 'true');
-        };
-    }
-
-    // 5. Wire Guide Modal Buttons
+    // 4. Wire Guide Modal Buttons
     const closeGuideBtn = document.getElementById('close-netlify-guide-btn');
     if (closeGuideBtn) {
         closeGuideBtn.onclick = () => {
@@ -940,7 +894,7 @@ export function initNetlifyMigrationBannerAndNotice() {
         };
     }
 
-    // 6. Wire Step 3 & Banner Confirmation and Deletion Buttons
+    // 5. Wire Step 3 & Banner Confirmation and Deletion Buttons
     const confirmMigratedBtn = document.getElementById('netlify-confirm-migrated-btn');
     if (confirmMigratedBtn) {
         confirmMigratedBtn.onclick = handleNetlifyConfirmMigration;
@@ -971,7 +925,7 @@ export function initNetlifyMigrationBannerAndNotice() {
         bannerCancelCountdownBtn.onclick = cancelNetlifyScheduledDeletion;
     }
 
-    // 7. Check if a 1-week scheduled deletion is currently active or expired
+    // 6. Check if a 1-week scheduled deletion is currently active or expired
     checkNetlifyScheduledDeletion();
 }
 
@@ -982,9 +936,6 @@ const NETLIFY_SCHEDULED_DELETION_KEY = 'nodal_netlify_scheduled_deletion_ts';
 const ONE_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 let netlifyCountdownTimerInterval = null;
 
-/**
- * Formats milliseconds remaining into a readable string: e.g. "6d 23h 45m"
- */
 function formatRemainingTime(ms) {
     if (ms <= 0) return '0d 0h 0m';
     const totalSeconds = Math.floor(ms / 1000);
@@ -994,9 +945,6 @@ function formatRemainingTime(ms) {
     return `${days}d ${hours}h ${minutes}m`;
 }
 
-/**
- * Updates all countdown displays on the Netlify banner and guide modal.
- */
 function updateNetlifyCountdownDisplay(remainingMs) {
     const formatted = formatRemainingTime(remainingMs);
     const bannerTimer = document.getElementById('netlify-banner-timer-display');
@@ -1009,13 +957,14 @@ function updateNetlifyCountdownDisplay(remainingMs) {
     }
 }
 
-/**
- * Toggles the banner and guide modal between default migration state and active countdown state.
- */
 function setNetlifyCountdownUIActive(isActive) {
     const defaultBannerContent = document.getElementById('netlify-banner-default-content');
     const countdownBannerContent = document.getElementById('netlify-banner-countdown-content');
     const banner = document.getElementById('netlify-migration-banner');
+
+    if (banner) {
+        banner.classList.toggle('hidden', !isActive);
+    }
 
     if (defaultBannerContent && countdownBannerContent) {
         defaultBannerContent.classList.toggle('hidden', isActive);
@@ -1040,12 +989,8 @@ function setNetlifyCountdownUIActive(isActive) {
     }
 }
 
-/**
- * Executes automatic profile wipe upon 1-week grace period expiration.
- */
 async function executeSilentNetlifyProfileWipe() {
     try {
-        // Delete Puter Cloud Files & KV if signed in
         if (typeof puter !== 'undefined' && window.puter && puter.auth?.isSignedIn() && navigator.onLine) {
             try {
                 if (puter.fs && typeof puter.fs.readdir === 'function') {
@@ -1079,7 +1024,6 @@ async function executeSilentNetlifyProfileWipe() {
             try { await puter.auth.signOut(); } catch (e) {}
         }
 
-        // Wipe local data
         localStorage.clear();
         sessionStorage.clear();
         if (typeof caches !== 'undefined' && caches.keys) {
@@ -1096,7 +1040,6 @@ async function executeSilentNetlifyProfileWipe() {
         state.userAnswers = [];
         state.score = 0;
 
-        refreshHistory();
         showToast('1-week grace period expired: Netlify profile data has been cleared.', 6000, 'neutral');
         window.location.reload();
     } catch (err) {
@@ -1104,14 +1047,7 @@ async function executeSilentNetlifyProfileWipe() {
     }
 }
 
-/**
- * Checks if a scheduled deletion exists for Netlify.
- * If expired: triggers automatic profile wipe.
- * If active: enables countdown state on banner and modal and starts ticker.
- */
 export async function checkNetlifyScheduledDeletion() {
-    if (!isNetlifyDeployment()) return;
-
     const rawScheduled = localStorage.getItem(NETLIFY_SCHEDULED_DELETION_KEY);
     if (!rawScheduled) {
         setNetlifyCountdownUIActive(false);
@@ -1125,17 +1061,13 @@ export async function checkNetlifyScheduledDeletion() {
         return;
     }
 
-    const now = Date.now();
-    const remaining = scheduledTs - now;
-
+    const remaining = scheduledTs - Date.now();
     if (remaining <= 0) {
-        // Countdown elapsed: execute full profile deletion!
         localStorage.removeItem(NETLIFY_SCHEDULED_DELETION_KEY);
         await executeSilentNetlifyProfileWipe();
         return;
     }
 
-    // Active countdown: update UI
     setNetlifyCountdownUIActive(true);
     updateNetlifyCountdownDisplay(remaining);
 
@@ -1152,12 +1084,9 @@ export async function checkNetlifyScheduledDeletion() {
     }, 60000);
 }
 
-/**
- * Handles the "I Have Successfully Migrated My Data" action in Step 3.
- */
 export async function handleNetlifyConfirmMigration() {
     const userChoice = await customConfirm(
-        'Congratulations on migrating your data to Vercel!\n\n' +
+        'Congratulations on migrating your data to nodal.cedrickylo.cc!\n\n' +
         'Would you like to start the <strong>1-Week Safety Countdown</strong>?\n\n' +
         '• Keeps your Netlify data for 7 days as a safety fallback, after which it will be automatically cleared.\n' +
         '• You can cancel the countdown or delete your profile immediately at any time.\n\n' +
@@ -1178,9 +1107,6 @@ export async function handleNetlifyConfirmMigration() {
     }
 }
 
-/**
- * Cancels the scheduled 1-week deletion countdown and restores normal banner.
- */
 export function cancelNetlifyScheduledDeletion() {
     if (netlifyCountdownTimerInterval) clearInterval(netlifyCountdownTimerInterval);
     localStorage.removeItem(NETLIFY_SCHEDULED_DELETION_KEY);
@@ -1188,11 +1114,10 @@ export function cancelNetlifyScheduledDeletion() {
     showToast('Scheduled profile deletion cancelled.', 4000, 'info');
 }
 
-/**
- * Forces immediate profile deletion on Netlify (bypassing the 7-day wait).
- */
 export async function forceDeleteNetlifyProfileNow() {
-    closeNetlifyMigrationGuideModal();
+    const modal = document.getElementById('netlify-migration-guide-modal');
+    if (modal) modal.classList.add('hidden');
     if (netlifyCountdownTimerInterval) clearInterval(netlifyCountdownTimerInterval);
     await handleDeleteProfile();
+    openNetlifyMigrationNoticeModal();
 }

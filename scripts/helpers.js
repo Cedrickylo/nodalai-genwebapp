@@ -1,5 +1,4 @@
 import { elements, state, constants } from './state.js';
-import { isUsingPuterAI } from './aiService.js';
 import {
     encryptQuizData,
     decryptQuizData,
@@ -1561,7 +1560,7 @@ export async function populateAccountData() {
         if (document.getElementById('modal-credits')) document.getElementById('modal-credits').textContent = creditLabel;
         if (document.getElementById('credit-progress')) document.getElementById('credit-progress').style.width = `${progressWidth}%`;
 
-        const showCredits = isUsingPuterAI();
+        const showCredits = false;
         if (document.getElementById('modal-credit-panel')) {
             document.getElementById('modal-credit-panel').classList.toggle('hidden', !showCredits || !navigator.onLine);
         }

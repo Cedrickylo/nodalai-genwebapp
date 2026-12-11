@@ -12,7 +12,6 @@ import {
     closeModalWithAnimation,
     getQuizTypeLabel
 } from '../helpers.js';
-import { handleHistoryClick } from './quizHistory.js';
 
 /**
  * Retrieves the offline downloads registry from localStorage.
@@ -684,7 +683,6 @@ export function renderDownloadsView(pushHash = true) {
         container.appendChild(item);
     });
 
-    container.onclick = handleHistoryClick;
     setupScrollReactiveHeader('downloads');
     setupDownloadsResizeObserver(container);
     requestAnimationFrame(() => {
