@@ -132,10 +132,11 @@ export async function mintMigrationTransferCode(firebaseUser, extraMetadata = {}
 }
 
 /**
- * Redirects to https://nodal.cedrickylo.cc/#migrate=<code>(&pwa=1) so captureAndClearMigrationHash()
- * and completeMigrationHashHandoff() on the new domain immediately sign the user in.
+ * Redirects to https://nodal.cedrickylo.cc/#migrate=<code>(&pwa=1).
+ * When migrateCode is present, automatically signs out both Firebase and Puter
+ * on the old domain so no stale session remains behind.
  */
-export async function redirectToNewDomain({ migrateCode = null } = {}) {
+export async function redirectToNewDomain({ migrateCode = null, autoSignOut = true } = {}) {
   setMigrationModeFlag(false);
 
   if (!migrateCode) {
@@ -144,9 +145,31 @@ export async function redirectToNewDomain({ migrateCode = null } = {}) {
   }
 
   const isPwa = isStandalonePwa();
+
+  if (autoSignOut) {
+    try {
+      await authProvider.signOutAll();
+    } catch (err) {
+      console.warn('[DomainMigration] Non-fatal post-migration signOut warning:', err);
+    }
+
+    // Clear leftover local caches/keys on the old domain
+    try {
+      const keysToRemove = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && (k.startsWith('nodal_') || k.startsWith('puter.') || k === 'savedQuizzes' || k === 'quizHistory')) {
+          keysToRemove.push(k);
+        }
+      }
+      keysToRemove.forEach((k) => localStorage.removeItem(k));
+    } catch (_) {}
+  }
+
   if (isPwa) {
     await unregisterOldServiceWorkers();
   }
+
   const pwaSuffix = isPwa ? '&pwa=1' : '';
   window.location.replace(
     `${NEW_DOMAIN_ORIGIN}/#migrate=${encodeURIComponent(migrateCode)}${pwaSuffix}`
