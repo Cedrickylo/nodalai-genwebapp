@@ -1,81 +1,135 @@
-import { applyCors, validateCsrf, checkRateLimit, getClientIp } from './_security.js';
-import {
-    verifyIdToken,
-    getFirestoreDoc,
-    setFirestoreDoc,
-    deleteFirestoreDoc,
-    createCustomToken
-} from './_firebaseServer.js';
+import crypto from 'crypto';
+import { getAdminAuth, getAdminDb, FieldValue } from './_firebaseServer.js';
 
-const CODE_TTL_MS = 5 * 60 * 1000;
+const ALLOWED_ORIGINS = new Set([
+  'https://nodal.cedrickylo.cc',
+  'https://cedrickylo-nodal.netlify.app',
+  process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '',
+  process.env.OLD_DOMAIN_ORIGIN || '',
+].filter(Boolean));
 
-export async function handleMigrateSession(req, res) {
-    const corsAllowed = applyCors(req, res);
-    if (req.method === 'OPTIONS') {
-        return res.status(corsAllowed ? 204 : 403).end();
-    }
-    if (!corsAllowed) {
-        return res.status(403).json({ error: 'Origin not allowed' });
-    }
-    if (req.method !== 'POST') {
-        return res.status(405).json({ error: 'Method not allowed' });
-    }
-    if (!validateCsrf(req)) {
-        return res.status(403).json({ error: 'Invalid CSRF token' });
-    }
+const CODE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const COLLECTION = 'migration_sessions';
 
-    const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
-    const { action } = body;
+function applyCors(req, res) {
+  const origin = req.headers.origin || '';
+  if (ALLOWED_ORIGINS.has(origin) || origin.endsWith('.vercel.app') || origin.endsWith('.cedrickylo.cc')) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+  }
+  res.setHeader('Vary', 'Origin');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+}
+
+function generateOneTimeCode() {
+  return crypto.randomBytes(24).toString('base64url');
+}
+
+export default async function handler(req, res) {
+  applyCors(req, res);
+
+  if (req.method === 'OPTIONS') {
+    return res.status(204).end();
+  }
+
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+
+  try {
+    const db = getAdminDb();
+    const auth = getAdminAuth();
+    const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {};
+    const action = body.action || 'create';
 
     if (action === 'create') {
-        let decoded;
-        try {
-            decoded = await verifyIdToken(req);
-        } catch (err) {
-            return res.status(err?.status || 401).json({ error: err?.message || 'Unauthorized' });
-        }
+      const authHeader = req.headers.authorization || '';
+      const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
 
-        if (!decoded?.uid || decoded?.firebase?.sign_in_provider === 'anonymous') {
-            return res.status(401).json({ error: 'Authentication required' });
-        }
+      if (!idToken) {
+        return res.status(401).json({ error: 'Missing Firebase Bearer token.' });
+      }
 
-        const code = globalThis.crypto.randomUUID();
-        await setFirestoreDoc(`migrationCodes/${code}`, {
-            uid: decoded.uid,
-            expiresAt: Date.now() + CODE_TTL_MS
-        });
+      const decoded = await auth.verifyIdToken(idToken);
+      const uid = decoded.uid;
 
-        return res.status(200).json({ code });
+      if (body.uid && body.uid !== uid) {
+        return res.status(403).json({ error: 'UID mismatch with verified token.' });
+      }
+
+      const code = generateOneTimeCode();
+      const expiresAt = Date.now() + CODE_TTL_MS;
+
+      // Mint a custom token so nodal.cedrickylo.cc can immediately sign the user in
+      // without forcing a second OAuth/password prompt after domain redirect
+      const customToken = await auth.createCustomToken(uid, {
+        migratedFrom: body.sourceOrigin || 'legacy-domain',
+      });
+
+      await db.collection(COLLECTION).doc(code).set({
+        code,
+        uid,
+        email: decoded.email || body.email || null,
+        customToken,
+        sourceOrigin: body.sourceOrigin || null,
+        migratedItemsCount: Number(body.migratedItemsCount || 0),
+        used: false,
+        expiresAt,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+
+      return res.status(200).json({
+        ok: true,
+        code,
+        expiresAt,
+      });
     }
 
-    if (action === 'exchange') {
-        const ip = getClientIp(req);
-        const rate = checkRateLimit(`migrate-exchange:${ip}`, 10, 60 * 1000);
-        if (!rate.allowed) {
-            res.setHeader('Retry-After', String(rate.retryAfterSeconds));
-            return res.status(429).json({ error: 'Too many requests' });
-        }
+    if (action === 'redeem') {
+      const code = String(body.code || '').trim();
+      if (!code) {
+        return res.status(400).json({ error: 'Missing migration code.' });
+      }
 
-        const code = typeof body.code === 'string' ? body.code.trim() : '';
-        if (!code || code.includes('/')) {
-            return res.status(400).json({ error: 'Valid migration code is required' });
-        }
+      const docRef = db.collection(COLLECTION).doc(code);
+      const snap = await docRef.get();
 
-        const docPath = `migrationCodes/${code}`;
-        const record = await getFirestoreDoc(docPath);
-        if (!record) {
-            return res.status(401).json({ error: 'Invalid or expired migration code' });
-        }
+      if (!snap.exists) {
+        return res.status(404).json({ error: 'Invalid or unknown migration code.' });
+      }
 
-        await deleteFirestoreDoc(docPath);
+      const session = snap.data();
 
-        if (!record.uid || typeof record.expiresAt !== 'number' || record.expiresAt <= Date.now()) {
-            return res.status(401).json({ error: 'Invalid or expired migration code' });
-        }
+      if (session.used) {
+        return res.status(410).json({ error: 'Migration code has already been redeemed.' });
+      }
 
-        const customToken = await createCustomToken(record.uid);
-        return res.status(200).json({ customToken });
+      if (Date.now() > Number(session.expiresAt || 0)) {
+        await docRef.delete().catch(() => {});
+        return res.status(410).json({ error: 'Migration code has expired.' });
+      }
+
+      // Mark as used and remove customToken from storage immediately
+      await docRef.update({
+        used: true,
+        customToken: FieldValue.delete(),
+        redeemedAt: FieldValue.serverTimestamp(),
+      });
+
+      return res.status(200).json({
+        ok: true,
+        uid: session.uid,
+        email: session.email,
+        customToken: session.customToken,
+        migratedItemsCount: session.migratedItemsCount || 0,
+      });
     }
 
-    return res.status(400).json({ error: 'Invalid action' });
+    return res.status(400).json({ error: `Unsupported action: ${action}` });
+  } catch (err) {
+    console.error('[api/_migrateSession] Error:', err);
+    return res.status(500).json({
+      error: err?.message || 'Internal migration session error.',
+    });
+  }
 }

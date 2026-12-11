@@ -1,83 +1,98 @@
-// scripts/cloudStorage.js
-// Unified cloud storage router delegating reads/writes to the active provider adapter.
+import * as fbAdapter from './adapters/firebaseAdapter.js';
+import {
+  getFirestore,
+  doc,
+  setDoc,
+  serverTimestamp,
+} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
-import { state } from './state.js';
-import { getActiveAuthProvider } from './authProvider.js';
-import { puterAdapter } from './adapters/puterAdapter.js';
-import { firebaseAdapter } from './adapters/firebaseAdapter.js';
-
-export function getActiveStorageAdapter() {
-    const provider = getActiveAuthProvider();
-    if (provider === 'firebase') return firebaseAdapter;
-    if (provider === 'puter') return puterAdapter;
-    return null;
+function resolveFirestoreDb() {
+  if (typeof fbAdapter.getFirebaseDb === 'function') {
+    return fbAdapter.getFirebaseDb();
+  }
+  if (typeof fbAdapter.getDb === 'function') {
+    return fbAdapter.getDb();
+  }
+  if (fbAdapter.db) {
+    return fbAdapter.db;
+  }
+  if (fbAdapter.default?.db) {
+    return fbAdapter.default.db;
+  }
+  return getApps().length > 0 ? getFirestore(getApp()) : getFirestore();
 }
 
-export function isCloudSyncAvailable() {
-    return Boolean(getActiveStorageAdapter());
+class CloudStorage {
+  async mergeAndUploadBundle(firebaseUser, bundle) {
+    if (!firebaseUser) {
+      throw new Error('Cannot upload cloud data without an authenticated Nodal user.');
+    }
+
+    const { quizzes = [], takes = [], profile = {} } = bundle || {};
+    const hasData =
+      quizzes.length > 0 || takes.length > 0 || Object.keys(profile).length > 0;
+
+    if (!hasData) {
+      return { synced: true, uploadedCount: 0 };
+    }
+
+    // 1. Primary server-validated sync
+    try {
+      const idToken = await firebaseUser.getIdToken();
+      const response = await fetch('/api/cloud-sync', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          action: 'mergeMigrationBundle',
+          uid: firebaseUser.uid,
+          quizzes,
+          takes,
+          profile,
+          migratedAt: new Date().toISOString(),
+        }),
+      });
+
+      if (response.ok) {
+        const resData = await response.json().catch(() => ({}));
+        return { synced: true, uploadedCount: quizzes.length + takes.length, ...resData };
+      }
+    } catch (apiErr) {
+      console.warn('[CloudStorage] /api/cloud-sync failed, writing directly to Firestore:', apiErr);
+    }
+
+    // 2. Direct Firestore fallback
+    const db = resolveFirestoreDb();
+    const uid = firebaseUser.uid;
+
+    for (const quiz of quizzes) {
+      await setDoc(
+        doc(db, 'users', uid, 'quizzes', String(quiz.id)),
+        { ...quiz, updatedAt: serverTimestamp() },
+        { merge: true }
+      );
+    }
+
+    for (const take of takes) {
+      await setDoc(
+        doc(db, 'users', uid, 'takes', String(take.id)),
+        { ...take, updatedAt: serverTimestamp() },
+        { merge: true }
+      );
+    }
+
+    if (Object.keys(profile).length > 0) {
+      await setDoc(
+        doc(db, 'users', uid),
+        { ...profile, lastMigratedAt: serverTimestamp() },
+        { merge: true }
+      );
+    }
+
+    return { synced: true, uploadedCount: quizzes.length + takes.length };
+  }
 }
 
-function getUid() {
-    return state.currentUser?.uid || null;
-}
-
-export async function loadUserLibrary() {
-    const adapter = getActiveStorageAdapter();
-    if (!adapter) return {};
-    return adapter.loadUserLibrary(getUid());
-}
-
-export async function saveQuiz(quizId, quizData) {
-    const adapter = getActiveStorageAdapter();
-    if (!adapter) return false;
-    return adapter.saveQuiz(getUid(), quizId, quizData);
-}
-
-export async function deleteQuiz(quizId, options = {}) {
-    const adapter = getActiveStorageAdapter();
-    if (!adapter) return false;
-    return adapter.deleteQuiz(getUid(), quizId, options);
-}
-
-export async function saveTakes(quizId, takesArray) {
-    const adapter = getActiveStorageAdapter();
-    if (!adapter || typeof adapter.saveTakes !== 'function') return false;
-    return adapter.saveTakes(getUid(), quizId, takesArray);
-}
-
-export async function deleteTakes(options = {}) {
-    const adapter = getActiveStorageAdapter();
-    if (!adapter || typeof adapter.deleteTakes !== 'function') return false;
-    return adapter.deleteTakes(getUid(), options);
-}
-
-export async function deleteLiveReports(options = {}) {
-    const adapter = getActiveStorageAdapter();
-    if (!adapter || typeof adapter.deleteLiveReports !== 'function') return false;
-    return adapter.deleteLiveReports(getUid(), options);
-}
-
-export async function deleteLiveJoinedRecords(options = {}) {
-    const adapter = getActiveStorageAdapter();
-    if (!adapter || typeof adapter.deleteLiveJoinedRecords !== 'function') return false;
-    return adapter.deleteLiveJoinedRecords(getUid(), options);
-}
-
-export async function loadMeta(docName) {
-    const adapter = getActiveStorageAdapter();
-    if (!adapter || typeof adapter.loadMeta !== 'function') return null;
-    return adapter.loadMeta(getUid(), docName);
-}
-
-export async function saveMeta(docName, data) {
-    const adapter = getActiveStorageAdapter();
-    if (!adapter || typeof adapter.saveMeta !== 'function') return false;
-    return adapter.saveMeta(getUid(), docName, data);
-}
-
-export async function deleteRemoteAccountData() {
-    const adapter = getActiveStorageAdapter();
-    if (!adapter || typeof adapter.deleteRemoteAccountData !== 'function') return false;
-    await adapter.deleteRemoteAccountData(getUid());
-    return true;
-}
+export const cloudStorage = new CloudStorage();

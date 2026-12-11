@@ -1,161 +1,274 @@
-// scripts/authProvider.js
-// Unified auth facade managing Firebase, transitional Puter, and Guest sessions,
-// plus conditional feature gates (e.g., requiring Firebase migration for Live Multiplayer).
+import * as fbAdapter from './adapters/firebaseAdapter.js';
+import * as puterAdapter from './adapters/puterAdapter.js';
+import * as fbConfigMod from './firebaseConfig.js';
+import {
+  initializeApp,
+  getApps,
+  getApp,
+} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
+import {
+  getAuth,
+  signInWithEmailAndPassword,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut,
+} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 
-import { state, TRANSITION_CONFIG } from './state.js';
-import { isFirebaseConfigured } from './firebaseConfig.js';
-import { puterAdapter } from './adapters/puterAdapter.js';
-import { firebaseAdapter } from './adapters/firebaseAdapter.js';
+class AuthProvider {
+  constructor() {
+    this.initialized = false;
+    this.app = null;
+    this.auth = null;
+    this.firebaseUser = null;
+    this.puterUser = null;
+    this.listeners = new Set();
+  }
 
-/**
- * Resolves the currently active auth provider:
- * 'firebase' | 'puter' | 'guest'
- */
-export function getActiveAuthProvider() {
-    if (isFirebaseConfigured() && firebaseAdapter.isSignedIn()) {
-        return 'firebase';
+  async _ensureFirebaseApp() {
+    if (getApps().length > 0) {
+      this.app = getApp();
+      return this.app;
     }
-    if (
-        TRANSITION_CONFIG.mode !== 'deprecated' &&
-        TRANSITION_CONFIG.allowLegacyPuterLogin &&
-        puterAdapter.isSignedIn()
-    ) {
-        return 'puter';
-    }
-    if (state.authProvider === 'firebase' && firebaseAdapter.isSignedIn()) {
-        return 'firebase';
-    }
-    return 'guest';
-}
 
-export async function syncActiveProviderState() {
-    const provider = getActiveAuthProvider();
-    state.authProvider = provider;
-    if (provider === 'firebase') {
-        state.currentUser = await firebaseAdapter.getCurrentUser();
-    } else if (provider === 'puter') {
-        state.currentUser = await puterAdapter.getCurrentUser();
-    } else {
-        state.currentUser = null;
+    // 1. Try any initializer exported by firebaseAdapter.js
+    const adapterInits = [
+      fbAdapter.initFirebase,
+      fbAdapter.initializeFirebase,
+      fbAdapter.ensureFirebaseInitialized,
+      fbAdapter.init,
+      fbAdapter.default?.initFirebase,
+      fbAdapter.default?.init,
+    ].filter((fn) => typeof fn === 'function');
+
+    for (const fn of adapterInits) {
+      try {
+        await fn();
+        if (getApps().length > 0) {
+          this.app = getApp();
+          return this.app;
+        }
+      } catch (e) {
+        console.warn('[AuthProvider] Adapter init attempt warning:', e);
+      }
     }
-    return { provider: state.authProvider, user: state.currentUser };
-}
 
-export function isAnyCloudAccountSignedIn() {
-    return getActiveAuthProvider() !== 'guest';
-}
+    // 2. Try config loader from scripts/firebaseConfig.js
+    let config =
+      fbConfigMod.firebaseConfig ||
+      fbConfigMod.FIREBASE_CONFIG ||
+      fbConfigMod.default ||
+      window.__FIREBASE_CONFIG__ ||
+      null;
 
-export async function getCurrentUser() {
-    const provider = getActiveAuthProvider();
-    if (provider === 'firebase') return firebaseAdapter.getCurrentUser();
-    if (provider === 'puter') return puterAdapter.getCurrentUser();
+    if (!config || !config.apiKey) {
+      const configLoaders = [
+        fbConfigMod.getFirebaseConfig,
+        fbConfigMod.loadFirebaseConfig,
+        fbConfigMod.fetchFirebaseConfig,
+      ].filter((fn) => typeof fn === 'function');
+
+      for (const loader of configLoaders) {
+        try {
+          const loaded = await loader();
+          if (loaded && loaded.apiKey) {
+            config = loaded;
+            break;
+          }
+        } catch (_) {}
+      }
+    }
+
+    // 3. Fallback: fetch /api/firebase-config directly
+    if (!config || !config.apiKey) {
+      const resp = await fetch('/api/firebase-config', { cache: 'no-store' });
+      if (!resp.ok) {
+        throw new Error(`Failed to fetch /api/firebase-config (${resp.status})`);
+      }
+      const data = await resp.json();
+      config = data?.firebaseConfig || data?.config || data;
+    }
+
+    if (!config || !config.apiKey) {
+      throw new Error('Firebase configuration is missing apiKey.');
+    }
+
+    this.app = getApps().length > 0 ? getApp() : initializeApp(config);
+    return this.app;
+  }
+
+  _resolveAuth() {
+    if (this.auth) return this.auth;
+    if (typeof fbAdapter.getFirebaseAuth === 'function') {
+      const a = fbAdapter.getFirebaseAuth();
+      if (a) {
+        this.auth = a;
+        return this.auth;
+      }
+    }
+    if (fbAdapter.auth) {
+      this.auth = fbAdapter.auth;
+      return this.auth;
+    }
+    const app = getApps().length > 0 ? getApp() : this.app;
+    this.auth = app ? getAuth(app) : getAuth();
+    return this.auth;
+  }
+
+  async init() {
+    if (this.initialized) return;
+
+    await this._ensureFirebaseApp();
+    const auth = this._resolveAuth();
+
+    this.firebaseUser = await new Promise((resolve) => {
+      const unsub = auth.onAuthStateChanged((user) => {
+        unsub();
+        resolve(user || null);
+      });
+    });
+
+    auth.onAuthStateChanged((user) => {
+      this.firebaseUser = user || null;
+      this._notify();
+    });
+
+    this.puterUser = await this._fetchPuterUserSafe();
+    this.initialized = true;
+  }
+
+  async _fetchPuterUserSafe() {
+    try {
+      if (typeof puterAdapter.getPuterUser === 'function') {
+        return await puterAdapter.getPuterUser();
+      }
+      if (typeof puterAdapter.getCurrentUser === 'function') {
+        return await puterAdapter.getCurrentUser();
+      }
+      if (puterAdapter.default && typeof puterAdapter.default.getCurrentUser === 'function') {
+        return await puterAdapter.default.getCurrentUser();
+      }
+      if (window.puter?.auth?.isSignedIn?.()) {
+        return await window.puter.auth.getUser();
+      }
+    } catch (_) {}
     return null;
-}
+  }
 
-export async function getAuthIdToken(forceRefresh = false) {
-    if (getActiveAuthProvider() !== 'firebase') return null;
-    return firebaseAdapter.getIdToken(forceRefresh);
-}
+  onChange(callback) {
+    this.listeners.add(callback);
+    return () => this.listeners.delete(callback);
+  }
 
-export async function signOutActiveProvider() {
-    const provider = getActiveAuthProvider();
-    if (provider === 'firebase') {
-        await firebaseAdapter.signOut();
-    } else if (provider === 'puter') {
-        await puterAdapter.signOut();
-    }
-    state.authProvider = 'guest';
-    state.currentUser = null;
-}
+  _notify() {
+    this.listeners.forEach((cb) => {
+      try {
+        cb({ firebaseUser: this.firebaseUser, puterUser: this.puterUser });
+      } catch (e) {
+        console.error('[AuthProvider] Listener error:', e);
+      }
+    });
+  }
 
-/**
- * Conditional access gate for Firebase-only capabilities (Live Multiplayer, Subscriptions).
- * Blocks legacy Puter accounts cleanly and directs them to the Stage 2 Migration Wizard.
- * @param {'live_multiplayer_host'|'live_multiplayer_join'|'subscriptions'} featureKey
- */
-export function checkFeatureAccess(featureKey) {
-    const provider = getActiveAuthProvider();
+  getFirebaseUser() {
+    return this.firebaseUser;
+  }
 
-    if (featureKey === 'live_multiplayer_host' || featureKey === 'subscriptions') {
-        if (provider === 'firebase') {
-            return { allowed: true, reason: 'ok' };
-        }
-        if (provider === 'puter') {
-            const label = featureKey === 'subscriptions' ? 'Subscriptions' : 'Live Multiplayer';
-            return {
-                allowed: false,
-                reason: 'migration_required',
-                feature: featureKey,
-                title: `Upgrade Your Account for ${label}`,
-                message: `${label} runs on the Nodal Account platform. Legacy Puter accounts cannot access this feature directly—migrate your quizzes and stats in one click with zero data loss.`,
-                primaryAction: 'open_migration_wizard'
-            };
-        }
-        return {
-            allowed: false,
-            reason: 'auth_required',
-            feature: featureKey,
-            title: 'Sign In Required',
-            message: 'Sign in with a Nodal Account to use this feature.',
-            primaryAction: 'open_firebase_signin'
-        };
+  async getPuterUser(forceRefresh = false) {
+    if (!forceRefresh && this.puterUser) return this.puterUser;
+    this.puterUser = await this._fetchPuterUserSafe();
+    return this.puterUser;
+  }
+
+  async signInWithEmail(email, password) {
+    await this._ensureFirebaseApp();
+    const fn =
+      fbAdapter.signInWithEmail ||
+      fbAdapter.loginWithEmail ||
+      fbAdapter.default?.signInWithEmail;
+
+    let cred;
+    if (typeof fn === 'function') {
+      cred = await fn(email, password);
+    } else {
+      const auth = this._resolveAuth();
+      cred = await signInWithEmailAndPassword(auth, email, password);
     }
 
-    if (featureKey === 'live_multiplayer_join') {
-        if (provider === 'firebase') {
-            return { allowed: true, reason: 'ok' };
-        }
-        if (provider === 'puter' && !TRANSITION_CONFIG.allowLiveMultiplayerForPuter) {
-            return {
-                allowed: false,
-                reason: 'migration_required',
-                feature: featureKey,
-                title: 'Nodal Account Required for Live Multiplayer',
-                message: 'Live Multiplayer is powered by the Nodal Account platform. Transition your legacy Puter account to join live sessions under your profile.',
-                primaryAction: 'open_migration_wizard'
-            };
-        }
-        // Signed-out classroom guests join via Firebase Anonymous Auth in Stage 3
-        return { allowed: true, reason: 'anonymous_guest' };
+    this.firebaseUser = cred?.user || cred;
+    this._notify();
+    return this.firebaseUser;
+  }
+
+  async signInWithGoogle() {
+    await this._ensureFirebaseApp();
+    const fn =
+      fbAdapter.signInWithProvider ||
+      fbAdapter.signInWithGoogle ||
+      fbAdapter.default?.signInWithGoogle;
+
+    let cred;
+    if (typeof fn === 'function') {
+      cred = await fn('google');
+    } else {
+      const auth = this._resolveAuth();
+      cred = await signInWithPopup(auth, new GoogleAuthProvider());
     }
 
-    return { allowed: true, reason: 'ok' };
+    this.firebaseUser = cred?.user || cred;
+    this._notify();
+    return this.firebaseUser;
+  }
+
+  async signInWithPuter() {
+    try {
+      sessionStorage.setItem('nodal_legacy_migration_mode', '1');
+    } catch (_) {}
+
+    const fn =
+      puterAdapter.signInPuter ||
+      puterAdapter.signIn ||
+      puterAdapter.default?.signIn;
+
+    if (typeof fn === 'function') {
+      this.puterUser = await fn();
+    } else if (window.puter?.auth?.signIn) {
+      await window.puter.auth.signIn();
+      this.puterUser = await window.puter.auth.getUser();
+    } else {
+      throw new Error('Puter SDK is not available in this browser.');
+    }
+
+    this._notify();
+    return this.puterUser;
+  }
+
+  async signOutAll() {
+    try {
+      const fbOut = fbAdapter.signOutFirebase || fbAdapter.signOut || fbAdapter.default?.signOut;
+      if (typeof fbOut === 'function') {
+        await fbOut();
+      } else if (getApps().length > 0) {
+        await signOut(this._resolveAuth());
+      }
+    } catch (e) {
+      console.warn('[AuthProvider] Firebase signOut warning:', e);
+    }
+
+    try {
+      const puterOut = puterAdapter.signOutPuter || puterAdapter.signOut || puterAdapter.default?.signOut;
+      if (typeof puterOut === 'function') {
+        await puterOut();
+      } else if (window.puter?.auth?.signOut) {
+        await window.puter.auth.signOut();
+      }
+    } catch (e) {
+      console.warn('[AuthProvider] Puter signOut warning:', e);
+    }
+
+    this.firebaseUser = null;
+    this.puterUser = null;
+    this._notify();
+  }
 }
 
-/**
- * Returns transition banner copy & severity based on TRANSITION_CONFIG.
- * Used by Stage 2 banners in Account and Fullscreen History views.
- */
-export function getTransitionBannerInfo(config = TRANSITION_CONFIG) {
-    const mode = config?.mode || 'dual';
-    const deprecationDate = config?.deprecationDate || '2027-03-01';
-    const showBanner = Boolean(config?.allowLegacyPuterLogin && mode !== 'deprecated') || mode === 'warning' || mode === 'deprecated';
-
-    if (mode === 'deprecated') {
-        return {
-            showBanner,
-            tone: 'red',
-            deprecationDate,
-            title: 'Legacy Puter Support Ended',
-            message: `Legacy Puter sessions are retired (cutoff: ${deprecationDate}). Migrate your quizzes and attempts to a Nodal Account now so nothing is lost.`
-        };
-    }
-
-    if (mode === 'warning') {
-        return {
-            showBanner,
-            tone: 'amber',
-            deprecationDate,
-            title: `Legacy Puter Retirement: ${deprecationDate}`,
-            message: `Puter accounts will be deprecated on ${deprecationDate}. Migrate your quizzes, scores, and stats to a Nodal Account in one click.`
-        };
-    }
-
-    return {
-        showBanner,
-        tone: 'amber',
-        deprecationDate,
-        title: 'Upgrade to a Nodal Account',
-        message: 'Switch from your legacy Puter account in one click to keep all quizzes & retake history synced and unlock new platform features.'
-    };
-}
+export const authProvider = new AuthProvider();
