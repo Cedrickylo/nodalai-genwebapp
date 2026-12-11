@@ -1,23 +1,7 @@
-import * as fbAdapter from './adapters/firebaseAdapter.js';
 import {
-  getApps,
-  getApp,
-} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
-import {
-  getFirestore,
-  doc,
-  setDoc,
-  serverTimestamp,
-} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
-
-function resolveFirestoreDb() {
-  if (typeof fbAdapter.getFirebaseDb === 'function') return fbAdapter.getFirebaseDb();
-  if (typeof fbAdapter.getDb === 'function') return fbAdapter.getDb();
-  if (fbAdapter.db) return fbAdapter.db;
-  if (fbAdapter.default?.db) return fbAdapter.default.db;
-  if (fbAdapter.firebaseAdapter?.db) return fbAdapter.firebaseAdapter.db;
-  return getApps().length > 0 ? getFirestore(getApp()) : getFirestore();
-}
+  FIREBASE_SDK_VERSION,
+  getFirebaseFirestore,
+} from './firebaseConfig.js';
 
 function sanitizeDocId(rawId, prefix) {
   const cleaned = String(rawId || '')
@@ -26,7 +10,6 @@ function sanitizeDocId(rawId, prefix) {
   return cleaned || `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
-// Strips `undefined` values and non-plain prototypes so Firestore setDoc never rejects the payload
 function sanitizeForFirestore(obj) {
   return JSON.parse(JSON.stringify(obj));
 }
@@ -45,7 +28,11 @@ class CloudStorage {
       return { synced: true, uploadedCount: 0 };
     }
 
-    const db = resolveFirestoreDb();
+    const db = await getFirebaseFirestore();
+    const { doc, setDoc, serverTimestamp } = await import(
+      `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-firestore.js`
+    );
+
     const uid = firebaseUser.uid;
     let uploadedCount = 0;
 

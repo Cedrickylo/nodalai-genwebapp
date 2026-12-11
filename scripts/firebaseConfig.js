@@ -18,8 +18,8 @@ export const FIREBASE_WEB_CONFIG = {
 const FIREBASE_CONFIG_CACHE_KEY = 'nodal_firebase_web_config_v1';
 
 const CONFIG_ENDPOINTS = [
-    '/api/firebase-config',
-    'https://nodal.cedrickylo.cc/api/firebase-config'
+    'https://nodal.cedrickylo.cc/api/firebase-config',
+    '/api/firebase-config'
 ];
 
 function isValidFirebaseConfigObject(cfg) {
