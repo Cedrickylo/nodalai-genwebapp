@@ -4847,6 +4847,7 @@ export async function handlePopState(event) {
             if (targetHash !== '#migration-modal' && targetHash !== '#migration-choice' && targetHash !== '#migration-progress') {
                 const { closeMigrationModal } = await import('./quiz/quizMigration.js');
                 closeMigrationModal(true);
+                return;
             }
         }
 

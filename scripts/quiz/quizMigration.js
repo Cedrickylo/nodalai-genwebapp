@@ -30,6 +30,7 @@ export const NODAL_FILE_EXTENSION = '.nodal';
 
 // Active parsed backup staging for import
 let stagedImportPayload = null;
+let migrationPreScrollY = null;
 
 // ==================================================================
 // UNIFIED MIGRATION POPUP MODAL CONTROLLER
@@ -43,6 +44,11 @@ let stagedImportPayload = null;
 export function openMigrationModal(step = 'choice', pushHash = true) {
     const modal = document.getElementById('migration-modal');
     if (!modal) return;
+    const currentScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+    migrationPreScrollY = currentScrollY;
+    if (state.preModalScrollY === null || state.preModalScrollY === undefined) {
+        state.preModalScrollY = currentScrollY;
+    }
     openModalWithAnimation(modal);
 
     navigateToMigrationStep(step);
@@ -61,15 +67,30 @@ export function closeMigrationModal(fromPopState = false) {
     if (!modal || modal.classList.contains('hidden')) return;
     clearSubState('#migration-modal');
 
+    const targetScrollY = (state.preModalScrollY !== null && state.preModalScrollY !== undefined)
+        ? state.preModalScrollY
+        : migrationPreScrollY;
+
     // Also reset import state if staged
     resetImportStaging();
 
     closeModalWithAnimation(modal, () => {
+        const restoreScroll = () => {
+            if (targetScrollY !== null && targetScrollY !== undefined) {
+                window.scrollTo({ top: targetScrollY, behavior: 'instant' });
+                requestAnimationFrame(() => {
+                    window.scrollTo({ top: targetScrollY, behavior: 'instant' });
+                });
+            }
+            state.preModalScrollY = null;
+            migrationPreScrollY = null;
+        };
+
         if (!fromPopState && window.location.hash === '#migration-modal') {
             window.history.back();
-        } else if (state.preModalScrollY !== null && state.preModalScrollY !== undefined) {
-            window.scrollTo({ top: state.preModalScrollY, behavior: 'instant' });
-            state.preModalScrollY = null;
+            requestAnimationFrame(restoreScroll);
+        } else {
+            restoreScroll();
         }
     });
 }
