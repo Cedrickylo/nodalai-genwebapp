@@ -86,20 +86,62 @@ export function extractNetlifyUrlPayload() {
 }
 
 /**
+ * Reads any CSRF cookie set by the backend or primes it via GET /api/firebase-config
+ */
+export async function getCsrfHeaders(extraHeaders = {}) {
+  const readCsrfCookie = () => {
+    const match = document.cookie.match(/(?:^|;\s*)(?:csrf[_-]?token|XSRF-TOKEN|_csrf)=([^;]+)/i);
+    return match ? decodeURIComponent(match[1]) : null;
+  };
+
+  let csrfToken = readCsrfCookie();
+
+  if (!csrfToken) {
+    try {
+      const primeResp = await fetch('/api/firebase-config', {
+        method: 'GET',
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      csrfToken =
+        primeResp.headers.get('x-csrf-token') ||
+        primeResp.headers.get('csrf-token') ||
+        readCsrfCookie();
+
+      if (!csrfToken) {
+        const body = await primeResp.clone().json().catch(() => null);
+        csrfToken = body?.csrfToken || null;
+      }
+    } catch (_) {}
+  }
+
+  const headers = {
+    'Content-Type': 'application/json',
+    'X-Requested-With': 'XMLHttpRequest',
+    ...extraHeaders,
+  };
+
+  if (csrfToken) {
+    headers['X-CSRF-Token'] = csrfToken;
+    headers['X-XSRF-TOKEN'] = csrfToken;
+  }
+
+  return headers;
+}
+
+/**
  * Mints a one-time transfer code via POST /api/migrate-session (action: 'create')
  */
 export async function mintMigrationTransferCode(firebaseUser, extraMetadata = {}) {
   const idToken = firebaseUser ? await firebaseUser.getIdToken(true) : null;
 
-  const headers = {
-    'Content-Type': 'application/json',
-  };
-  if (idToken) {
-    headers['Authorization'] = `Bearer ${idToken}`;
-  }
+  const headers = await getCsrfHeaders(
+    idToken ? { Authorization: `Bearer ${idToken}` } : {}
+  );
 
   const response = await fetch('/api/migrate-session', {
     method: 'POST',
+    credentials: 'include',
     headers,
     body: JSON.stringify({
       action: 'create',

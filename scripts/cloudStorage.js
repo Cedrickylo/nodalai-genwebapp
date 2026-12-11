@@ -1,4 +1,5 @@
 import * as fbAdapter from './adapters/firebaseAdapter.js';
+import { getCsrfHeaders } from './domainMigration.js';
 import {
   getApps,
   getApp,
@@ -11,18 +12,10 @@ import {
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 function resolveFirestoreDb() {
-  if (typeof fbAdapter.getFirebaseDb === 'function') {
-    return fbAdapter.getFirebaseDb();
-  }
-  if (typeof fbAdapter.getDb === 'function') {
-    return fbAdapter.getDb();
-  }
-  if (fbAdapter.db) {
-    return fbAdapter.db;
-  }
-  if (fbAdapter.default?.db) {
-    return fbAdapter.default.db;
-  }
+  if (typeof fbAdapter.getFirebaseDb === 'function') return fbAdapter.getFirebaseDb();
+  if (typeof fbAdapter.getDb === 'function') return fbAdapter.getDb();
+  if (fbAdapter.db) return fbAdapter.db;
+  if (fbAdapter.default?.db) return fbAdapter.default.db;
   return getApps().length > 0 ? getFirestore(getApp()) : getFirestore();
 }
 
@@ -40,17 +33,17 @@ class CloudStorage {
       return { synced: true, uploadedCount: 0 };
     }
 
-    // 1. Primary server-validated sync
+    // 1. Try /api/cloud-sync with CSRF + Bearer headers
     try {
       const idToken = await firebaseUser.getIdToken();
+      const headers = await getCsrfHeaders({ Authorization: `Bearer ${idToken}` });
+
       const response = await fetch('/api/cloud-sync', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
+        credentials: 'include',
+        headers,
         body: JSON.stringify({
-          action: 'mergeMigrationBundle',
+          action: 'sync',
           uid: firebaseUser.uid,
           quizzes,
           takes,
@@ -63,11 +56,9 @@ class CloudStorage {
         const resData = await response.json().catch(() => ({}));
         return { synced: true, uploadedCount: quizzes.length + takes.length, ...resData };
       }
-    } catch (apiErr) {
-      console.warn('[CloudStorage] /api/cloud-sync fallback to direct Firestore:', apiErr);
-    }
+    } catch (_) {}
 
-    // 2. Direct Firestore fallback
+    // 2. Direct Firestore write (uses the same Firebase project & user auth token)
     const db = resolveFirestoreDb();
     const uid = firebaseUser.uid;
 
