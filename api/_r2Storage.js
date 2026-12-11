@@ -255,6 +255,57 @@ export async function deleteKey(key, bucketOrEnv = null) {
 }
 
 /**
+ * Deletes all objects in R2 matching a prefix using paginated list + batch delete.
+ * Safely no-ops when QUIZ_R2_BUCKET is unbound.
+ */
+export async function deleteByPrefix(prefix, bucketOrEnv = null) {
+    const rawPrefix = String(prefix || '').trim().replace(/^\/+/, '');
+    if (!rawPrefix) {
+        throw new Error('R2 prefix must be a non-empty string.');
+    }
+    const segments = rawPrefix.split('/').filter(Boolean);
+    for (const seg of segments) {
+        if (seg === '.' || seg === '..') {
+            throw new Error(`Invalid R2 prefix: "${prefix}".`);
+        }
+    }
+    const cleanPrefix = rawPrefix;
+
+    const bucket = resolveR2Bucket(bucketOrEnv);
+    if (!bucket || typeof bucket.list !== 'function') {
+        return {
+            ok: false,
+            deleted: 0,
+            skipped: true,
+            fallback: true,
+            reason: 'r2_unbound',
+            prefix: cleanPrefix
+        };
+    }
+
+    let cursor = undefined;
+    let deleted = 0;
+    do {
+        const listed = await bucket.list({ prefix: cleanPrefix, ...(cursor ? { cursor } : {}) });
+        const objects = Array.isArray(listed?.objects) ? listed.objects : [];
+        const keys = objects.map((obj) => obj?.key).filter(Boolean);
+        if (keys.length > 0) {
+            await bucket.delete(keys);
+            deleted += keys.length;
+        }
+        cursor = listed?.truncated && listed?.cursor ? listed.cursor : undefined;
+    } while (cursor);
+
+    return {
+        ok: true,
+        deleted,
+        skipped: false,
+        fallback: false,
+        prefix: cleanPrefix
+    };
+}
+
+/**
  * Idempotently archives a JSON payload to R2: skips writing if `headKey(key)` already exists,
  * otherwise writes and verifies the object is readable/present in R2.
  */

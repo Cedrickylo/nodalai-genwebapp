@@ -168,10 +168,12 @@ export function getAllowedReturnOrigins() {
     const set = new Set([`https://${NEW_DOMAIN_HOST}`]);
     if (typeof window !== 'undefined' && window.location) {
         const host = window.location.hostname;
-        const proto = window.location.protocol;
-        set.add(`${proto}//${host}:3001`);
-        set.add('http://localhost:3001');
-        set.add('http://127.0.0.1:3001');
+        if (host === 'localhost' || host === '127.0.0.1') {
+            const proto = window.location.protocol;
+            set.add(`${proto}//${host}:3001`);
+            set.add('http://localhost:3001');
+            set.add('http://127.0.0.1:3001');
+        }
     }
     return set;
 }

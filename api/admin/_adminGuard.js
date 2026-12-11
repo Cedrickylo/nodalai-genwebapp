@@ -13,6 +13,7 @@ import {
     isFirebaseServerConfigured as defaultIsFirebaseServerConfigured,
     writeSystemAuditLog as defaultWriteSystemAuditLog
 } from '../_firebaseServer.js';
+import { hashClientIp } from '../_quotas.js';
 
 export async function guardAdminRequest(
     req,
@@ -79,6 +80,7 @@ export async function guardAdminRequest(
             reason: err?.message || 'Unauthorized'
         });
         if (isServerConfiguredFn()) {
+            const shortIpHash = (await hashClientIp(ip).catch(() => '')).slice(0, 16) || null;
             writeSystemAuditLogFn({
                 category: 'security',
                 action: 'admin_access_denied',
@@ -86,7 +88,8 @@ export async function guardAdminRequest(
                 actorType: 'guest',
                 summary: `Unauthorized admin API access denied (${status})`,
                 details: { path: req.url || null, status, reason: err?.message || 'Unauthorized' },
-                source: 'server'
+                source: 'server',
+                ipHash: shortIpHash
             }).catch(() => {});
         }
         res.status(status).json({ error: err?.message || (status === 403 ? 'Forbidden' : 'Unauthorized') });

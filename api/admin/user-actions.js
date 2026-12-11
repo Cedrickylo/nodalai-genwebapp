@@ -14,6 +14,7 @@ import {
     writeAdminAuditLog as defaultWriteAdminAuditLog
 } from '../_firebaseServer.js';
 import { normalizeQuotaOverrides } from '../_quotas.js';
+import { deleteByPrefix as defaultDeleteR2ByPrefix } from '../_r2Storage.js';
 
 const SUPPORTED_ACTIONS = new Set([
     'disable_user',
@@ -68,7 +69,7 @@ export async function handleAdminUserActions(req, res, deps = {}) {
         res.status(400).json({ error: `Unsupported admin action: ${action || '(none)'}` });
         return;
     }
-    if (!targetUid || targetUid.length > 128) {
+    if (!/^[a-zA-Z0-9:_-]{1,128}$/.test(targetUid)) {
         res.status(400).json({ error: 'Valid targetUid is required.' });
         return;
     }
@@ -87,7 +88,9 @@ export async function handleAdminUserActions(req, res, deps = {}) {
     const patchFirestoreDocFn = deps.patchFirestoreDoc || defaultPatchFirestoreDoc;
     const deleteFirestoreDocFn = deps.deleteFirestoreDoc || defaultDeleteFirestoreDoc;
     const deleteUserFirestoreTreeFn = deps.deleteUserFirestoreTree || defaultDeleteUserFirestoreTree;
+    const deleteR2ByPrefixFn = deps.deleteR2ByPrefix || defaultDeleteR2ByPrefix;
     const writeAdminAuditLogFn = deps.writeAdminAuditLog || defaultWriteAdminAuditLog;
+    const r2Context = deps.r2Bucket || req.r2Bucket || req.env || process.env;
 
     const nowIso = new Date().toISOString();
     const auditDetails = {};
@@ -217,6 +220,10 @@ export async function handleAdminUserActions(req, res, deps = {}) {
             auditDetails.cooldownReset = true;
         } else if (action === 'delete_user') {
             const treeRes = await deleteUserFirestoreTreeFn(targetUid);
+            await Promise.all([
+                deleteR2ByPrefixFn(`users/${encodeURIComponent(targetUid)}/`, r2Context).catch(() => null),
+                deleteR2ByPrefixFn(`stats/quiz/${encodeURIComponent(targetUid)}/`, r2Context).catch(() => null)
+            ]);
             try {
                 await deleteAuthUserFn(targetUid);
             } catch (delAuthErr) {
@@ -251,7 +258,7 @@ export async function handleAdminUserActions(req, res, deps = {}) {
         });
     } catch (err) {
         console.error(`[api/admin/user-actions] ${action} failed:`, err);
-        res.status(500).json({ error: err?.message || `Failed to execute "${action}".` });
+        res.status(500).json({ error: `Failed to execute "${action}".` });
     }
 }
 

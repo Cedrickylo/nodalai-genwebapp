@@ -181,7 +181,7 @@ export async function handleAdminAuditLogs(req, res, deps = {}) {
         });
     } catch (err) {
         console.error('[api/admin/audit-logs] Error:', err);
-        res.status(500).json({ error: err?.message || 'Failed to load audit logs.' });
+        res.status(500).json({ error: 'Failed to load audit logs.' });
     }
 }
 

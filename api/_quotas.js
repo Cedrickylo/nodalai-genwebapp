@@ -190,7 +190,23 @@ export function measureEffectiveDocBytes(doc) {
 export async function hashClientIp(ip) {
     const raw = String(ip || 'unknown').trim() || 'unknown';
     const bytes = new TextEncoder().encode(raw);
-    const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+    const secret = (typeof process !== 'undefined' && process?.env)
+        ? String(process.env.IP_HASH_SECRET || process.env.OTP_SECRET || '').trim()
+        : '';
+    let digest;
+    if (secret) {
+        const keyBytes = new TextEncoder().encode(secret);
+        const cryptoKey = await globalThis.crypto.subtle.importKey(
+            'raw',
+            keyBytes,
+            { name: 'HMAC', hash: 'SHA-256' },
+            false,
+            ['sign']
+        );
+        digest = await globalThis.crypto.subtle.sign('HMAC', cryptoKey, bytes);
+    } else {
+        digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+    }
     return Array.from(new Uint8Array(digest))
         .map((b) => b.toString(16).padStart(2, '0'))
         .join('')

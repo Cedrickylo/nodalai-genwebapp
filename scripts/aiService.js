@@ -1,5 +1,5 @@
 // scripts/aiService.js
-// Secure Quiz Generation Service using Vercel Serverless Function & Google Gemini AI (3.5 Flash-Lite)
+// Secure Quiz Generation Service using Cloudflare Workers & Google Gemini AI (3.5 Flash-Lite)
 
 import { reportNetworkFailure } from './networkStatus.js';
 import { getActiveAuthProvider } from './authProvider.js';
@@ -8,10 +8,10 @@ import { state } from './state.js';
 import { logAuditEvent } from './auditLogger.js';
 
 /**
- * Sends prompt exclusively to the Vercel serverless function (/api/generate-quiz)
- * The GEMINI_API_KEY is securely held on the Vercel server and never exposed to the client.
+ * Sends prompt exclusively to the Cloudflare Worker endpoint (/api/generate-quiz)
+ * The GEMINI_API_KEY is securely held on the Cloudflare Worker and never exposed to the client.
  */
-export async function requestQuizFromVercel(systemPrompt, userPrompt = '', signal = null, customInstruction = '', routingHints = {}) {
+export async function requestQuizFromServer(systemPrompt, userPrompt = '', signal = null, customInstruction = '', routingHints = {}) {
     const endpoint = '/api/generate-quiz';
     const headers = {
         'Content-Type': 'application/json',
@@ -100,13 +100,15 @@ export async function requestQuizFromVercel(systemPrompt, userPrompt = '', signa
         };
     }
     
-    // If the server returns rawText directly (from our Vercel function)
+    // If the server returns rawText directly (from our Cloudflare Worker)
     if (data && typeof data.rawText === 'string') {
         return data.rawText;
     }
 
     return extractTextFromResponse(data);
 }
+
+export { requestQuizFromServer as requestQuizFromVercel };
 
 /**
  * Cleans and safely parses raw text from AI response into a valid quiz object.
@@ -241,7 +243,7 @@ export function cleanAndParseQuizJson(rawText, fallbackFileName = 'Custom Quiz',
  * Legacy compatibility wrapper for generateQuestionsFromAI
  */
 export async function generateQuestionsFromAI(systemPrompt, userPrompt = '', signal = null) {
-    return requestQuizFromVercel(systemPrompt, userPrompt, signal);
+    return requestQuizFromServer(systemPrompt, userPrompt, signal);
 }
 
 /**

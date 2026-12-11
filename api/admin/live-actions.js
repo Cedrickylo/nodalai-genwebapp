@@ -124,7 +124,7 @@ export async function handleAdminLiveActions(req, res, deps = {}) {
             details.message = message;
         } else if (action === 'kick_player') {
             const targetPlayerUid = String(body.targetPlayerUid || '').trim();
-            if (!targetPlayerUid || targetPlayerUid.length > 128) {
+            if (!/^[a-zA-Z0-9:_-]{1,128}$/.test(targetPlayerUid)) {
                 res.status(400).json({ error: 'Valid targetPlayerUid is required.' });
                 return;
             }
@@ -384,7 +384,7 @@ export async function handleAdminLiveActions(req, res, deps = {}) {
         });
     } catch (err) {
         console.error(`[api/admin/live-actions] ${action} failed:`, err);
-        res.status(500).json({ error: err?.message || `Failed to execute live action "${action}".` });
+        res.status(500).json({ error: `Failed to execute live action "${action}".` });
     }
 }
 

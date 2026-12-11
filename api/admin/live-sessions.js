@@ -215,7 +215,7 @@ export async function handleAdminLiveSessions(req, res, deps = {}) {
         });
     } catch (err) {
         console.error('[api/admin/live-sessions] Error:', err);
-        res.status(500).json({ error: err?.message || 'Failed to load live sessions.' });
+        res.status(500).json({ error: 'Failed to load live sessions.' });
     }
 }
 

@@ -79,12 +79,10 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
     // Diagnostic GET health check
     if (req.method === 'GET') {
         const apiKey = (process.env.GEMINI_API_KEY || '').trim().replace(/^["']|["']$/g, '');
-        const apiKey2 = (process.env.GEMINI_API_KEY_2 || '').trim().replace(/^["']|["']$/g, '');
         return res.status(200).json({
             status: 'ok',
             service: 'Nodal AI Quiz Generation API',
             hasApiKey: !!apiKey,
-            hasBackupApiKey: !!apiKey2,
             defaultModel: normalizeAllowedModel(process.env.GEMINI_MODEL) || DEFAULT_GEMINI_MODEL,
             models: Array.from(ALLOWED_GEMINI_MODELS)
         });
@@ -160,10 +158,28 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
         ? `${systemPrompt}\n\n${userPrompt || ''}`
         : (userPrompt || '');
 
-    // Resolve quiz title: user-typed title is preserved exactly; blank/omitted title
+    // Resolve quiz title: user-typed title is sanitized & validated; blank/omitted title
     // instructs Gemini to auto-generate a concise, topic-accurate fileName.
-    const resolvedTitle = (title || '').trim() || null;
+    const rawTitle = typeof title === 'string'
+        ? title.replace(/[\r\n"'`]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100)
+        : '';
+    const resolvedTitle = rawTitle || null;
     if (resolvedTitle) {
+        const titleCheck = validateCustomInstructionContent(resolvedTitle);
+        if (!titleCheck.allowed) {
+            logSecurityEvent('CUSTOM_INSTRUCTION_REJECTED', { ip: clientIp, reason: titleCheck.reason, field: 'title' });
+            logGeminiAudit({
+                category: 'security',
+                action: 'gemini_security_blocked',
+                severity: 'warning',
+                summary: 'Gemini prompt blocked: prohibited title content',
+                details: { reason: titleCheck.reason || 'prohibited_title_content' }
+            });
+            return res.status(400).json({
+                error: 'Security Policy Violation',
+                message: titleCheck.reason || 'Prohibited quiz title content.'
+            });
+        }
         combinedPrompt += `\n\nQUIZ TITLE REQUIREMENT: The user provided a custom quiz title. Set the JSON fileName field to exactly: "${resolvedTitle}". Do not alter, shorten, or translate it.`;
     } else {
         combinedPrompt += `\n\nQUIZ TITLE REQUIREMENT: No quiz title was provided. Generate a concise, topic-accurate quiz title (5-10 words) derived from the source text or topic and set it as the JSON fileName field.`;
@@ -650,7 +666,16 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
         // 5. Return trimmed AI response
         if (successfulData) {
             const doneNow = Date.now();
-            const rawText = successfulRawText;
+            let rawText = successfulRawText;
+            try {
+                const parsedQuiz = JSON.parse(rawText);
+                if (parsedQuiz && Array.isArray(parsedQuiz.questions) && parsedQuiz.questions.length > maxQuestions) {
+                    parsedQuiz.questions = parsedQuiz.questions.slice(0, maxQuestions);
+                    rawText = JSON.stringify(parsedQuiz);
+                }
+            } catch {
+                // Keep rawText as-is if not directly JSON.parse-able
+            }
             logGeminiAudit({
                 category: 'ai',
                 action: 'gemini_generate_success',
@@ -744,7 +769,7 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
             isDeprecated: isModelDeprecation,
             failedModel: lastError?.model,
             upstreamStatus: lastError?.status,
-            attemptErrors
+            attemptErrors: attemptErrors.map(({ key: _key, ...rest }) => rest)
         });
     } catch (error) {
         await rollbackAllQuotas();

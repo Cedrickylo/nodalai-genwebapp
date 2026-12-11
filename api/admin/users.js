@@ -229,7 +229,7 @@ export async function handleAdminUsers(req, res, deps = {}) {
         });
     } catch (err) {
         console.error('[api/admin/users] Error:', err);
-        res.status(500).json({ error: err?.message || 'Failed to load admin user directory.' });
+        res.status(500).json({ error: 'Failed to load admin user directory.' });
     }
 }
 

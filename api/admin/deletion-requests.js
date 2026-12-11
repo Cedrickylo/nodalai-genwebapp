@@ -12,6 +12,7 @@ import {
     deleteAuthUser as defaultDeleteAuthUser,
     writeAdminAuditLog as defaultWriteAdminAuditLog
 } from '../_firebaseServer.js';
+import { deleteByPrefix as defaultDeleteR2ByPrefix } from '../_r2Storage.js';
 
 function parseBody(rawBody) {
     if (!rawBody) return {};
@@ -44,7 +45,9 @@ export async function handleAdminDeletionRequests(req, res, deps = {}) {
     const getAuthUserByEmailFn = deps.getAuthUserByEmail || defaultGetAuthUserByEmail;
     const deleteUserFirestoreTreeFn = deps.deleteUserFirestoreTree || defaultDeleteUserFirestoreTree;
     const deleteAuthUserFn = deps.deleteAuthUser || defaultDeleteAuthUser;
+    const deleteR2ByPrefixFn = deps.deleteR2ByPrefix || defaultDeleteR2ByPrefix;
     const writeAdminAuditLogFn = deps.writeAdminAuditLog || defaultWriteAdminAuditLog;
+    const r2Context = deps.r2Bucket || req.r2Bucket || req.env || process.env;
 
     if (!isPost) {
         try {
@@ -64,7 +67,7 @@ export async function handleAdminDeletionRequests(req, res, deps = {}) {
             return res.status(200).json({ requests, pendingCount });
         } catch (err) {
             console.error('[api/admin/deletion-requests] GET error:', err);
-            return res.status(500).json({ error: err?.message || 'Failed to load data deletion requests.' });
+            return res.status(500).json({ error: 'Failed to load data deletion requests.' });
         }
     }
 
@@ -77,7 +80,7 @@ export async function handleAdminDeletionRequests(req, res, deps = {}) {
     if (!['approve_and_delete', 'mark_completed', 'reject_request'].includes(action)) {
         return res.status(400).json({ error: `Unsupported deletion request action: ${action || '(none)'}` });
     }
-    if (!requestId || requestId.length > 128) {
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(requestId)) {
         return res.status(400).json({ error: 'Valid requestId is required.' });
     }
 
@@ -120,8 +123,19 @@ export async function handleAdminDeletionRequests(req, res, deps = {}) {
                         error: 'Admin accounts cannot be purged via the deletion request queue. Demote the admin first.'
                     });
                 }
-                await deleteUserFirestoreTreeFn(resolvedUid, reqDoc.username || null).catch(() => null);
-                await deleteAuthUserFn(resolvedUid).catch(() => null);
+                await deleteUserFirestoreTreeFn(resolvedUid, reqDoc.username || null);
+                await Promise.all([
+                    deleteR2ByPrefixFn(`users/${encodeURIComponent(resolvedUid)}/`, r2Context).catch(() => null),
+                    deleteR2ByPrefixFn(`stats/quiz/${encodeURIComponent(resolvedUid)}/`, r2Context).catch(() => null)
+                ]);
+                try {
+                    await deleteAuthUserFn(resolvedUid);
+                } catch (delAuthErr) {
+                    const msg = String(delAuthErr?.message || '');
+                    if (!msg.includes('USER_NOT_FOUND') && !msg.includes('404')) {
+                        throw delAuthErr;
+                    }
+                }
                 deletedAccount = true;
             }
             await patchFirestoreDocFn(`dataDeletionRequests/${requestId}`, {
@@ -181,7 +195,7 @@ export async function handleAdminDeletionRequests(req, res, deps = {}) {
         return res.status(200).json({ ok: true, status: 'rejected' });
     } catch (err) {
         console.error('[api/admin/deletion-requests] POST error:', err);
-        return res.status(500).json({ error: err?.message || 'Failed to process deletion request.' });
+        return res.status(500).json({ error: 'Failed to process deletion request.' });
     }
 }
 

@@ -108,7 +108,7 @@ export async function handleAdminMetrics(req, res, deps = {}) {
         });
     } catch (err) {
         console.error('[api/admin/metrics] Error:', err);
-        res.status(500).json({ error: err?.message || 'Failed to compute admin metrics.' });
+        res.status(500).json({ error: 'Failed to compute admin metrics.' });
     }
 }
 

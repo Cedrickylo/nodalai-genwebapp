@@ -1,5 +1,5 @@
 // Incremented to v137 to drop cached Puter SDK and adapter assets
-const CACHE_NAME = 'nodal-ai-cache-v148';
+const CACHE_NAME = 'nodal-ai-cache-v149';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode
@@ -16,6 +16,12 @@ const LOCAL_ASSETS_TO_CACHE = [
     '/scripts/firebaseConfig.js',
     '/scripts/adapters/firebaseAdapter.js',
     '/scripts/authProvider.js',
+    '/scripts/authOtp.js',
+    '/scripts/domainMigration.js',
+    '/scripts/bottomSheet.js',
+    '/scripts/deleteNotification.js',
+    '/scripts/quizAudio.js',
+    '/scripts/spring.js',
     '/scripts/liveMultiplayer.js',
     '/scripts/liveQr.js',
     '/scripts/cloudStorage.js',
@@ -51,8 +57,7 @@ const ALLOWED_CDN_ORIGINS = [
     'fonts.googleapis.com',
     'fonts.gstatic.com',
     'cdnjs.cloudflare.com',
-    'www.gstatic.com',
-    'unpkg.com'
+    'www.gstatic.com'
 ];
 
 // External Firebase SDK ES modules pre-cached best-effort so cold offline refreshes can hydrate auth state
@@ -341,7 +346,7 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
-    // Bypass all live Vercel serverless API endpoints (/api/firebase-config, /api/generate-quiz, etc.)
+    // Bypass all live Cloudflare Worker API endpoints (/api/firebase-config, /api/generate-quiz, etc.)
     // and standalone Admin Console assets so /admin always loads fresh from the server
     if (
         requestUrl.pathname.startsWith('/api/') ||

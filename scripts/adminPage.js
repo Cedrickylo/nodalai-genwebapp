@@ -5,9 +5,11 @@
 
 import { FIREBASE_SDK_VERSION, loadFirebaseConfig, getFirebaseConfig } from './firebaseConfig.js';
 import { showToastNotification } from './deleteNotification.js';
+import { promptOtpVerification } from './authOtp.js';
 
 let adminAuth = null;
 let currentAdminUser = null;
+let pendingAdminOtp = false;
 let activeAdminTab = 'users';
 let nextPageToken = null;
 let loadedUsers = [];
@@ -1620,12 +1622,7 @@ async function bootstrapAdminPage() {
             `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-auth.js`
         );
 
-        onAuthStateChanged(auth, async (user) => {
-            if (!user) {
-                currentAdminUser = null;
-                switchPortalScreen(false);
-                return;
-            }
+        const completeAdminSignIn = async (user) => {
             try {
                 const tokenRes = await user.getIdTokenResult(true);
                 if (tokenRes?.claims?.role !== 'admin') {
@@ -1648,6 +1645,16 @@ async function bootstrapAdminPage() {
                 switchPortalScreen(false);
                 showLoginError(formatAdminLoginError(err));
             }
+        };
+
+        onAuthStateChanged(auth, async (user) => {
+            if (pendingAdminOtp) return;
+            if (!user) {
+                currentAdminUser = null;
+                switchPortalScreen(false);
+                return;
+            }
+            await completeAdminSignIn(user);
         });
 
         if (signOutBtn) {
@@ -1692,17 +1699,35 @@ async function bootstrapAdminPage() {
                     loginSubmitBtn.textContent = 'Verifying...';
                 }
                 try {
+                    pendingAdminOtp = true;
                     const cred = await signInWithEmailAndPassword(auth, email, password);
                     const tokenRes = await cred.user.getIdTokenResult(true);
                     if (tokenRes?.claims?.role !== 'admin') {
+                        pendingAdminOtp = false;
                         await signOut(auth).catch(() => {});
                         throw Object.assign(new Error(), { code: 'admin/not-authorized' });
                     }
+                    try {
+                        const idToken = await cred.user.getIdToken();
+                        await promptOtpVerification({
+                            email: cred.user.email,
+                            securityAction: 'login',
+                            idToken
+                        });
+                    } catch (otpErr) {
+                        pendingAdminOtp = false;
+                        await signOut(auth).catch(() => {});
+                        throw otpErr;
+                    }
+                    pendingAdminOtp = false;
                     sendAdminPortalAuditEvent('admin_login', { method: 'email' }, cred.user).catch(() => {});
                     if (passwordInput) passwordInput.value = '';
+                    await completeAdminSignIn(cred.user);
                 } catch (err) {
+                    pendingAdminOtp = false;
                     showLoginError(formatAdminLoginError(err));
                 } finally {
+                    pendingAdminOtp = false;
                     if (loginSubmitBtn) {
                         loginSubmitBtn.disabled = false;
                         loginSubmitBtn.textContent = 'Sign In to Admin Console';

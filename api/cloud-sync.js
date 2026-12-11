@@ -39,6 +39,8 @@ import {
     buildLiveQuizKey,
     getJson as defaultGetR2Json,
     putJson as defaultPutR2Json,
+    deleteKey as defaultDeleteR2Key,
+    deleteByPrefix as defaultDeleteR2ByPrefix,
     archiveJson as defaultArchiveR2Json,
     archiveAndDeleteSource as defaultArchiveAndDeleteR2Source
 } from './_r2Storage.js';
@@ -570,6 +572,8 @@ export async function handleCloudSync(req, res, deps = {}) {
     const isR2ConfiguredFn = deps.isR2Configured || defaultIsR2Configured;
     const getR2JsonFn = deps.getR2Json || defaultGetR2Json;
     const putR2JsonFn = deps.putR2Json || defaultPutR2Json;
+    const deleteR2KeyFn = deps.deleteR2Key || defaultDeleteR2Key;
+    const deleteR2ByPrefixFn = deps.deleteR2ByPrefix || defaultDeleteR2ByPrefix;
     const archiveR2JsonFn = deps.archiveR2Json || defaultArchiveR2Json;
     const archiveAndDeleteR2SourceFn = deps.archiveAndDeleteR2Source || defaultArchiveAndDeleteR2Source;
     const r2Context = deps.r2Bucket || req.r2Bucket || req.env || process.env;
@@ -942,7 +946,7 @@ export async function handleCloudSync(req, res, deps = {}) {
             }
         }
 
-        const auditMaxPerMin = tokenActor ? 60 : 20;
+        const auditMaxPerMin = tokenActor ? 60 : 10;
         const auditRate = checkRateLimitFn(`audit_${tokenActor ? tokenActor.uid : clientIp}`, auditMaxPerMin, 60 * 1000);
         if (!auditRate.allowed) {
             res.setHeader('Retry-After', String(auditRate.retryAfterSeconds));
@@ -952,7 +956,7 @@ export async function handleCloudSync(req, res, deps = {}) {
             return res.status(200).json({ ok: true, accepted: 0, skipped: true });
         }
 
-        const maxBatch = tokenActor ? 50 : 10;
+        const maxBatch = tokenActor ? 50 : 3;
         const rawEvents = action === 'auditLogBatch'
             ? (Array.isArray(body.events) ? body.events.slice(0, maxBatch) : [])
             : (body.event && typeof body.event === 'object' ? [body.event] : []);
@@ -1064,7 +1068,11 @@ export async function handleCloudSync(req, res, deps = {}) {
     const tierInfo = caller.tierInfo;
 
     if (action === 'deleteAccountData') {
-        await deleteUserFirestoreTreeFn(uid, null);
+        await Promise.all([
+            deleteUserFirestoreTreeFn(uid, null),
+            deleteR2ByPrefixFn(`users/${encodeURIComponent(uid)}/`, r2Context).catch(() => null),
+            deleteR2ByPrefixFn(`stats/quiz/${encodeURIComponent(uid)}/`, r2Context).catch(() => null)
+        ]);
         logSecurityEvent('SERVER_ACCOUNT_TREE_DELETED', { uid });
         await writeSystemAuditLogFn({
             category: 'account',
@@ -1186,6 +1194,8 @@ export async function handleCloudSync(req, res, deps = {}) {
             await Promise.all([
                 deleteFirestoreDocFn(`users/${uid}/quizzes/${docId}`),
                 deleteFirestoreDocFn(`users/${uid}/takes/${docId}`).catch(() => {}),
+                deleteR2KeyFn(buildGeneratedQuizKey(uid, resolvedQuizId), r2Context).catch(() => null),
+                deleteR2ByPrefixFn(`stats/quiz/${encodeURIComponent(uid)}/${encodeURIComponent(resolvedQuizId)}/`, r2Context).catch(() => null),
                 setFirestoreDocFn(`users/${uid}/meta/deletedKeys`, {
                     map: sanitizeForServerFirestore(nextDeletedMap) || {},
                     updatedAt: new Date().toISOString()
@@ -1219,7 +1229,10 @@ export async function handleCloudSync(req, res, deps = {}) {
             const resolvedQuizId = rawQuizId || decodeFirestoreDocId(docId);
             delete nextDocBytes[`takes/${docId}`];
 
-            await deleteFirestoreDocFn(`users/${uid}/takes/${docId}`);
+            await Promise.all([
+                deleteFirestoreDocFn(`users/${uid}/takes/${docId}`),
+                deleteR2ByPrefixFn(`stats/quiz/${encodeURIComponent(uid)}/${encodeURIComponent(resolvedQuizId)}/`, r2Context).catch(() => null)
+            ]);
             const updatedLedger = await checkAndCommitLedger();
             recordUserAuditAndTouchOnline(uid, {
                 category: 'quiz',
@@ -1253,6 +1266,14 @@ export async function handleCloudSync(req, res, deps = {}) {
             await Promise.all(targetDocIds.map(async (docId) => {
                 await deleteFirestoreDocFn(`users/${uid}/liveReports/${docId}`);
                 delete nextDocBytes[`liveReports/${docId}`];
+                const sessionId = decodeFirestoreDocId(docId);
+                if (sessionId) {
+                    const liveStatsKey = buildLiveStatsKey(sessionId);
+                    const storedStats = await getR2JsonFn(liveStatsKey, r2Context).catch(() => null);
+                    if (storedStats && String(storedStats.hostUid || '') === String(uid)) {
+                        await deleteR2KeyFn(liveStatsKey, r2Context).catch(() => null);
+                    }
+                }
             }));
             const updatedLedger = await checkAndCommitLedger();
             recordUserAuditAndTouchOnline(uid, {
@@ -1424,20 +1445,20 @@ export async function handleCloudSync(req, res, deps = {}) {
                             || room.revealedPerPlayer?.[step]?.[playerUid]
                             || keyAnswers?.[canonicalIdx]
                             || null;
-                        const correctAnswer = Array.isArray(rev?.correctAnswer)
+                        const correctAnswer = (Array.isArray(rev?.correctAnswer)
                             ? rev.correctAnswer.join(', ')
-                            : String(rev?.correctAnswer ?? '—');
-                        const userChoice = ans
+                            : String(rev?.correctAnswer ?? '—')).slice(0, 300);
+                        const userChoice = (ans
                             ? (Array.isArray(ans.choice) ? ans.choice.join(', ') : String(ans.choice))
-                            : 'No answer';
+                            : 'No answer').slice(0, 300);
                         return {
                             step: step + 1,
-                            prompt: String(q?.prompt || ''),
+                            prompt: String(q?.prompt || '').slice(0, 300),
                             userChoice,
                             correctAnswer,
                             isCorrect: typeof ans?.isCorrect === 'boolean' ? ans.isCorrect : null,
                             pointsAwarded: Number(ans?.pointsAwarded) || 0,
-                            explanation: String(rev?.explanation || '')
+                            explanation: String(rev?.explanation || '').slice(0, 500)
                         };
                     });
 
@@ -1467,6 +1488,10 @@ export async function handleCloudSync(req, res, deps = {}) {
                         createdAt,
                         savedAt: nowIso
                     });
+
+                    if (measureUtf8Bytes(joinedPayload) > 64 * 1024) {
+                        return;
+                    }
 
                     await setFirestoreDocFn(`users/${playerUid}/liveJoinedHistory/${docId}`, joinedPayload);
                     const pLedger = await getFirestoreDocFn(`users/${playerUid}/meta/storageQuota`).catch(() => null);
@@ -1532,23 +1557,13 @@ export async function handleCloudSync(req, res, deps = {}) {
                 savedAt: nowIso
             };
 
-            let r2WriteOk = false;
-            let r2Size = measureUtf8Bytes(r2Payload);
-            if (isR2ConfiguredFn(r2Context) || typeof deps.putR2Json === 'function') {
-                const putRes = await putR2JsonFn(
-                    r2Key,
-                    r2Payload,
-                    { uid, quizId, attemptId, type: 'quiz-stats' },
-                    { bucket: r2Context?.bucket || r2Context, env: r2Context?.env }
-                );
-                r2WriteOk = Boolean(putRes?.ok);
-                if (putRes?.size) r2Size = Number(putRes.size) || r2Size;
-            }
-
             const existingSummary = await getFirestoreDocFn(`users/${uid}/takes/${docId}`).catch(() => null);
             const prevCount = Number(existingSummary?.attemptCount) || (Array.isArray(existingSummary?.items) ? existingSummary.items.length : 0);
             const score = Number(statsData.score ?? statsData.percentage ?? 0) || 0;
             const prevBest = Number(existingSummary?.bestScore) || 0;
+            const r2WillWrite = Boolean(isR2ConfiguredFn(r2Context) || typeof deps.putR2Json === 'function');
+            let r2Size = measureUtf8Bytes(r2Payload);
+
             const summaryDoc = sanitizeForServerFirestore({
                 _quizKey: quizId,
                 attemptCount: prevCount + 1,
@@ -1557,17 +1572,34 @@ export async function handleCloudSync(req, res, deps = {}) {
                 lastAttemptAt: nowIso,
                 latestAttemptId: attemptId,
                 latestR2Key: r2Key,
-                archivedToR2: r2WriteOk,
+                archivedToR2: r2WillWrite,
                 sizeBytes: (Number(existingSummary?.sizeBytes) || 0) + r2Size,
                 updatedAt: nowIso
             });
 
-            nextDocBytes[`takes/${docId}`] = r2WriteOk
+            nextDocBytes[`takes/${docId}`] = r2WillWrite
                 ? Math.max(measureUtf8Bytes(summaryDoc), summaryDoc.sizeBytes)
                 : measureUtf8Bytes(summaryDoc);
 
             const quotaErr = assertQuotaAllowsProjected();
             if (quotaErr) return res.status(413).json(quotaErr);
+
+            let r2WriteOk = false;
+            if (r2WillWrite) {
+                const putRes = await putR2JsonFn(
+                    r2Key,
+                    r2Payload,
+                    { uid, quizId, attemptId, type: 'quiz-stats' },
+                    { bucket: r2Context?.bucket || r2Context, env: r2Context?.env }
+                );
+                r2WriteOk = Boolean(putRes?.ok);
+                if (putRes?.size) r2Size = Number(putRes.size) || r2Size;
+                summaryDoc.archivedToR2 = r2WriteOk;
+                summaryDoc.sizeBytes = (Number(existingSummary?.sizeBytes) || 0) + r2Size;
+                nextDocBytes[`takes/${docId}`] = r2WriteOk
+                    ? Math.max(measureUtf8Bytes(summaryDoc), summaryDoc.sizeBytes)
+                    : measureUtf8Bytes(summaryDoc);
+            }
 
             await setFirestoreDocFn(`users/${uid}/takes/${docId}`, summaryDoc);
             const updatedLedger = await checkAndCommitLedger();
@@ -1615,18 +1647,15 @@ export async function handleCloudSync(req, res, deps = {}) {
                 archivedAt: nowIso
             };
 
-            let r2WriteOk = false;
-            let r2Size = measureUtf8Bytes(r2Payload);
-            if (isR2ConfiguredFn(r2Context) || typeof deps.putR2Json === 'function') {
-                const putRes = await putR2JsonFn(
-                    r2Key,
-                    r2Payload,
-                    { sessionId: rawSessionId, hostUid: uid, type: 'live-stats' },
-                    { bucket: r2Context?.bucket || r2Context, env: r2Context?.env }
-                );
-                r2WriteOk = Boolean(putRes?.ok);
-                if (putRes?.size) r2Size = Number(putRes.size) || r2Size;
+            const existingR2Stats = await getR2JsonFn(r2Key, r2Context).catch(() => null);
+            if (existingR2Stats && existingR2Stats.hostUid && String(existingR2Stats.hostUid) !== String(uid)) {
+                return res.status(403).json({
+                    error: 'Forbidden: Only the original host can overwrite this live statistics record.'
+                });
             }
+
+            const r2WillWrite = Boolean(isR2ConfiguredFn(r2Context) || typeof deps.putR2Json === 'function');
+            let r2Size = measureUtf8Bytes(r2Payload);
 
             const lightweightMeta = sanitizeForServerFirestore({
                 sessionId: rawSessionId,
@@ -1636,20 +1665,38 @@ export async function handleCloudSync(req, res, deps = {}) {
                 participantUids,
                 playerCount: Number(statsData.playerCount ?? participantUids.length) || 0,
                 totalQuestions: Number(statsData.totalQuestions) || 0,
-                archivedToR2: r2WriteOk,
-                r2Key: r2WriteOk ? r2Key : null,
+                archivedToR2: r2WillWrite,
+                r2Key: r2WillWrite ? r2Key : null,
                 sizeBytes: r2Size,
                 endedAt: statsData.endedAt || Date.now(),
                 createdAt: statsData.createdAt || Date.now(),
                 archivedAt: nowIso
             });
 
-            nextDocBytes[`liveReports/${docId}`] = r2WriteOk
+            nextDocBytes[`liveReports/${docId}`] = r2WillWrite
                 ? Math.max(measureUtf8Bytes(lightweightMeta), r2Size)
                 : measureUtf8Bytes(lightweightMeta);
 
             const quotaErr = assertQuotaAllowsProjected();
             if (quotaErr) return res.status(413).json(quotaErr);
+
+            let r2WriteOk = false;
+            if (r2WillWrite) {
+                const putRes = await putR2JsonFn(
+                    r2Key,
+                    r2Payload,
+                    { sessionId: rawSessionId, hostUid: uid, type: 'live-stats' },
+                    { bucket: r2Context?.bucket || r2Context, env: r2Context?.env }
+                );
+                r2WriteOk = Boolean(putRes?.ok);
+                if (putRes?.size) r2Size = Number(putRes.size) || r2Size;
+                lightweightMeta.archivedToR2 = r2WriteOk;
+                lightweightMeta.r2Key = r2WriteOk ? r2Key : null;
+                lightweightMeta.sizeBytes = r2Size;
+                nextDocBytes[`liveReports/${docId}`] = r2WriteOk
+                    ? Math.max(measureUtf8Bytes(lightweightMeta), r2Size)
+                    : measureUtf8Bytes(lightweightMeta);
+            }
 
             await setFirestoreDocFn(`users/${uid}/liveReports/${docId}`, lightweightMeta);
             const updatedLedger = await checkAndCommitLedger();
@@ -1685,11 +1732,23 @@ export async function handleCloudSync(req, res, deps = {}) {
             const cleanItems = sanitizeForServerFirestore(Array.isArray(body.takesArray) ? body.takesArray : []) || [];
             const nowIso = new Date().toISOString();
 
-            let r2Key = null;
+            const r2WillWrite = Boolean((isR2ConfiguredFn(r2Context) || typeof deps.putR2Json === 'function') && cleanItems.length > 0);
+            const attemptId = r2WillWrite ? String(body.attemptId || Date.now()) : null;
+            const r2Key = r2WillWrite ? buildQuizStatsKey(uid, quizId, attemptId) : null;
+
+            const payload = {
+                items: cleanItems,
+                _quizKey: quizId,
+                latestR2Key: r2Key,
+                updatedAt: nowIso
+            };
+            nextDocBytes[`takes/${docId}`] = measureUtf8Bytes(payload);
+
+            const quotaErr = assertQuotaAllowsProjected();
+            if (quotaErr) return res.status(413).json(quotaErr);
+
             let r2WriteOk = false;
-            if ((isR2ConfiguredFn(r2Context) || typeof deps.putR2Json === 'function') && cleanItems.length > 0) {
-                const attemptId = String(body.attemptId || Date.now());
-                r2Key = buildQuizStatsKey(uid, quizId, attemptId);
+            if (r2WillWrite) {
                 const putRes = await putR2JsonFn(
                     r2Key,
                     { uid, quizId, attemptId, items: cleanItems, updatedAt: nowIso },
@@ -1697,18 +1756,11 @@ export async function handleCloudSync(req, res, deps = {}) {
                     { bucket: r2Context?.bucket || r2Context, env: r2Context?.env }
                 ).catch(() => null);
                 r2WriteOk = Boolean(putRes?.ok);
+                if (!r2WriteOk) {
+                    payload.latestR2Key = null;
+                    nextDocBytes[`takes/${docId}`] = measureUtf8Bytes(payload);
+                }
             }
-
-            const payload = {
-                items: cleanItems,
-                _quizKey: quizId,
-                latestR2Key: r2WriteOk ? r2Key : null,
-                updatedAt: nowIso
-            };
-            nextDocBytes[`takes/${docId}`] = measureUtf8Bytes(payload);
-
-            const quotaErr = assertQuotaAllowsProjected();
-            if (quotaErr) return res.status(413).json(quotaErr);
 
             await setFirestoreDocFn(`users/${uid}/takes/${docId}`, payload);
             const updatedLedger = await checkAndCommitLedger();
@@ -1742,10 +1794,42 @@ export async function handleCloudSync(req, res, deps = {}) {
                 archivedAt: nowIso
             };
 
-            let payload = fullReport;
-            let r2WriteOk = false;
             const r2Key = buildLiveStatsKey(rawSessionId);
-            if (isR2ConfiguredFn(r2Context) || typeof deps.putR2Json === 'function') {
+            const existingR2Report = await getR2JsonFn(r2Key, r2Context).catch(() => null);
+            if (existingR2Report && existingR2Report.hostUid && String(existingR2Report.hostUid) !== String(uid)) {
+                return res.status(403).json({
+                    error: 'Forbidden: Only the original host can overwrite this live report.'
+                });
+            }
+
+            const r2WillWrite = Boolean(isR2ConfiguredFn(r2Context) || typeof deps.putR2Json === 'function');
+            const projectedSizeBytes = measureUtf8Bytes(fullReport);
+            let payload = r2WillWrite
+                ? sanitizeForServerFirestore({
+                    sessionId: rawSessionId,
+                    roomCode: reportData.roomCode || null,
+                    quizTitle: reportData.quizTitle || 'Live Quiz',
+                    hostUid: String(reportData.hostUid || uid),
+                    playerCount: reportData.playerCount || null,
+                    totalQuestions: reportData.totalQuestions || null,
+                    archivedToR2: true,
+                    r2Key,
+                    sizeBytes: projectedSizeBytes,
+                    endedAt: reportData.endedAt || null,
+                    createdAt: reportData.createdAt || null,
+                    archivedAt: nowIso
+                })
+                : fullReport;
+
+            nextDocBytes[`liveReports/${sessionId}`] = r2WillWrite
+                ? Math.max(measureUtf8Bytes(payload), Number(payload.sizeBytes) || 0)
+                : measureUtf8Bytes(payload);
+
+            const quotaErr = assertQuotaAllowsProjected();
+            if (quotaErr) return res.status(413).json(quotaErr);
+
+            let r2WriteOk = false;
+            if (r2WillWrite) {
                 const putRes = await putR2JsonFn(
                     r2Key,
                     fullReport,
@@ -1754,30 +1838,14 @@ export async function handleCloudSync(req, res, deps = {}) {
                 ).catch(() => null);
                 if (putRes?.ok) {
                     r2WriteOk = true;
-                    const sizeBytes = Number(putRes.size) || measureUtf8Bytes(fullReport);
-                    payload = sanitizeForServerFirestore({
-                        sessionId: rawSessionId,
-                        roomCode: reportData.roomCode || null,
-                        quizTitle: reportData.quizTitle || 'Live Quiz',
-                        hostUid: String(reportData.hostUid || uid),
-                        playerCount: reportData.playerCount || null,
-                        totalQuestions: reportData.totalQuestions || null,
-                        archivedToR2: true,
-                        r2Key,
-                        sizeBytes,
-                        endedAt: reportData.endedAt || null,
-                        createdAt: reportData.createdAt || null,
-                        archivedAt: nowIso
-                    });
+                    const actualSizeBytes = Number(putRes.size) || projectedSizeBytes;
+                    payload.sizeBytes = actualSizeBytes;
+                    nextDocBytes[`liveReports/${sessionId}`] = Math.max(measureUtf8Bytes(payload), actualSizeBytes);
+                } else {
+                    payload = fullReport;
+                    nextDocBytes[`liveReports/${sessionId}`] = measureUtf8Bytes(payload);
                 }
             }
-
-            nextDocBytes[`liveReports/${sessionId}`] = r2WriteOk
-                ? Math.max(measureUtf8Bytes(payload), Number(payload.sizeBytes) || 0)
-                : measureUtf8Bytes(payload);
-
-            const quotaErr = assertQuotaAllowsProjected();
-            if (quotaErr) return res.status(413).json(quotaErr);
 
             await setFirestoreDocFn(`users/${uid}/liveReports/${sessionId}`, payload);
             const updatedLedger = await checkAndCommitLedger();
