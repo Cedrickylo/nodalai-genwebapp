@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import * as fbServer from './_firebaseServer.js';
-import admin from 'firebase-admin';
+import { getAuth } from 'firebase-admin/auth';
+import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 
 const ALLOWED_ORIGINS = new Set([
   'https://nodal.cedrickylo.cc',
@@ -15,22 +16,21 @@ const COLLECTION = 'migration_sessions';
 function resolveServerInstances() {
   if (typeof fbServer.initFirebaseAdmin === 'function') fbServer.initFirebaseAdmin();
   if (typeof fbServer.ensureAdminInitialized === 'function') fbServer.ensureAdminInitialized();
+  if (typeof fbServer.getFirebaseAdmin === 'function') fbServer.getFirebaseAdmin();
 
   const auth =
     (typeof fbServer.getAdminAuth === 'function' && fbServer.getAdminAuth()) ||
     fbServer.adminAuth ||
     fbServer.auth ||
-    admin.auth();
+    getAuth();
 
   const db =
     (typeof fbServer.getAdminDb === 'function' && fbServer.getAdminDb()) ||
     fbServer.adminDb ||
     fbServer.db ||
-    admin.firestore();
+    getFirestore();
 
-  const FieldValue = fbServer.FieldValue || admin.firestore.FieldValue;
-
-  return { auth, db, FieldValue };
+  return { auth, db, FieldValue: fbServer.FieldValue || FieldValue };
 }
 
 function applyCors(req, res) {
@@ -63,7 +63,7 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { auth, db, FieldValue } = resolveServerInstances();
+    const { auth, db, FieldValue: FV } = resolveServerInstances();
     const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {};
     const action = body.action || 'create';
 
@@ -98,7 +98,7 @@ export default async function handler(req, res) {
         migratedItemsCount: Number(body.migratedItemsCount || 0),
         used: false,
         expiresAt,
-        createdAt: FieldValue.serverTimestamp(),
+        createdAt: FV.serverTimestamp(),
       });
 
       return res.status(200).json({ ok: true, code, expiresAt });
@@ -130,8 +130,8 @@ export default async function handler(req, res) {
 
       await docRef.update({
         used: true,
-        customToken: FieldValue.delete(),
-        redeemedAt: FieldValue.serverTimestamp(),
+        customToken: FV.delete(),
+        redeemedAt: FV.serverTimestamp(),
       });
 
       return res.status(200).json({

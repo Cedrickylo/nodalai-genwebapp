@@ -1,27 +1,28 @@
 import * as fbServer from './_firebaseServer.js';
-import admin from 'firebase-admin';
+import { getApps } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
+import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 
 const MAX_BATCH_OPS = 450;
 
 function resolveServerInstances() {
   if (typeof fbServer.initFirebaseAdmin === 'function') fbServer.initFirebaseAdmin();
   if (typeof fbServer.ensureAdminInitialized === 'function') fbServer.ensureAdminInitialized();
+  if (typeof fbServer.getFirebaseAdmin === 'function') fbServer.getFirebaseAdmin();
 
   const auth =
     (typeof fbServer.getAdminAuth === 'function' && fbServer.getAdminAuth()) ||
     fbServer.adminAuth ||
     fbServer.auth ||
-    admin.auth();
+    getAuth();
 
   const db =
     (typeof fbServer.getAdminDb === 'function' && fbServer.getAdminDb()) ||
     fbServer.adminDb ||
     fbServer.db ||
-    admin.firestore();
+    getFirestore();
 
-  const FieldValue = fbServer.FieldValue || admin.firestore.FieldValue;
-
-  return { auth, db, FieldValue };
+  return { auth, db, FieldValue: fbServer.FieldValue || FieldValue };
 }
 
 function sanitizeRecord(record, fallbackPrefix) {
@@ -62,7 +63,7 @@ export default async function handler(req, res) {
       return res.status(401).json({ error: 'Missing Authorization Bearer token.' });
     }
 
-    const { auth, db, FieldValue } = resolveServerInstances();
+    const { auth, db, FieldValue: FV } = resolveServerInstances();
 
     const decoded = await auth.verifyIdToken(idToken);
     const uid = decoded.uid;
@@ -88,7 +89,7 @@ export default async function handler(req, res) {
         ref: userDocRef.collection('quizzes').doc(sanitized.id),
         data: {
           ...sanitized.data,
-          updatedAt: FieldValue.serverTimestamp(),
+          updatedAt: FV.serverTimestamp(),
         },
       });
       quizzesCount++;
@@ -102,7 +103,7 @@ export default async function handler(req, res) {
         ref: userDocRef.collection('takes').doc(sanitized.id),
         data: {
           ...sanitized.data,
-          updatedAt: FieldValue.serverTimestamp(),
+          updatedAt: FV.serverTimestamp(),
         },
       });
       takesCount++;
@@ -113,7 +114,7 @@ export default async function handler(req, res) {
       ref: userDocRef,
       data: {
         ...cleanProfile,
-        lastMigratedAt: FieldValue.serverTimestamp(),
+        lastMigratedAt: FV.serverTimestamp(),
         migrationSummary: {
           quizzesCount,
           takesCount,

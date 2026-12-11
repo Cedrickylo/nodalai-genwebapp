@@ -238,28 +238,96 @@ class QuizMigration {
     const takes = [];
     let profile = {};
 
-    try {
-      const adapterExport =
-        puterAdapter.exportAllUserData ||
-        puterAdapter.exportPuterData ||
-        puterAdapter.default?.exportAllUserData;
+    const collectObjectOrArray = (keyHint, val) => {
+      const parsed = tryParseJson(val);
+      if (!parsed) return;
 
-      if (typeof adapterExport === 'function') {
-        const data = await adapterExport();
-        if (data && typeof data === 'object') {
-          return {
-            quizzes: data.quizzes || [],
-            takes: data.takes || data.history || [],
-            profile: data.profile || {},
-          };
+      if (typeof parsed === 'string') {
+        const lowerKey = (keyHint || '').toLowerCase();
+        if (lowerKey.includes('name') || lowerKey.includes('user')) {
+          profile[keyHint] = parsed;
         }
+        return;
       }
 
-      if (!window.puter) return { quizzes, takes, profile };
+      if (typeof parsed !== 'object') return;
 
-      // 1. Puter KV (resilient per-key parsing)
-      if (window.puter.kv && typeof window.puter.kv.list === 'function') {
-        const entries = await window.puter.kv.list();
+      const lowerKey = (keyHint || '').toLowerCase();
+
+      if (Array.isArray(parsed)) {
+        if (lowerKey.includes('history') || lowerKey.includes('take') || lowerKey.includes('attempt')) {
+          takes.push(...parsed);
+        } else {
+          quizzes.push(...parsed);
+        }
+        return;
+      }
+
+      if (Array.isArray(parsed.quizzes)) quizzes.push(...parsed.quizzes);
+      if (Array.isArray(parsed.savedQuizzes)) quizzes.push(...parsed.savedQuizzes);
+      if (Array.isArray(parsed.takes)) takes.push(...parsed.takes);
+      if (Array.isArray(parsed.history)) takes.push(...parsed.history);
+      if (Array.isArray(parsed.quizHistory)) takes.push(...parsed.quizHistory);
+
+      // Single quiz object
+      if (Array.isArray(parsed.questions) && parsed.questions.length > 0) {
+        quizzes.push(parsed);
+        return;
+      }
+
+      // Single take/attempt object
+      if (parsed.quizId && (parsed.score !== undefined || parsed.answers || parsed.results)) {
+        takes.push(parsed);
+        return;
+      }
+
+      // Map/Dictionary of quizzes or takes keyed by ID (e.g. { "q_1": { questions: [...] } })
+      const values = Object.values(parsed);
+      if (values.length > 0 && values.every((v) => v && typeof v === 'object')) {
+        values.forEach((item) => {
+          if (Array.isArray(item.questions)) quizzes.push(item);
+          else if (item.quizId && (item.score !== undefined || item.answers)) takes.push(item);
+        });
+      }
+
+      if (lowerKey.includes('profile') || lowerKey.includes('setting') || lowerKey.includes('pref')) {
+        profile = { ...profile, ...parsed };
+      }
+    };
+
+    try {
+      // 1. Check puterAdapter methods directly
+      const quizLoaders = [
+        puterAdapter.loadQuizzes,
+        puterAdapter.getQuizzes,
+        puterAdapter.listQuizzes,
+        puterAdapter.fetchQuizzes,
+      ].filter((fn) => typeof fn === 'function');
+
+      for (const fn of quizLoaders) {
+        try {
+          const res = await fn();
+          collectObjectOrArray('quizzes', res);
+        } catch (_) {}
+      }
+
+      const historyLoaders = [
+        puterAdapter.loadHistory,
+        puterAdapter.getHistory,
+        puterAdapter.loadTakes,
+        puterAdapter.getTakes,
+      ].filter((fn) => typeof fn === 'function');
+
+      for (const fn of historyLoaders) {
+        try {
+          const res = await fn();
+          collectObjectOrArray('history', res);
+        } catch (_) {}
+      }
+
+      // 2. Scan all Puter KV entries (with values)
+      if (window.puter?.kv && typeof window.puter.kv.list === 'function') {
+        const entries = await window.puter.kv.list(true);
         for (const entry of entries) {
           try {
             const key = typeof entry === 'string' ? entry : entry?.key;
@@ -270,68 +338,10 @@ class QuizMigration {
                 ? entry.value
                 : await window.puter.kv.get(key);
 
-            const parsed = tryParseJson(rawVal);
-
-            // Handle plain string profile fields (e.g. username = "Cedrickylo")
-            if (typeof parsed === 'string') {
-              const lowerKey = key.toLowerCase();
-              if (lowerKey.includes('name') || lowerKey.includes('user')) {
-                profile[key] = parsed;
-              }
-              continue;
-            }
-
-            if (!parsed || typeof parsed !== 'object') continue;
-
-            if (Array.isArray(parsed)) {
-              if (key.toLowerCase().includes('history') || key.toLowerCase().includes('take')) {
-                takes.push(...parsed);
-              } else {
-                quizzes.push(...parsed);
-              }
-            } else {
-              if (Array.isArray(parsed.quizzes)) quizzes.push(...parsed.quizzes);
-              if (Array.isArray(parsed.takes)) takes.push(...parsed.takes);
-              if (Array.isArray(parsed.history)) takes.push(...parsed.history);
-              // Single quiz or take object stored under its own key (e.g., quiz_123)
-              if (parsed.questions && Array.isArray(parsed.questions)) {
-                quizzes.push(parsed);
-              } else if (parsed.quizId && (parsed.score !== undefined || parsed.answers)) {
-                takes.push(parsed);
-              } else if (
-                key.toLowerCase().includes('profile') ||
-                key.toLowerCase().includes('settings')
-              ) {
-                profile = { ...profile, ...parsed };
-              }
-            }
+            collectObjectOrArray(key, rawVal);
           } catch (keyErr) {
-            console.warn('[QuizMigration] Skipping unreadable Puter KV key:', entry, keyErr);
+            console.warn('[QuizMigration] Skipping Puter KV key:', entry, keyErr);
           }
-        }
-      }
-
-      // 2. Puter FS JSON backups
-      if (window.puter.fs && typeof window.puter.fs.readdir === 'function') {
-        const candidateDirs = ['nodal', 'nodal-ai', '.'];
-        for (const dir of candidateDirs) {
-          try {
-            const files = await window.puter.fs.readdir(dir);
-            for (const file of files) {
-              if (!file?.name || !file.name.endsWith('.json')) continue;
-              try {
-                const path = dir === '.' ? file.name : `${dir}/${file.name}`;
-                const blob = await window.puter.fs.read(path);
-                const text = await blob.text();
-                const parsed = tryParseJson(text);
-                if (!parsed || typeof parsed !== 'object') continue;
-                if (Array.isArray(parsed.quizzes)) quizzes.push(...parsed.quizzes);
-                if (Array.isArray(parsed.takes)) takes.push(...parsed.takes);
-                if (Array.isArray(parsed.history)) takes.push(...parsed.history);
-                if (parsed.questions && Array.isArray(parsed.questions)) quizzes.push(parsed);
-              } catch (_) {}
-            }
-          } catch (_) {}
         }
       }
     } catch (err) {

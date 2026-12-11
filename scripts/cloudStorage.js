@@ -1,5 +1,9 @@
 import * as fbAdapter from './adapters/firebaseAdapter.js';
 import {
+  getApps,
+  getApp,
+} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
+import {
   getFirestore,
   doc,
   setDoc,
@@ -60,7 +64,7 @@ class CloudStorage {
         return { synced: true, uploadedCount: quizzes.length + takes.length, ...resData };
       }
     } catch (apiErr) {
-      console.warn('[CloudStorage] /api/cloud-sync failed, writing directly to Firestore:', apiErr);
+      console.warn('[CloudStorage] /api/cloud-sync fallback to direct Firestore:', apiErr);
     }
 
     // 2. Direct Firestore fallback
