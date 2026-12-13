@@ -172,6 +172,7 @@ async function runApiHandler(mod, request, env = null) {
     headers,
     query,
     body,
+    signal: request.signal,
     env: env || {},
     r2Bucket,
   };

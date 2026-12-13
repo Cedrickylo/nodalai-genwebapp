@@ -173,8 +173,286 @@ export function setupHomeDragAndDrop() {
 // Initialize homepage drag-and-drop
 setupHomeDragAndDrop();
 
+const STANDALONE_PAGE_NUM_RE = /^(?:[-–—•|[\]()\s]*\d{1,5}[-–—•|[\]().\s]*|(?:page|pg\.?|p\.?|slide)\s*\d{1,5}(?:\s*(?:of|\/|-)\s*\d{1,5})?|\d{1,4}\s*(?:of|\/)\s*\d{1,4})$/i;
+const SPOOFED_SOURCE_DELIMITER_LINE_RE = /^\s*={2,}\s*(?:END(?:\s+OF)?\s+)?SOURCE\b.*$/i;
+const INLINE_SOURCE_DELIMITER_RE = /={3,}\s*(?:END(?:\s+OF)?\s+)?SOURCE\b[^=\r\n]*={3,}/gi;
+
+export function sanitizeSourceFileName(rawName, fallback = 'Document') {
+    let cleaned = String(rawName ?? '')
+        .replace(/[\u0000-\u001F\u007F-\u009F\uFEFF\r\n]+/g, ' ')
+        .replace(/[<>]/g, '');
+    while (cleaned.includes('===')) {
+        cleaned = cleaned.replace(/={3,}/g, '');
+    }
+    cleaned = cleaned.replace(/\s+/g, ' ').trim().slice(0, 80).trim();
+    return cleaned || fallback;
+}
+
+export function stripSpoofedSourceDelimiters(rawText) {
+    if (!rawText || typeof rawText !== 'string') return '';
+    return rawText
+        .split(/\r?\n/)
+        .filter((line) => !SPOOFED_SOURCE_DELIMITER_LINE_RE.test(line))
+        .map((line) => line.replace(INLINE_SOURCE_DELIMITER_RE, '[source marker removed]'))
+        .join('\n');
+}
+
+export function isStandalonePageNumberLine(line) {
+    const trimmed = String(line || '').trim();
+    if (!trimmed) return true;
+    return STANDALONE_PAGE_NUM_RE.test(trimmed);
+}
+
+function normalizeRunningHeaderFooterKey(line) {
+    const trimmed = String(line || '').replace(/\s+/g, ' ').trim();
+    if (!trimmed || trimmed.length > 140) return '';
+    return trimmed
+        .toLowerCase()
+        .replace(/\b(?:page|pg\.?|p\.?|slide)\s*\d+(?:\s*(?:of|\/|-)\s*\d+)?\b/gi, '#')
+        .replace(/\b\d{1,5}\b/g, '#')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+export function cleanSegmentedUnits(rawUnitLinesList, tagLabel = 'Page') {
+    if (!Array.isArray(rawUnitLinesList) || rawUnitLinesList.length === 0) {
+        return [];
+    }
+
+    const preCleanedUnits = rawUnitLinesList.map((lines) => {
+        const arr = Array.isArray(lines) ? lines : String(lines || '').split(/\r?\n/);
+        return arr
+            .map((l) => String(l || '')
+                .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFEFF]/g, '')
+                .replace(INLINE_SOURCE_DELIMITER_RE, '[source marker removed]')
+                .replace(/\s+/g, ' ')
+                .trim())
+            .filter((l) => l.length > 0 && !isStandalonePageNumberLine(l) && !SPOOFED_SOURCE_DELIMITER_LINE_RE.test(l));
+    });
+
+    const nonEmptyUnitCount = preCleanedUnits.filter((u) => u.length > 0).length;
+    const repeatingTopKeys = new Set();
+    const repeatingBottomKeys = new Set();
+
+    if (nonEmptyUnitCount >= 3) {
+        const topFreq = new Map();
+        const bottomFreq = new Map();
+
+        for (const unitLines of preCleanedUnits) {
+            if (unitLines.length === 0) continue;
+            const seenTop = new Set();
+            const topWindow = Math.min(2, unitLines.length);
+            for (let i = 0; i < topWindow; i++) {
+                const key = normalizeRunningHeaderFooterKey(unitLines[i]);
+                if (key && key.length >= 3) seenTop.add(key);
+            }
+            for (const key of seenTop) {
+                topFreq.set(key, (topFreq.get(key) || 0) + 1);
+            }
+
+            const seenBottom = new Set();
+            const bottomStart = Math.max(0, unitLines.length - 2);
+            for (let i = bottomStart; i < unitLines.length; i++) {
+                const key = normalizeRunningHeaderFooterKey(unitLines[i]);
+                if (key && key.length >= 3) seenBottom.add(key);
+            }
+            for (const key of seenBottom) {
+                bottomFreq.set(key, (bottomFreq.get(key) || 0) + 1);
+            }
+        }
+
+        for (const [key, count] of topFreq.entries()) {
+            if (count >= 2 && (count / nonEmptyUnitCount) > 0.30) {
+                repeatingTopKeys.add(key);
+            }
+        }
+        for (const [key, count] of bottomFreq.entries()) {
+            if (count >= 2 && (count / nonEmptyUnitCount) > 0.30) {
+                repeatingBottomKeys.add(key);
+            }
+        }
+    }
+
+    return preCleanedUnits.map((unitLines, idx) => {
+        if (unitLines.length === 0) {
+            return { unitNumber: idx + 1, tagLabel, text: '' };
+        }
+        let start = 0;
+        let end = unitLines.length - 1;
+        while (start <= end && start < 2) {
+            const key = normalizeRunningHeaderFooterKey(unitLines[start]);
+            if (key && repeatingTopKeys.has(key)) {
+                start++;
+            } else {
+                break;
+            }
+        }
+        const minBottomIdx = Math.max(start, unitLines.length - 2);
+        while (end >= minBottomIdx) {
+            const key = normalizeRunningHeaderFooterKey(unitLines[end]);
+            if (key && repeatingBottomKeys.has(key)) {
+                end--;
+            } else {
+                break;
+            }
+        }
+        const kept = unitLines
+            .slice(start, end + 1)
+            .filter((l) => !isStandalonePageNumberLine(l));
+        return {
+            unitNumber: idx + 1,
+            tagLabel,
+            text: kept.join('\n').trim()
+        };
+    });
+}
+
+export function cleanPlainDocumentText(rawText) {
+    if (!rawText || typeof rawText !== 'string') return '';
+    const lines = rawText
+        .replace(/\r\n?/g, '\n')
+        .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFEFF]/g, '')
+        .split('\n');
+
+    const cleanedLines = [];
+    let blankStreak = 0;
+    for (const rawLine of lines) {
+        const line = rawLine.replace(/[ \t]+/g, ' ').trim();
+        if (!line) {
+            if (cleanedLines.length > 0 && blankStreak === 0) {
+                cleanedLines.push('');
+                blankStreak = 1;
+            }
+            continue;
+        }
+        if (isStandalonePageNumberLine(line) || SPOOFED_SOURCE_DELIMITER_LINE_RE.test(line)) {
+            continue;
+        }
+        if (/^[-=_*~]{5,}$/.test(line)) {
+            continue;
+        }
+        const safeLine = line.replace(INLINE_SOURCE_DELIMITER_RE, '[source marker removed]').trim();
+        if (!safeLine) {
+            continue;
+        }
+        blankStreak = 0;
+        cleanedLines.push(safeLine);
+    }
+
+    while (cleanedLines.length > 0 && cleanedLines[cleanedLines.length - 1] === '') {
+        cleanedLines.pop();
+    }
+    return cleanedLines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+export function cleanCrossFileBoilerplate(filePayloads = []) {
+    if (!Array.isArray(filePayloads) || filePayloads.length < 2) {
+        return filePayloads;
+    }
+
+    const headerFooterFreq = new Map();
+    const isBoundaryTag = (line) => /^\[(?:Page|Slide)\s+\d+\]$/i.test(line);
+
+    for (const item of filePayloads) {
+        const lines = String(item?.text || '').split('\n').map((l) => l.trim()).filter(Boolean);
+        const contentLines = lines.filter((l) => !isBoundaryTag(l));
+        const candidateLines = [
+            ...contentLines.slice(0, 6),
+            ...contentLines.slice(Math.max(0, contentLines.length - 4))
+        ];
+        const seenInFile = new Set();
+        for (const line of candidateLines) {
+            if (line.length < 5 || line.length > 140 || line.endsWith('?')) continue;
+            const norm = normalizeRunningHeaderFooterKey(line);
+            if (norm && norm.length >= 5) {
+                seenInFile.add(norm);
+            }
+        }
+        for (const norm of seenInFile) {
+            headerFooterFreq.set(norm, (headerFooterFreq.get(norm) || 0) + 1);
+        }
+    }
+
+    const sharedBoilerplate = new Set();
+    for (const [norm, count] of headerFooterFreq.entries()) {
+        if (count >= 2) {
+            sharedBoilerplate.add(norm);
+        }
+    }
+    if (sharedBoilerplate.size === 0) {
+        return filePayloads;
+    }
+
+    const emittedOnce = new Set();
+    return filePayloads.map((item) => {
+        const rawLines = String(item?.text || '').split('\n');
+        const filtered = [];
+        for (const rawLine of rawLines) {
+            const trimmed = rawLine.trim();
+            if (!trimmed || isBoundaryTag(trimmed)) {
+                filtered.push(rawLine);
+                continue;
+            }
+            const norm = (trimmed.length >= 5 && trimmed.length <= 140 && !trimmed.endsWith('?'))
+                ? normalizeRunningHeaderFooterKey(trimmed)
+                : '';
+            if (norm && sharedBoilerplate.has(norm)) {
+                const isCopyrightOrNotice = /\b(?:copyright|all rights reserved|confidential|do not distribute|proprietary)\b|©/i.test(trimmed);
+                if (isCopyrightOrNotice || emittedOnce.has(norm)) {
+                    continue;
+                }
+                emittedOnce.add(norm);
+            }
+            filtered.push(rawLine);
+        }
+        return {
+            ...item,
+            text: filtered.join('\n').replace(/\n{3,}/g, '\n\n').trim()
+        };
+    });
+}
+
+function extractLinesFromPdfTextItems(items = []) {
+    if (!Array.isArray(items) || items.length === 0) return [];
+    const rawLines = [];
+    let currentLine = [];
+    let lastY = null;
+
+    for (const item of items) {
+        if (!item || typeof item.str !== 'string') continue;
+        const y = Array.isArray(item.transform) && Number.isFinite(item.transform[5])
+            ? item.transform[5]
+            : null;
+        if (lastY !== null && y !== null && Math.abs(y - lastY) > 2.5 && currentLine.length > 0) {
+            rawLines.push(currentLine.join(' '));
+            currentLine = [];
+        }
+        if (y !== null) {
+            lastY = y;
+        }
+        const parts = item.str.split(/\r?\n/);
+        for (let p = 0; p < parts.length; p++) {
+            const chunk = parts[p].replace(/\s+/g, ' ').trim();
+            if (chunk) currentLine.push(chunk);
+            if (p < parts.length - 1 && currentLine.length > 0) {
+                rawLines.push(currentLine.join(' '));
+                currentLine = [];
+            }
+        }
+        if (item.hasEOL && currentLine.length > 0) {
+            rawLines.push(currentLine.join(' '));
+            currentLine = [];
+            lastY = null;
+        }
+    }
+    if (currentLine.length > 0) {
+        rawLines.push(currentLine.join(' '));
+    }
+    return rawLines.map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+}
+
 // Helper to extract text from modern PowerPoint (.pptx) files
-async function extractTextFromPPTX(arrayBuffer) {
+async function extractPptxData(arrayBuffer) {
     if (typeof JSZip === 'undefined') {
         throw new Error('PPTX parser (JSZip) is not available.');
     }
@@ -193,29 +471,62 @@ async function extractTextFromPPTX(arrayBuffer) {
     });
 
     const parser = new DOMParser();
-    const slidesText = [];
+    const rawSlideLines = [];
+    const slideNumbers = [];
 
     for (const path of slidePaths) {
         const xmlText = await zip.files[path].async('text');
         const xmlDoc = parser.parseFromString(xmlText, 'application/xml');
-        // In OpenXML presentations, text elements are <a:t>
-        const textNodes = xmlDoc.getElementsByTagName('a:t');
-        const slideStrings = [];
-        for (let i = 0; i < textNodes.length; i++) {
-            const val = textNodes[i].textContent?.trim();
-            if (val) slideStrings.push(val);
+        const slideNum = parseInt(path.match(/slide(\d+)\.xml/i)[1], 10);
+        slideNumbers.push(slideNum);
+
+        const paraNodes = xmlDoc.getElementsByTagName('a:p');
+        const lines = [];
+        if (paraNodes && paraNodes.length > 0) {
+            for (let p = 0; p < paraNodes.length; p++) {
+                const tNodes = paraNodes[p].getElementsByTagName('a:t');
+                const chunks = [];
+                for (let t = 0; t < tNodes.length; t++) {
+                    const val = tNodes[t].textContent?.replace(/\s+/g, ' ').trim();
+                    if (val) chunks.push(val);
+                }
+                if (chunks.length > 0) {
+                    lines.push(chunks.join(' '));
+                }
+            }
+        } else {
+            const textNodes = xmlDoc.getElementsByTagName('a:t');
+            for (let i = 0; i < textNodes.length; i++) {
+                const val = textNodes[i].textContent?.replace(/\s+/g, ' ').trim();
+                if (val) lines.push(val);
+            }
         }
-        if (slideStrings.length > 0) {
-            const slideNum = path.match(/slide(\d+)\.xml/i)[1];
-            slidesText.push(`[Slide ${slideNum}]\n${slideStrings.join(' ')}`);
+        rawSlideLines.push(lines);
+    }
+
+    const cleanedSlides = cleanSegmentedUnits(rawSlideLines, 'Slide');
+    const formattedSlides = [];
+    for (let i = 0; i < cleanedSlides.length; i++) {
+        const slideText = cleanedSlides[i].text;
+        if (slideText) {
+            const num = slideNumbers[i] || (i + 1);
+            formattedSlides.push(`[Slide ${num}]\n${slideText}`);
         }
     }
 
-    if (slidesText.length === 0) {
+    if (formattedSlides.length === 0) {
         throw new Error('Could not extract readable text from presentation slides.');
     }
 
-    return slidesText.join('\n\n');
+    return {
+        numSlides: slidePaths.length,
+        text: formattedSlides.join('\n\n')
+    };
+}
+
+async function extractTextFromPPTX(arrayBuffer) {
+    const res = await extractPptxData(arrayBuffer);
+    return res.text;
 }
 
 // Fallback helper for legacy binary .ppt files
@@ -276,23 +587,378 @@ async function extractTextFromDocLegacy(file) {
     return cleanText;
 }
 
-// In-memory text extraction cache so existing documents are resolved in 0ms when adding more files
-const fileTextCache = new WeakMap();
+// In-memory text & metadata extraction caches so existing documents and page-range changes resolve in 0ms
+const fileExtractionCache = new WeakMap();
+const pdfPageRangeCache = new WeakMap();
+const PDF_RANGE_PICKER_THRESHOLD = 15;
+export const SOURCE_TEXT_CHAR_BUDGET = 168000;
 
-async function extractTextFromFile(file) {
-    if (fileTextCache.has(file)) {
-        return fileTextCache.get(file);
+/**
+ * Allocates character budgets across N files using water-filling:
+ * Starts with totalBudget / N per file; smaller files keep 100% and redistribute leftover budget evenly to larger files.
+ */
+export function computeWaterFillingBudgets(lengths = [], totalBudget = SOURCE_TEXT_CHAR_BUDGET) {
+    const n = Array.isArray(lengths) ? lengths.length : 0;
+    if (n === 0) return [];
+    const safeLengths = lengths.map((l) => Math.max(0, Math.floor(Number(l) || 0)));
+    const sum = safeLengths.reduce((acc, l) => acc + l, 0);
+    if (sum <= totalBudget) {
+        return [...safeLengths];
     }
-    const ext = file.name.split('.').pop().toLowerCase();
-    let txt = '';
 
-    if (['txt','md','html','js','css','py','java','c','cpp','cs','php','rb','go','rs','swift','kt','xml','json','rtf','odt','csv'].includes(ext)) {
-        txt = await file.text();
-    } else if (ext === 'docx') {
-        const ab = await file.arrayBuffer();
-        const res = await mammoth.extractRawText({ arrayBuffer: ab });
-        txt = res.value;
-    } else if (ext === 'pdf') {
+    const allocations = new Array(n).fill(0);
+    const settled = new Array(n).fill(false);
+    let remainingBudget = Math.max(0, Math.floor(totalBudget));
+    let remainingCount = n;
+
+    while (remainingCount > 0) {
+        const equalShare = Math.floor(remainingBudget / remainingCount);
+        let lockedAny = false;
+
+        for (let i = 0; i < n; i++) {
+            if (!settled[i] && safeLengths[i] <= equalShare) {
+                allocations[i] = safeLengths[i];
+                settled[i] = true;
+                remainingBudget -= safeLengths[i];
+                remainingCount--;
+                lockedAny = true;
+            }
+        }
+
+        if (!lockedAny) {
+            const baseShare = Math.floor(remainingBudget / remainingCount);
+            let extra = remainingBudget - (baseShare * remainingCount);
+            for (let i = 0; i < n; i++) {
+                if (!settled[i]) {
+                    allocations[i] = baseShare + (extra > 0 ? 1 : 0);
+                    if (extra > 0) extra--;
+                    settled[i] = true;
+                }
+            }
+            break;
+        }
+    }
+
+    return allocations;
+}
+
+function isLikelyHeadingLine(line) {
+    const trimmed = String(line || '').trim();
+    if (!trimmed || trimmed.length > 100) return false;
+    if (/^\[(?:Page|Slide)\s+\d+\]$/i.test(trimmed)) return true;
+    if (/^(?:#{1,6}\s+|(?:chapter|section|unit|module|part|lecture|topic)\s+\w+|\d+(?:\.\d+){0,3}[\s.):-]+[A-Z])/i.test(trimmed)) {
+        return true;
+    }
+    if (!/[.!?,;:]$/.test(trimmed) && /^[A-Z0-9][A-Za-z0-9\s,&/():–—-]{3,80}$/.test(trimmed)) {
+        return true;
+    }
+    return false;
+}
+
+function packTextToSentenceBoundary(blockText, maxChars) {
+    const clean = String(blockText || '').trim();
+    if (!clean || maxChars <= 0) return '';
+    if (clean.length <= maxChars) return clean;
+
+    const lines = clean.split('\n');
+    const keptPrefixLines = [];
+    let bodyStartIdx = 0;
+    while (bodyStartIdx < lines.length && isLikelyHeadingLine(lines[bodyStartIdx])) {
+        const candidatePrefix = [...keptPrefixLines, lines[bodyStartIdx]].join('\n');
+        if (candidatePrefix.length + 20 > maxChars) break;
+        keptPrefixLines.push(lines[bodyStartIdx]);
+        bodyStartIdx++;
+    }
+
+    const prefix = keptPrefixLines.join('\n');
+    const remainingText = lines.slice(bodyStartIdx).join('\n').trim();
+    const availForBody = prefix ? (maxChars - prefix.length - 1) : maxChars;
+    if (availForBody <= 0 || !remainingText) {
+        return prefix.slice(0, maxChars).trim();
+    }
+
+    const sentences = remainingText.split(/(?<=[.!?])\s+/);
+    const chosenSentences = [];
+    let usedLen = 0;
+    for (const sent of sentences) {
+        const s = sent.trim();
+        if (!s) continue;
+        const addLen = chosenSentences.length === 0 ? s.length : s.length + 1;
+        if (usedLen + addLen <= availForBody) {
+            chosenSentences.push(s);
+            usedLen += addLen;
+        } else {
+            break;
+        }
+    }
+
+    if (chosenSentences.length > 0) {
+        const body = chosenSentences.join(' ');
+        return prefix ? `${prefix}\n${body}` : body;
+    }
+
+    // Single oversized sentence fallback: slice cleanly at last word boundary
+    const slice = remainingText.slice(0, availForBody);
+    const lastSpace = slice.lastIndexOf(' ');
+    const wordSafe = (lastSpace > Math.floor(availForBody * 0.6) ? slice.slice(0, lastSpace) : slice).trim();
+    return prefix ? (wordSafe ? `${prefix}\n${wordSafe}` : prefix) : wordSafe;
+}
+
+/**
+ * Applies stratified section/page-band sampling across start, middle, and end
+ * preserving headings and complete paragraphs/sentences rather than truncating the tail.
+ */
+export function stratifiedSampleText(rawText, budgetChars) {
+    const text = String(rawText || '').trim();
+    const budget = Math.max(0, Math.floor(Number(budgetChars) || 0));
+    if (!text || budget <= 0) return '';
+    if (text.length <= budget) return text;
+
+    const hasPageOrSlideMarkers = /\[(?:Page|Slide)\s+\d+\]/i.test(text);
+    const units = hasPageOrSlideMarkers
+        ? text.split(/\n*(?=\[(?:Page|Slide)\s+\d+\])/i).map((u) => u.trim()).filter(Boolean)
+        : text.split(/\n{2,}/).map((u) => u.trim()).filter(Boolean);
+
+    if (units.length <= 1) {
+        // Fallback for a giant single-paragraph document: sample start, middle, and end bands by sentence
+        const bandCount = budget >= 9000 ? 5 : 3;
+        const sep = '\n\n[...]\n\n';
+        const usableBudget = Math.max(120, budget - (sep.length * (bandCount - 1)));
+        const perBand = Math.floor(usableBudget / bandCount);
+        const slices = [];
+        for (let b = 0; b < bandCount; b++) {
+            const maxStart = Math.max(0, text.length - perBand);
+            const rawStart = bandCount === 1 ? 0 : Math.round((b / (bandCount - 1)) * maxStart);
+            let sliceStart = rawStart;
+            if (b > 0) {
+                const nextSent = text.indexOf('. ', rawStart);
+                if (nextSent !== -1 && nextSent - rawStart < Math.floor(perBand * 0.35)) {
+                    sliceStart = nextSent + 2;
+                } else {
+                    const nextSpace = text.indexOf(' ', rawStart);
+                    if (nextSpace !== -1 && nextSpace - rawStart < 80) sliceStart = nextSpace + 1;
+                }
+            }
+            const windowText = text.slice(sliceStart, sliceStart + perBand + 300);
+            const packed = packTextToSentenceBoundary(windowText, perBand);
+            if (packed) slices.push(packed);
+        }
+        return slices.join(sep).slice(0, budget).trim();
+    }
+
+    const desiredBands = Math.min(units.length, Math.min(10, Math.max(3, Math.floor(budget / 6000))));
+    const sep = '\n\n[...]\n\n';
+    const totalSepOverhead = sep.length * Math.max(0, desiredBands - 1);
+    let remainingPool = Math.max(120, budget - totalSepOverhead);
+
+    const sampledBands = [];
+    let lastConsumedUnitIdx = -1;
+
+    for (let b = 0; b < desiredBands; b++) {
+        const bandsLeft = desiredBands - b;
+        const bandAllowance = Math.floor(remainingPool / bandsLeft);
+        if (bandAllowance <= 20) break;
+
+        let anchorIdx;
+        let maxUnitIdx = units.length - 1;
+
+        if (b === 0) {
+            anchorIdx = 0;
+            maxUnitIdx = Math.max(0, Math.floor(units.length / desiredBands) - 1);
+        } else if (b === desiredBands - 1) {
+            // Walk backwards from the end so the final band always captures the closing section/pages
+            let backIdx = units.length - 1;
+            let accChars = 0;
+            const minAllowedIdx = lastConsumedUnitIdx + 1;
+            while (backIdx > minAllowedIdx) {
+                const nextLen = units[backIdx].length + (accChars > 0 ? 2 : 0);
+                if (accChars + nextLen > bandAllowance && accChars > 0) {
+                    backIdx++;
+                    break;
+                }
+                accChars += nextLen;
+                if (accChars >= bandAllowance) break;
+                backIdx--;
+            }
+            anchorIdx = Math.max(minAllowedIdx, Math.min(backIdx, units.length - 1));
+            maxUnitIdx = units.length - 1;
+        } else {
+            const centerIdx = Math.round((b / (desiredBands - 1)) * Math.max(0, units.length - 2));
+            anchorIdx = Math.max(lastConsumedUnitIdx + 1, centerIdx);
+            maxUnitIdx = Math.max(anchorIdx, Math.floor(((b + 1) * units.length) / desiredBands));
+        }
+
+        if (anchorIdx >= units.length) break;
+
+        const bandParts = [];
+        let bandUsed = 0;
+
+        for (let uIdx = anchorIdx; uIdx <= maxUnitIdx && uIdx < units.length; uIdx++) {
+            const unit = units[uIdx];
+            const joinCost = bandParts.length === 0 ? 0 : 2;
+            const avail = bandAllowance - bandUsed - joinCost;
+            if (avail <= 30) break;
+
+            if (unit.length <= avail) {
+                bandParts.push(unit);
+                bandUsed += joinCost + unit.length;
+                lastConsumedUnitIdx = uIdx;
+            } else {
+                // Pack complete paragraphs/sentences within this unit preserving its page tag & headings
+                const paragraphs = unit.split(/\n{2,}/);
+                const packedParas = [];
+                let pUsed = 0;
+                for (const para of paragraphs) {
+                    const pJoin = packedParas.length === 0 ? 0 : 2;
+                    const pAvail = avail - pUsed - pJoin;
+                    if (pAvail <= 25) break;
+                    if (para.length <= pAvail) {
+                        packedParas.push(para);
+                        pUsed += pJoin + para.length;
+                    } else {
+                        const partial = packTextToSentenceBoundary(para, pAvail);
+                        if (partial) {
+                            packedParas.push(partial);
+                            pUsed += pJoin + partial.length;
+                        }
+                        break;
+                    }
+                }
+                if (packedParas.length > 0) {
+                    const joinedUnit = packedParas.join('\n\n');
+                    bandParts.push(joinedUnit);
+                    bandUsed += joinCost + joinedUnit.length;
+                    lastConsumedUnitIdx = uIdx;
+                }
+                break;
+            }
+        }
+
+        if (bandParts.length > 0) {
+            const bandStr = bandParts.join('\n\n');
+            sampledBands.push(bandStr);
+            remainingPool = Math.max(0, remainingPool - bandStr.length);
+        }
+    }
+
+    return sampledBands.join(sep).slice(0, budget).trim();
+}
+
+function formatCharCountCompact(chars) {
+    const n = Math.max(0, Math.round(Number(chars) || 0));
+    if (n < 1000) return `${n}`;
+    if (n < 10000) {
+        const oneDec = (Math.round((n / 1000) * 10) / 10).toFixed(1).replace(/\.0$/, '');
+        return `${oneDec}k`;
+    }
+    return `${Math.round(n / 1000)}k`;
+}
+
+function formatSourceRangeDescriptor(entry) {
+    if (entry.ext === 'pdf' && entry.numPages) {
+        const start = entry.range?.start || 1;
+        const end = entry.range?.end || entry.numPages;
+        if (start === 1 && end === entry.numPages) {
+            return entry.numPages === 1 ? 'Page 1' : `Pages 1–${entry.numPages}`;
+        }
+        return start === end
+            ? `Page ${start} of ${entry.numPages}`
+            : `Pages ${start}–${end} of ${entry.numPages}`;
+    }
+    if (entry.ext === 'pptx' && entry.numSlides) {
+        return entry.numSlides === 1 ? 'Slide 1' : `Slides 1–${entry.numSlides}`;
+    }
+    return 'All Sections';
+}
+
+function updateSelectedFilesBudgetStatusUI(summary) {
+    const listEl = selectedFilesListLocal || document.getElementById('selected-files-list');
+    let statusEl = document.getElementById('selected-files-budget-status');
+
+    if (!summary || !summary.fileCount) {
+        if (statusEl) {
+            statusEl.textContent = '';
+            statusEl.classList.add('hidden');
+        }
+        return;
+    }
+
+    if (!statusEl && listEl && listEl.parentElement) {
+        statusEl = document.createElement('div');
+        statusEl.id = 'selected-files-budget-status';
+        listEl.insertAdjacentElement('afterend', statusEl);
+    }
+    if (!statusEl) return;
+
+    const usedLabel = formatCharCountCompact(summary.includedChars);
+    const maxLabel = formatCharCountCompact(SOURCE_TEXT_CHAR_BUDGET);
+    let message = '';
+
+    if (summary.condensedCount === 0) {
+        message = `${summary.fileCount} ${summary.fileCount === 1 ? 'file' : 'files'} • ${usedLabel} / ${maxLabel} chars (100% full text)`;
+        statusEl.className = 'mt-2 pt-1.5 border-t border-gray-700/50 text-[11px] text-emerald-300/90 leading-snug';
+    } else if (summary.fileCount > 1) {
+        const condensedDesc = summary.condensedCount === 1 && summary.condensedPdfCount === 1
+            ? '1 large PDF condensed evenly'
+            : `${summary.condensedCount} large ${summary.condensedCount === 1 ? 'file' : 'files'} condensed evenly`;
+        const hint = summary.hasLargePdf
+            ? '; use Page Range to focus on specific chapters'
+            : ' across start, middle & end';
+        message = `Balanced across ${summary.fileCount} files (${usedLabel} / ${maxLabel} chars) — ${condensedDesc}${hint}`;
+        statusEl.className = 'mt-2 pt-1.5 border-t border-gray-700/50 text-[11px] text-amber-300/90 leading-snug';
+    } else {
+        const singleDesc = summary.condensedPdfCount === 1
+            ? 'large PDF condensed evenly; use Page Range to focus on specific chapters'
+            : 'large document condensed evenly across start, middle & end';
+        message = `1 file • ${usedLabel} / ${maxLabel} chars — ${singleDesc}`;
+        statusEl.className = 'mt-2 pt-1.5 border-t border-gray-700/50 text-[11px] text-amber-300/90 leading-snug';
+    }
+
+    statusEl.textContent = message;
+}
+
+export function getPdfFileMetadata(file) {
+    if (!file) return null;
+    const entry = fileExtractionCache.get(file);
+    if (!entry || entry.ext !== 'pdf') return null;
+    const range = pdfPageRangeCache.get(file) || { start: 1, end: entry.numPages };
+    return {
+        numPages: entry.numPages,
+        startPage: range.start,
+        endPage: range.end
+    };
+}
+
+function buildPdfRangeText(entry, startPage, endPage) {
+    const start = Math.max(1, Math.min(entry.numPages, startPage || 1));
+    const end = Math.max(start, Math.min(entry.numPages, endPage || entry.numPages));
+    const chunks = [];
+    for (let p = start; p <= end; p++) {
+        const pageObj = entry.pages[p - 1];
+        if (pageObj && pageObj.text) {
+            chunks.push(`[Page ${p}]\n${pageObj.text}`);
+        }
+    }
+    return chunks.join('\n\n');
+}
+
+async function extractFileRecord(file) {
+    if (fileExtractionCache.has(file)) {
+        const cached = fileExtractionCache.get(file);
+        if (cached.ext === 'pdf') {
+            const range = pdfPageRangeCache.get(file) || { start: 1, end: cached.numPages };
+            return {
+                ...cached,
+                range,
+                activeText: buildPdfRangeText(cached, range.start, range.end)
+            };
+        }
+        return cached;
+    }
+
+    const ext = file.name.split('.').pop().toLowerCase();
+
+    if (ext === 'pdf') {
         const ab = await file.arrayBuffer();
         const pdfLib = (typeof window !== 'undefined' && window.pdfjsLib)
             ? window.pdfjsLib
@@ -301,58 +967,268 @@ async function extractTextFromFile(file) {
             throw new Error('PDF parser is not available.');
         }
         const pdf = await pdfLib.getDocument({ data: ab, isEvalSupported: false }).promise;
-        for (let i = 1; i <= pdf.numPages; i++) {
+        const numPages = Math.max(1, Number(pdf.numPages) || 1);
+        const rawPagesLines = [];
+        for (let i = 1; i <= numPages; i++) {
             const page = await pdf.getPage(i);
             const tc = await page.getTextContent();
-            txt += tc.items.map(it => it.str).join(' ') + '\n';
+            rawPagesLines.push(extractLinesFromPdfTextItems(tc?.items || []));
         }
+        const cleanedPages = cleanSegmentedUnits(rawPagesLines, 'Page');
+        const defaultRange = pdfPageRangeCache.get(file) || { start: 1, end: numPages };
+        const clampedRange = {
+            start: Math.max(1, Math.min(numPages, defaultRange.start)),
+            end: Math.max(1, Math.min(numPages, defaultRange.end))
+        };
+        if (clampedRange.end < clampedRange.start) clampedRange.end = clampedRange.start;
+        pdfPageRangeCache.set(file, clampedRange);
+
+        const record = {
+            ext: 'pdf',
+            numPages,
+            pages: cleanedPages
+        };
+        fileExtractionCache.set(file, record);
+        return {
+            ...record,
+            range: clampedRange,
+            activeText: buildPdfRangeText(record, clampedRange.start, clampedRange.end)
+        };
+    }
+
+    let txt = '';
+    let numSlides = null;
+    if (['txt','md','html','js','css','py','java','c','cpp','cs','php','rb','go','rs','swift','kt','xml','json','rtf','odt','csv'].includes(ext)) {
+        txt = cleanPlainDocumentText(await file.text());
+    } else if (ext === 'docx') {
+        const ab = await file.arrayBuffer();
+        const res = await mammoth.extractRawText({ arrayBuffer: ab });
+        txt = cleanPlainDocumentText(res.value);
     } else if (ext === 'pptx') {
         const ab = await file.arrayBuffer();
-        txt = await extractTextFromPPTX(ab);
+        const pptxRes = await extractPptxData(ab);
+        txt = pptxRes.text;
+        numSlides = pptxRes.numSlides;
     } else if (ext === 'ppt') {
-        txt = await extractTextFromPPTLegacy(file);
+        txt = cleanPlainDocumentText(await extractTextFromPPTLegacy(file));
     } else if (ext === 'doc') {
-        txt = await extractTextFromDocLegacy(file);
+        txt = cleanPlainDocumentText(await extractTextFromDocLegacy(file));
     } else {
-        txt = await file.text();
+        txt = cleanPlainDocumentText(await file.text());
     }
 
-    fileTextCache.set(file, txt);
-    return txt;
+    const record = {
+        ext,
+        numPages: null,
+        numSlides,
+        activeText: txt
+    };
+    fileExtractionCache.set(file, record);
+    return record;
 }
 
-// Render the selected files list with full original filenames, responsive text wrapping, and delete buttons
-export function renderSelectedFilesList() {
-    if (!state.currentFiles || state.currentFiles.length === 0) {
-        selectedFilesListLocal.innerHTML = '';
+async function extractTextFromFile(file) {
+    const record = await extractFileRecord(file);
+    return record.activeText || '';
+}
+
+async function rebuildAllSelectedFilesContent(customCharBudget = SOURCE_TEXT_CHAR_BUDGET) {
+    if (!Array.isArray(state.currentFiles) || state.currentFiles.length === 0) {
+        state.fileContent = '';
+        state.fileHash = '';
+        state.sourceBudgetSummary = null;
+        updateSelectedFilesBudgetStatusUI(null);
         return;
     }
-    selectedFilesListLocal.innerHTML = state.currentFiles
+
+    const extractedPayloads = [];
+    for (const file of state.currentFiles) {
+        const rec = await extractFileRecord(file);
+        extractedPayloads.push({
+            file,
+            name: sanitizeSourceFileName(file.name),
+            ext: rec.ext,
+            numPages: rec.numPages,
+            numSlides: rec.numSlides || null,
+            range: rec.range || null,
+            text: stripSpoofedSourceDelimiters((rec.activeText || '').trim()).trim()
+        });
+    }
+
+    const crossCleaned = cleanCrossFileBoilerplate(extractedPayloads);
+    const totalFiles = crossCleaned.length;
+    const rawLengths = crossCleaned.map((e) => e.text.length);
+    const rawSum = rawLengths.reduce((acc, n) => acc + n, 0);
+
+    if (rawSum < 10) {
+        throw new Error('Not enough text extracted from the selected documents or page range.');
+    }
+
+    const multiSourceDirective = totalFiles > 1
+        ? `[MULTI-SOURCE COVERAGE DIRECTIVE: ${totalFiles} sources are provided below. Distribute quiz questions evenly across ALL ${totalFiles} sources and avoid repeating overlapping concepts.]\n\n`
+        : '';
+
+    // Estimate delimiter framing overhead so final state.fileContent stays <= customCharBudget (168,000 chars)
+    const rangeLabels = crossCleaned.map((e) => formatSourceRangeDescriptor(e));
+    const estimatedDelimiterOverhead = multiSourceDirective.length + crossCleaned.reduce((acc, e, idx) => {
+        const headerSample = `=== SOURCE ${idx + 1} OF ${totalFiles}: ${e.name} (${rangeLabels[idx]}, Condensed) ===\n\n\n`;
+        return acc + headerSample.length;
+    }, 0);
+
+    const fitsFullWithinTotalBudget = (rawSum + estimatedDelimiterOverhead) <= customCharBudget;
+    const effectiveContentBudget = fitsFullWithinTotalBudget
+        ? rawSum
+        : Math.max(1000, customCharBudget - estimatedDelimiterOverhead);
+
+    const allocatedBudgets = fitsFullWithinTotalBudget
+        ? [...rawLengths]
+        : computeWaterFillingBudgets(rawLengths, effectiveContentBudget);
+
+    let condensedCount = 0;
+    let condensedPdfCount = 0;
+    let hasLargePdf = false;
+    let includedTextChars = 0;
+    const wrappedSections = [];
+
+    for (let i = 0; i < totalFiles; i++) {
+        const entry = crossCleaned[i];
+        if (entry.ext === 'pdf' && (entry.numPages || 0) > PDF_RANGE_PICKER_THRESHOLD) {
+            hasLargePdf = true;
+        }
+        const alloc = allocatedBudgets[i];
+        const isCondensed = entry.text.length > alloc;
+        const finalBody = isCondensed
+            ? stratifiedSampleText(entry.text, alloc)
+            : entry.text;
+
+        if (isCondensed) {
+            condensedCount++;
+            if (entry.ext === 'pdf') condensedPdfCount++;
+        }
+        includedTextChars += finalBody.length;
+
+        const statusTag = isCondensed ? 'Condensed' : 'Full';
+        const delimiterHeader = `=== SOURCE ${i + 1} OF ${totalFiles}: ${entry.name} (${rangeLabels[i]}, ${statusTag}) ===`;
+        wrappedSections.push(`${delimiterHeader}\n${finalBody}`);
+    }
+
+    const combinedText = `${multiSourceDirective}${wrappedSections.join('\n\n')}`;
+
+    state.fileContent = combinedText;
+    state.fileHash = CryptoJS.SHA256(state.fileContent).toString();
+    state.sourceBudgetSummary = {
+        fileCount: totalFiles,
+        rawChars: rawSum,
+        includedChars: fitsFullWithinTotalBudget ? rawSum : Math.min(customCharBudget, combinedText.length),
+        budgetChars: customCharBudget,
+        condensedCount,
+        condensedPdfCount,
+        hasLargePdf
+    };
+    updateSelectedFilesBudgetStatusUI(state.sourceBudgetSummary);
+}
+
+async function handlePdfPageRangeChange(event) {
+    const input = event.currentTarget || event.target;
+    const fileIndex = parseInt(input?.getAttribute('data-file-index'), 10);
+    const file = state.currentFiles?.[fileIndex];
+    if (!file) return;
+
+    const cached = fileExtractionCache.get(file);
+    if (!cached || cached.ext !== 'pdf') return;
+
+    const listEl = selectedFilesListLocal || document.getElementById('selected-files-list');
+    const rowEl = listEl?.querySelector(`[data-pdf-range-row="${fileIndex}"]`);
+    const startInput = rowEl?.querySelector('.pdf-page-start-input');
+    const endInput = rowEl?.querySelector('.pdf-page-end-input');
+    if (!startInput || !endInput) return;
+
+    const maxP = cached.numPages;
+    let startVal = parseInt(startInput.value, 10);
+    let endVal = parseInt(endInput.value, 10);
+    if (!Number.isFinite(startVal)) startVal = 1;
+    if (!Number.isFinite(endVal)) endVal = maxP;
+
+    startVal = Math.max(1, Math.min(maxP, startVal));
+    endVal = Math.max(1, Math.min(maxP, endVal));
+
+    if (input.classList.contains('pdf-page-start-input') && startVal > endVal) {
+        endVal = startVal;
+    } else if (input.classList.contains('pdf-page-end-input') && endVal < startVal) {
+        startVal = endVal;
+    }
+
+    startInput.value = String(startVal);
+    endInput.value = String(endVal);
+
+    const prev = pdfPageRangeCache.get(file);
+    if (prev && prev.start === startVal && prev.end === endVal) {
+        return;
+    }
+    pdfPageRangeCache.set(file, { start: startVal, end: endVal });
+
+    try {
+        await rebuildAllSelectedFilesContent();
+        validateAllInputs();
+    } catch (err) {
+        showToast(`Page range error: ${err.message}`, 3500, 'warning');
+    }
+}
+
+// Render the selected files list with full original filenames, responsive text wrapping, inline PDF page range pickers, and delete buttons
+export function renderSelectedFilesList() {
+    const listEl = selectedFilesListLocal || document.getElementById('selected-files-list');
+    if (!listEl) return;
+    if (!state.currentFiles || state.currentFiles.length === 0) {
+        listEl.innerHTML = '';
+        return;
+    }
+    listEl.innerHTML = state.currentFiles
         .map((f, idx) => {
-            const safeName = escapeHtml(f.name);
+            const safeName = escapeHtml(sanitizeSourceFileName(f.name));
+            const pdfMeta = getPdfFileMetadata(f);
+            const showRangePicker = Boolean(pdfMeta && pdfMeta.numPages > PDF_RANGE_PICKER_THRESHOLD);
+            const rangeHtml = showRangePicker
+                ? `<div class="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-gray-400" data-pdf-range-row="${idx}">
+                        <span class="text-gray-400 font-medium">Pages:</span>
+                        <input type="number" class="pdf-page-start-input w-14 bg-gray-700 border border-gray-600 rounded px-1.5 py-0.5 text-white text-[11px] text-center focus:outline-none focus:ring-1 focus:ring-blue-500" data-file-index="${idx}" min="1" max="${pdfMeta.numPages}" value="${pdfMeta.startPage}" aria-label="Start page for ${safeName}">
+                        <span class="text-gray-500">–</span>
+                        <input type="number" class="pdf-page-end-input w-14 bg-gray-700 border border-gray-600 rounded px-1.5 py-0.5 text-white text-[11px] text-center focus:outline-none focus:ring-1 focus:ring-blue-500" data-file-index="${idx}" min="1" max="${pdfMeta.numPages}" value="${pdfMeta.endPage}" aria-label="End page for ${safeName}">
+                        <span class="text-gray-500">of ${pdfMeta.numPages}</span>
+                   </div>`
+                : '';
             return `<li class="flex items-start gap-2 group w-full min-w-0 py-1.5 border-b border-gray-700/40 last:border-b-0">
                 <button class="delete-file-btn text-red-400 hover:text-red-300 font-bold text-lg transition flex-shrink-0 leading-none mt-0.5" data-file-index="${idx}" title="Delete this file">×</button>
                 <div class="min-w-0 flex-1 py-0.5">
                     <span class="text-gray-300 text-xs break-words whitespace-normal block leading-relaxed" title="${safeName}">• ${safeName}</span>
+                    ${rangeHtml}
                 </div>
             </li>`;
         })
         .join('');
     
     // Attach delete handlers
-    selectedFilesListLocal.querySelectorAll('.delete-file-btn').forEach(btn => {
+    listEl.querySelectorAll('.delete-file-btn').forEach(btn => {
         btn.addEventListener('click', handleDeleteFile);
     });
+
+    // Attach inline PDF page range picker handlers
+    listEl.querySelectorAll('.pdf-page-start-input, .pdf-page-end-input').forEach((inp) => {
+        inp.addEventListener('change', handlePdfPageRangeChange);
+        inp.addEventListener('click', (e) => e.stopPropagation());
+    });
+
+    updateSelectedFilesBudgetStatusUI(state.sourceBudgetSummary || null);
     
     // Hide file-actions div when documents are selected
-    fileActionsDiv.classList.add('hidden');
+    fileActionsDiv?.classList.add('hidden');
 }
 
 // Handle file deletion with confirmation
 async function handleDeleteFile(event) {
     event.stopPropagation();
     const fileIndex = parseInt(event.target.getAttribute('data-file-index'), 10);
-    const fileName = state.currentFiles[fileIndex]?.name || 'this file';
+    const fileName = sanitizeSourceFileName(state.currentFiles[fileIndex]?.name, 'this file');
     
     const confirmed = await customConfirm(`Remove "${fileName}" from the list?`);
     if (!confirmed) return;
@@ -378,23 +1254,13 @@ async function handleDeleteFile(event) {
     
     // Re-process all remaining files using fast memory cache
     try {
-        let combinedText = '';
-        for (const file of state.currentFiles) {
-            const txt = await extractTextFromFile(file);
-            combinedText += `\n[SOURCE: ${file.name}]\n${txt}\n`;
-        }
-        
-        if (combinedText.trim().length < 10) {
-            throw new Error('Not enough text extracted.');
-        }
-        
-        state.fileContent = combinedText;
-        state.fileHash = CryptoJS.SHA256(state.fileContent).toString();
+        await rebuildAllSelectedFilesContent();
+        renderSelectedFilesList();
         
         // Update header display
         if (fileNameDisplay) {
             fileNameDisplay.textContent = state.currentFiles.length === 1
-                ? state.currentFiles[0].name
+                ? sanitizeSourceFileName(state.currentFiles[0].name)
                 : `${state.currentFiles.length} Documents Selected`;
         }
 
@@ -434,7 +1300,7 @@ export async function handleFileSelect(event) {
     const rawFiles = Array.from(files);
     const invalidFiles = rawFiles.filter(f => !isDocumentFile(f));
     if (invalidFiles.length > 0) {
-        const invalidNames = invalidFiles.map(f => f.name).join(', ');
+        const invalidNames = invalidFiles.map(f => sanitizeSourceFileName(f.name)).join(', ');
         showToast(`Only document files are allowed (.pdf, .docx, .doc, .pptx, .ppt, .txt, .md, .rtf, .odt, .csv, .html). Skipped: ${invalidNames}`, 4500, 'warning');
     }
 
@@ -468,18 +1334,7 @@ export async function handleFileSelect(event) {
             state.currentFiles = newFiles;
         }
 
-        let combinedText = '';
-        for (const file of state.currentFiles) {
-            const txt = await extractTextFromFile(file);
-            combinedText += `\n[SOURCE: ${file.name}]\n${txt}\n`;
-        }
-
-        if (combinedText.trim().length < 10) {
-            throw new Error('Not enough text extracted.');
-        }
-
-        state.fileContent = combinedText;
-        state.fileHash = CryptoJS.SHA256(state.fileContent).toString();
+        await rebuildAllSelectedFilesContent();
         
         // Keep Quiz Name input empty unless the user manually typed one so blank triggers AI title generation
         const existingCustomName = editQuizNameInput?.value?.trim() || '';
@@ -487,7 +1342,7 @@ export async function handleFileSelect(event) {
 
         if (fileNameDisplay) {
             const displayHeaderName = state.currentFiles.length === 1 
-                ? state.currentFiles[0].name
+                ? sanitizeSourceFileName(state.currentFiles[0].name)
                 : `${state.currentFiles.length} Documents Selected`;
             fileNameDisplay.textContent = displayHeaderName;
         }
@@ -538,6 +1393,8 @@ export function resetAppFiles() {
     state.fileHash = '';
     state.currentFileName = '';
     state.currentFiles = [];
+    state.sourceBudgetSummary = null;
+    updateSelectedFilesBudgetStatusUI(null);
     if (fileUploadInput) fileUploadInput.value = '';
     if (addMoreFilesInputLocal) addMoreFilesInputLocal.value = '';
     resetFileNameDisplay();

@@ -13,6 +13,66 @@ import {
 export const GENERATION_WINDOW_MS = 3 * 60 * 60 * 1000;
 export const SHORT_TERM_COOLDOWN_MS = 3 * 60 * 1000;
 export const SHORT_TERM_LIMIT = 1;
+export const IN_FLIGHT_LOCK_MS = 120_000;
+export const CANCEL_ABUSE_WINDOW_MS = 10 * 60 * 1000;
+export const CANCEL_ABUSE_MAX = 3;
+
+const localInFlightLocks = new Map();
+const localCancelTimestamps = new Map();
+
+export function acquireLocalInFlightLock(key, now = Date.now(), ttlMs = IN_FLIGHT_LOCK_MS) {
+    if (!key) return { acquired: true, inFlightUntil: 0 };
+    const existing = Number(localInFlightLocks.get(key) || 0);
+    if (existing > now) {
+        return {
+            acquired: false,
+            inFlightUntil: existing,
+            retryAfterSeconds: Math.max(1, Math.ceil((existing - now) / 1000))
+        };
+    }
+    const inFlightUntil = now + ttlMs;
+    localInFlightLocks.set(key, inFlightUntil);
+    return { acquired: true, inFlightUntil };
+}
+
+export function releaseLocalInFlightLock(key) {
+    if (!key) return;
+    localInFlightLocks.delete(key);
+}
+
+export function evaluateCancelTimestamps(rawList, now = Date.now(), windowMs = CANCEL_ABUSE_WINDOW_MS, maxCancels = CANCEL_ABUSE_MAX) {
+    const pruned = pruneWindowTimestamps(rawList, windowMs, now);
+    const blocked = pruned.length >= maxCancels;
+    const nextMs = blocked ? Math.max(0, (pruned[0] + windowMs) - now) : 0;
+    return {
+        cancelTimestamps: pruned,
+        count: pruned.length,
+        maxCancels,
+        blocked,
+        retryAfterSeconds: nextMs > 0 ? Math.max(1, Math.ceil(nextMs / 1000)) : 0
+    };
+}
+
+export function evaluateLocalCancelTimestamps(key, now = Date.now()) {
+    const raw = key ? (localCancelTimestamps.get(key) || []) : [];
+    const res = evaluateCancelTimestamps(raw, now);
+    if (key) {
+        if (res.cancelTimestamps.length > 0) {
+            localCancelTimestamps.set(key, res.cancelTimestamps);
+        } else {
+            localCancelTimestamps.delete(key);
+        }
+    }
+    return res;
+}
+
+export function recordLocalCancelTimestamp(key, now = Date.now()) {
+    if (!key) return [];
+    const existing = localCancelTimestamps.get(key) || [];
+    const pruned = pruneWindowTimestamps([...existing, now], CANCEL_ABUSE_WINDOW_MS, now);
+    localCancelTimestamps.set(key, pruned);
+    return pruned;
+}
 
 export const TIER_LIMITS = {
     guest: {

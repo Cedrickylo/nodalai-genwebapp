@@ -363,7 +363,24 @@ export async function startNodalAiGeneration(config, fileName) {
 
     const { buildQuizSystemPrompt } = await import('../helpers.js');
     const { getActiveAuthProvider } = await import('../authProvider.js');
-    const systemPrompt = buildQuizSystemPrompt(config, fileName, state.fileContent, state.currentQuizTitle || '');
+    const sourceCount = Array.isArray(state.currentFiles) ? state.currentFiles.length : 0;
+    const multiSourcePromptAddon = sourceCount > 1
+        ? `\n\nMULTI-SOURCE DISTRIBUTION REQUIREMENT: The source text contains ${sourceCount} delimited documents ("=== SOURCE i OF ${sourceCount}: ... ==="). Distribute questions evenly across all ${sourceCount} sources so every source is represented proportionally, and do NOT repeat overlapping concepts across files.`
+        : '';
+    const MAX_SERVER_PROMPT_CHARS = 179500;
+    let activeSourceText = state.fileContent || '';
+    if (activeSourceText.length > 168000) {
+        const { stratifiedSampleText } = await import('./fileHandling.js');
+        activeSourceText = stratifiedSampleText(activeSourceText, 168000);
+    }
+    let systemPrompt = buildQuizSystemPrompt(config, fileName, activeSourceText, state.currentQuizTitle || '') + multiSourcePromptAddon;
+    if (systemPrompt.length > MAX_SERVER_PROMPT_CHARS && activeSourceText.length > 0) {
+        const overhead = Math.max(0, systemPrompt.length - activeSourceText.length);
+        const trimmedSourceBudget = Math.max(1000, MAX_SERVER_PROMPT_CHARS - overhead);
+        const { stratifiedSampleText } = await import('./fileHandling.js');
+        activeSourceText = stratifiedSampleText(activeSourceText, trimmedSourceBudget);
+        systemPrompt = buildQuizSystemPrompt(config, fileName, activeSourceText, state.currentQuizTitle || '') + multiSourcePromptAddon;
+    }
 
     const activeTier = state.serverQuota?.tier || (getActiveAuthProvider() === 'firebase' ? 'free' : 'guest');
     const tierMaxMap = { guest: 10, free: 50, pro: 100 };
@@ -407,11 +424,49 @@ export async function startNodalAiGeneration(config, fileName) {
     if (state.aiGenerationAbortController) {
         try { state.aiGenerationAbortController.abort(); } catch (e) {}
     }
-    state.aiGenerationAbortController = new AbortController();
+    const generationController = new AbortController();
+    const generationSignal = generationController.signal;
+    state.aiGenerationAbortController = generationController;
 
     // Switch to loading view and atomically replace history so the loading screen stays visible
     showView('loading', false);
     window.history.replaceState({ view: 'loading' }, '', '#loading');
+
+    const abortActiveGeneration = () => {
+        if (state.aiGenerationInterval) {
+            clearInterval(state.aiGenerationInterval);
+            state.aiGenerationInterval = null;
+        }
+        try { generationController.abort(); } catch (e) {}
+        if (state.aiGenerationAbortController === generationController) {
+            state.aiGenerationAbortController = null;
+        }
+    };
+    const onNavigationAbort = () => {
+        const loadingViewEl = elements.views?.loading || document.getElementById('loading-view');
+        const leftLoadingHash = Boolean(window.location.hash && window.location.hash !== '#loading');
+        const leftLoadingView = Boolean(loadingViewEl && !loadingViewEl.classList.contains('active'));
+        if (leftLoadingHash || leftLoadingView) {
+            abortActiveGeneration();
+        }
+    };
+    const cancelBtnEl = document.getElementById('loading-cancel-btn');
+    const cancelCopyBtnEl = document.getElementById('loading-cancel-copy-btn');
+    cancelBtnEl?.addEventListener('click', abortActiveGeneration, { capture: true });
+    cancelCopyBtnEl?.addEventListener('click', abortActiveGeneration, { capture: true });
+    window.addEventListener('pagehide', abortActiveGeneration);
+    window.addEventListener('beforeunload', abortActiveGeneration);
+    window.addEventListener('popstate', onNavigationAbort);
+    window.addEventListener('hashchange', onNavigationAbort);
+
+    const cleanupAbortListeners = () => {
+        cancelBtnEl?.removeEventListener('click', abortActiveGeneration, { capture: true });
+        cancelCopyBtnEl?.removeEventListener('click', abortActiveGeneration, { capture: true });
+        window.removeEventListener('pagehide', abortActiveGeneration);
+        window.removeEventListener('beforeunload', abortActiveGeneration);
+        window.removeEventListener('popstate', onNavigationAbort);
+        window.removeEventListener('hashchange', onNavigationAbort);
+    };
 
     if (elements.loadingTitle) {
         elements.loadingTitle.textContent = 'Generating Quiz with Nodal AI...';
@@ -457,6 +512,11 @@ export async function startNodalAiGeneration(config, fileName) {
 
     // High-frequency animation ticker (updates every 100ms for smooth progress bar)
     state.aiGenerationInterval = setInterval(() => {
+        const loadingViewEl = elements.views?.loading || document.getElementById('loading-view');
+        if (generationSignal.aborted || (loadingViewEl && !loadingViewEl.classList.contains('active'))) {
+            abortActiveGeneration();
+            return;
+        }
         const elapsedSec = (Date.now() - state.aiGenerationStartTime) / 1000;
         const mins = Math.floor(elapsedSec / 60);
         const secs = Math.floor(elapsedSec % 60);
@@ -508,11 +568,7 @@ export async function startNodalAiGeneration(config, fileName) {
 
         // 10-Minute Timeout Auto-Cancel Safeguard
         if (elapsedSec >= TEN_MINUTES_SEC) {
-            clearInterval(state.aiGenerationInterval);
-            state.aiGenerationInterval = null;
-            if (state.aiGenerationAbortController) {
-                state.aiGenerationAbortController.abort();
-            }
+            abortActiveGeneration();
             showToast('Generation timed out after 10 minutes. Switched to manual prompt copy.', 6000, 'warning');
             cancelNodalAiGenerationAndCopyPrompt(config, fileName, true);
         }
@@ -521,6 +577,14 @@ export async function startNodalAiGeneration(config, fileName) {
     try {
         const { requestQuizFromVercel, cleanAndParseQuizJson } = await import('../aiService.js');
         const targetCount = config.count || 10;
+        const rawTypeBreakdown = {
+            'multiple-choice': Math.max(0, parseInt(config.mc, 10) || 0),
+            'true-or-false': Math.max(0, parseInt(config.tf, 10) || 0),
+            'identification': Math.max(0, parseInt(config.id, 10) || 0),
+            'enumeration': Math.max(0, parseInt(config.en, 10) || 0)
+        };
+        const breakdownSum = Object.values(rawTypeBreakdown).reduce((a, b) => a + b, 0);
+        const requestTypeCounts = breakdownSum > 0 ? rawTypeBreakdown : undefined;
 
         let parsedQuiz = null;
         let currentPrompt = systemPrompt;
@@ -532,17 +596,27 @@ export async function startNodalAiGeneration(config, fileName) {
 
         // --- STAGE 1: REQUEST & PARSE WITH SEPARATE HTTP VS. INVALID-JSON RETRIES ---
         while (true) {
+            if (generationSignal.aborted) {
+                return;
+            }
             let rawResponseText;
+            state.lastQuizServerValidated = false;
             try {
                 rawResponseText = await requestQuizFromVercel(
                     currentPrompt,
                     '',
-                    state.aiGenerationAbortController.signal,
+                    generationSignal,
                     config.customInstructions || '',
-                    { difficulty: config.difficulty, questionCount: targetCount, title: state.currentQuizTitle || '' }
+                    {
+                        difficulty: config.difficulty,
+                        questionCount: targetCount,
+                        requestedCount: targetCount,
+                        typeCounts: requestTypeCounts,
+                        title: state.currentQuizTitle || ''
+                    }
                 );
             } catch (err) {
-                if (err.name === 'AbortError' || err.isDeprecated || nonRetryableHttpStatuses.has(err.status)) {
+                if (generationSignal.aborted || err.name === 'AbortError' || err.status === 499 || err.isDeprecated || nonRetryableHttpStatuses.has(err.status)) {
                     throw err;
                 }
 
@@ -593,11 +667,15 @@ export async function startNodalAiGeneration(config, fileName) {
             parsedQuiz.questions = parsedQuiz.questions.slice(0, targetCount);
         }
 
-        // --- STAGE 3: HANDLE MISSING QUESTIONS (ASK AI TO GENERATE REMAINING) ---
+        // --- STAGE 3: HANDLE MISSING QUESTIONS (SKIP CLIENT REFILL WHEN SERVER-VALIDATED) ---
+        const isServerValidated = Boolean(parsedQuiz.serverValidated || state.lastQuizServerValidated);
         let missingAttempt = 0;
-        const maxMissingAttempts = 2;
+        const maxMissingAttempts = isServerValidated ? 0 : 2;
 
         while (parsedQuiz.questions.length < targetCount && missingAttempt < maxMissingAttempts) {
+            if (generationSignal.aborted) {
+                return;
+            }
             missingAttempt++;
             const missingCount = targetCount - parsedQuiz.questions.length;
             console.log(`Quiz has ${parsedQuiz.questions.length}/${targetCount} questions. Requesting ${missingCount} missing questions...`);
@@ -635,13 +713,13 @@ Output ONLY 100% valid JSON.
 
 ----------------------------------------
 Source Text / Reviewer:
-${state.fileContent || ''}`;
+${activeSourceText}`;
 
             try {
                 const rawMissingResponse = await requestQuizFromVercel(
                     missingPrompt,
                     '',
-                    state.aiGenerationAbortController.signal,
+                    generationSignal,
                     '',
                     { difficulty: config.difficulty, questionCount: missingCount }
                 );
@@ -663,8 +741,12 @@ ${state.fileContent || ''}`;
                 }
             } catch (missingErr) {
                 console.warn('Missing questions recovery attempt failed:', missingErr);
-                if (missingErr.name === 'AbortError' || missingErr.isDeprecated) throw missingErr;
+                if (generationSignal.aborted || missingErr.name === 'AbortError' || missingErr.status === 499 || missingErr.isDeprecated) throw missingErr;
             }
+        }
+
+        if (generationSignal.aborted) {
+            return;
         }
 
         // Final trim if recovery generated more than targetCount
@@ -675,6 +757,10 @@ ${state.fileContent || ''}`;
         // Smoothly snap progress to 100%
         clearInterval(state.aiGenerationInterval);
         state.aiGenerationInterval = null;
+
+        if (generationSignal.aborted) {
+            return;
+        }
 
         if (elements.loadingProgressBar) elements.loadingProgressBar.style.width = '100%';
         if (elements.loadingProgressPercent) elements.loadingProgressPercent.textContent = '100%';
@@ -698,12 +784,15 @@ ${state.fileContent || ''}`;
 
         // RECORD COOLDOWN EVENT STRICTLY UPON SUCCESSFUL GENERATION
         const { recordGenerationEvent } = await import('../helpers.js');
-        await recordGenerationEvent();
+        if (!generationSignal.aborted) {
+            await recordGenerationEvent();
+        }
 
         // Launch Live Host Setup if user started generation from the Live Quizzes Hub
         if (state.pendingHostAfterCreate) {
             state.pendingHostAfterCreate = false;
             setTimeout(async () => {
+                if (generationSignal.aborted) return;
                 showView('live-hub');
                 const { openHostLiveSetup } = await import('../liveMultiplayer.js');
                 await openHostLiveSetup(newKey);
@@ -713,6 +802,7 @@ ${state.fileContent || ''}`;
 
         // Smooth transition into quiz
         setTimeout(async () => {
+            if (generationSignal.aborted) return;
             const { startQuiz } = await import('./quizExecution.js');
             startQuiz();
         }, 350);
@@ -722,8 +812,8 @@ ${state.fileContent || ''}`;
         clearInterval(state.aiGenerationInterval);
         state.aiGenerationInterval = null;
 
-        // If user cancelled, stop cleanly
-        if (error.name === 'AbortError') {
+        // If user cancelled, stop cleanly without incrementing counts or history
+        if (generationSignal.aborted || error?.name === 'AbortError' || error?.status === 499) {
             return;
         }
 
@@ -801,6 +891,11 @@ ${state.fileContent || ''}`;
         } else {
             showView('start', false);
             window.history.replaceState({ view: 'start' }, '', '#home');
+        }
+    } finally {
+        cleanupAbortListeners();
+        if (state.aiGenerationAbortController === generationController) {
+            state.aiGenerationAbortController = null;
         }
     }
 }

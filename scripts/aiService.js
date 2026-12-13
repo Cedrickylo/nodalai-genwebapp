@@ -7,105 +7,152 @@ import { firebaseAdapter } from './adapters/firebaseAdapter.js';
 import { state } from './state.js';
 import { logAuditEvent } from './auditLogger.js';
 
+function createAbortError() {
+    if (typeof DOMException !== 'undefined') {
+        return new DOMException('Quiz generation was cancelled.', 'AbortError');
+    }
+    const err = new Error('Quiz generation was cancelled.');
+    err.name = 'AbortError';
+    return err;
+}
+
+function throwIfAborted(signal) {
+    if (signal && signal.aborted) {
+        throw createAbortError();
+    }
+}
+
 /**
  * Sends prompt exclusively to the Cloudflare Worker endpoint (/api/generate-quiz)
  * The GEMINI_API_KEY is securely held on the Cloudflare Worker and never exposed to the client.
  */
 export async function requestQuizFromServer(systemPrompt, userPrompt = '', signal = null, customInstruction = '', routingHints = {}) {
     const endpoint = '/api/generate-quiz';
-    const headers = {
-        'Content-Type': 'application/json',
-        'x-csrf-token': 'nodal-quiz-generate'
-    };
-
-    if (getActiveAuthProvider() === 'firebase') {
-        const token = await firebaseAdapter.getIdToken().catch(() => null);
-        if (token) {
-            headers.Authorization = `Bearer ${token}`;
-        }
+    const fallbackController = (!signal && !state.aiGenerationAbortController) ? new AbortController() : null;
+    const activeSignal = signal || state.aiGenerationAbortController?.signal || fallbackController?.signal;
+    const onFallbackUnload = fallbackController ? () => {
+        try { fallbackController.abort(); } catch {}
+    } : null;
+    if (onFallbackUnload && typeof window !== 'undefined') {
+        window.addEventListener('pagehide', onFallbackUnload, { once: true });
+        window.addEventListener('beforeunload', onFallbackUnload, { once: true });
     }
 
-    const payloadBody = {
-        systemPrompt,
-        userPrompt,
-        customInstruction
-    };
-    if (routingHints && typeof routingHints === 'object') {
-        if (typeof routingHints.difficulty === 'string' && routingHints.difficulty.trim()) {
-            payloadBody.difficulty = routingHints.difficulty.trim();
-        }
-        if (Number.isFinite(Number(routingHints.questionCount)) && Number(routingHints.questionCount) > 0) {
-            payloadBody.questionCount = Math.round(Number(routingHints.questionCount));
-        }
-        if (typeof routingHints.title === 'string') {
-            payloadBody.title = routingHints.title.trim();
-        }
-    }
-
-    const fetchOptions = {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(payloadBody)
-    };
-
-    if (signal) {
-        fetchOptions.signal = signal;
-    }
-
-    let response;
     try {
-        response = await fetch(endpoint, fetchOptions);
-    } catch (fetchErr) {
-        if (fetchErr?.name !== 'AbortError') {
+        throwIfAborted(activeSignal);
+
+        const headers = {
+            'Content-Type': 'application/json',
+            'x-csrf-token': 'nodal-quiz-generate'
+        };
+
+        if (getActiveAuthProvider() === 'firebase') {
+            const token = await firebaseAdapter.getIdToken().catch(() => null);
+            throwIfAborted(activeSignal);
+            if (token) {
+                headers.Authorization = `Bearer ${token}`;
+            }
+        }
+
+        const payloadBody = {
+            systemPrompt,
+            userPrompt,
+            customInstruction
+        };
+        if (routingHints && typeof routingHints === 'object') {
+            if (typeof routingHints.difficulty === 'string' && routingHints.difficulty.trim()) {
+                payloadBody.difficulty = routingHints.difficulty.trim();
+            }
+            if (Number.isFinite(Number(routingHints.questionCount)) && Number(routingHints.questionCount) > 0) {
+                payloadBody.questionCount = Math.round(Number(routingHints.questionCount));
+            }
+            if (Number.isFinite(Number(routingHints.requestedCount)) && Number(routingHints.requestedCount) > 0) {
+                payloadBody.requestedCount = Math.round(Number(routingHints.requestedCount));
+            }
+            if (routingHints.typeCounts && typeof routingHints.typeCounts === 'object' && !Array.isArray(routingHints.typeCounts)) {
+                payloadBody.typeCounts = routingHints.typeCounts;
+            }
+            if (typeof routingHints.title === 'string') {
+                payloadBody.title = routingHints.title.trim();
+            }
+        }
+
+        const fetchOptions = {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(payloadBody),
+            signal: activeSignal
+        };
+
+        let response;
+        try {
+            response = await fetch(endpoint, fetchOptions);
+        } catch (fetchErr) {
+            if (activeSignal?.aborted || fetchErr?.name === 'AbortError') {
+                throw createAbortError();
+            }
             reportNetworkFailure('api', 'fetch_error');
             logAuditEvent('gemini_generate_failed', {
                 reason: 'network_unreachable',
                 message: fetchErr?.message || 'Network error'
             }).catch(() => {});
+            throw fetchErr;
         }
-        throw fetchErr;
-    }
 
-    if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        const detailedError = errorData.error 
-            || errorData.details?.error?.message 
-            || errorData.message 
-            || (typeof errorData.details === 'string' ? errorData.details : null)
-            || `Server responded with status ${response.status}`;
-        const err = new Error(detailedError);
-        err.status = response.status;
-        if (errorData.code) err.code = errorData.code;
-        if (errorData.tier) err.tier = errorData.tier;
-        if (errorData.maxQuestions !== undefined) err.maxQuestions = errorData.maxQuestions;
-        if (errorData.requestedQuestions !== undefined) err.requestedQuestions = errorData.requestedQuestions;
-        if (errorData.label) err.label = errorData.label;
-        if (errorData.usedBytes !== undefined) err.usedBytes = errorData.usedBytes;
-        if (errorData.projectedBytes !== undefined) err.projectedBytes = errorData.projectedBytes;
-        if (errorData.maxBytes !== undefined) err.maxBytes = errorData.maxBytes;
-        if (errorData.maxStorageLabel !== undefined) err.maxStorageLabel = errorData.maxStorageLabel;
-        if (errorData.shortTermActive !== undefined) err.shortTermActive = Boolean(errorData.shortTermActive);
-        if (errorData.retryAfter !== undefined) err.retryAfter = errorData.retryAfter;
-        if (errorData.isDeprecated || /deprecated|no longer available|shut down|retired|models\/.*is not found/i.test(detailedError)) {
-            err.isDeprecated = true;
+        throwIfAborted(activeSignal);
+        if (response.status === 499) {
+            throw createAbortError();
         }
-        throw err;
-    }
 
-    const data = await response.json();
-    if (data && data.quota && typeof data.quota === 'object') {
-        state.serverQuota = {
-            ...data.quota,
-            updatedAt: Date.now()
-        };
-    }
-    
-    // If the server returns rawText directly (from our Cloudflare Worker)
-    if (data && typeof data.rawText === 'string') {
-        return data.rawText;
-    }
+        if (!response.ok) {
+            const errorData = await response.json().catch(() => ({}));
+            throwIfAborted(activeSignal);
+            const detailedError = errorData.error 
+                || errorData.details?.error?.message 
+                || errorData.message 
+                || (typeof errorData.details === 'string' ? errorData.details : null)
+                || `Server responded with status ${response.status}`;
+            const err = new Error(detailedError);
+            err.status = response.status;
+            if (errorData.code) err.code = errorData.code;
+            if (errorData.tier) err.tier = errorData.tier;
+            if (errorData.maxQuestions !== undefined) err.maxQuestions = errorData.maxQuestions;
+            if (errorData.requestedQuestions !== undefined) err.requestedQuestions = errorData.requestedQuestions;
+            if (errorData.label) err.label = errorData.label;
+            if (errorData.usedBytes !== undefined) err.usedBytes = errorData.usedBytes;
+            if (errorData.projectedBytes !== undefined) err.projectedBytes = errorData.projectedBytes;
+            if (errorData.maxBytes !== undefined) err.maxBytes = errorData.maxBytes;
+            if (errorData.maxStorageLabel !== undefined) err.maxStorageLabel = errorData.maxStorageLabel;
+            if (errorData.shortTermActive !== undefined) err.shortTermActive = Boolean(errorData.shortTermActive);
+            if (errorData.retryAfter !== undefined) err.retryAfter = errorData.retryAfter;
+            if (errorData.isDeprecated || /deprecated|no longer available|shut down|retired|models\/.*is not found/i.test(detailedError)) {
+                err.isDeprecated = true;
+            }
+            throw err;
+        }
 
-    return extractTextFromResponse(data);
+        const data = await response.json();
+        throwIfAborted(activeSignal);
+        state.lastQuizServerValidated = Boolean(data && data.serverValidated === true);
+        if (data && data.quota && typeof data.quota === 'object') {
+            state.serverQuota = {
+                ...data.quota,
+                updatedAt: Date.now()
+            };
+        }
+        
+        // If the server returns rawText directly (from our Cloudflare Worker)
+        if (data && typeof data.rawText === 'string') {
+            return data.rawText;
+        }
+
+        return extractTextFromResponse(data);
+    } finally {
+        if (onFallbackUnload && typeof window !== 'undefined') {
+            window.removeEventListener('pagehide', onFallbackUnload);
+            window.removeEventListener('beforeunload', onFallbackUnload);
+        }
+    }
 }
 
 export { requestQuizFromServer as requestQuizFromVercel };
@@ -232,10 +279,13 @@ export function cleanAndParseQuizJson(rawText, fallbackFileName = 'Custom Quiz',
         };
     });
 
+    const serverValidated = Boolean(parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.serverValidated === true);
+
     return {
         fileName,
         config,
-        questions: normalizedQuestions
+        questions: normalizedQuestions,
+        serverValidated
     };
 }
 
