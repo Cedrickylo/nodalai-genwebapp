@@ -846,6 +846,10 @@
                 margin: 0 !important;
                 padding: 0 !important;
             }
+
+            .page-sticky-header #whats-new-badge {
+                display: none !important;
+            }
         }
 
         @media (prefers-reduced-motion: reduce), (update: slow) {
