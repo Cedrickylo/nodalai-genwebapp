@@ -28,6 +28,7 @@ import {
     customAlert,
     customConfirm,
     showView,
+    setLiveQuizNavLock,
     openAccountAsModal,
     openModalWithAnimation,
     closeModalWithAnimation,
@@ -2030,6 +2031,7 @@ function clearAutoAdvanceTimer() {
 }
 
 export async function cleanupActiveLiveSession({ cancelHostRoom = false, deleteRoomNode = false, clearReconnectSnapshot = true } = {}) {
+    setLiveQuizNavLock(false);
     clearAutoAdvanceTimer();
     if (timerInterval) {
         clearInterval(timerInterval);
@@ -3707,6 +3709,7 @@ async function subscribeToRoom(roomCode, mode, uid) {
         await disconnectHandlerRef.set(false).catch(() => {});
     }
 
+    setLiveQuizNavLock(true);
     roomUnsubscribe = onValue(sessionRef, async (snapshot) => {
         if (!snapshot.exists()) {
             const wasActive = Boolean(activeRoomCode);

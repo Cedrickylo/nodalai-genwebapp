@@ -4174,67 +4174,91 @@ function measureStickyTitleStack(header, options = {}) {
     const isMobile = window.innerWidth <= 640;
     const isStuck = header.classList.contains('is-stuck');
     const isLiveHeader = header.classList.contains('live-sticky-header');
+    const headerRect = header.getBoundingClientRect();
 
-    if (isMobile && !isLiveHeader) {
-        // Measure active title in single-row layout first to detect > 2 wrapped lines
-        header.classList.remove('header-stacked-rows');
-        const activeTitleEl = isStuck ? compactEl : expandedEl;
-        const activeRect = activeTitleEl.getBoundingClientRect();
-        if (activeRect.width >= 12) {
-            const titleCs = window.getComputedStyle(activeTitleEl);
-            const fontSize = parseFloat(titleCs.fontSize) || 16;
-            let lineHeight = parseFloat(titleCs.lineHeight);
-            if (!Number.isFinite(lineHeight) || lineHeight <= 0) {
-                lineHeight = fontSize * 1.25;
-            }
-            const renderedHeight = activeTitleEl.scrollHeight || activeRect.height;
-            if (renderedHeight / lineHeight > 2.2) {
-                header.classList.add('header-stacked-rows');
-            }
-        }
-    } else {
-        header.classList.remove('header-stacked-rows');
-    }
+    const getSideWidth = (el) => {
+        if (!el || el.classList.contains('header-spacer') || el.getAttribute('aria-hidden') === 'true') return 0;
+        const cs = window.getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden') return 0;
+        return el.getBoundingClientRect().width;
+    };
 
-    if (!options.skipSideMeasure && !header.classList.contains('header-stacked-rows')) {
-        const leftEl = header.querySelector(':scope > :first-child:not(h2):not(.sticky-title-stack)');
-        const rightEl = header.querySelector(':scope > :last-child:not(h2):not(.sticky-title-stack)');
-        const getSideWidth = (el) => {
-            if (!el || el.classList.contains('header-spacer') || el.getAttribute('aria-hidden') === 'true') return 0;
-            const cs = window.getComputedStyle(el);
-            if (cs.display === 'none' || cs.visibility === 'hidden') return 0;
-            return el.getBoundingClientRect().width;
-        };
-        const headerRect = header.getBoundingClientRect();
-        const headerStyle = window.getComputedStyle(header);
+    const computeSymmetricSide = (targetHeader, minSidePx = 40) => {
+        const targetRect = targetHeader.getBoundingClientRect();
+        const headerStyle = window.getComputedStyle(targetHeader);
         const padX = (parseFloat(headerStyle.paddingLeft) || 0) + (parseFloat(headerStyle.paddingRight) || 0);
         const colGap = parseFloat(headerStyle.columnGap || headerStyle.gap) || 8;
-        const innerWidth = headerRect.width - padX;
-        if (innerWidth > 0) {
-            const rawSide = Math.ceil(Math.max(getSideWidth(leftEl), getSideWidth(rightEl)));
-            const minTitleWidth = isMobile ? 80 : 120;
-            const maxSafeSide = Math.max(0, Math.floor((innerWidth - 2 * colGap - minTitleWidth) / 2));
-            const sideCol = Math.min(rawSide, maxSafeSide);
-            if (isStuck) {
-                header.style.setProperty('--header-side-compact', `${sideCol}px`);
-            } else {
-                header.style.setProperty('--header-side-expanded', `${sideCol}px`);
+        const innerWidth = targetRect.width - padX;
+        if (innerWidth <= 0) return minSidePx;
+        const leftEl = targetHeader.querySelector(':scope > :first-child:not(h2):not(.sticky-title-stack)');
+        const rightEl = targetHeader.querySelector(':scope > :last-child:not(h2):not(.sticky-title-stack)');
+        const rawSide = Math.ceil(Math.max(minSidePx, getSideWidth(leftEl), getSideWidth(rightEl)));
+        const minTitleWidth = isMobile ? 80 : 120;
+        const maxSafeSide = Math.max(0, Math.floor((innerWidth - 2 * colGap - minTitleWidth) / 2));
+        return Math.min(rawSide, maxSafeSide);
+    };
+
+    let expandedSide = null;
+    if (!options.skipSideMeasure && !isLiveHeader && headerRect.width >= 24) {
+        const host = header.parentNode || document.body;
+        if (!isStuck && !header.classList.contains('header-stacked-rows')) {
+            expandedSide = computeSymmetricSide(header, 40);
+        } else {
+            const sideProbe = header.cloneNode(true);
+            sideProbe.classList.remove('header-stacked-rows', 'is-stuck');
+            sideProbe.style.cssText = `position:fixed;left:-9999px;top:0;width:${headerRect.width}px;height:auto;visibility:hidden;pointer-events:none;transition:none !important;`;
+            host.appendChild(sideProbe);
+            expandedSide = computeSymmetricSide(sideProbe, 40);
+            sideProbe.remove();
+        }
+        header.style.setProperty('--sticky-side-w', `${expandedSide}px`);
+
+        const compactProbe = header.cloneNode(true);
+        compactProbe.classList.remove('header-stacked-rows');
+        compactProbe.classList.add('is-stuck');
+        compactProbe.style.cssText = `position:fixed;left:-9999px;top:0;width:${headerRect.width}px;height:auto;visibility:hidden;pointer-events:none;transition:none !important;`;
+        host.appendChild(compactProbe);
+        const compactSide = computeSymmetricSide(compactProbe, 40);
+        compactProbe.remove();
+        header.style.setProperty('--sticky-side-compact-w', `${compactSide}px`);
+    }
+
+    // Measure whether mobile single-row wraps > 2 lines using an offscreen clone so the live header never flashes.
+    // Never recalculate or strip .header-stacked-rows during vertical scroll or .is-stuck side-button transitions.
+    if (!options.skipStackMeasure) {
+        if (isMobile && !isLiveHeader && headerRect.width >= 24) {
+            const probe = header.cloneNode(true);
+            probe.classList.remove('header-stacked-rows', 'is-stuck');
+            probe.style.cssText = `position:fixed;left:-9999px;top:0;width:${headerRect.width}px;height:auto;visibility:hidden;pointer-events:none;transition:none !important;`;
+            if (expandedSide !== null) {
+                probe.style.setProperty('--sticky-side-w', `${expandedSide}px`);
             }
-            header._lastMeasuredWidth = Math.round(headerRect.width);
+            const host = header.parentNode || document.body;
+            host.appendChild(probe);
+            let shouldStack = false;
+            const probeExpanded = probe.querySelector('.sticky-title-expanded');
+            if (probeExpanded) {
+                const pRect = probeExpanded.getBoundingClientRect();
+                if (pRect.width >= 12) {
+                    const titleCs = window.getComputedStyle(probeExpanded);
+                    const fontSize = parseFloat(titleCs.fontSize) || 16;
+                    let lineHeight = parseFloat(titleCs.lineHeight);
+                    if (!Number.isFinite(lineHeight) || lineHeight <= 0) {
+                        lineHeight = fontSize * 1.25;
+                    }
+                    const renderedHeight = probeExpanded.scrollHeight || pRect.height;
+                    shouldStack = (renderedHeight / lineHeight) > 2.2;
+                }
+            }
+            probe.remove();
+            header.classList.toggle('header-stacked-rows', shouldStack);
+        } else if (!isMobile || isLiveHeader) {
+            header.classList.remove('header-stacked-rows');
         }
     }
 
-    const expRect = expandedEl.getBoundingClientRect();
-    const compRect = compactEl.getBoundingClientRect();
-    if (expRect.height >= 12 && expRect.width >= 12) {
-        if (!isMobile || !isStuck || !stack.style.getPropertyValue('--title-h-expanded')) {
-            stack.style.setProperty('--title-h-expanded', `${Math.ceil(expRect.height)}px`);
-        }
-    }
-    if (compRect.height >= 12 && compRect.width >= 12) {
-        if (!isMobile || isStuck || !stack.style.getPropertyValue('--title-h-compact')) {
-            stack.style.setProperty('--title-h-compact', `${Math.ceil(compRect.height)}px`);
-        }
+    if (headerRect.width > 0) {
+        header._lastMeasuredWidth = Math.round(headerRect.width);
     }
 }
 
@@ -4281,15 +4305,15 @@ function ensureStickyTitleCrossfade(header) {
 
     if (!header._sideResizeObserver && typeof ResizeObserver !== 'undefined') {
         const sideResizeObserver = new ResizeObserver((entries) => {
-            if (header._isTransitioningStuck) return;
             const headerEntry = entries.find((e) => e.target === header);
-            if (headerEntry && entries.length === 1) {
-                const nextW = Math.round(headerEntry.contentRect?.width || header.getBoundingClientRect().width);
-                if (typeof header._lastMeasuredWidth === 'number' && Math.abs(nextW - header._lastMeasuredWidth) < 1) {
-                    return;
-                }
+            const nextW = headerEntry
+                ? Math.round(headerEntry.contentRect?.width || header.getBoundingClientRect().width)
+                : Math.round(header.getBoundingClientRect().width);
+            const widthChanged = typeof header._lastMeasuredWidth !== 'number' || Math.abs(nextW - header._lastMeasuredWidth) >= 1;
+            if (!widthChanged && (header.classList.contains('is-stuck') || (headerEntry && entries.length === 1))) {
+                return;
             }
-            measureStickyTitleStack(header);
+            measureStickyTitleStack(header, { skipStackMeasure: !widthChanged });
         });
         sideResizeObserver.observe(header);
         const leftEl = header.querySelector(':scope > :first-child:not(h2):not(.sticky-title-stack)');
@@ -4382,84 +4406,99 @@ export function setupScrollReactiveHeader(viewId) {
     }
 
     const getScrollTop = () => window.scrollY || document.documentElement.scrollTop || 0;
-    const STICK_ENTER_Y = 28;
-    const STICK_EXIT_Y = 4;
-    const MIN_OVERFLOW_TO_STICK = 48;
+    const SCROLL_BG_ENTER_Y = 2;
+    const SCROLL_BG_EXIT_Y = 1;
+    const STICK_ENTER_Y = 48;
+    const STICK_EXIT_Y = 12;
+    const STICK_COOLDOWN_MS = 220;
+    const MIN_OVERFLOW_TO_STICK = 64;
 
     // Set initial state cleanly based on current scroll position
-    if (getScrollTop() <= STICK_EXIT_Y) {
+    const initialScrollTop = getScrollTop();
+    if (initialScrollTop < STICK_EXIT_Y) {
         header.classList.remove('is-stuck');
     }
 
+    let targetScrolled = initialScrollTop > SCROLL_BG_ENTER_Y;
+    header.classList.toggle('is-scrolled', targetScrolled);
+
     let targetStuck = header.classList.contains('is-stuck');
-    let remeasureTimer = null;
+    let lastViewportWidth = window.innerWidth;
+    let lastToggleAt = 0;
+    let cooldownTimer = null;
+
+    // Lightweight backdrop toggle (>2px / <=1px): zero layout change, independent of .is-stuck hysteresis
+    const evaluateScrolledState = () => {
+        const scrollTop = getScrollTop();
+        if (targetScrolled) {
+            if (scrollTop <= SCROLL_BG_EXIT_Y) {
+                targetScrolled = false;
+                header.classList.remove('is-scrolled');
+            }
+        } else if (scrollTop > SCROLL_BG_ENTER_Y) {
+            targetScrolled = true;
+            header.classList.add('is-scrolled');
+        }
+    };
 
     const setStuck = (stuck) => {
         const nextStuck = Boolean(stuck);
         if (nextStuck === targetStuck) return;
         targetStuck = nextStuck;
-
-        if (remeasureTimer) {
-            clearTimeout(remeasureTimer);
-            remeasureTimer = null;
-        }
-
+        lastToggleAt = performance.now();
         header.classList.toggle('is-stuck', nextStuck);
+    };
 
-        if (isReduceMotionActive()) {
-            header._isTransitioningStuck = false;
-            measureStickyTitleStack(header);
+    // Single deterministic hysteresis + cooldown check prevents layout-shrink oscillation and opposing state flips
+    const evaluateStuckState = () => {
+        const elapsed = performance.now() - lastToggleAt;
+        if (lastToggleAt > 0 && elapsed < STICK_COOLDOWN_MS) {
+            if (!cooldownTimer) {
+                cooldownTimer = setTimeout(() => {
+                    cooldownTimer = null;
+                    evaluateStuckState();
+                }, Math.ceil(STICK_COOLDOWN_MS - elapsed) + 8);
+            }
             return;
         }
 
-        header._isTransitioningStuck = true;
-        requestAnimationFrame(() => measureStickyTitleStack(header, { skipSideMeasure: true }));
-        remeasureTimer = setTimeout(() => {
-            header._isTransitioningStuck = false;
-            measureStickyTitleStack(header);
-            remeasureTimer = null;
-        }, 320);
-    };
-
-    // Single deterministic hysteresis check prevents layout-shrink oscillation and opposing state flips
-    const evaluateStuckState = () => {
         const scrollTop = getScrollTop();
+        if (targetStuck) {
+            if (scrollTop < STICK_EXIT_Y) {
+                setStuck(false);
+            }
+            return;
+        }
+
         const scrollHeight = document.documentElement.scrollHeight || document.body.scrollHeight || 0;
         const clientHeight = window.innerHeight || document.documentElement.clientHeight || 0;
         const maxScroll = Math.max(0, scrollHeight - clientHeight);
-
-        if (scrollTop <= STICK_EXIT_Y || maxScroll < MIN_OVERFLOW_TO_STICK) {
-            setStuck(false);
-        } else if (scrollTop >= STICK_ENTER_Y) {
+        if (scrollTop > STICK_ENTER_Y && maxScroll >= MIN_OVERFLOW_TO_STICK) {
             setStuck(true);
         }
     };
 
-    const observer = new IntersectionObserver(() => {
-        evaluateStuckState();
-    }, { threshold: 0 });
-
-    observer.observe(sentinel);
-
-    // Passive scroll listener drives the exact same deterministic evaluator
+    // Single source of truth: passive rAF-throttled scroll listener drives the deterministic evaluator
     let rafId = null;
     const onScroll = () => {
         if (rafId) return;
         rafId = requestAnimationFrame(() => {
             rafId = null;
+            evaluateScrolledState();
             evaluateStuckState();
         });
     };
-    requestAnimationFrame(() => evaluateStuckState());
+    requestAnimationFrame(() => {
+        evaluateScrolledState();
+        evaluateStuckState();
+    });
 
     const onResize = () => {
-        header.style.removeProperty('--header-side-expanded');
-        header.style.removeProperty('--header-side-compact');
-        const stackEl = header.querySelector('.sticky-title-stack');
-        if (stackEl) {
-            stackEl.style.removeProperty('--title-h-expanded');
-            stackEl.style.removeProperty('--title-h-compact');
-        }
+        const nextWidth = window.innerWidth;
+        if (nextWidth === lastViewportWidth) return;
+        lastViewportWidth = nextWidth;
+        header.style.removeProperty('--sticky-side-w');
+        header.style.removeProperty('--sticky-side-compact-w');
         measureStickyTitleStack(header);
     };
 
@@ -4467,14 +4506,12 @@ export function setupScrollReactiveHeader(viewId) {
     window.addEventListener('resize', onResize, { passive: true });
 
     const cleanup = () => {
-        observer.disconnect();
         window.removeEventListener('scroll', onScroll);
         window.removeEventListener('resize', onResize);
-        header._isTransitioningStuck = false;
         if (rafId) cancelAnimationFrame(rafId);
-        if (remeasureTimer) {
-            clearTimeout(remeasureTimer);
-            remeasureTimer = null;
+        if (cooldownTimer) {
+            clearTimeout(cooldownTimer);
+            cooldownTimer = null;
         }
     };
 
@@ -4726,6 +4763,33 @@ export async function confirmLeaveCustomizeIfActive() {
     return false;
 }
 
+export function setLiveQuizNavLock(isLocked) {
+    const locked = Boolean(isLocked);
+    if (document.documentElement) {
+        document.documentElement.classList.toggle('live-quiz-nav-locked', locked);
+    }
+    if (document.body) {
+        document.body.classList.toggle('live-quiz-nav-locked', locked);
+    }
+    const sidebarBrand = document.querySelector('aside h2');
+    if (sidebarBrand) {
+        if (locked) {
+            sidebarBrand.setAttribute('tabindex', '-1');
+            sidebarBrand.setAttribute('aria-disabled', 'true');
+        } else {
+            sidebarBrand.removeAttribute('tabindex');
+            sidebarBrand.removeAttribute('aria-disabled');
+        }
+    }
+    if (locked) {
+        // Auto-close any open mobile navigation drawer when locking
+        const mobileMenu = elements.mobileMenuModal || document.getElementById('mobile-menu-modal');
+        if (mobileMenu && !mobileMenu.classList.contains('hidden')) {
+            closeModalWithAnimation(mobileMenu);
+        }
+    }
+}
+
 export function showView(id, pushHash = true, options = {}) {
     const { restoreScrollY = null } = options || {};
     const hasRestoreScroll = typeof restoreScrollY === 'number' && Number.isFinite(restoreScrollY) && restoreScrollY >= 0;
@@ -4734,7 +4798,7 @@ export function showView(id, pushHash = true, options = {}) {
     Object.values(elements.views).forEach(v => { if (v) v.classList.remove('active'); });
     if (elements.views[id]) elements.views[id].classList.add('active');
     
-    // 2. Hide navigation during active quiz
+    // 2. Hide navigation during active quiz / active live quiz session
     if (id === 'quiz' || id === 'results' || id === 'loading') {
         document.body.classList.add('quiz-active');
     } else {
@@ -4742,6 +4806,7 @@ export function showView(id, pushHash = true, options = {}) {
         state.preQuizHash = viewToHash(id);
         try { sessionStorage.setItem('nodal_pre_quiz_hash', state.preQuizHash); } catch(e) {}
     }
+    setLiveQuizNavLock(id === 'live');
 
     // 3. Reset scroll position to topmost of the page immediately upon navigation (or restore exact origin scroll)
     state.preModalScrollY = null;
