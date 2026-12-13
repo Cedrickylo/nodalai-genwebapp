@@ -388,6 +388,33 @@ const setVisibility = (element, isVisible) => {
 const lockedScrollOwners = new Set();
 let overlaySavedScrollY = 0;
 
+function hasVisibleModalOverlay() {
+    if (typeof document === 'undefined') return false;
+    const dialogs = document.querySelectorAll(
+        '[role="dialog"]:not(.hidden):not(.modal-closing), dialog[open]:not(.hidden):not(.modal-closing)'
+    );
+    return dialogs.length > 0;
+}
+
+export function forceResetScrollLock() {
+    lockedScrollOwners.clear();
+    const hadScrollLock = document.documentElement.classList.contains('scroll-locked')
+        || document.body.classList.contains('scroll-locked')
+        || Boolean(document.body.style.top)
+        || Boolean(document.body.style.overflow)
+        || Boolean(document.documentElement.style.overflow);
+    const restoreY = Math.abs(parseInt(document.body.style.top || '0', 10)) || overlaySavedScrollY;
+    document.documentElement.classList.remove('scroll-locked');
+    document.body.classList.remove('scroll-locked');
+    document.body.style.top = '';
+    document.body.style.overflow = '';
+    document.documentElement.style.overflow = '';
+    if (hadScrollLock) {
+        window.scrollTo({ top: restoreY, behavior: 'instant' });
+    }
+    overlaySavedScrollY = 0;
+}
+
 export function lockBackgroundScroll(owner = '__global__') {
     const key = owner || '__global__';
     if (lockedScrollOwners.has(key)) return;
@@ -402,14 +429,9 @@ export function lockBackgroundScroll(owner = '__global__') {
 
 export function unlockBackgroundScroll(owner = '__global__') {
     const key = owner || '__global__';
-    if (!lockedScrollOwners.has(key)) return;
     lockedScrollOwners.delete(key);
-    if (lockedScrollOwners.size === 0) {
-        document.documentElement.classList.remove('scroll-locked');
-        document.body.classList.remove('scroll-locked');
-        const restoreY = Math.abs(parseInt(document.body.style.top || '0', 10)) || overlaySavedScrollY;
-        document.body.style.top = '';
-        window.scrollTo({ top: restoreY, behavior: 'instant' });
+    if (lockedScrollOwners.size === 0 || !hasVisibleModalOverlay()) {
+        forceResetScrollLock();
     }
 }
 
@@ -967,6 +989,7 @@ export async function handleLogout() {
         state.authProvider = 'guest';
         state.currentUser = null;
         state.pendingEmailVerification = null;
+        syncAccountProBadge(false);
 
         refreshHistory();
         clearInProgressQuiz();
@@ -2608,12 +2631,12 @@ export function refreshCloudStorageQuotaUI(options = {}) {
             if (storageLabel) {
                 if (!online) {
                     storageLabel.textContent = 'Offline';
-                    storageLabel.className = 'text-sm font-bold text-gray-400';
+                    storageLabel.className = 'text-sm font-bold text-gray-400 whitespace-nowrap tabular-nums';
                 } else {
                     storageLabel.textContent = `${formatBytes(usedBytes)} / ${quota.maxStorageLabel}`;
                     storageLabel.className = percentUsed >= 95
-                        ? 'text-sm font-bold text-red-400'
-                        : (percentUsed >= 80 ? 'text-sm font-bold text-amber-300' : 'text-sm font-bold text-blue-400');
+                        ? 'text-sm font-bold text-red-400 whitespace-nowrap tabular-nums'
+                        : (percentUsed >= 80 ? 'text-sm font-bold text-amber-300 whitespace-nowrap tabular-nums' : 'text-sm font-bold text-blue-400 whitespace-nowrap tabular-nums');
                 }
             }
             if (storageProgress) {
@@ -2820,16 +2843,16 @@ export async function refreshCooldownPanel({ skipFetch = false } = {}) {
     const shortMax = info.shortTermMax || getActiveUserQuotaTier().shortTermMax || 1;
     modalCooldownPanel.classList.remove('hidden');
     if (info.isAllowed) {
-        modalCooldownStatus.textContent = `${info.remaining} / ${maxWindow} available (${info.label})`;
-        modalCooldownStatus.className = 'text-sm font-bold text-green-400';
+        modalCooldownStatus.textContent = `${info.remaining} / ${maxWindow}`;
+        modalCooldownStatus.className = 'text-sm font-bold text-green-400 whitespace-nowrap tabular-nums';
         const note = info.tier === 'guest'
             ? 'Sign in for 5 per 3h (1 per 3m) & 50 MB cloud storage'
             : `${maxWindow} per 3h • ${shortMax} quiz${shortMax === 1 ? '' : 'zes'} per 3m cooldown`;
-        modalCooldownDetail.textContent = `${info.remaining} more quiz${info.remaining === 1 ? '' : 'zes'} in 3h • ${note}`;
+        modalCooldownDetail.textContent = `Nodal AI (${info.label}) • ${info.remaining} more quiz${info.remaining === 1 ? '' : 'zes'} in 3h • ${note}`;
     } else {
-        modalCooldownStatus.textContent = info.tier === 'guest' ? 'Guest quota reached' : 'Cooldown active';
-        modalCooldownStatus.className = 'text-sm font-bold text-yellow-400';
-        modalCooldownDetail.textContent = `Next generation in ${formatMsDuration(info.nextAvailableInMs)} • Limit: ${info.tier === 'guest' ? '1 per 3h' : `${shortMax} per 3m (${maxWindow} per 3h)`}`;
+        modalCooldownStatus.textContent = formatMsDuration(info.nextAvailableInMs);
+        modalCooldownStatus.className = 'text-sm font-bold text-yellow-400 whitespace-nowrap tabular-nums';
+        modalCooldownDetail.textContent = `Nodal AI (${info.label}) • Next generation in ${formatMsDuration(info.nextAvailableInMs)} • Limit: ${info.tier === 'guest' ? '1 per 3h' : `${shortMax} per 3m (${maxWindow} per 3h)`}`;
     }
 }
 
@@ -3403,6 +3426,23 @@ function setAccountCardSkeleton(cardKey, isLoading) {
     if (body) body.classList.toggle('hidden', Boolean(isLoading));
 }
 
+function syncAccountProBadge(forceState = null) {
+    const proBadge = document.getElementById('account-pro-badge');
+    if (!proBadge) return;
+    let isPro = false;
+    if (typeof forceState === 'boolean') {
+        isPro = forceState;
+    } else {
+        const provider = getActiveAuthProvider();
+        const user = state.currentUser;
+        const isGuest = provider === 'guest' || !user || Boolean(user.isAnonymous);
+        const plan = String(user?.plan || '').trim().toLowerCase();
+        const serverTier = String(state.serverQuota?.tier || '').trim().toLowerCase();
+        isPro = !isGuest && (plan === 'pro' || serverTier === 'pro');
+    }
+    proBadge.classList.toggle('hidden', !isPro);
+}
+
 function applyFirebaseImmediateProfileUI(activeUser) {
     const changeEmailBtn = document.getElementById('change-email-btn');
     const googleEmailNote = document.getElementById('firebase-google-email-note');
@@ -3441,6 +3481,8 @@ function applyFirebaseImmediateProfileUI(activeUser) {
         providerBadge.textContent = 'Nodal Account';
         providerBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-500/20 text-blue-300 border border-blue-500/30';
     }
+    const immediatePlan = String(activeUser?.plan || '').trim().toLowerCase();
+    syncAccountProBadge(!activeUser?.isAnonymous && immediatePlan === 'pro');
     if (usernameLabel) usernameLabel.textContent = 'Username';
     if (firebaseEditUsernameBtn) {
         firebaseEditUsernameBtn.classList.remove('hidden');
@@ -3492,6 +3534,7 @@ export async function populateAccountData({ progressive = false } = {}) {
 
     // Non-progressive loads (login/signup/OAuth/logout) use atomic full-card skeleton until auth+cloud complete
     if (!progressive) {
+        syncAccountProBadge(false);
         if (accountSkeleton) {
             accountSkeleton.classList.remove('hidden');
         }
@@ -3516,6 +3559,7 @@ export async function populateAccountData({ progressive = false } = {}) {
                 accountCard.classList.add('account-card-wide');
             }
         } else if (mode === 'verify-email') {
+            syncAccountProBadge(false);
             if (loggedInContent) loggedInContent.classList.add('hidden');
             if (loggedOutContent) loggedOutContent.classList.remove('hidden');
             if (authCardBody) authCardBody.classList.add('hidden');
@@ -3526,6 +3570,7 @@ export async function populateAccountData({ progressive = false } = {}) {
                 accountCard.classList.add('account-card-compact');
             }
         } else {
+            syncAccountProBadge(false);
             if (loggedInContent) loggedInContent.classList.add('hidden');
             if (loggedOutContent) loggedOutContent.classList.remove('hidden');
             if (authCardBody) authCardBody.classList.remove('hidden');
@@ -3603,6 +3648,7 @@ export async function populateAccountData({ progressive = false } = {}) {
                         .catch(() => null)
                         .finally(async () => {
                             if (reqId !== accountPopulateSeq) return;
+                            syncAccountProBadge();
                             refreshCloudStorageQuotaUI({ providerLabel: 'Nodal Cloud' });
                             setAccountCardSkeleton('storage', false);
                             await refreshCooldownPanel({ skipFetch: true }).catch(() => {});
@@ -3657,6 +3703,7 @@ export async function populateAccountData({ progressive = false } = {}) {
     }
 
     if (provider === 'guest') {
+        syncAccountProBadge(false);
         state.pendingEmailVerification = null;
         setAccountPasswordUiState('none');
         setAccountGoogleLinkUiState('guest', null);
@@ -3678,6 +3725,7 @@ export async function populateAccountData({ progressive = false } = {}) {
             if (isAppOnline()) {
                 await fetchServerQuotaStatus({ reconcile: false });
             }
+            syncAccountProBadge();
             refreshCloudStorageQuotaUI({ providerLabel: 'Nodal Cloud' });
 
             try {
@@ -3998,6 +4046,7 @@ export function showLoadingOverlay(title = 'Please wait...', message = 'Processi
         }
     }
     if (overlay) {
+        lockBackgroundScroll(overlay);
         if (overlay._closeTimer) {
             clearTimeout(overlay._closeTimer);
             overlay._closeTimer = null;

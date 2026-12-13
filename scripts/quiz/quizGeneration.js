@@ -8,6 +8,8 @@ import {
     openAiChoiceModal,
     closeAiChoiceModal,
     clearSubState,
+    hideLoadingOverlay,
+    unlockBackgroundScroll,
     formatTime,
     validateCustomInstruction,
     getGenerateQuizUnavailableReason,
@@ -302,6 +304,8 @@ export async function startNodalAiGeneration(config, fileName) {
     clearSubState('#ai-choice');
     if (elements.aiChoiceModal) {
         elements.aiChoiceModal.classList.add('hidden');
+        elements.aiChoiceModal.classList.remove('modal-closing');
+        unlockBackgroundScroll(elements.aiChoiceModal);
     }
 
 
@@ -814,6 +818,7 @@ ${activeSourceText}`;
 
         // If user cancelled, stop cleanly without incrementing counts or history
         if (generationSignal.aborted || error?.name === 'AbortError' || error?.status === 499) {
+            hideLoadingOverlay();
             return;
         }
 
@@ -897,6 +902,9 @@ ${activeSourceText}`;
         if (state.aiGenerationAbortController === generationController) {
             state.aiGenerationAbortController = null;
         }
+        if (generationSignal.aborted) {
+            hideLoadingOverlay();
+        }
     }
 }
 
@@ -909,6 +917,7 @@ export function cancelNodalAiGeneration() {
         try { state.aiGenerationAbortController.abort(); } catch (e) {}
         state.aiGenerationAbortController = null;
     }
+    hideLoadingOverlay();
     if (state.currentQuizConfig?.isRemedial) {
         showView('results', false);
         window.history.replaceState({ view: 'results' }, '', '#results');
@@ -928,6 +937,7 @@ export function cancelNodalAiGenerationAndCopyPrompt(config = state.currentQuizC
         try { state.aiGenerationAbortController.abort(); } catch (e) {}
         state.aiGenerationAbortController = null;
     }
+    hideLoadingOverlay();
     if (config?.isRemedial) {
         showView('results', false);
         window.history.replaceState({ view: 'results' }, '', '#results');
