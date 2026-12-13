@@ -731,7 +731,7 @@
                         </div>
                      </div>
                      <!-- Lazy Skeleton Loader for History (shown before items render / during background sync) -->
-                     <div id="history-skeleton" class="hidden space-y-3 animate-pulse">
+                     <div id="history-skeleton" class="hidden space-y-3 animate-pulse nodal-skeleton-group">
                          <div class="p-3 bg-gray-700/30 border border-gray-700/50 rounded-lg flex justify-between items-center">
                              <div class="space-y-2 flex-1 mr-4">
                                  <div class="h-3.5 bg-gray-600/60 rounded w-2/3"></div>
@@ -810,7 +810,7 @@
                         </div>
                     </div>
 
-                    <div id="history-full-skeleton" class="hidden space-y-3 mt-4 animate-pulse" aria-hidden="true">
+                    <div id="history-full-skeleton" class="hidden space-y-3 mt-4 animate-pulse nodal-skeleton-group" aria-hidden="true">
                         <div class="p-3.5 bg-gray-700/35 border border-gray-700/50 rounded-xl flex justify-between items-center gap-3">
                             <div class="space-y-2 flex-1">
                                 <div class="h-4 nodal-skeleton rounded w-3/5"></div>
@@ -868,7 +868,7 @@
                         <span>Downloaded quizzes and their statistics are kept offline for <strong>1 week</strong>. They automatically expire unless renewed.</span>
                     </div>
                     <!-- Lazy Skeleton Loader for Downloads (matching History page skeleton pattern) -->
-                    <div id="downloads-skeleton" class="space-y-3 animate-pulse">
+                    <div id="downloads-skeleton" class="space-y-3 animate-pulse nodal-skeleton-group">
                         <div class="p-3 sm:p-4 bg-gray-700/30 border border-gray-700/50 rounded-xl flex justify-between items-center gap-2">
                             <div class="space-y-2 flex-1 mr-4">
                                 <div class="h-4 bg-gray-600/50 rounded w-2/5"></div>
@@ -1001,7 +1001,7 @@
                                 <span id="live-hub-joined-badge" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30">0 sessions</span>
                             </div>
                         </div>
-                        <div id="live-hub-joined-skeleton" class="hidden grid grid-cols-1 gap-3 animate-pulse" aria-hidden="true">
+                        <div id="live-hub-joined-skeleton" class="hidden grid grid-cols-1 gap-3 animate-pulse nodal-skeleton-group" aria-hidden="true">
                             <div class="bg-gray-900/55 border border-gray-700/60 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                 <div class="space-y-2 flex-1">
                                     <div class="flex items-center gap-2"><div class="h-5 w-16 nodal-skeleton rounded"></div><div class="h-5 w-20 nodal-skeleton rounded"></div></div>
@@ -1043,7 +1043,7 @@
                                 <span id="live-hub-hosted-badge" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30">0 sessions</span>
                             </div>
                         </div>
-                        <div id="live-hub-hosted-skeleton" class="hidden grid grid-cols-1 gap-3 animate-pulse" aria-hidden="true">
+                        <div id="live-hub-hosted-skeleton" class="hidden grid grid-cols-1 gap-3 animate-pulse nodal-skeleton-group" aria-hidden="true">
                             <div class="bg-gray-900/55 border border-gray-700/60 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                 <div class="space-y-2 flex-1">
                                     <div class="flex items-center gap-2"><div class="h-5 w-16 nodal-skeleton rounded"></div><div class="h-5 w-24 nodal-skeleton rounded"></div></div>
@@ -1147,7 +1147,7 @@
                         <span id="live-taken-badge" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30 shrink-0">0 sessions</span>
                     </div>
 
-                    <div id="live-taken-skeleton" class="hidden grid grid-cols-1 gap-3 animate-pulse" aria-hidden="true">
+                    <div id="live-taken-skeleton" class="hidden grid grid-cols-1 gap-3 animate-pulse nodal-skeleton-group" aria-hidden="true">
                         <div class="bg-gray-900/55 border border-gray-700/60 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                             <div class="space-y-2 flex-1">
                                 <div class="flex items-center gap-2"><div class="h-5 w-16 nodal-skeleton rounded"></div><div class="h-5 w-20 nodal-skeleton rounded"></div></div>
@@ -1185,7 +1185,7 @@
                         No joined live quizzes yet. Enter a room code or open an invite link to join your first live quiz!
                     </div>
                     <div id="live-taken-list" class="hidden grid grid-cols-1 gap-3"></div>
-                    <div id="live-taken-load-more-skeleton" class="hidden grid grid-cols-1 gap-3 animate-pulse" aria-hidden="true">
+                    <div id="live-taken-load-more-skeleton" class="hidden grid grid-cols-1 gap-3 animate-pulse nodal-skeleton-group" aria-hidden="true">
                         <div class="bg-gray-900/55 border border-gray-700/60 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                             <div class="space-y-2 flex-1"><div class="h-4 w-3/5 nodal-skeleton rounded"></div><div class="h-3 w-2/5 nodal-skeleton rounded"></div></div>
                             <div class="h-8 w-28 nodal-skeleton rounded-xl shrink-0"></div>
@@ -1262,7 +1262,7 @@
                         <span id="live-hosted-badge" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30 shrink-0">0 sessions</span>
                     </div>
 
-                    <div id="live-hosted-skeleton" class="hidden grid grid-cols-1 gap-3 animate-pulse" aria-hidden="true">
+                    <div id="live-hosted-skeleton" class="hidden grid grid-cols-1 gap-3 animate-pulse nodal-skeleton-group" aria-hidden="true">
                         <div class="bg-gray-900/55 border border-gray-700/60 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                             <div class="space-y-2 flex-1">
                                 <div class="flex items-center gap-2"><div class="h-5 w-16 nodal-skeleton rounded"></div><div class="h-5 w-24 nodal-skeleton rounded"></div></div>
@@ -1312,7 +1312,7 @@
                         You haven't completed any hosted live sessions yet. Click <strong>Host a Live Quiz</strong> in Live Quizzes to get started!
                     </div>
                     <div id="live-hosted-list" class="hidden grid grid-cols-1 gap-3"></div>
-                    <div id="live-hosted-load-more-skeleton" class="hidden grid grid-cols-1 gap-3 animate-pulse" aria-hidden="true">
+                    <div id="live-hosted-load-more-skeleton" class="hidden grid grid-cols-1 gap-3 animate-pulse nodal-skeleton-group" aria-hidden="true">
                         <div class="bg-gray-900/55 border border-gray-700/60 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                             <div class="space-y-2 flex-1"><div class="h-4 w-3/5 nodal-skeleton rounded"></div><div class="h-3 w-2/5 nodal-skeleton rounded"></div></div>
                             <div class="h-8 w-28 nodal-skeleton rounded-xl shrink-0"></div>
@@ -3417,7 +3417,7 @@
         </button>
     </div>
     
-    <div id="account-loading-skeleton" class="hidden p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-2 gap-5 sm:gap-6 items-start overflow-y-auto flex-1 animate-pulse" aria-hidden="true">
+    <div id="account-loading-skeleton" class="hidden p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-2 gap-5 sm:gap-6 items-start overflow-y-auto flex-1 animate-pulse nodal-skeleton-group" aria-hidden="true">
         <div class="space-y-5 w-full">
             <div class="h-6 w-28 nodal-skeleton rounded-full"></div>
             <div class="space-y-2">

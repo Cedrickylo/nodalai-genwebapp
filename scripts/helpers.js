@@ -3600,11 +3600,8 @@ export async function populateAccountData({ progressive = false } = {}) {
         legacySection.classList.toggle('hidden', !showLegacy);
     }
 
-    const rm = localStorage.getItem('nodal_reduce_motion') === 'true';
-    const cb1 = document.getElementById('reduce-motion-toggle');
-    const cb2 = document.getElementById('reduce-motion-toggle-logged-out');
-    if (cb1) cb1.checked = rm;
-    if (cb2) cb2.checked = rm;
+    const rm = isReduceMotionActive();
+    syncReduceMotionCheckboxes(rm);
 
     // Progressive Navigation Mode: show known local profile immediately while async quota/cloud cards show per-card skeletons
     if (progressive) {
@@ -3791,18 +3788,29 @@ export function closeAccountHandler(fromPopState = false) {
     }
 }
 
+function syncReduceMotionCheckboxes(checked) {
+    const val = Boolean(checked);
+    const cb1 = document.getElementById('reduce-motion-toggle');
+    const cb2 = document.getElementById('reduce-motion-toggle-logged-out');
+    if (cb1) cb1.checked = val;
+    if (cb2) cb2.checked = val;
+}
+
 export function isReduceMotionActive() {
+    let storedPref = null;
+    try {
+        storedPref = localStorage.getItem('nodal_reduce_motion');
+    } catch {}
+    if (storedPref === 'true') return true;
+    if (storedPref === 'false') return document.documentElement.classList.contains('reduce-motion');
     return document.documentElement.classList.contains('reduce-motion') ||
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
 }
 
 function applyAutoReduceMotionRuntime() {
     state.isReduceMotion = true;
     document.documentElement.classList.add('reduce-motion');
-    const cb1 = document.getElementById('reduce-motion-toggle');
-    const cb2 = document.getElementById('reduce-motion-toggle-logged-out');
-    if (cb1) cb1.checked = true;
-    if (cb2) cb2.checked = true;
+    syncReduceMotionCheckboxes(true);
 }
 
 /**
@@ -3818,7 +3826,26 @@ export function initAutoReduceMotionCheck() {
         }
     } catch (e) {}
 
-    const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    const rmMedia = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    if (rmMedia && !rmMedia._nodalReduceMotionBound) {
+        rmMedia._nodalReduceMotionBound = true;
+        const onOsMotionChange = (e) => {
+            try {
+                const prefNow = localStorage.getItem('nodal_reduce_motion');
+                if (prefNow === 'true' || prefNow === 'false') return;
+            } catch {}
+            state.isReduceMotion = Boolean(e.matches);
+            document.documentElement.classList.toggle('reduce-motion', state.isReduceMotion);
+            syncReduceMotionCheckboxes(state.isReduceMotion);
+        };
+        if (typeof rmMedia.addEventListener === 'function') {
+            rmMedia.addEventListener('change', onOsMotionChange);
+        } else if (typeof rmMedia.addListener === 'function') {
+            rmMedia.addListener(onOsMotionChange);
+        }
+    }
+
+    const prefersReduced = rmMedia?.matches;
     const slowUpdate = window.matchMedia?.('(update: slow)')?.matches;
     const lowCores = typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency <= 2;
     const lowMemory = typeof navigator.deviceMemory === 'number' && navigator.deviceMemory <= 2;
@@ -3938,17 +3965,10 @@ export async function cleanupWebsiteServiceWorkerCacheOnly() {
 export function setReduceMotion(enabled) {
     state.isReduceMotion = !!enabled;
     try {
-        if (state.isReduceMotion) {
-            localStorage.setItem('nodal_reduce_motion', 'true');
-        } else {
-            localStorage.removeItem('nodal_reduce_motion');
-        }
+        localStorage.setItem('nodal_reduce_motion', state.isReduceMotion ? 'true' : 'false');
     } catch {}
     document.documentElement.classList.toggle('reduce-motion', state.isReduceMotion);
-    const cb1 = document.getElementById('reduce-motion-toggle');
-    const cb2 = document.getElementById('reduce-motion-toggle-logged-out');
-    if (cb1) cb1.checked = state.isReduceMotion;
-    if (cb2) cb2.checked = state.isReduceMotion;
+    syncReduceMotionCheckboxes(state.isReduceMotion);
 }
 
 /**
@@ -4153,8 +4173,30 @@ function measureStickyTitleStack(header, options = {}) {
 
     const isMobile = window.innerWidth <= 640;
     const isStuck = header.classList.contains('is-stuck');
+    const isLiveHeader = header.classList.contains('live-sticky-header');
 
-    if (!options.skipSideMeasure) {
+    if (isMobile && !isLiveHeader) {
+        // Measure active title in single-row layout first to detect > 2 wrapped lines
+        header.classList.remove('header-stacked-rows');
+        const activeTitleEl = isStuck ? compactEl : expandedEl;
+        const activeRect = activeTitleEl.getBoundingClientRect();
+        if (activeRect.width >= 12) {
+            const titleCs = window.getComputedStyle(activeTitleEl);
+            const fontSize = parseFloat(titleCs.fontSize) || 16;
+            let lineHeight = parseFloat(titleCs.lineHeight);
+            if (!Number.isFinite(lineHeight) || lineHeight <= 0) {
+                lineHeight = fontSize * 1.25;
+            }
+            const renderedHeight = activeTitleEl.scrollHeight || activeRect.height;
+            if (renderedHeight / lineHeight > 2.2) {
+                header.classList.add('header-stacked-rows');
+            }
+        }
+    } else {
+        header.classList.remove('header-stacked-rows');
+    }
+
+    if (!options.skipSideMeasure && !header.classList.contains('header-stacked-rows')) {
         const leftEl = header.querySelector(':scope > :first-child:not(h2):not(.sticky-title-stack)');
         const rightEl = header.querySelector(':scope > :last-child:not(h2):not(.sticky-title-stack)');
         const getSideWidth = (el) => {
@@ -8853,8 +8895,30 @@ export function initAppleDesignInteractions() {
     });
 }
 
+export function initSkeletonReducedMotionOverlays() {
+    const groups = document.querySelectorAll('.nodal-skeleton-group');
+    groups.forEach((group) => {
+        if (group.querySelector(':scope > .nodal-skeleton-rm-overlay')) return;
+        const overlay = document.createElement('div');
+        overlay.className = 'nodal-skeleton-rm-overlay';
+        overlay.setAttribute('aria-hidden', 'true');
+        const pill = document.createElement('div');
+        pill.className = 'nodal-skeleton-rm-pill';
+        const spinner = document.createElement('span');
+        spinner.className = 'nodal-loading-spinner';
+        spinner.setAttribute('aria-hidden', 'true');
+        const label = document.createElement('span');
+        label.textContent = 'Loading...';
+        pill.appendChild(spinner);
+        pill.appendChild(label);
+        overlay.appendChild(pill);
+        group.appendChild(overlay);
+    });
+}
+
 export function initializeAppState() {
     purgeLegacyLocalStorageKeys();
+    initSkeletonReducedMotionOverlays();
     if (!state.quizHistory || Object.keys(state.quizHistory).length === 0) {
         state.quizHistory = isAnyCloudAccountSignedIn()
             ? (getOfflineDownloadedQuizzes() || {})
@@ -8866,7 +8930,19 @@ export function initializeAppState() {
     handleTimeToggle();
     handleAttemptToggle();
     validateAllInputs();
-    setReduceMotion(localStorage.getItem('nodal_reduce_motion') === 'true');
+    let storedReduceMotion = null;
+    try {
+        storedReduceMotion = localStorage.getItem('nodal_reduce_motion');
+    } catch {}
+    if (storedReduceMotion === 'true') {
+        setReduceMotion(true);
+    } else if (storedReduceMotion === 'false') {
+        setReduceMotion(false);
+    } else if (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) {
+        applyAutoReduceMotionRuntime();
+    } else {
+        syncReduceMotionCheckboxes(isReduceMotionActive());
+    }
     initDeviceOrientationLockCheck();
     updateResumeButtonVisibility();
     initAppleDesignInteractions();
