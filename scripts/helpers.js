@@ -4194,37 +4194,46 @@ function measureStickyTitleStack(header, options = {}) {
         if (!el || el.classList.contains('header-spacer') || el.getAttribute('aria-hidden') === 'true') return 0;
         const cs = window.getComputedStyle(el);
         if (cs.display === 'none' || cs.visibility === 'hidden') return 0;
-        return el.getBoundingClientRect().width;
+        const intrinsicW = Math.max(el.scrollWidth || 0, el.getBoundingClientRect().width || 0);
+        return intrinsicW > 0 ? Math.ceil(intrinsicW) + 4 : 0;
     };
 
-    const computeSymmetricSide = (targetHeader, minSidePx = 40) => {
+    const computeSymmetricSide = (targetHeader, minSidePx = 40, minTitleWidth = (isMobile ? 110 : 120)) => {
         const targetRect = targetHeader.getBoundingClientRect();
         const headerStyle = window.getComputedStyle(targetHeader);
         const padX = (parseFloat(headerStyle.paddingLeft) || 0) + (parseFloat(headerStyle.paddingRight) || 0);
         const colGap = parseFloat(headerStyle.columnGap || headerStyle.gap) || 8;
         const innerWidth = targetRect.width - padX;
-        if (innerWidth <= 0) return minSidePx;
+        if (innerWidth <= 0) return { side: minSidePx, rawSide: minSidePx, maxSafeSide: minSidePx, overflowsCenter: false };
         const leftEl = targetHeader.querySelector(':scope > :first-child:not(h2):not(.sticky-title-stack)');
         const rightEl = targetHeader.querySelector(':scope > :last-child:not(h2):not(.sticky-title-stack)');
         const rawSide = Math.ceil(Math.max(minSidePx, getSideWidth(leftEl), getSideWidth(rightEl)));
-        const minTitleWidth = isMobile ? 80 : 120;
         const maxSafeSide = Math.max(0, Math.floor((innerWidth - 2 * colGap - minTitleWidth) / 2));
-        return Math.min(rawSide, maxSafeSide);
+        return {
+            side: Math.min(rawSide, maxSafeSide),
+            rawSide,
+            maxSafeSide,
+            overflowsCenter: rawSide > maxSafeSide
+        };
     };
 
     let expandedSide = null;
+    let expandedOverflowsCenter = false;
     if (!options.skipSideMeasure && !isLiveHeader && headerRect.width >= 24) {
         const host = header.parentNode || document.body;
+        let expandedMetrics;
         if (!isStuck && !header.classList.contains('header-stacked-rows')) {
-            expandedSide = computeSymmetricSide(header, 40);
+            expandedMetrics = computeSymmetricSide(header, 40, isMobile ? 110 : 120);
         } else {
             const sideProbe = header.cloneNode(true);
             sideProbe.classList.remove('header-stacked-rows', 'is-stuck');
             sideProbe.style.cssText = `position:fixed;left:-9999px;top:0;width:${headerRect.width}px;height:auto;visibility:hidden;pointer-events:none;transition:none !important;`;
             host.appendChild(sideProbe);
-            expandedSide = computeSymmetricSide(sideProbe, 40);
+            expandedMetrics = computeSymmetricSide(sideProbe, 40, isMobile ? 110 : 120);
             sideProbe.remove();
         }
+        expandedSide = expandedMetrics.side;
+        expandedOverflowsCenter = expandedMetrics.overflowsCenter;
         header.style.setProperty('--sticky-side-w', `${expandedSide}px`);
 
         const compactProbe = header.cloneNode(true);
@@ -4232,39 +4241,41 @@ function measureStickyTitleStack(header, options = {}) {
         compactProbe.classList.add('is-stuck');
         compactProbe.style.cssText = `position:fixed;left:-9999px;top:0;width:${headerRect.width}px;height:auto;visibility:hidden;pointer-events:none;transition:none !important;`;
         host.appendChild(compactProbe);
-        const compactSide = computeSymmetricSide(compactProbe, 40);
+        const compactMetrics = computeSymmetricSide(compactProbe, 40, isMobile ? 64 : 120);
         compactProbe.remove();
-        header.style.setProperty('--sticky-side-compact-w', `${compactSide}px`);
+        header.style.setProperty('--sticky-side-compact-w', `${compactMetrics.side}px`);
     }
 
     // Measure whether mobile single-row wraps > 2 lines using an offscreen clone so the live header never flashes.
     // Never recalculate or strip .header-stacked-rows during vertical scroll or .is-stuck side-button transitions.
     if (!options.skipStackMeasure) {
         if (isMobile && !isLiveHeader && headerRect.width >= 24) {
-            const probe = header.cloneNode(true);
-            probe.classList.remove('header-stacked-rows', 'is-stuck');
-            probe.style.cssText = `position:fixed;left:-9999px;top:0;width:${headerRect.width}px;height:auto;visibility:hidden;pointer-events:none;transition:none !important;`;
-            if (expandedSide !== null) {
-                probe.style.setProperty('--sticky-side-w', `${expandedSide}px`);
-            }
-            const host = header.parentNode || document.body;
-            host.appendChild(probe);
-            let shouldStack = false;
-            const probeExpanded = probe.querySelector('.sticky-title-expanded');
-            if (probeExpanded) {
-                const pRect = probeExpanded.getBoundingClientRect();
-                if (pRect.width >= 12) {
-                    const titleCs = window.getComputedStyle(probeExpanded);
-                    const fontSize = parseFloat(titleCs.fontSize) || 16;
-                    let lineHeight = parseFloat(titleCs.lineHeight);
-                    if (!Number.isFinite(lineHeight) || lineHeight <= 0) {
-                        lineHeight = fontSize * 1.25;
-                    }
-                    const renderedHeight = probeExpanded.scrollHeight || pRect.height;
-                    shouldStack = (renderedHeight / lineHeight) > 2.2;
+            let shouldStack = expandedOverflowsCenter;
+            if (!shouldStack) {
+                const probe = header.cloneNode(true);
+                probe.classList.remove('header-stacked-rows', 'is-stuck');
+                probe.style.cssText = `position:fixed;left:-9999px;top:0;width:${headerRect.width}px;height:auto;visibility:hidden;pointer-events:none;transition:none !important;`;
+                if (expandedSide !== null) {
+                    probe.style.setProperty('--sticky-side-w', `${expandedSide}px`);
                 }
+                const host = header.parentNode || document.body;
+                host.appendChild(probe);
+                const probeExpanded = probe.querySelector('.sticky-title-expanded');
+                if (probeExpanded) {
+                    const pRect = probeExpanded.getBoundingClientRect();
+                    if (pRect.width >= 12) {
+                        const titleCs = window.getComputedStyle(probeExpanded);
+                        const fontSize = parseFloat(titleCs.fontSize) || 16;
+                        let lineHeight = parseFloat(titleCs.lineHeight);
+                        if (!Number.isFinite(lineHeight) || lineHeight <= 0) {
+                            lineHeight = fontSize * 1.25;
+                        }
+                        const renderedHeight = probeExpanded.scrollHeight || pRect.height;
+                        shouldStack = (renderedHeight / lineHeight) > 2.2;
+                    }
+                }
+                probe.remove();
             }
-            probe.remove();
             header.classList.toggle('header-stacked-rows', shouldStack);
         } else if (!isMobile || isLiveHeader) {
             header.classList.remove('header-stacked-rows');
@@ -4338,6 +4349,26 @@ function ensureStickyTitleCrossfade(header) {
             }
         });
         header._sideResizeObserver = sideResizeObserver;
+    }
+
+    if (!header._sideMutationObserver) {
+        const leftEl = header.querySelector(':scope > :first-child:not(h2):not(.sticky-title-stack)');
+        const rightEl = header.querySelector(':scope > :last-child:not(h2):not(.sticky-title-stack)');
+        const sideMutationObserver = new MutationObserver(() => {
+            measureStickyTitleStack(header);
+        });
+        [leftEl, rightEl].forEach((el) => {
+            if (el && !el.classList.contains('header-spacer') && el.getAttribute('aria-hidden') !== 'true') {
+                sideMutationObserver.observe(el, {
+                    childList: true,
+                    characterData: true,
+                    subtree: true,
+                    attributes: true,
+                    attributeFilter: ['class', 'style', 'hidden']
+                });
+            }
+        });
+        header._sideMutationObserver = sideMutationObserver;
     }
 }
 

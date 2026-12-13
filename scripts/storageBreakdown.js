@@ -29,7 +29,8 @@ import {
     refreshCloudStorageQuotaUI,
     adjustOptimisticServerQuotaStorage,
     calculateCloudStorageUsageBytes,
-    setSkeletonGroupLoading
+    setSkeletonGroupLoading,
+    initMetadataAutoScroll
 } from './helpers.js';
 import {
     getOfflineDownloads,
@@ -560,7 +561,7 @@ export function renderBreakdownData(payload) {
                 const isByteExpanded = mobileByteExpandedIds.has(item.id);
                 const mobileSizeText = isByteExpanded ? bytesLabel : formattedSize;
                 return `
-                    <div class="p-3.5 sm:px-5 sm:py-4 hover:bg-gray-800/40 transition-colors" data-breakdown-id="${escapeHtml(item.id)}">
+                    <div class="quiz-marquee-card p-3.5 sm:px-5 sm:py-4 hover:bg-gray-800/40 transition-colors" data-breakdown-id="${escapeHtml(item.id)}">
                         <div class="flex items-center justify-between gap-2">
                             <div class="flex items-center gap-2 min-w-0">
                                 <span class="inline-flex items-center justify-center min-w-[1.85rem] px-1.5 py-0.5 rounded-md text-[11px] font-bold bg-gray-800 text-gray-300 border border-gray-700/80 tabular-nums shrink-0">#${idx + 1}</span>
@@ -570,7 +571,11 @@ export function renderBreakdownData(payload) {
                         </div>
                         <div class="mt-2 flex items-center justify-between gap-3 sm:gap-4">
                             <div class="min-w-0 flex-1 space-y-1.5">
-                                <p class="text-sm font-semibold text-gray-100 truncate" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</p>
+                                <div class="quiz-marquee-wrapper text-sm font-semibold text-gray-100 min-w-0" title="${escapeHtml(item.name)}">
+                                    <div class="quiz-marquee-track">
+                                        <span class="quiz-marquee-text">${escapeHtml(item.name)}</span>
+                                    </div>
+                                </div>
                                 <p class="text-xs text-gray-400 truncate">${escapeHtml(metaLine)}</p>
                                 <div class="w-full sm:max-w-md bg-gray-800 h-1.5 rounded-full overflow-hidden" aria-hidden="true">
                                     <div class="${style.barClass} h-full rounded-full" style="width: ${barWidth.toFixed(2)}%"></div>
@@ -606,6 +611,10 @@ export function renderBreakdownData(payload) {
 
     if (listSectionEl) {
         listSectionEl.classList.remove('hidden');
+    }
+
+    if (listEl) {
+        initMetadataAutoScroll(listEl);
     }
 }
 

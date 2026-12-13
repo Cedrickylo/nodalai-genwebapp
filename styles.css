@@ -560,6 +560,11 @@
         /* Badges Animation */
         .page-sticky-header #downloads-storage-badge,
         .page-sticky-header #whats-new-badge {
+            width: max-content;
+            max-width: none;
+            flex-shrink: 0;
+            white-space: nowrap;
+            box-sizing: border-box;
             transition: font-size 220ms ease,
                         padding 220ms ease,
                         line-height 220ms ease;
@@ -677,50 +682,7 @@
             flex-shrink: 0;
         }
 
-        @media (prefers-reduced-motion: reduce) {
-            .quiz-marquee-card:hover .quiz-marquee-wrapper.has-marquee .quiz-marquee-track,
-            .quiz-marquee-card:focus-within .quiz-marquee-wrapper.has-marquee .quiz-marquee-track,
-            .quiz-marquee-card:hover .quiz-metadata-scroll-wrapper.has-marquee .quiz-metadata-track,
-            .quiz-marquee-card:focus-within .quiz-metadata-scroll-wrapper.has-marquee .quiz-metadata-track {
-                display: block !important;
-                width: 100% !important;
-                overflow: hidden !important;
-                text-overflow: ellipsis !important;
-                animation: none !important;
-            }
-            .quiz-marquee-card:hover .quiz-marquee-wrapper.has-marquee,
-            .quiz-marquee-card:focus-within .quiz-marquee-wrapper.has-marquee,
-            .quiz-marquee-card:hover .quiz-metadata-scroll-wrapper.has-marquee,
-            .quiz-marquee-card:focus-within .quiz-metadata-scroll-wrapper.has-marquee {
-                mask-image: none !important;
-                -webkit-mask-image: none !important;
-            }
-            .quiz-marquee-card:hover .quiz-marquee-duplicate,
-            .quiz-marquee-card:hover .quiz-metadata-duplicate {
-                display: none !important;
-            }
-        }
-        .reduce-motion .quiz-marquee-card:hover .quiz-marquee-wrapper.has-marquee .quiz-marquee-track,
-        .reduce-motion .quiz-marquee-card:focus-within .quiz-marquee-wrapper.has-marquee .quiz-marquee-track,
-        .reduce-motion .quiz-marquee-card:hover .quiz-metadata-scroll-wrapper.has-marquee .quiz-metadata-track,
-        .reduce-motion .quiz-marquee-card:focus-within .quiz-metadata-scroll-wrapper.has-marquee .quiz-metadata-track {
-            display: block !important;
-            width: 100% !important;
-            overflow: hidden !important;
-            text-overflow: ellipsis !important;
-            animation: none !important;
-        }
-        .reduce-motion .quiz-marquee-card:hover .quiz-marquee-wrapper.has-marquee,
-        .reduce-motion .quiz-marquee-card:focus-within .quiz-marquee-wrapper.has-marquee,
-        .reduce-motion .quiz-marquee-card:hover .quiz-metadata-scroll-wrapper.has-marquee,
-        .reduce-motion .quiz-marquee-card:focus-within .quiz-metadata-scroll-wrapper.has-marquee {
-            mask-image: none !important;
-            -webkit-mask-image: none !important;
-        }
-        .reduce-motion .quiz-marquee-card:hover .quiz-marquee-duplicate,
-        .reduce-motion .quiz-marquee-card:hover .quiz-metadata-duplicate {
-            display: none !important;
-        }
+        /* Clipped-text marquee stays active under Reduced Motion so users can read truncated titles */
 
         /* Compact Option & Edit buttons to icon-only when action buttons exceed 45% of card width (<55% for text) */
         .quiz-marquee-card.compact-card-actions .quiz-card-desktop-actions .quiz-action-label {
@@ -763,9 +725,14 @@
 
         .page-sticky-header.is-stuck #downloads-storage-badge,
         .page-sticky-header.is-stuck #whats-new-badge {
+            width: max-content;
+            max-width: none;
+            flex-shrink: 0;
+            white-space: nowrap;
+            box-sizing: border-box;
             font-size: 0.65rem !important;
-            padding: 0.125rem 0.375rem !important;
-            line-height: 1 !important;
+            padding: 0.15rem 0.45rem !important;
+            line-height: 1.1 !important;
         }
 
         /* Mobile Screen Compact Sizing Adjustments */
@@ -1842,7 +1809,7 @@ html.reduce-motion .optimistic-delete-toast[data-closing] {
    Disables all animations and transitions website-wide instantly
    when toggled in Account settings or when OS prefers-reduced-motion is active.
    ================================================================== */
-html.reduce-motion *:not(.animate-spin):not(.animate-sync):not(.nodal-loading-spinner):not(#loading-overlay svg):not(#database-migration-loader svg),
+html.reduce-motion *:not(.animate-spin):not(.animate-sync):not(.nodal-loading-spinner):not(#loading-overlay svg):not(#database-migration-loader svg):not(.quiz-marquee-track):not(.quiz-metadata-track),
 html.reduce-motion *::before,
 html.reduce-motion *::after {
     animation-duration: 0.01ms !important;
@@ -1867,7 +1834,7 @@ html.reduce-motion .page-sticky-header * {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    *:not(.animate-spin):not(.animate-sync):not(.nodal-loading-spinner):not(#loading-overlay svg):not(#database-migration-loader svg),
+    *:not(.animate-spin):not(.animate-sync):not(.nodal-loading-spinner):not(#loading-overlay svg):not(#database-migration-loader svg):not(.quiz-marquee-track):not(.quiz-metadata-track),
     *::before,
     *::after {
         animation-duration: 0.01ms !important;
@@ -1907,6 +1874,23 @@ html.reduce-motion .animate-sync {
 
     .animate-sync {
         animation: spin 2s linear infinite !important;
+    }
+}
+
+/* Keep clipped-text marquee animations active even under Reduce Motion (manual or OS) */
+html.reduce-motion .quiz-marquee-card:hover .quiz-marquee-wrapper.has-marquee .quiz-marquee-track,
+html.reduce-motion .quiz-marquee-card:focus-within .quiz-marquee-wrapper.has-marquee .quiz-marquee-track,
+html.reduce-motion .quiz-marquee-card:hover .quiz-metadata-scroll-wrapper.has-marquee .quiz-metadata-track,
+html.reduce-motion .quiz-marquee-card:focus-within .quiz-metadata-scroll-wrapper.has-marquee .quiz-metadata-track {
+    animation: quizMetadataMarquee var(--marquee-duration, 10s) linear infinite !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .quiz-marquee-card:hover .quiz-marquee-wrapper.has-marquee .quiz-marquee-track,
+    .quiz-marquee-card:focus-within .quiz-marquee-wrapper.has-marquee .quiz-marquee-track,
+    .quiz-marquee-card:hover .quiz-metadata-scroll-wrapper.has-marquee .quiz-metadata-track,
+    .quiz-marquee-card:focus-within .quiz-metadata-scroll-wrapper.has-marquee .quiz-metadata-track {
+        animation: quizMetadataMarquee var(--marquee-duration, 10s) linear infinite !important;
     }
 }
 
@@ -2348,6 +2332,46 @@ html.reduce-motion .nodal-skeleton-group .nodal-skeleton-rm-overlay {
         width: 100%;
         justify-content: center;
         text-align: center;
+    }
+}
+
+/* What's New Accordion Cards: 2-row layout on mobile only (<= 640px) */
+@media (max-width: 640px) {
+    #whats-new-view .whats-new-toggle {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 0.75rem;
+    }
+
+    #whats-new-view .whats-new-toggle > div,
+    #whats-new-view .whats-new-toggle > div > div {
+        display: contents;
+    }
+
+    #whats-new-view .whats-new-toggle > div > span {
+        grid-column: 1;
+        grid-row: 1;
+    }
+
+    #whats-new-view .whats-new-toggle > div > div > h3,
+    #whats-new-view .whats-new-toggle > div > div > div {
+        grid-column: 2;
+        grid-row: 1;
+        min-width: 0;
+    }
+
+    #whats-new-view .whats-new-toggle > .chevron-icon {
+        grid-column: 3;
+        grid-row: 1;
+        justify-self: end;
+    }
+
+    #whats-new-view .whats-new-toggle > div > div > p {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        margin-top: 0;
+        line-height: 1.5;
     }
 }
 
