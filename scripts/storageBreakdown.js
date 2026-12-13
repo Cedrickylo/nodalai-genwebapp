@@ -28,7 +28,8 @@ import {
     getActiveUserQuotaTier,
     refreshCloudStorageQuotaUI,
     adjustOptimisticServerQuotaStorage,
-    calculateCloudStorageUsageBytes
+    calculateCloudStorageUsageBytes,
+    setSkeletonGroupLoading
 } from './helpers.js';
 import {
     getOfflineDownloads,
@@ -243,7 +244,10 @@ function setBreakdownLoadingState(isLoading) {
     const listSectionEl = getEl(elements.storageBreakdownListSection, 'storage-breakdown-list-section');
     const refreshBtn = getEl(elements.storageBreakdownRefreshBtn, 'storage-breakdown-refresh-btn');
 
-    if (skeletonEl) skeletonEl.classList.toggle('hidden', !isLoading);
+    if (skeletonEl) {
+        skeletonEl.classList.toggle('hidden', !isLoading);
+        setSkeletonGroupLoading(skeletonEl, Boolean(isLoading));
+    }
     if (isLoading) {
         if (summaryEl) summaryEl.classList.add('hidden');
         if (quotaCardEl) quotaCardEl.classList.add('hidden');
@@ -708,6 +712,10 @@ export async function renderStorageBreakdownView({ forceRefresh = false } = {}) 
         } else {
             hideBreakdownContentSections();
             setBreakdownNotice('error', escapeHtml(msg));
+        }
+    } finally {
+        if (reqId === breakdownRequestSeq) {
+            setBreakdownLoadingState(false);
         }
     }
 }

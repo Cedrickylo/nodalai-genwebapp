@@ -2837,7 +2837,18 @@ export async function recordGenerationEvent() {
 
 export async function refreshCooldownPanel({ skipFetch = false } = {}) {
     if (!modalCooldownPanel) return;
-    const log = skipFetch ? (state.generationLog || getLocalGenerationLog()) : await loadGenerationCooldownState();
+    let log;
+    if (skipFetch) {
+        log = state.generationLog || getLocalGenerationLog();
+    } else {
+        modalCooldownPanel.classList.remove('hidden');
+        setAccountCardSkeleton('cooldown', true);
+        try {
+            log = await loadGenerationCooldownState();
+        } finally {
+            setAccountCardSkeleton('cooldown', false);
+        }
+    }
     const info = getGenerationCooldownInfo(log);
     const maxWindow = info.maxGenerationsPerWindow || 5;
     const shortMax = info.shortTermMax || getActiveUserQuotaTier().shortTermMax || 1;
@@ -3422,7 +3433,10 @@ function setAccountPasswordUiState(mode, activeUser = null) {
 function setAccountCardSkeleton(cardKey, isLoading) {
     const skel = document.getElementById(`modal-${cardKey}-skeleton`);
     const body = document.getElementById(`modal-${cardKey}-body`);
-    if (skel) skel.classList.toggle('hidden', !isLoading);
+    if (skel) {
+        skel.classList.toggle('hidden', !isLoading);
+        setSkeletonGroupLoading(skel, Boolean(isLoading));
+    }
     if (body) body.classList.toggle('hidden', Boolean(isLoading));
 }
 
@@ -8960,24 +8974,46 @@ export function initAppleDesignInteractions() {
     });
 }
 
+export function ensureSkeletonRmOverlay(group) {
+    if (!group) return null;
+    if (!group.classList.contains('nodal-skeleton-group')) {
+        group.classList.add('nodal-skeleton-group');
+    }
+    let overlay = group.querySelector(':scope > .nodal-skeleton-rm-overlay');
+    if (overlay) return overlay;
+
+    overlay = document.createElement('div');
+    overlay.className = 'nodal-skeleton-rm-overlay';
+    overlay.setAttribute('aria-hidden', 'true');
+    const pill = document.createElement('div');
+    pill.className = 'nodal-skeleton-rm-pill';
+    const spinner = document.createElement('span');
+    spinner.className = 'nodal-loading-spinner';
+    spinner.setAttribute('aria-hidden', 'true');
+    const label = document.createElement('span');
+    label.textContent = 'Loading...';
+    pill.appendChild(spinner);
+    pill.appendChild(label);
+    overlay.appendChild(pill);
+    group.appendChild(overlay);
+    return overlay;
+}
+
+export function setSkeletonGroupLoading(group, isLoading) {
+    if (!group) return;
+    if (isLoading) {
+        ensureSkeletonRmOverlay(group);
+    } else {
+        const overlay = group.querySelector(':scope > .nodal-skeleton-rm-overlay');
+        if (overlay) overlay.remove();
+        group.classList.remove('nodal-skeleton-group');
+    }
+}
+
 export function initSkeletonReducedMotionOverlays() {
     const groups = document.querySelectorAll('.nodal-skeleton-group');
     groups.forEach((group) => {
-        if (group.querySelector(':scope > .nodal-skeleton-rm-overlay')) return;
-        const overlay = document.createElement('div');
-        overlay.className = 'nodal-skeleton-rm-overlay';
-        overlay.setAttribute('aria-hidden', 'true');
-        const pill = document.createElement('div');
-        pill.className = 'nodal-skeleton-rm-pill';
-        const spinner = document.createElement('span');
-        spinner.className = 'nodal-loading-spinner';
-        spinner.setAttribute('aria-hidden', 'true');
-        const label = document.createElement('span');
-        label.textContent = 'Loading...';
-        pill.appendChild(spinner);
-        pill.appendChild(label);
-        overlay.appendChild(pill);
-        group.appendChild(overlay);
+        ensureSkeletonRmOverlay(group);
     });
 }
 
