@@ -14,6 +14,7 @@ import { loadFirebaseConfig, isFirebaseConfigured } from './firebaseConfig.js';
 import { firebaseAdapter } from './adapters/firebaseAdapter.js';
 import { syncActiveProviderState, isAnyCloudAccountSignedIn } from './authProvider.js';
 import { initNetworkMonitor, onConnectivityChange, isAppOnline, checkServerReachability, withTimeout } from './networkStatus.js';
+import { cancelPendingNotification } from './deleteNotification.js';
 
 // ==================================================================
 // GLOBAL UNHANDLED REJECTION SAFETY NET
@@ -126,6 +127,9 @@ async function initApp() {
                 clearTimeout(pendingConnectivityToastTimer);
                 pendingConnectivityToastTimer = null;
             }
+            if (online) {
+                cancelPendingNotification('network-status');
+            }
 
             if (online) {
                 syncHistoryWithCloud(false).catch(() => {});
@@ -141,15 +145,26 @@ async function initApp() {
 
             liveMultiplayerModule.syncLiveOfflineOverlays?.({ refreshIfOnline: online });
 
-            if (!silent && lastAnnouncedOnlineState !== online) {
-                pendingConnectivityToastTimer = setTimeout(() => {
-                    lastAnnouncedOnlineState = online;
-                    if (online) {
-                        showToast('Connection to servers restored! Reconnecting...', 3000, 'success');
-                    } else {
-                        showToast('No internet available, offline mode.', 4000, 'warning');
-                    }
-                }, 2500);
+            if (!silent) {
+                if (!online && lastAnnouncedOnlineState !== false) {
+                    pendingConnectivityToastTimer = setTimeout(() => {
+                        pendingConnectivityToastTimer = null;
+                        if (isAppOnline()) return;
+                        lastAnnouncedOnlineState = false;
+                        showToast('No internet available, offline mode.', {
+                            type: 'warning',
+                            duration: 4000,
+                            group: 'network-status'
+                        });
+                    }, 3500);
+                } else if (online && lastAnnouncedOnlineState === false) {
+                    lastAnnouncedOnlineState = true;
+                    showToast('Connection to servers restored! Reconnecting...', {
+                        type: 'success',
+                        duration: 3000,
+                        group: 'network-status'
+                    });
+                }
             }
 
             const currentView = getActiveViewId();
@@ -575,18 +590,23 @@ async function initApp() {
         async function handleAppInstall() {
             if (deferredInstallPrompt) {
                 deferredInstallPrompt.prompt();
-                const choice = await deferredInstallPrompt.userChoice;
-                if (choice && choice.outcome === 'accepted') {
-                    showToast('Thanks for installing Nodal AI!', 3500, 'success');
-                }
+                await deferredInstallPrompt.userChoice;
                 deferredInstallPrompt = null;
                 setInstallButtonsVisibility(false);
             } else {
                 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
                 if (isIOS) {
-                    showToast("To install on iOS: tap the Share button in Safari, then choose 'Add to Home Screen'.", 6000, 'info');
+                    showToast("To install on iOS: tap the Share button in Safari, then choose 'Add to Home Screen'.", {
+                        type: 'info',
+                        duration: 6000,
+                        group: 'pwa-install'
+                    });
                 } else {
-                    showToast("To install Nodal AI, look for the 'Install' icon in your browser address bar or menu.", 4500, 'info');
+                    showToast("To install Nodal AI, look for the 'Install' icon in your browser address bar or menu.", {
+                        type: 'info',
+                        duration: 4500,
+                        group: 'pwa-install'
+                    });
                 }
             }
         }
@@ -597,7 +617,11 @@ async function initApp() {
         window.addEventListener('appinstalled', () => {
             deferredInstallPrompt = null;
             setInstallButtonsVisibility(false);
-            showToast('Nodal AI was successfully installed!', 3500, 'success');
+            showToast('Nodal AI was successfully installed!', {
+                type: 'success',
+                duration: 3500,
+                group: 'pwa-install'
+            });
             console.log('[PWA] App successfully installed');
         });
 

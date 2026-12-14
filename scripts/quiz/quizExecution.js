@@ -559,7 +559,7 @@ export function startQuestionTimer(startTime) {
         if (state.currentQuestionTimeRemaining <= 0) {
             clearInterval(state.questionTimerInterval);
             state.questionTimerInterval = null;
-            showToast("Question Time's Up!", 3000, 'error');
+            showToast("Question Time's Up!", { type: 'error', duration: 3000, group: 'quiz-feedback', instant: true });
             checkAnswer("Time Out");
         }
     }, 1000);
@@ -581,7 +581,7 @@ export function updateAttemptDisplay() {
 
 export function handleTimeUp() {
     stopQuizTimer();
-    showToast("Time's Up!", 3000, 'error');
+    showToast("Time's Up!", { type: 'error', duration: 3000, group: 'quiz-feedback', instant: true });
     answerAreaEl?.classList.add('disabled-options');
     nextQuestionBtn?.classList.add('hidden');
     skipQuestionBtn?.classList.add('hidden');
@@ -1240,7 +1240,7 @@ export function checkAnswer(userAnswer) {
                 }
             } catch (e) {}
         }
-        showToast(`Incorrect response! Attempts remaining: ${state.currentQuestionChancesLeft + 1}`, 3000, 'warning');
+        showToast(`Incorrect response! Attempts remaining: ${state.currentQuestionChancesLeft + 1}`, { type: 'warning', duration: 3000, group: 'quiz-feedback' });
 
         if (qData.type === 'multiple-choice' || qData.type === 'true-or-false') {
             document.querySelectorAll('.option-btn').forEach(btn => {
@@ -1334,7 +1334,7 @@ export function checkAnswer(userAnswer) {
             state.currentAttempts++;
             updateAttemptDisplay();
             if (state.currentAttempts >= state.maxAttempts) {
-                showToast(`Attempts Exceeded! (${state.maxAttempts})`, 3000, 'error');
+                showToast(`Attempts Exceeded! (${state.maxAttempts})`, { type: 'error', duration: 3000, group: 'quiz-feedback', instant: true });
                 if (state.quizTimerInterval) stopQuizTimer();
                 setTimeout(() => { showResults(); }, 1500);
                 return;

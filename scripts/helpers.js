@@ -43,7 +43,7 @@ import { initializeAudio as initNativeAudio } from './quizAudio.js';
 import { logAuditEvent, flushPendingAuditLogs, hasPendingOfflineAuditLogs, PENDING_AUDIT_LOGS_KEY } from './auditLogger.js';
 import { isAppOnline, withTimeout, reportNetworkFailure, checkServerReachability, onConnectivityChange } from './networkStatus.js';
 import { onViewChanged, initTutorialSystem, deferTutorialPromptIfOpen } from './tutorial.js';
-import { scheduleOptimisticDelete, showToastNotification, pushNotification } from './deleteNotification.js';
+import { scheduleOptimisticDelete, showToastNotification, pushNotification, cancelPendingNotification } from './deleteNotification.js';
 import { promptOtpVerification } from './authOtp.js';
 
 let isAuthActionInFlight = false;
@@ -590,7 +590,11 @@ export function closeModalWithAnimation(modal, onClosed) {
     const restoreTrigger = () => {
         const prevEl = modalTriggerStack.get(modalEl);
         if (prevEl && typeof prevEl.focus === 'function' && document.body.contains(prevEl)) {
-            try { prevEl.focus(); } catch (_) {}
+            try {
+                prevEl.focus({ preventScroll: true });
+            } catch (_) {
+                try { prevEl.focus(); } catch (_) {}
+            }
         }
         modalTriggerStack.delete(modalEl);
     };
@@ -1313,14 +1317,21 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
     if (provider === 'guest') {
         state.cloudHistoryPaging = { cursor: null, hasMore: false, loadedCount: 0, loadingMore: false, fullLoaded: false };
         setSyncing('offline');
-        if (manual) showToast('Sign in to sync your quiz history.', 4000, 'warning');
+        if (manual) showToast('Sign in to sync your quiz history.', { type: 'warning', duration: 4000, group: 'cloud-sync' });
         return;
     }
 
     // Block cloud access immediately if offline or servers unreachable
     if (!isAppOnline()) {
         setSyncing('offline');
-        if (manual) showToast('Cannot sync history while offline or when servers are unreachable.', 4000, 'warning');
+        if (manual) {
+            showToast('Cannot sync history while offline or when servers are unreachable.', {
+                type: 'warning',
+                duration: 4000,
+                group: 'network-status',
+                cooldownMs: 8000
+            });
+        }
         return;
     }
 
@@ -1339,9 +1350,16 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
     }
 
     const runSync = (async () => {
-        if (manual) showToast('Started syncing...');
+        if (manual) {
+            showToast('Syncing with cloud...', {
+                type: 'info',
+                group: 'cloud-sync',
+                delayMs: 900
+            });
+        }
         setSyncing('syncing');
         state.isCloudHistorySyncing = true;
+        let didSyncChanges = false;
 
         // If local history is empty, display skeleton placeholder during sync
         const skeleton = elements.historySkeleton || document.getElementById('history-skeleton');
@@ -1504,13 +1522,17 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
             if (cloudQuiz && localQuiz) {
                 if (cTime >= lTime) {
                     mergedItems[key] = cloudQuiz;
+                    if (cTime > lTime) didSyncChanges = true;
                 } else {
                     mergedItems[key] = localQuiz;
+                    didSyncChanges = true;
                 }
             } else if (cloudQuiz) {
                 mergedItems[key] = cloudQuiz;
+                if (!(key in (state.quizHistory || {}))) didSyncChanges = true;
             } else if (localQuiz) {
                 mergedItems[key] = localQuiz;
+                didSyncChanges = true;
             }
         }
 
@@ -1626,6 +1648,7 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
                 }
             }
             if (firebaseDiff?.hasChanges) {
+                didSyncChanges = true;
                 await withTimeout(
                     firebaseAdapter.syncFullState(firebaseUid, {
                         items: dirtyPayloadItems,
@@ -1681,10 +1704,18 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
         }
         setSyncing('synced');
         refreshCloudStorageQuotaUI();
-        if (manual) showToast('Done syncing!', 2000, 'success');
+        if (manual) {
+            cancelPendingNotification('cloud-sync');
+            if (didSyncChanges) {
+                showToast('Done syncing!', { type: 'success', duration: 2200, group: 'cloud-sync' });
+            } else {
+                showToast('Already up to date', { type: 'info', duration: 2200, group: 'cloud-sync' });
+            }
+        }
 
         } catch (e) {
             console.error('Core Cloud Sync Stack Breakdown:', e);
+            if (manual) cancelPendingNotification('cloud-sync');
             if (e?.code === 'STORAGE_QUOTA_EXCEEDED' || e?.status === 413) {
                 setSyncing('offline');
                 refreshHistory();
@@ -1703,7 +1734,11 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
                 if (manual || !window.__nodalFirestoreRulesWarned) {
                     window.__nodalFirestoreRulesWarned = true;
                     console.warn('Cloud sync blocked by Firestore security rules. Publish firestore.rules in Firebase Console.');
-                    showToast('Cloud sync permission blocked. Please try again later.', 5000, 'warning');
+                    showToast('Cloud sync permission blocked. Please try again later.', {
+                        type: 'warning',
+                        duration: 5000,
+                        group: 'cloud-sync'
+                    });
                 }
                 refreshHistory();
                 if (options?.throwOnError) throw e;
@@ -1717,12 +1752,12 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
                     lastFirebaseSyncTimeoutAt = Date.now();
                     setSyncing('offline');
                     console.warn('Cloud sync timed out while network remained reachable; pausing automatic retries briefly.', e);
-                    if (manual || !window.__nodalCloudSyncTimeoutWarned) {
-                        window.__nodalCloudSyncTimeoutWarned = true;
+                    if (manual) {
                         showToast('Your data is safely saved locally and will retry automatically.', {
                             title: 'Cloud sync timed out',
                             type: 'warning',
-                            duration: 4500
+                            duration: 4500,
+                            group: 'cloud-sync'
                         });
                     }
                     refreshHistory();
@@ -1733,11 +1768,12 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
 
             reportNetworkFailure('firebase', 'sync_failed');
             setSyncing('offline');
-            if (!options?.throwOnError) {
+            if (manual && !options?.throwOnError) {
                 showToast('Servers unreachable — switched to Offline Mode.', {
                     title: 'Sync failed',
                     type: 'warning',
-                    duration: 4000
+                    duration: 4000,
+                    group: 'cloud-sync'
                 });
             }
             refreshHistory();
@@ -4982,18 +5018,20 @@ export async function handlePopState(event) {
                     return;
                 }
             } else {
-                closeLiveModalsOnPopState?.(targetHash);
+                const savedY = state.preModalScrollY ?? event.state?.preScrollY ?? null;
+                state.preModalScrollY = null;
                 const viewHash = viewToHash(currentViewId);
-                if (targetHash === viewHash || targetHash === '#live-taken' || targetHash === '#live-hosted' || targetHash === '#live-quizzes') {
-                    if (targetViewId !== currentViewId) {
-                        showView(targetViewId, false);
+                const isReturningToLiveList = targetHash === viewHash || targetHash === '#live-taken' || targetHash === '#live-hosted' || targetHash === '#live-quizzes';
+                if (isReturningToLiveList && targetViewId !== currentViewId) {
+                    showView(targetViewId, false);
+                }
+                closeLiveModalsOnPopState?.(targetHash, () => {
+                    if (isReturningToLiveList && typeof savedY === 'number' && Number.isFinite(savedY)) {
+                        window.scrollTo({ top: savedY, behavior: 'instant' });
+                        requestAnimationFrame(() => window.scrollTo({ top: savedY, behavior: 'instant' }));
                     }
-                    if (state.preModalScrollY !== null && state.preModalScrollY !== undefined) {
-                        window.scrollTo({ top: state.preModalScrollY, behavior: 'instant' });
-                        state.preModalScrollY = null;
-                    } else if (event.state?.preScrollY !== undefined) {
-                        window.scrollTo({ top: event.state.preScrollY, behavior: 'instant' });
-                    }
+                });
+                if (isReturningToLiveList) {
                     return;
                 }
             }
@@ -5506,18 +5544,27 @@ export async function handlePopState(event) {
             const { openStorageBreakdownView } = await import('./storageBreakdown.js');
             await openStorageBreakdownView(false);
             updateNavHighlights('account');
-        } else if (targetViewId === 'live-hub') {
-            const returnScrollY = (currentViewId === 'live-taken' || currentViewId === 'live-hosted') && typeof state.liveHubScrollY === 'number'
-                ? state.liveHubScrollY
-                : null;
-            showView('live-hub', false, { restoreScrollY: returnScrollY });
-            updateNavHighlights('live-hub');
-        } else if (targetViewId === 'live-taken') {
-            showView('live-taken', false);
-            updateNavHighlights('live-hub');
-        } else if (targetViewId === 'live-hosted') {
-            showView('live-hosted', false);
-            updateNavHighlights('live-hub');
+        } else if (targetViewId === 'live-hub' || targetViewId === 'live-taken' || targetViewId === 'live-hosted') {
+            const wasSameView = currentViewId === targetViewId;
+            if (wasSameView) {
+                updateNavHighlights('live-hub');
+                const savedY = state.preModalScrollY ?? event.state?.preScrollY ?? null;
+                state.preModalScrollY = null;
+                if (typeof savedY === 'number' && Number.isFinite(savedY)) {
+                    window.scrollTo({ top: savedY, behavior: 'instant' });
+                    requestAnimationFrame(() => window.scrollTo({ top: savedY, behavior: 'instant' }));
+                }
+            } else {
+                if (targetViewId === 'live-hub') {
+                    const returnScrollY = (currentViewId === 'live-taken' || currentViewId === 'live-hosted') && typeof state.liveHubScrollY === 'number'
+                        ? state.liveHubScrollY
+                        : null;
+                    showView('live-hub', false, { restoreScrollY: returnScrollY });
+                } else {
+                    showView(targetViewId, false);
+                }
+                updateNavHighlights('live-hub');
+            }
         } else if (targetViewId === 'help') {
             showView('help', false);
             updateNavHighlights('help');
@@ -8334,7 +8381,6 @@ export function attachAuthHandlers() {
                         type: 'success',
                         title: 'Email Updated'
                     };
-                    showToast('Email updated! Please sign in with your new email.', 4000, 'success');
                 } else {
                     pendingPopup = {
                         msg: formatFirebaseAuthError(err),
@@ -8449,11 +8495,6 @@ export function attachAuthHandlers() {
                 await firebaseAdapter.changePassword(oldPwd, newPwd);
                 didUpdate = true;
                 logAuditEvent('password_changed', { provider: 'firebase' }).catch(() => {});
-                pendingPopup = {
-                    msg: 'Your password has been updated successfully.',
-                    type: 'success',
-                    title: 'Password Updated'
-                };
             } catch (err) {
                 const isWrongOldPwd = err?.code === 'auth/wrong-password' || err?.code === 'auth/invalid-credential' || err?.code === 'auth/invalid-login-credentials';
                 pendingPopup = {

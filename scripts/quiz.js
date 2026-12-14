@@ -284,7 +284,7 @@ export function attachQuizEventListeners() {
         } else {
             document.execCommand('copy');
         }
-        showToast('Link copied to clipboard!', 2000, 'success');
+        showToast('Link copied to clipboard!', { type: 'success', duration: 2000, group: 'clipboard' });
     };
 
     // Toggle Short/Full Link Format Button
@@ -344,7 +344,7 @@ export function attachQuizEventListeners() {
             elements.aiPromptTextarea.select();
             try {
                 await navigator.clipboard.writeText(elements.aiPromptTextarea.value);
-                showToast('System prompt copied to clipboard!', 2500, 'success');
+                showToast('System prompt copied to clipboard!', { type: 'success', duration: 2500, group: 'clipboard' });
                 if (elements.copyAiPromptBtnText) {
                     elements.copyAiPromptBtnText.textContent = 'Copied!';
                     setTimeout(() => {
@@ -353,7 +353,7 @@ export function attachQuizEventListeners() {
                 }
             } catch (err) {
                 document.execCommand('copy');
-                showToast('System prompt copied to clipboard!', 2500, 'success');
+                showToast('System prompt copied to clipboard!', { type: 'success', duration: 2500, group: 'clipboard' });
                 if (elements.copyAiPromptBtnText) {
                     elements.copyAiPromptBtnText.textContent = 'Copied!';
                     setTimeout(() => {
@@ -628,7 +628,7 @@ export function attachQuizEventListeners() {
         state.isMuted = !state.isMuted;
         localStorage.setItem('nodal_quiz_muted', state.isMuted ? 'true' : 'false');
         updateMuteButtonUI();
-        showToast(state.isMuted ? 'Sound effects muted' : 'Sound effects unmuted', 2000, 'info');
+        showToast(state.isMuted ? 'Sound effects muted' : 'Sound effects unmuted', { type: 'info', duration: 2000, group: 'audio-mute' });
     });
 
     updateMuteButtonUI();

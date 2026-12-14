@@ -2087,6 +2087,7 @@ dialog.tutorial-prompt-dialog::backdrop {
     align-items: stretch;
     gap: 0.45rem;
     padding: 0.65rem 0.85rem !important;
+    overflow: visible;
     z-index: 30;
 }
 
@@ -2122,6 +2123,9 @@ dialog.tutorial-prompt-dialog::backdrop {
 .page-sticky-header.live-sticky-header.is-stuck .live-header-row-1 h2 {
     text-align: center;
     width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     font-size: 1rem;
     line-height: 1.5rem;
     transition: none;
@@ -2148,6 +2152,11 @@ dialog.tutorial-prompt-dialog::backdrop {
 .live-header-chips {
     grid-column: 2;
     justify-self: end;
+}
+
+#live-reaction-popover {
+    z-index: var(--z-popover, 300);
+    max-width: calc(100vw - 2rem);
 }
 
 .live-collapsible summary {

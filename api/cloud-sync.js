@@ -1791,6 +1791,8 @@ export async function handleCloudSync(req, res, deps = {}) {
             const nowIso = new Date().toISOString();
             const fullReport = {
                 ...(sanitizeForServerFirestore(reportData) || {}),
+                sessionId: rawSessionId,
+                hostUid: String(reportData.hostUid || uid),
                 archivedAt: nowIso
             };
 
@@ -1810,8 +1812,14 @@ export async function handleCloudSync(req, res, deps = {}) {
                     roomCode: reportData.roomCode || null,
                     quizTitle: reportData.quizTitle || 'Live Quiz',
                     hostUid: String(reportData.hostUid || uid),
-                    playerCount: reportData.playerCount || null,
-                    totalQuestions: reportData.totalQuestions || null,
+                    hostName: reportData.hostName || 'Host',
+                    sourceQuizKey: reportData.sourceQuizKey || null,
+                    liveSeriesKey: reportData.liveSeriesKey || null,
+                    rematchCount: Number(reportData.rematchCount) || 0,
+                    playerCount: reportData.playerCount ?? null,
+                    totalQuestions: reportData.totalQuestions ?? null,
+                    classAccuracyPct: reportData.classAccuracyPct ?? 0,
+                    topScore: reportData.topScore ?? 0,
                     archivedToR2: true,
                     r2Key,
                     sizeBytes: projectedSizeBytes,

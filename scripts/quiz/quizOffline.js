@@ -1408,14 +1408,14 @@ export function initQuizOfflineListeners() {
                 }
                 elements.offlineModalDownloadBtn.disabled = true;
                 await downloadQuizForOffline(key);
-                showToast('Quiz & statistics saved offline for 1 week!', 3000, 'success');
+                showToast('Quiz & statistics saved offline for 1 week!', { type: 'success', duration: 3000, group: 'offline-downloads' });
                 refreshOfflineModalContent(key);
                 updateHistorySubmenuOfflineButton(key);
                 updateStatisticsOfflineBar(key);
                 await refreshOfflineIndicatorViews();
             } catch (err) {
                 console.error('[QuizOffline] Download failed:', err);
-                showToast('Failed to save quiz offline.', 3000, 'error');
+                showToast('Failed to save quiz offline.', { type: 'error', duration: 3000, group: 'offline-downloads' });
             } finally {
                 elements.offlineModalDownloadBtn.disabled = false;
                 if (elements.offlineModalProgressContainer) {
@@ -1454,7 +1454,7 @@ export function initQuizOfflineListeners() {
                 if (elements.offlineModalStorageSize) {
                     elements.offlineModalStorageSize.textContent = `${updatedStorage.totalFormatted} (Quiz: ${updatedStorage.quizFormatted}, Stats: ${updatedStorage.takesFormatted})`;
                 }
-                showToast('Checked for updates and renewed offline access for 1 week!', 3000, 'success');
+                showToast('Checked for updates and renewed offline access for 1 week!', { type: 'success', duration: 3000, group: 'offline-downloads' });
                 refreshOfflineModalContent(key);
                 updateHistorySubmenuOfflineButton(key);
                 updateStatisticsOfflineBar(key);
@@ -1470,7 +1470,7 @@ export function initQuizOfflineListeners() {
                     return;
                 }
                 console.error('[QuizOffline] Renew failed:', err);
-                showToast('Failed to renew offline access.', 3000, 'error');
+                showToast('Failed to renew offline access.', { type: 'error', duration: 3000, group: 'offline-downloads' });
             } finally {
                 elements.offlineModalRenewBtn.disabled = false;
                 if (elements.offlineModalProgressContainer) {

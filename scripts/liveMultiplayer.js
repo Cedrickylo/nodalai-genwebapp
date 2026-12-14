@@ -29,6 +29,7 @@ import {
     customConfirm,
     showView,
     setLiveQuizNavLock,
+    forceResetScrollLock,
     openAccountAsModal,
     openModalWithAnimation,
     closeModalWithAnimation,
@@ -90,6 +91,7 @@ let isTransitioningPhase = false;
 let archivedFinishedRoomCode = null;
 let archivedJoinedRoomCode = null;
 let isIntentionalSelfClose = false;
+let isLeavingLiveSession = false;
 let handledAdminEndForRoom = null;
 let lastPreVerifiedRoom = null;
 let lockedJoinRoomCode = null;
@@ -929,8 +931,18 @@ export function evaluateLiveRoomAvailability(room, uid = null, roomCode = '', no
     };
 }
 
+function normalizeRtdbArray(val) {
+    if (Array.isArray(val)) return val;
+    if (val && typeof val === 'object') {
+        return Object.keys(val)
+            .sort((a, b) => Number(a) - Number(b))
+            .map((k) => val[k]);
+    }
+    return [];
+}
+
 export function buildHostedLiveReportRecord(room = {}, roomCode = '', leaderboard = [], sourceQuizKey = null, hostPersonalStats = null) {
-    const questions = Array.isArray(room?.questionsPublic) ? room.questionsPublic : [];
+    const questions = normalizeRtdbArray(room?.questionsPublic);
     const totalQuestions = Number(room?.totalQuestions) || questions.length;
     const questionBreakdown = questions.map((q, idx) => {
         const ansList = Object.values(room?.answers?.[idx] || {}).filter((a) => typeof a?.isCorrect === 'boolean');
@@ -1964,23 +1976,38 @@ function closeLiveModalWithSubState(modalEl, hash, { fromPopState = false, skipH
     });
 }
 
-export function closeLiveModalsOnPopState(targetHash = '') {
+export function closeLiveModalsOnPopState(targetHash = '', onClosed = null) {
+    let pendingCloses = 0;
+    const finishOne = () => {
+        pendingCloses = Math.max(0, pendingCloses - 1);
+        if (pendingCloses === 0 && typeof onClosed === 'function') {
+            onClosed();
+        }
+    };
+    const queueClose = (modalEl, innerCb = null) => {
+        pendingCloses += 1;
+        closeModalWithAnimation(modalEl, () => {
+            if (typeof innerCb === 'function') innerCb();
+            finishOne();
+        });
+    };
+
     const pickerModal = document.getElementById('live-host-picker-modal');
     if (pickerModal && !pickerModal.classList.contains('hidden') && targetHash !== LIVE_MODAL_HASHES.picker) {
         clearSubState(LIVE_MODAL_HASHES.picker);
-        closeModalWithAnimation(pickerModal);
+        queueClose(pickerModal);
     }
     const setupModal = document.getElementById('live-host-setup-modal');
     if (setupModal && !setupModal.classList.contains('hidden') && targetHash !== LIVE_MODAL_HASHES.setup) {
         clearSubState(LIVE_MODAL_HASHES.setup);
-        closeModalWithAnimation(setupModal);
+        queueClose(setupModal);
     }
     const joinModal = document.getElementById('live-join-modal');
     if (joinModal && !joinModal.classList.contains('hidden') && targetHash !== LIVE_MODAL_HASHES.join) {
         lockedJoinRoomCode = null;
         clearActiveDeepLink();
         clearSubState(LIVE_MODAL_HASHES.join);
-        closeModalWithAnimation(joinModal, () => {
+        queueClose(joinModal, () => {
             if (getActiveViewId() === 'start' && !hasPendingOrActiveDeepLink()) {
                 setTimeout(() => {
                     if (getActiveViewId() === 'start' && !hasPendingOrActiveDeepLink()) {
@@ -1994,17 +2021,20 @@ export function closeLiveModalsOnPopState(targetHash = '') {
     if (statsModal && !statsModal.classList.contains('hidden') && targetHash !== LIVE_MODAL_HASHES.hostStats && targetHash !== LIVE_MODAL_HASHES.myStats) {
         clearSubState(LIVE_MODAL_HASHES.hostStats);
         clearSubState(LIVE_MODAL_HASHES.myStats);
-        closeModalWithAnimation(statsModal);
+        queueClose(statsModal);
     }
     const lbModal = document.getElementById('live-leaderboard-modal');
     if (lbModal && !lbModal.classList.contains('hidden') && targetHash !== LIVE_MODAL_HASHES.leaderboard) {
         clearSubState(LIVE_MODAL_HASHES.leaderboard);
-        closeModalWithAnimation(lbModal);
+        queueClose(lbModal);
     }
     const qrModal = document.getElementById('live-qr-modal');
     if (qrModal && !qrModal.classList.contains('hidden') && targetHash !== LIVE_MODAL_HASHES.qr) {
         clearSubState(LIVE_MODAL_HASHES.qr);
-        closeModalWithAnimation(qrModal);
+        queueClose(qrModal);
+    }
+    if (pendingCloses === 0 && typeof onClosed === 'function') {
+        onClosed();
     }
 }
 
@@ -3136,9 +3166,10 @@ function renderHostView(room) {
 
         renderPodiumAndStandings(top3El, podiumEl, leaderboard, false);
 
-        if (breakdownDetails && breakdownList && Array.isArray(room?.questionsPublic)) {
+        const finishedQuestions = normalizeRtdbArray(room?.questionsPublic);
+        if (breakdownDetails && breakdownList && finishedQuestions.length > 0) {
             breakdownDetails.classList.remove('hidden');
-            breakdownList.innerHTML = room.questionsPublic.map((q, idx) => {
+            breakdownList.innerHTML = finishedQuestions.map((q, idx) => {
                 const ansList = Object.values(room?.answers?.[idx] || {}).filter((a) => typeof a?.isCorrect === 'boolean');
                 const correctCnt = ansList.filter((a) => a.isCorrect).length;
                 const accPct = ansList.length > 0 ? Math.round((correctCnt / ansList.length) * 100) : 0;
@@ -3889,7 +3920,12 @@ async function submitAnswerForActor(choice, { forceLock = false } = {}) {
         };
         await set(ref(db, `liveSessions/${activeRoomCode}/answers/${canonicalIdx}/${activeUid}`), payload);
     } catch (err) {
-        showToast(err?.message || 'Unable to submit answer.', 3000, 'error');
+        showToast(err?.message || 'Unable to submit answer.', {
+            type: 'error',
+            duration: 3000,
+            group: 'live-action-error',
+            cooldownMs: 4000
+        });
     }
 }
 
@@ -3984,10 +4020,23 @@ function mergeLiveHistoryLists(localList = [], cloudList = []) {
     const map = new Map();
     [...(Array.isArray(cloudList) ? cloudList : []), ...(Array.isArray(localList) ? localList : [])].forEach((rec) => {
         if (!rec || typeof rec !== 'object') return;
-        const id = String(rec.sessionId || rec.id || `${rec.roomCode || 'room'}_${rec.endedAt || 0}`);
+        const id = String(rec.sessionId || rec.id || buildLiveTakeSessionId(rec.roomCode, rec.createdAt, rec.rematchCount));
         const prev = map.get(id);
         if (!prev || (Number(rec.endedAt) || 0) >= (Number(prev.endedAt) || 0)) {
-            map.set(id, { ...rec, sessionId: id });
+            const merged = prev
+                ? {
+                    ...prev,
+                    ...rec,
+                    sessionId: id,
+                    topLeaderboard: normalizeRtdbArray(rec.topLeaderboard).length > 0
+                        ? normalizeRtdbArray(rec.topLeaderboard)
+                        : normalizeRtdbArray(prev.topLeaderboard),
+                    questionBreakdown: normalizeRtdbArray(rec.questionBreakdown).length > 0
+                        ? normalizeRtdbArray(rec.questionBreakdown)
+                        : normalizeRtdbArray(prev.questionBreakdown)
+                }
+                : { ...rec, sessionId: id };
+            map.set(id, merged);
         }
     });
     return Array.from(map.values()).sort((a, b) => (Number(b.endedAt) || 0) - (Number(a.endedAt) || 0));
@@ -4143,6 +4192,7 @@ export function openLiveStatsModal(kind, record, options = {}) {
             isHostReport
                 ? 'Host statistics are only available to the host of this session.'
                 : 'Statistics are only available for live quiz takes you joined.',
+            3500,
             'warning'
         );
         return;
@@ -4297,11 +4347,18 @@ export function openLiveStatsModal(kind, record, options = {}) {
             const canHostAgain = isHostReport && Boolean(latestRec.sourceQuizKey && state.quizHistory?.[latestRec.sourceQuizKey]);
             const hostPersonalMatch = isHostReport ? findHostPersonalTarget(latestRec) : null;
             const hostReportMatch = !isHostReport ? findMatchingHostReport(latestRec) : null;
+            const isExplicitOtherHost = Boolean(
+                currentActorUid
+                && latestRec.hostUid
+                && String(latestRec.hostUid) !== String(currentActorUid)
+            );
             const isOwnerHost = !isHostReport && Boolean(
                 currentActorUid
+                && hostReportMatch
+                && !isExplicitOtherHost
                 && (
-                    (latestRec.hostUid && String(latestRec.hostUid) === String(currentActorUid))
-                    || hostReportMatch
+                    !hostReportMatch.hostUid
+                    || String(hostReportMatch.hostUid) === String(currentActorUid)
                 )
             );
             footerEl.innerHTML = `
@@ -4355,11 +4412,11 @@ export function openLiveStatsModal(kind, record, options = {}) {
             const takePrefix = hasMultiTakes ? `Take ${currentRec.takeNumber} of ${takes.length} • ` : '';
             if (subEl) subEl.textContent = `${takePrefix}Room ${currentRec.roomCode || '------'} • ${formatLiveSessionDate(currentRec.endedAt)} • ${currentRec.totalQuestions || 0} questions`;
 
-            const lb = Array.isArray(currentRec.topLeaderboard) ? currentRec.topLeaderboard : [];
+            const lb = normalizeRtdbArray(currentRec.topLeaderboard);
             const lbHtml = buildLeaderboardListHtml(lb);
 
             if (isHostReport) {
-                const breakdown = Array.isArray(currentRec.questionBreakdown) ? currentRec.questionBreakdown : [];
+                const breakdown = normalizeRtdbArray(currentRec.questionBreakdown);
                 const breakdownHtml = breakdown.length > 0
                     ? breakdown.map((q, idx) => `
                         <div class="bg-gray-950/60 border border-gray-700/60 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs">
@@ -4375,7 +4432,7 @@ export function openLiveStatsModal(kind, record, options = {}) {
                         <div class="bg-gray-900/70 border border-gray-700 rounded-xl p-3 text-center"><p class="text-[10px] uppercase text-gray-400">Participants</p><p class="text-lg font-extrabold text-white">${Number(currentRec.playerCount) || lb.length}</p></div>
                         <div class="bg-gray-900/70 border border-gray-700 rounded-xl p-3 text-center"><p class="text-[10px] uppercase text-gray-400">Class Accuracy</p><p class="text-lg font-extrabold text-emerald-300">${Number(currentRec.classAccuracyPct) || 0}%</p></div>
                         <div class="bg-gray-900/70 border border-gray-700 rounded-xl p-3 text-center"><p class="text-[10px] uppercase text-gray-400">Top Score</p><p class="text-lg font-extrabold text-amber-300">${Number(currentRec.topScore || lb[0]?.score) || 0}</p></div>
-                        <div class="bg-gray-900/70 border border-gray-700 rounded-xl p-3 text-center"><p class="text-[10px] uppercase text-gray-400">Questions</p><p class="text-lg font-extrabold text-purple-300">${Number(currentRec.totalQuestions) || 0}</p></div>
+                        <div class="bg-gray-900/70 border border-gray-700 rounded-xl p-3 text-center"><p class="text-[10px] uppercase text-gray-400">Questions</p><p class="text-lg font-extrabold text-purple-300">${Number(currentRec.totalQuestions) || breakdown.length || 0}</p></div>
                     </div>
                     <div class="space-y-2">
                         <h4 class="text-xs font-bold uppercase tracking-wider text-gray-300">Final Standings</h4>
@@ -4465,12 +4522,18 @@ export function openLiveStatsModal(kind, record, options = {}) {
                 `;
 
                 const matchingHostRec = findMatchingHostReport(currentRec);
+                const isExplicitOtherHost = Boolean(
+                    currentActorUid
+                    && currentRec.hostUid
+                    && String(currentRec.hostUid) !== String(currentActorUid)
+                );
                 const canShowHostStatsSwitch = Boolean(
                     currentActorUid
                     && matchingHostRec
+                    && !isExplicitOtherHost
                     && (
-                        (currentRec.hostUid && String(currentRec.hostUid) === String(currentActorUid))
-                        || (matchingHostRec.hostUid && String(matchingHostRec.hostUid) === String(currentActorUid))
+                        !matchingHostRec.hostUid
+                        || String(matchingHostRec.hostUid) === String(currentActorUid)
                     )
                 );
                 footerEl.innerHTML = `
@@ -5912,7 +5975,12 @@ export function initLiveMultiplayer() {
                 const online = await checkServerReachability({ force: true, silent: true }).catch(() => false);
                 syncLiveOfflineOverlays({ refreshIfOnline: online });
                 if (!online) {
-                    showToast('No internet available, offline mode.', 3500, 'warning');
+                    showToast('No internet available, offline mode.', {
+                        type: 'warning',
+                        duration: 3500,
+                        group: 'network-status',
+                        cooldownMs: 6000
+                    });
                 }
             } finally {
                 btn.disabled = false;
@@ -5966,7 +6034,10 @@ export function initLiveMultiplayer() {
         const statsBtn = e.target.closest('.live-hub-host-stats-btn');
         if (statsBtn) {
             const pool = mergeLiveHistoryLists(hostedListState.items, cachedHubHostedRecords);
-            const rec = pool.find((r) => r.sessionId === statsBtn.dataset.sessionId);
+            const sid = statsBtn.dataset.sessionId;
+            const seriesKey = statsBtn.dataset.seriesKey;
+            const rec = pool.find((r) => r.sessionId === sid || r.id === sid)
+                || (seriesKey ? pool.find((r) => resolveLiveSeriesKey(r) === seriesKey) : null);
             if (rec) openLiveStatsModal('hosted', rec);
             return;
         }
@@ -6170,7 +6241,11 @@ export function initLiveMultiplayer() {
             state.isMuted = !state.isMuted;
             try { localStorage.setItem('nodal_is_muted', state.isMuted ? 'true' : 'false'); } catch {}
             updateMuteButtonVisual();
-            showToast(state.isMuted ? 'Live sounds muted' : 'Live sounds unmuted', 1600, 'info');
+            showToast(state.isMuted ? 'Live sounds muted' : 'Live sounds unmuted', {
+                type: 'info',
+                duration: 1600,
+                group: 'audio-mute'
+            });
         };
     }
 
@@ -6195,7 +6270,12 @@ export function initLiveMultiplayer() {
                 });
             } catch (err) {
                 console.warn('[LiveMultiplayer] Reaction write failed:', err);
-                showToast(err?.message || 'Unable to send reaction.', 2500, 'warning');
+                showToast(err?.message || 'Unable to send reaction.', {
+                    type: 'warning',
+                    duration: 2500,
+                    group: 'live-action-error',
+                    cooldownMs: 4000
+                });
             }
         };
     }
@@ -6312,8 +6392,11 @@ export function initLiveMultiplayer() {
 
     if (leaveBtn) {
         leaveBtn.onclick = async () => {
-            if (activeMode === 'host') {
-                if (latestRoomData?.status !== 'finished') {
+            if (isLeavingLiveSession) return;
+            isLeavingLiveSession = true;
+            const leavingAsHost = activeMode === 'host';
+            try {
+                if (leavingAsHost && latestRoomData?.status !== 'finished') {
                     const confirmClose = await customConfirm(
                         'Leaving now will close this live room for all connected participants. Any recorded participant statistics will remain available to them. Continue?',
                         'Close Live Room?',
@@ -6323,13 +6406,23 @@ export function initLiveMultiplayer() {
                     );
                     if (!confirmClose) return;
                 }
-                isIntentionalSelfClose = true;
-                await cleanupActiveLiveSession({ cancelHostRoom: true, deleteRoomNode: true });
+                showLoadingOverlay(
+                    leavingAsHost ? 'Closing Live Room...' : 'Leaving Live Quiz...',
+                    leavingAsHost ? 'Ending session and saving results...' : 'Disconnecting from live session...'
+                );
+                if (leavingAsHost) {
+                    isIntentionalSelfClose = true;
+                    await cleanupActiveLiveSession({ cancelHostRoom: true, deleteRoomNode: true });
+                } else {
+                    await cleanupActiveLiveSession({ cancelHostRoom: false });
+                }
+                navigateToLiveHub({ forceCloudRefresh: true });
+            } finally {
                 isIntentionalSelfClose = false;
-            } else {
-                await cleanupActiveLiveSession({ cancelHostRoom: false });
+                isLeavingLiveSession = false;
+                hideLoadingOverlay();
+                forceResetScrollLock();
             }
-            navigateToLiveHub({ forceCloudRefresh: true });
         };
     }
 
@@ -6337,7 +6430,11 @@ export function initLiveMultiplayer() {
         copyCodeBtn.onclick = async () => {
             if (!activeRoomCode || !navigator.clipboard?.writeText) return;
             await navigator.clipboard.writeText(activeRoomCode).catch(() => {});
-            showToast(`Copied room code ${activeRoomCode}`, 2000, 'success');
+            showToast(`Copied room code ${activeRoomCode}`, {
+                type: 'success',
+                duration: 2000,
+                group: 'clipboard'
+            });
         };
     }
 
@@ -6346,7 +6443,11 @@ export function initLiveMultiplayer() {
             if (!activeRoomCode || !navigator.clipboard?.writeText) return;
             const joinUrl = `${window.location.origin}${window.location.pathname}?join=${encodeURIComponent(activeRoomCode)}`;
             await navigator.clipboard.writeText(joinUrl).catch(() => {});
-            showToast('Copied invite link!', 2200, 'success');
+            showToast('Copied invite link!', {
+                type: 'success',
+                duration: 2200,
+                group: 'clipboard'
+            });
         };
     }
 
@@ -6393,7 +6494,11 @@ export function initLiveMultiplayer() {
             if (isCurrentlyPlaying) {
                 await remove(ref(db, `liveSessions/${activeRoomCode}/players/${activeUid}`)).catch(() => {});
                 await update(ref(db, `liveSessions/${activeRoomCode}`), { hostParticipating: false, ...buildRoomActivityPatch() }).catch(() => {});
-                showToast('Switched to Host-Only mode.', 2000, 'info');
+                showToast('Switched to Host-Only mode.', {
+                    type: 'info',
+                    duration: 2000,
+                    group: 'live-host-role'
+                });
             } else {
                 const totalQ = Number(latestRoomData.totalQuestions) || (latestRoomData.questionsPublic?.length || 0);
                 const hostOrder = latestRoomData.questionOrderMode === 'per_player'
@@ -6413,7 +6518,11 @@ export function initLiveMultiplayer() {
                     ...(hostOrder ? { questionOrder: hostOrder } : {})
                 }).catch(() => {});
                 await update(ref(db, `liveSessions/${activeRoomCode}`), { hostParticipating: true, ...buildRoomActivityPatch() }).catch(() => {});
-                showToast('Joined lobby as Host-Player!', 2000, 'success');
+                showToast('Joined lobby as Host-Player!', {
+                    type: 'success',
+                    duration: 2000,
+                    group: 'live-host-role'
+                });
             }
         };
     }
@@ -6430,7 +6539,11 @@ export function initLiveMultiplayer() {
             await update(ref(db, `liveSessions/${activeRoomCode}/kicked`), {
                 [pUid]: { kickedAt: Date.now(), nickname: kickedNickname }
             }).catch(() => {});
-            showToast(`Removed ${kickedNickname} from lobby.`, 2200, 'info');
+            showToast(`Removed ${kickedNickname} from lobby.`, {
+                type: 'info',
+                duration: 2200,
+                group: 'live-moderation'
+            });
             logAuditEvent('live_room_host_action', {
                 action: 'kick_player',
                 roomCode: activeRoomCode,
@@ -6450,7 +6563,11 @@ export function initLiveMultiplayer() {
             if (!pUid) return;
             const [db, { ref, remove }] = await Promise.all([getFirebaseRealtimeDb(), rtdbMod()]);
             await remove(ref(db, `liveSessions/${activeRoomCode}/kicked/${pUid}`)).catch(() => {});
-            showToast(`Allowed ${pName} to rejoin the lobby.`, 2200, 'success');
+            showToast(`Allowed ${pName} to rejoin the lobby.`, {
+                type: 'success',
+                duration: 2200,
+                group: 'live-moderation'
+            });
         };
     }
     if (unbanAllBtn) {
@@ -6458,7 +6575,11 @@ export function initLiveMultiplayer() {
             if (activeMode !== 'host' || !activeRoomCode) return;
             const [db, { ref, remove }] = await Promise.all([getFirebaseRealtimeDb(), rtdbMod()]);
             await remove(ref(db, `liveSessions/${activeRoomCode}/kicked`)).catch(() => {});
-            showToast('All removed players can now rejoin the lobby.', 2400, 'success');
+            showToast('All removed players can now rejoin the lobby.', {
+                type: 'success',
+                duration: 2400,
+                group: 'live-moderation'
+            });
         };
     }
 
@@ -6544,7 +6665,11 @@ export function initLiveMultiplayer() {
                 patch.remainingMsOnPause = latestRoomData.remainingMsOnPause + 10000;
             }
             await update(ref(db, `liveSessions/${activeRoomCode}`), patch);
-            showToast('+10 seconds added!', 1500, 'info');
+            showToast('+10 seconds added!', {
+                type: 'info',
+                duration: 1500,
+                group: 'live-timer-extend'
+            });
         };
     }
 
@@ -6678,17 +6803,36 @@ export function initLiveMultiplayer() {
 
     if (hostEndDoneBtn) {
         hostEndDoneBtn.onclick = async () => {
-            isIntentionalSelfClose = true;
-            await cleanupActiveLiveSession({ cancelHostRoom: true, deleteRoomNode: true });
-            isIntentionalSelfClose = false;
-            navigateToLiveHub({ forceCloudRefresh: true });
+            if (isLeavingLiveSession) return;
+            isLeavingLiveSession = true;
+            showLoadingOverlay('Closing Live Room...', 'Ending session and saving results...');
+            try {
+                isIntentionalSelfClose = true;
+                await cleanupActiveLiveSession({ cancelHostRoom: true, deleteRoomNode: true });
+                navigateToLiveHub({ forceCloudRefresh: true });
+            } finally {
+                isIntentionalSelfClose = false;
+                isLeavingLiveSession = false;
+                hideLoadingOverlay();
+                forceResetScrollLock();
+            }
         };
     }
 
     if (playerEndHomeBtn) {
         playerEndHomeBtn.onclick = async () => {
-            await cleanupActiveLiveSession({ cancelHostRoom: false });
-            navigateToLiveHub({ forceCloudRefresh: true });
+            if (isLeavingLiveSession) return;
+            isLeavingLiveSession = true;
+            showLoadingOverlay('Leaving Live Quiz...', 'Disconnecting from live session...');
+            try {
+                await cleanupActiveLiveSession({ cancelHostRoom: false });
+                navigateToLiveHub({ forceCloudRefresh: true });
+            } finally {
+                isIntentionalSelfClose = false;
+                isLeavingLiveSession = false;
+                hideLoadingOverlay();
+                forceResetScrollLock();
+            }
         };
     }
 

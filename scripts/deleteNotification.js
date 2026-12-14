@@ -6,8 +6,8 @@
 import { state } from './state.js';
 
 const STACK_CONTAINER_ID = 'optimistic-delete-toast-stack';
-const MAX_REGULAR_TOASTS = 4;
-const DEDUPE_WINDOW_MS = 1500;
+const MAX_REGULAR_TOASTS = 2;
+const DEFAULT_COOLDOWN_MS = 4500;
 
 const TYPE_META = {
     success: {
@@ -54,6 +54,8 @@ const TYPE_META = {
 
 const activeRegularToasts = [];
 const deferredModalToastQueue = [];
+const pendingDelayedToasts = new Map();
+const recentToastTimestamps = new Map();
 let listeningForModalClose = false;
 
 function escapeHtml(str) {
@@ -313,10 +315,71 @@ function resolveRegularToastDuration(normType, explicitDurationMs, combinedLengt
     return base;
 }
 
+function buildBodyHtml(safeTitle, safeMessage) {
+    if (safeTitle) {
+        return `
+            <p class="optimistic-delete-title text-xs sm:text-sm font-semibold text-white leading-snug break-words line-clamp-2" title="${escapeHtml(safeTitle)}">${escapeHtml(safeTitle)}</p>
+            ${safeMessage ? `<p class="optimistic-delete-subtitle text-[11px] sm:text-xs text-gray-300 leading-relaxed break-words line-clamp-3" title="${escapeHtml(safeMessage)}">${escapeHtml(safeMessage)}</p>` : ''}
+        `;
+    }
+    return `
+        <p class="optimistic-delete-title text-xs sm:text-sm font-semibold text-white leading-snug break-words line-clamp-3" title="${escapeHtml(safeMessage)}">${escapeHtml(safeMessage)}</p>
+    `;
+}
+
+function pruneRecentToastTimestamps(now) {
+    if (recentToastTimestamps.size <= 100) return;
+    for (const [key, ts] of recentToastTimestamps.entries()) {
+        if (now - ts > 60000) {
+            recentToastTimestamps.delete(key);
+        }
+    }
+}
+
+/**
+ * Cancels any pending delayed notification matching the given group or dedupeKey.
+ */
+export function cancelPendingNotification(groupOrKey) {
+    const key = String(groupOrKey ?? '').trim();
+    if (!key) return false;
+    let cancelled = false;
+    const direct = pendingDelayedToasts.get(key);
+    if (direct) {
+        clearTimeout(direct.timerId);
+        pendingDelayedToasts.delete(key);
+        cancelled = true;
+    }
+    for (const [entryKey, entry] of pendingDelayedToasts.entries()) {
+        if (entry.group === key || entry.dedupeKey === key) {
+            clearTimeout(entry.timerId);
+            pendingDelayedToasts.delete(entryKey);
+            cancelled = true;
+        }
+    }
+    return cancelled;
+}
+
+/**
+ * Cancels any pending delayed notification in `group` and closes any currently visible toast in that group.
+ */
+export function dismissNotificationGroup(group) {
+    const safeGroup = String(group ?? '').trim();
+    if (!safeGroup) return 0;
+    cancelPendingNotification(safeGroup);
+    let closedCount = 0;
+    const matches = activeRegularToasts.filter((entry) => !entry.isClosing && entry.group === safeGroup);
+    for (const entry of matches) {
+        entry.close(0);
+        closedCount += 1;
+    }
+    return closedCount;
+}
+
 /**
  * Pushes a standard notification card into the unified top-right frosted stack.
  * Supports semantic icons, separate category chip row, optional title + detail lines,
- * hover/focus pause, 1.5s duplicate coalescing, and max-4 regular card eviction.
+ * hover/focus pause, in-place group replacement, optional delayMs, cooldownMs deduplication,
+ * and max-2 passive regular card eviction (never evicting instant/action or delete cards).
  */
 export function pushNotification({
     message = '',
@@ -324,6 +387,12 @@ export function pushNotification({
     type = 'success',
     chipLabel = '',
     durationMs = null,
+    group = '',
+    delayMs = 0,
+    cooldownMs = DEFAULT_COOLDOWN_MS,
+    instant = false,
+    hasActions = false,
+    actions = null,
     _bypassModalCheck = false
 } = {}) {
     const safeMessage = String(message ?? '').trim();
@@ -335,6 +404,39 @@ export function pushNotification({
     const resolvedChip = String(chipLabel || meta.chip).trim() || meta.chip;
     const combinedLen = safeTitle.length + safeMessage.length;
     const waitMs = resolveRegularToastDuration(normType, durationMs, combinedLen);
+    const safeGroup = String(group ?? '').trim();
+    const resolvedHasActions = Boolean(hasActions || (Array.isArray(actions) && actions.length > 0));
+    const isInstantOrAction = Boolean(instant || resolvedHasActions);
+    const dedupeKey = `${normType}::${safeTitle}::${safeMessage}`;
+
+    // Cancel any pending delayed toast in the same group when a newer toast in that group fires.
+    if (safeGroup) {
+        cancelPendingNotification(safeGroup);
+    }
+
+    const effectiveDelayMs = isInstantOrAction ? 0 : Math.max(0, Number(delayMs) || 0);
+    if (effectiveDelayMs > 0 && !_bypassModalCheck) {
+        const pendingKey = safeGroup || dedupeKey;
+        cancelPendingNotification(pendingKey);
+        const timerId = setTimeout(() => {
+            pendingDelayedToasts.delete(pendingKey);
+            pushNotification({
+                message: safeMessage,
+                title: safeTitle,
+                type: normType,
+                chipLabel: resolvedChip,
+                durationMs: waitMs,
+                group: safeGroup,
+                delayMs: 0,
+                cooldownMs,
+                instant,
+                hasActions: resolvedHasActions,
+                actions
+            });
+        }, effectiveDelayMs);
+        pendingDelayedToasts.set(pendingKey, { timerId, group: safeGroup, dedupeKey });
+        return null;
+    }
 
     if (!_bypassModalCheck) {
         const openModal = findOpenNativeModalDialog();
@@ -344,7 +446,13 @@ export function pushNotification({
                 title: safeTitle,
                 type: normType,
                 chipLabel: resolvedChip,
-                durationMs: waitMs
+                durationMs: waitMs,
+                group: safeGroup,
+                delayMs: 0,
+                cooldownMs,
+                instant,
+                hasActions: resolvedHasActions,
+                actions
             });
             watchNativeModalClose(openModal);
             return null;
@@ -352,20 +460,59 @@ export function pushNotification({
     }
 
     const now = Date.now();
-    const dedupeKey = `${normType}::${safeTitle}::${safeMessage}`;
-    const existing = activeRegularToasts.find(
-        (entry) => !entry.isClosing && entry.dedupeKey === dedupeKey && (now - entry.lastShownAt) <= DEDUPE_WINDOW_MS
+    pruneRecentToastTimestamps(now);
+
+    // If an identical toast is currently visible, refresh its timer in-place.
+    const existingSame = activeRegularToasts.find(
+        (entry) => !entry.isClosing && entry.dedupeKey === dedupeKey
     );
-    if (existing) {
-        existing.refresh(waitMs);
-        return existing;
+    if (existingSame) {
+        recentToastTimestamps.set(dedupeKey, now);
+        existingSame.refresh(waitMs);
+        return existingSame;
     }
 
-    // Evict oldest visible regular toast(s) if we are already at MAX_REGULAR_TOASTS
-    const liveRegular = activeRegularToasts.filter((entry) => !entry.isClosing);
-    while (liveRegular.length >= MAX_REGULAR_TOASTS) {
-        const oldest = liveRegular.shift();
-        oldest?.close(0);
+    // Suppress duplicate passive toasts within cooldownMs.
+    if (!isInstantOrAction) {
+        const effectiveCooldown = cooldownMs === null || cooldownMs === undefined
+            ? DEFAULT_COOLDOWN_MS
+            : Math.max(0, Number(cooldownMs) || 0);
+        if (effectiveCooldown > 0) {
+            const lastShown = recentToastTimestamps.get(dedupeKey);
+            if (lastShown !== undefined && (now - lastShown) < effectiveCooldown) {
+                return null;
+            }
+        }
+    }
+
+    // If a visible toast in the same group exists, update it in-place instead of stacking.
+    const existingGroup = safeGroup
+        ? activeRegularToasts.find((entry) => !entry.isClosing && entry.group === safeGroup)
+        : null;
+    if (existingGroup) {
+        recentToastTimestamps.set(dedupeKey, now);
+        existingGroup.updateInPlace({
+            normType,
+            meta,
+            resolvedChip,
+            safeTitle,
+            safeMessage,
+            waitMs,
+            dedupeKey,
+            isProtected: existingGroup.isProtected || isInstantOrAction,
+            hasActions: resolvedHasActions
+        });
+        return existingGroup;
+    }
+
+    // Evict oldest visible passive regular toast(s) if we are already at MAX_REGULAR_TOASTS.
+    // Never count or evict instant/action cards against the passive cap.
+    if (!isInstantOrAction) {
+        const livePassive = activeRegularToasts.filter((entry) => !entry.isClosing && !entry.isProtected);
+        while (livePassive.length >= MAX_REGULAR_TOASTS) {
+            const oldest = livePassive.shift();
+            oldest?.close(0);
+        }
     }
 
     const priorFocusEl = typeof document !== 'undefined' ? document.activeElement : null;
@@ -378,15 +525,9 @@ export function pushNotification({
         cardEl.setAttribute('role', meta.role);
         cardEl.setAttribute('data-notif-kind', 'toast');
         cardEl.setAttribute('data-toast-type', normType);
+        if (safeGroup) cardEl.setAttribute('data-toast-group', safeGroup);
 
-        const bodyHtml = safeTitle
-            ? `
-                <p class="optimistic-delete-title text-xs sm:text-sm font-semibold text-white leading-snug break-words line-clamp-2" title="${escapeHtml(safeTitle)}">${escapeHtml(safeTitle)}</p>
-                ${safeMessage ? `<p class="optimistic-delete-subtitle text-[11px] sm:text-xs text-gray-300 leading-relaxed break-words line-clamp-3" title="${escapeHtml(safeMessage)}">${escapeHtml(safeMessage)}</p>` : ''}
-            `
-            : `
-                <p class="optimistic-delete-title text-xs sm:text-sm font-semibold text-white leading-snug break-words line-clamp-3" title="${escapeHtml(safeMessage)}">${escapeHtml(safeMessage)}</p>
-            `;
+        const bodyHtml = buildBodyHtml(safeTitle, safeMessage);
 
         cardEl.innerHTML = `
             <div class="p-3.5 sm:p-4 flex items-start gap-3">
@@ -395,7 +536,7 @@ export function pushNotification({
                     <div class="optimistic-delete-category-row">
                         <span class="optimistic-delete-chip inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${meta.chipClass}">${escapeHtml(resolvedChip)}</span>
                     </div>
-                    ${bodyHtml}
+                    <div class="optimistic-delete-body space-y-1">${bodyHtml}</div>
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0 self-start">
                     <button type="button" class="optimistic-delete-dismiss-btn w-7 h-7 rounded-lg bg-gray-700/60 hover:bg-gray-700 text-gray-300 hover:text-white border border-gray-600/60 inline-flex items-center justify-center transition-colors cursor-pointer" aria-label="Dismiss notification" title="Dismiss">
@@ -410,10 +551,12 @@ export function pushNotification({
         insertCardIntoStack(stack, cardEl, { pinTop: false });
     }
 
+    recentToastTimestamps.set(dedupeKey, now);
+
     const spokenText = safeTitle && safeMessage
         ? `${safeTitle}. ${safeMessage}`
         : (safeTitle || safeMessage);
-    announceNotification(spokenText, { hasActions: false });
+    announceNotification(spokenText, { hasActions: resolvedHasActions });
 
     const dismissBtn = cardEl?.querySelector?.('.optimistic-delete-dismiss-btn') || null;
     const progressBar = cardEl?.querySelector?.('.delete-toast-progress-bar') || null;
@@ -427,7 +570,9 @@ export function pushNotification({
     const record = {
         cardEl,
         type: normType,
+        group: safeGroup,
         dedupeKey,
+        isProtected: isInstantOrAction,
         lastShownAt: now,
         isClosing: false,
         get isPaused() {
@@ -435,6 +580,7 @@ export function pushNotification({
         },
         close: () => {},
         refresh: () => {},
+        updateInPlace: () => {},
         pause: () => {},
         resume: () => {}
     };
@@ -550,6 +696,53 @@ export function pushNotification({
             scheduleTimer(remainingMs);
         }
     };
+    record.updateInPlace = ({
+        normType: nextType,
+        meta: nextMeta,
+        resolvedChip: nextChip,
+        safeTitle: nextTitle,
+        safeMessage: nextMessage,
+        waitMs: nextWaitMs,
+        dedupeKey: nextDedupeKey,
+        isProtected: nextProtected,
+        hasActions: nextHasActions
+    }) => {
+        if (record.isClosing) return;
+        record.type = nextType;
+        record.dedupeKey = nextDedupeKey;
+        record.isProtected = Boolean(nextProtected);
+
+        if (cardEl) {
+            cardEl.className = `optimistic-delete-toast relative overflow-hidden rounded-2xl border ${nextMeta.borderClass} text-gray-100`;
+            cardEl.setAttribute('role', nextMeta.role);
+            cardEl.setAttribute('data-toast-type', nextType);
+
+            const iconEl = cardEl.querySelector?.('.optimistic-delete-icon');
+            if (iconEl) iconEl.innerHTML = buildTypeIconHtml(nextType);
+
+            const chipEl = cardEl.querySelector?.('.optimistic-delete-chip');
+            if (chipEl) {
+                chipEl.className = `optimistic-delete-chip inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${nextMeta.chipClass}`;
+                chipEl.textContent = nextChip;
+            }
+
+            const bodyEl = cardEl.querySelector?.('.optimistic-delete-body');
+            if (bodyEl) {
+                bodyEl.innerHTML = buildBodyHtml(nextTitle, nextMessage);
+            }
+        }
+
+        if (progressBar) {
+            progressBar.className = `delete-toast-progress-bar h-full w-full ${nextMeta.barClass}`;
+        }
+
+        const nextSpoken = nextTitle && nextMessage
+            ? `${nextTitle}. ${nextMessage}`
+            : (nextTitle || nextMessage);
+        announceNotification(nextSpoken, { hasActions: nextHasActions });
+
+        record.refresh(nextWaitMs);
+    };
 
     if (cardEl && typeof cardEl.addEventListener === 'function') {
         cardEl.addEventListener('mouseenter', () => {
@@ -602,14 +795,26 @@ export function showToastNotification(message, durationOrTypeOrOptions = 3000, m
             title = '',
             duration = null,
             durationMs = null,
-            chipLabel = ''
+            chipLabel = '',
+            group = '',
+            delayMs = 0,
+            cooldownMs = DEFAULT_COOLDOWN_MS,
+            instant = false,
+            hasActions = false,
+            actions = null
         } = durationOrTypeOrOptions;
         return pushNotification({
             message,
             title,
             type,
             chipLabel,
-            durationMs: durationMs ?? duration
+            durationMs: durationMs ?? duration,
+            group,
+            delayMs,
+            cooldownMs,
+            instant,
+            hasActions,
+            actions
         });
     }
 

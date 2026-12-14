@@ -1864,8 +1864,40 @@ export const firebaseAdapter = {
         };
     },
 
+    async _hydrateR2LiveReports(items = []) {
+        if (!Array.isArray(items) || items.length === 0) return items;
+        return Promise.all(items.map(async (item) => {
+            if (!item || typeof item !== 'object') return item;
+            const needsHydration = Boolean(item.archivedToR2 || item.r2Key)
+                && (!Array.isArray(item.topLeaderboard) || !Array.isArray(item.questionBreakdown));
+            if (!needsHydration) return item;
+            const sid = String(item.sessionId || item.id || '').trim();
+            if (!sid) return item;
+            try {
+                const res = await callCloudSyncApi(this, 'GET', null, {
+                    query: `?liveStats=1&sessionId=${encodeURIComponent(sid)}`
+                });
+                if (res?.ok && res?.stats && typeof res.stats === 'object') {
+                    return {
+                        ...item,
+                        ...res.stats,
+                        id: item.id,
+                        sessionId: res.stats.sessionId || item.sessionId || item.id
+                    };
+                }
+            } catch {
+                // Fall back to Firestore metadata if R2 hydration fails
+            }
+            return item;
+        }));
+    },
+
     async loadLiveReportsPage(uid, options = {}) {
-        return this._loadPaginatedLiveCollectionPage(uid, 'liveReports', options);
+        const res = await this._loadPaginatedLiveCollectionPage(uid, 'liveReports', options);
+        return {
+            ...res,
+            items: await this._hydrateR2LiveReports(res.items)
+        };
     },
 
     async loadLiveReports(uid, limitCount = 10) {

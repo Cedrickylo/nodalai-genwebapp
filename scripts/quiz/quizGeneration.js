@@ -132,7 +132,7 @@ export async function handleQuizGeneration(isRemedial = false, skipStart = false
             state.currentFileName = newName;
             startQuiz();
         } else {
-            showToast('Changes saved successfully!', 3000, 'success');
+            showToast('Changes saved successfully!', { type: 'success', duration: 3000, group: 'quiz-save' });
             refreshHistory();
             if (state.editOriginView === 'history-fullscreen') {
                 const { showAllHistoryFullScreen } = await import('./quizHistory.js');
@@ -634,7 +634,7 @@ export async function startNodalAiGeneration(config, fileName) {
                 if (elements.loadingProgressStageText) {
                     elements.loadingProgressStageText.textContent = 'AI service was busy, retrying with backup model...';
                 }
-                showToast('AI service was busy, retrying with backup model...', 4000, 'warning');
+                showToast('AI service was busy, retrying with backup model...', { type: 'warning', duration: 4000, group: 'ai-generation-status' });
                 continue;
             }
 
@@ -651,7 +651,7 @@ export async function startNodalAiGeneration(config, fileName) {
                 if (elements.loadingProgressStageText) {
                     elements.loadingProgressStageText.textContent = `AI returned an invalid format. Asking AI to regenerate valid quiz format (Attempt ${jsonAttempt + 1} of ${maxJsonAttempts + 1})...`;
                 }
-                showToast('AI response was malformed. Asking AI to regenerate valid quiz format...', 4000, 'warning');
+                showToast('AI response was malformed. Asking AI to regenerate valid quiz format...', { type: 'warning', duration: 4000, group: 'ai-generation-status' });
 
                 // Strengthen prompt with explicit instruction for retry
                 currentPrompt = systemPrompt + "\n\nCRITICAL RETRY INSTRUCTION: Your previous response was invalid JSON and failed parsing. You MUST respond with ONLY a single raw valid JSON object matching the schema. Do NOT include markdown code blocks, backticks, comments, or any preambles.";
@@ -690,7 +690,7 @@ export async function startNodalAiGeneration(config, fileName) {
             if (elements.loadingProgressStageText) {
                 elements.loadingProgressStageText.textContent = `AI generated ${parsedQuiz.questions.length} of ${targetCount} questions. Asking AI for ${missingCount} more unique questions (Attempt ${missingAttempt})...`;
             }
-            showToast(`AI generated ${parsedQuiz.questions.length}/${targetCount} questions. Asking AI for ${missingCount} more unique questions...`, 5000, 'info');
+            showToast(`AI generated ${parsedQuiz.questions.length}/${targetCount} questions. Asking AI for ${missingCount} more unique questions...`, { type: 'info', duration: 5000, group: 'ai-generation-status' });
 
             // Build non-duplication prompt containing the full list of existing questions
             const existingQuestionsList = parsedQuiz.questions.map((q, idx) => `${idx + 1}. ${q.question}`).join('\n');

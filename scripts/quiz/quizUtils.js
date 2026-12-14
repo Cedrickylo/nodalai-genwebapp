@@ -298,7 +298,7 @@ export function saveCurrentQuiz() {
         state.currentFileName = fallbackName;
         const saved = saveQuizToDB(state.currentQuizKey, { questions: state.questions, fileName: fallbackName, config: state.currentQuizConfig });
         if (saved) {
-            showToast('Progress saved!');
+            showToast('Progress saved!', { group: 'quiz-save' });
             refreshHistory();
         }
     }
