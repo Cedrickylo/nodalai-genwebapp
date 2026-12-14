@@ -114,13 +114,13 @@ export function attachBottomSheetGestures({ modalContainer, contentEl, backdropE
         lastY = e.clientY;
         lastTime = now;
 
-        // 1:1 direct tracking when dragging down, rubber-band resistance when dragging up
+        // 1:1 direct tracking when dragging down, clamped rubber-band resistance when dragging up
         let translateY;
         if (deltaY >= 0) {
             translateY = deltaY;
         } else {
-            // Apple rubber-band resistance
-            translateY = deltaY * 0.22;
+            // Apple rubber-band resistance, strictly clamped within the 140px bottom skirt
+            translateY = Math.max(-96, deltaY * 0.22);
         }
 
         currentTranslateY = translateY;

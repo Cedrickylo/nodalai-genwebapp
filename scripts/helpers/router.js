@@ -1,0 +1,1223 @@
+import { elements, state } from '../state.js';
+import { onViewChanged } from '../tutorial.js';
+import { customConfirm, closeModalWithAnimation, showToast } from './modals.js';
+import { setupScrollReactiveHeader } from './stickyHeader.js';
+
+const routerBridges = {
+    updateResumeButtonVisibility: () => {},
+    navigateToShareStep: () => {},
+    closeShareModal: () => {},
+    openShareModal: async () => {},
+    closeAiChoiceModal: () => {},
+    closeAiPromptModal: () => {},
+    closePasteJsonModal: () => {},
+    openPasteJsonModal: () => {},
+    closeImportChoiceModal: () => {},
+    openImportChoiceModal: () => {},
+    closeHistoryActionsModal: () => {},
+    closeSharedQuizModal: () => {},
+    closeImportedQuizModal: () => {},
+    isCustomizingQuizGeneration: () => false,
+    hasUnsavedChanges: () => false,
+    openAccountAsModal: async () => {},
+    openAccountAsView: async () => {},
+    populateAccountData: async () => {},
+    refreshHistory: () => {}
+};
+
+export function registerRouterBridges(bridges = {}) {
+    for (const key of Object.keys(routerBridges)) {
+        if (typeof bridges[key] === 'function') {
+            routerBridges[key] = bridges[key];
+        }
+    }
+}
+
+export function updateNavHighlights(activeKey) {
+    const effectiveKey = (activeKey === 'statistics' || activeKey === 'review')
+        ? (state.navRootOrigin || 'history')
+        : (activeKey === 'whats-new'
+            ? 'help'
+            : (activeKey === 'storage-breakdown' ? 'account' : activeKey));
+
+    // 1. Update Mobile Nav
+    if (elements.mobileNavHomeBtn) {
+        elements.mobileNavHomeBtn.classList.toggle('text-white', effectiveKey === 'home');
+        elements.mobileNavHomeBtn.classList.toggle('bg-blue-600', effectiveKey === 'home');
+        elements.mobileNavHomeBtn.classList.toggle('text-gray-300', effectiveKey !== 'home');
+    }
+    if (elements.mobileNavHistoryBtn) {
+        elements.mobileNavHistoryBtn.classList.toggle('text-white', effectiveKey === 'history');
+        elements.mobileNavHistoryBtn.classList.toggle('bg-blue-600', effectiveKey === 'history');
+        elements.mobileNavHistoryBtn.classList.toggle('text-gray-300', effectiveKey !== 'history');
+    }
+
+    // --- NEW: Track if current layout is nested inside the Mobile Menu overlay drawer ---
+    const isMenuPage = ['help', 'about', 'account', 'downloads', 'live-hub', 'whats-new'].includes(effectiveKey);
+    if (elements.mobileNavMenuBtn) {
+        elements.mobileNavMenuBtn.classList.toggle('text-white', isMenuPage);
+        elements.mobileNavMenuBtn.classList.toggle('bg-blue-600', isMenuPage);
+        elements.mobileNavMenuBtn.classList.toggle('text-gray-300', !isMenuPage);
+    }
+
+    // --- NEW: Active context highlights directly on buttons inside the open Modal list ---
+    if (elements.mobileMenuDownloadsBtn) {
+        elements.mobileMenuDownloadsBtn.classList.toggle('text-white', effectiveKey === 'downloads');
+        elements.mobileMenuDownloadsBtn.classList.toggle('bg-blue-600', effectiveKey === 'downloads');
+        elements.mobileMenuDownloadsBtn.classList.toggle('bg-gray-700/30', effectiveKey !== 'downloads');
+        elements.mobileMenuDownloadsBtn.classList.toggle('text-gray-300', effectiveKey !== 'downloads');
+    }
+    if (elements.mobileMenuLiveHubBtn) {
+        elements.mobileMenuLiveHubBtn.classList.toggle('text-white', effectiveKey === 'live-hub');
+        elements.mobileMenuLiveHubBtn.classList.toggle('bg-blue-600', effectiveKey === 'live-hub');
+        elements.mobileMenuLiveHubBtn.classList.toggle('bg-gray-700/30', effectiveKey !== 'live-hub');
+        elements.mobileMenuLiveHubBtn.classList.toggle('text-gray-300', effectiveKey !== 'live-hub');
+    }
+    if (elements.mobileMenuHelpBtn) {
+        elements.mobileMenuHelpBtn.classList.toggle('text-white', effectiveKey === 'help');
+        elements.mobileMenuHelpBtn.classList.toggle('bg-blue-600', effectiveKey === 'help');
+        elements.mobileMenuHelpBtn.classList.toggle('bg-gray-700/30', effectiveKey !== 'help');
+        elements.mobileMenuHelpBtn.classList.toggle('text-gray-300', effectiveKey !== 'help');
+    }
+    if (elements.mobileMenuAboutBtn) {
+        elements.mobileMenuAboutBtn.classList.toggle('text-white', effectiveKey === 'about');
+        elements.mobileMenuAboutBtn.classList.toggle('bg-blue-600', effectiveKey === 'about');
+        elements.mobileMenuAboutBtn.classList.toggle('bg-gray-700/30', effectiveKey !== 'about');
+        elements.mobileMenuAboutBtn.classList.toggle('text-gray-300', effectiveKey !== 'about');
+    }
+    if (elements.mobileMenuAccountBtn) {
+        elements.mobileMenuAccountBtn.classList.toggle('text-white', effectiveKey === 'account');
+        elements.mobileMenuAccountBtn.classList.toggle('bg-blue-600', effectiveKey === 'account');
+        elements.mobileMenuAccountBtn.classList.toggle('bg-gray-700/30', effectiveKey !== 'account');
+        elements.mobileMenuAccountBtn.classList.toggle('text-gray-300', effectiveKey !== 'account');
+    }
+
+    // 2. Update Desktop Nav
+    const map = {
+        home: elements.desktopNavHomeBtn,
+        history: elements.desktopNavHistoryBtn,
+        downloads: elements.desktopNavDownloadsBtn,
+        'live-hub': elements.desktopNavLiveHubBtn,
+        help: elements.desktopNavHelpBtn,
+        about: elements.desktopNavAboutBtn,
+        account: elements.desktopNavAccountBtn
+    };
+
+    Object.keys(map).forEach(key => {
+        const btn = map[key];
+        if (btn) {
+            btn.classList.toggle('text-white', key === effectiveKey);
+            btn.classList.toggle('bg-blue-600', key === effectiveKey);
+            btn.classList.toggle('text-gray-300', key !== effectiveKey);
+        }
+    });
+}
+
+export function viewToHash(viewId) {
+    switch (viewId) {
+        case 'start': return '#home';
+        case 'history-fullscreen': return '#history';
+        case 'downloads': return '#downloads';
+        case 'live-hub': return '#live-quizzes';
+        case 'live-taken': return '#live-taken';
+        case 'live-hosted': return '#live-hosted';
+        case 'help': return '#help';
+        case 'about': return '#about';
+        case 'account': return '#account';
+        case 'quiz': return '#quiz';
+        case 'results': return '#results';
+        case 'loading': return '#loading';
+        case 'statistics': return '#statistics';
+        case 'review': return '#review';
+        case 'whats-new': return '#whats-new';
+        case 'storage-breakdown': return '#storage-breakdown';
+        case 'live': return '#live';
+        default: return '#home';
+    }
+}
+
+export function hashToView(hash) {
+    const cleanHash = (hash || '').replace(/^#/, '').toLowerCase();
+    switch (cleanHash) {
+        case 'home':
+        case '': return 'start';
+        case 'history': return 'history-fullscreen';
+        case 'downloads': return 'downloads';
+        case 'live-quizzes':
+        case 'live-hub': return 'live-hub';
+        case 'live-taken': return 'live-taken';
+        case 'live-hosted': return 'live-hosted';
+        case 'help': return 'help';
+        case 'about': return 'about';
+        case 'account': return 'account';
+        case 'quiz': return 'quiz';
+        case 'results': return 'results';
+        case 'loading': return 'loading';
+        case 'statistics': return 'statistics';
+        case 'review': return 'review';
+        case 'whats-new': return 'whats-new';
+        case 'storage-breakdown': return 'storage-breakdown';
+        case 'live': return 'live';
+        case 'history-actions': return 'history-fullscreen';
+        case 'offline-modal': return (getActiveViewId() === 'downloads' ? 'downloads' : 'history-fullscreen');
+        case 'account-modal': return getActiveViewId() || 'start';
+        case 'import-choice': return 'start';
+        case 'imported-quiz': return 'start';
+        default: return 'start';
+    }
+}
+
+export const SUB_STATE_HASHES = [
+    '#customize',
+    '#edit',
+    '#remedial-setup',
+    '#import-choice',
+    '#ai-choice',
+    '#ai-prompt',
+    '#paste-json',
+    '#account-modal',
+    '#share',
+    '#share-config',
+    '#share-live',
+    '#share-manage',
+    '#history-actions',
+    '#shared-quiz',
+    '#imported-quiz',
+    '#offline-modal',
+    '#migration-modal',
+    '#migration-choice',
+    '#migration-progress',
+    '#migration-error',
+    '#live-host-picker',
+    '#live-host-setup',
+    '#live-join',
+    '#live-host-stats',
+    '#live-my-stats',
+    '#live-leaderboard',
+    '#live-qr'
+];
+
+export function pushSubState(hash, extraState = {}) {
+    if (!SUB_STATE_HASHES.includes(hash)) return;
+    state.activeSubState = hash;
+    state.authorizedSubStates = state.authorizedSubStates || new Set();
+    state.authorizedSubStates.add(hash);
+    if (state.preModalScrollY === null || state.preModalScrollY === undefined) {
+        state.preModalScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+    }
+    if (window.location.hash !== hash) {
+        window.history.pushState({
+            view: getActiveViewId(),
+            subState: hash,
+            fromApp: true,
+            preScrollY: state.preModalScrollY,
+            ...extraState
+        }, '', hash);
+    }
+}
+
+export function replaceSubState(hash, extraState = {}) {
+    if (!state.authorizedSubStates) {
+        state.authorizedSubStates = new Set();
+    }
+    state.authorizedSubStates.add(hash);
+    if (state.preModalScrollY === null || state.preModalScrollY === undefined) {
+        state.preModalScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+    }
+    window.history.replaceState({
+        view: getActiveViewId(),
+        subState: hash,
+        fromApp: true,
+        preScrollY: state.preModalScrollY,
+        ...extraState
+    }, '', hash);
+}
+
+export function clearSubState(hash) {
+    if (state.authorizedSubStates) {
+        state.authorizedSubStates.delete(hash);
+    }
+    if (state.activeSubState === hash) {
+        state.activeSubState = null;
+    }
+}
+
+export function isSubStateAuthorized(hash, eventState = null) {
+    if (!SUB_STATE_HASHES.includes(hash)) return true;
+
+    // In-session navigation generated by the app is always authorized
+    if (eventState && (eventState.fromApp || eventState.subState === hash)) {
+        return true;
+    }
+    if (state.authorizedSubStates && state.authorizedSubStates.has(hash)) {
+        return true;
+    }
+
+    // Prerequisite context checks for privacy and state safety
+    if (hash === '#remedial-setup') {
+        return !!(state.incorrectQuestionsForRemedial && state.incorrectQuestionsForRemedial.length > 0) || !!state.currentQuizConfig?.isRemedial;
+    }
+    if (hash === '#customize') {
+        return (state.currentFiles && state.currentFiles.length > 0) || (typeof state.fileContent === 'string' && state.fileContent.trim().length > 0);
+    }
+    if (hash === '#edit') {
+        return !!state.isCustomizingHistory && !!state.customizingQuizData;
+    }
+    if (hash === '#ai-choice' || hash === '#ai-prompt') {
+        return (state.currentFiles && state.currentFiles.length > 0) ||
+            (typeof state.fileContent === 'string' && state.fileContent.trim().length > 0) ||
+            (!!state.isCustomizingHistory && !!state.customizingQuizData) ||
+            !!state.currentQuizConfig?.isRemedial ||
+            !!(state.incorrectQuestionsForRemedial && state.incorrectQuestionsForRemedial.length > 0) ||
+            !!state.currentQuizConfig;
+    }
+    if (hash === '#account-modal') {
+        return true;
+    }
+    if (hash.startsWith('#share')) {
+        return !!(state.currentShareQuizKey || eventState?.quizKey || state.lastHistoryMenuKey || state.currentStatsQuizKey);
+    }
+    if (hash === '#history-actions') {
+        return !!(state.activeHistoryMenuKey || state.lastHistoryMenuKey || eventState?.quizKey || state.currentStatsQuizKey || sessionStorage.getItem('nodal_last_stats_key'));
+    }
+    if (hash === '#shared-quiz') {
+        return elements.sharedQuizModal && !elements.sharedQuizModal.classList.contains('hidden');
+    }
+    if (hash === '#imported-quiz') {
+        return !!(state.pendingImportedQuizKey || (elements.importedQuizModal && !elements.importedQuizModal.classList.contains('hidden')));
+    }
+    if (hash === '#offline-modal') {
+        return !!(state.activeOfflineModalKey || eventState?.quizKey || state.lastHistoryMenuKey || state.currentStatsQuizKey);
+    }
+    if (hash.startsWith('#migration')) {
+        return true;
+    }
+    if (
+        hash === '#live-host-picker' ||
+        hash === '#live-host-setup' ||
+        hash === '#live-join' ||
+        hash === '#live-host-stats' ||
+        hash === '#live-my-stats' ||
+        hash === '#live-leaderboard' ||
+        hash === '#live-qr'
+    ) {
+        return Boolean(
+            (eventState && (eventState.fromApp || eventState.subState === hash)) ||
+            (state.authorizedSubStates && state.authorizedSubStates.has(hash))
+        );
+    }
+    return true;
+}
+
+export function getActiveViewId() {
+    for (const [id, el] of Object.entries(elements.views)) {
+        if (el && el.classList.contains('active')) return id;
+    }
+    return 'start';
+}
+
+export function setLiveQuizNavLock(isLocked) {
+    const locked = Boolean(isLocked);
+    if (document.documentElement) {
+        document.documentElement.classList.toggle('live-quiz-nav-locked', locked);
+    }
+    if (document.body) {
+        document.body.classList.toggle('live-quiz-nav-locked', locked);
+    }
+    const sidebarBrand = document.querySelector('aside h2');
+    if (sidebarBrand) {
+        if (locked) {
+            sidebarBrand.setAttribute('tabindex', '-1');
+            sidebarBrand.setAttribute('aria-disabled', 'true');
+        } else {
+            sidebarBrand.removeAttribute('tabindex');
+            sidebarBrand.removeAttribute('aria-disabled');
+        }
+    }
+    if (locked) {
+        // Auto-close any open mobile navigation drawer when locking
+        const mobileMenu = elements.mobileMenuModal || document.getElementById('mobile-menu-modal');
+        if (mobileMenu && !mobileMenu.classList.contains('hidden')) {
+            closeModalWithAnimation(mobileMenu);
+        }
+    }
+}
+
+export function showView(id, pushHash = true, options = {}) {
+    const { restoreScrollY = null } = options || {};
+    const hasRestoreScroll = typeof restoreScrollY === 'number' && Number.isFinite(restoreScrollY) && restoreScrollY >= 0;
+
+    // 1. Switch the visible page
+    Object.values(elements.views).forEach(v => { if (v) v.classList.remove('active'); });
+    if (elements.views[id]) elements.views[id].classList.add('active');
+
+    // 2. Hide navigation during active quiz / active live quiz session
+    if (id === 'quiz' || id === 'results' || id === 'loading') {
+        document.body.classList.add('quiz-active');
+    } else {
+        document.body.classList.remove('quiz-active');
+        state.preQuizHash = viewToHash(id);
+        try { sessionStorage.setItem('nodal_pre_quiz_hash', state.preQuizHash); } catch(e) {}
+    }
+    setLiveQuizNavLock(id === 'live');
+
+    // 3. Reset scroll position to topmost of the page immediately upon navigation (or restore exact origin scroll)
+    state.preModalScrollY = null;
+    const targetTop = hasRestoreScroll ? restoreScrollY : 0;
+    window.scrollTo({ top: targetTop, left: 0, behavior: 'instant' });
+    document.documentElement.scrollTop = targetTop;
+    document.body.scrollTop = targetTop;
+    if (elements.views[id] && !hasRestoreScroll) {
+        elements.views[id].scrollTop = 0;
+    }
+    requestAnimationFrame(() => {
+        window.scrollTo({ top: targetTop, left: 0, behavior: 'instant' });
+        document.documentElement.scrollTop = targetTop;
+        document.body.scrollTop = targetTop;
+        if (elements.views[id] && !hasRestoreScroll) {
+            elements.views[id].scrollTop = 0;
+        }
+    });
+
+    // 4. Automatically highlight the correct nav button!
+    let navKey = id;
+    if (id === 'start') {
+        navKey = 'home';
+        routerBridges.updateResumeButtonVisibility();
+    }
+    if (id === 'history-fullscreen') navKey = 'history';
+    if (id === 'live-taken' || id === 'live-hosted') navKey = 'live-hub';
+    if (id === 'whats-new') navKey = 'help';
+    if (id === 'storage-breakdown') navKey = 'account';
+    if (id === 'statistics' || id === 'review') {
+        navKey = state.navRootOrigin || 'history';
+    }
+    updateNavHighlights(navKey);
+
+    setupScrollReactiveHeader(id);
+
+    // 4. Update URL hash if requested and differs
+    if (pushHash) {
+        const targetHash = viewToHash(id);
+        if (window.location.hash !== targetHash) {
+            window.history.pushState({ view: id }, '', targetHash);
+        }
+    }
+
+    if (id === 'live-hub') {
+        import('../liveMultiplayer.js').then((m) => {
+            m.syncLiveOfflineOverlays?.();
+            return m.renderLiveHubView?.();
+        }).catch(() => {});
+    } else if (id === 'live-taken') {
+        import('../liveMultiplayer.js').then((m) => {
+            m.syncLiveOfflineOverlays?.();
+            return m.renderLiveTakenView?.();
+        }).catch(() => {});
+    } else if (id === 'live-hosted') {
+        import('../liveMultiplayer.js').then((m) => {
+            m.syncLiveOfflineOverlays?.();
+            return m.renderLiveHostedView?.();
+        }).catch(() => {});
+    } else if (id === 'live') {
+        import('../liveMultiplayer.js').then((m) => {
+            m.syncLiveOfflineOverlays?.();
+        }).catch(() => {});
+    }
+
+    onViewChanged(id);
+}
+
+let isPopStateHandling = false;
+
+export async function handlePopState(event) {
+    if (isPopStateHandling) return;
+    isPopStateHandling = true;
+
+    try {
+        const targetHash = window.location.hash || '#home';
+        const targetViewId = hashToView(targetHash);
+        const currentViewId = getActiveViewId();
+
+        // 0. DIRECT URL ACCESS GUARD
+        // Privacy & integrity check: disallow opening sub-states/modals by typing the # tag directly in address bar
+        if (SUB_STATE_HASHES.includes(targetHash) && !isSubStateAuthorized(targetHash, event.state)) {
+            console.warn(`[Router] Direct manual access to ${targetHash} blocked for privacy/safety. Redirecting to #home.`);
+            window.history.replaceState({ view: 'start' }, '', '#home');
+            showView('start', false);
+            return;
+        }
+
+        // 1. Check open Confirm / Unanswered Modals
+        if (elements.confirmModal && !elements.confirmModal.classList.contains('hidden')) {
+            window.history.pushState(event.state || { view: currentViewId }, '', window.location.hash);
+            elements.cancelConfirmBtn?.click();
+            return;
+        }
+        if (elements.unansweredModal && !elements.unansweredModal.classList.contains('hidden')) {
+            window.history.pushState(event.state || { view: currentViewId }, '', window.location.hash);
+            elements.unansweredModal.classList.add('hidden');
+            return;
+        }
+
+        // 1b. Live Quiz Popup Modals Dismiss
+        const openLiveModalIds = [
+            'live-host-picker-modal',
+            'live-host-setup-modal',
+            'live-join-modal',
+            'live-stats-modal',
+            'live-leaderboard-modal',
+            'live-qr-modal'
+        ];
+        const hasOpenLiveModal = openLiveModalIds.some((modalId) => {
+            const modalEl = document.getElementById(modalId);
+            return modalEl && !modalEl.classList.contains('hidden');
+        });
+        if (hasOpenLiveModal) {
+            const liveHashes = [
+                '#live-host-picker',
+                '#live-host-setup',
+                '#live-join',
+                '#live-host-stats',
+                '#live-my-stats',
+                '#live-leaderboard',
+                '#live-qr'
+            ];
+            const { closeLiveModalsOnPopState, syncLiveModalForHash } = await import('../liveMultiplayer.js');
+            if (liveHashes.includes(targetHash)) {
+                closeLiveModalsOnPopState?.(targetHash);
+                if (syncLiveModalForHash?.(targetHash)) {
+                    return;
+                }
+            } else {
+                const savedY = state.preModalScrollY ?? event.state?.preScrollY ?? null;
+                state.preModalScrollY = null;
+                const viewHash = viewToHash(currentViewId);
+                const isReturningToLiveList = targetHash === viewHash || targetHash === '#live-taken' || targetHash === '#live-hosted' || targetHash === '#live-quizzes';
+                if (isReturningToLiveList && targetViewId !== currentViewId) {
+                    showView(targetViewId, false);
+                }
+                closeLiveModalsOnPopState?.(targetHash, () => {
+                    if (isReturningToLiveList && typeof savedY === 'number' && Number.isFinite(savedY)) {
+                        window.scrollTo({ top: savedY, behavior: 'instant' });
+                        requestAnimationFrame(() => window.scrollTo({ top: savedY, behavior: 'instant' }));
+                    }
+                });
+                if (isReturningToLiveList) {
+                    return;
+                }
+            }
+        }
+
+        // 2. Share Modal Sub-Steps & Dismiss
+        const shareModal = document.getElementById('share-modal');
+        if (shareModal && !shareModal.classList.contains('hidden')) {
+            if (targetHash === '#share-config' || targetHash === '#share-manage' || targetHash === '#share-live') {
+                const step = targetHash === '#share-config' ? 'config' : 'manage';
+                routerBridges.navigateToShareStep(step, false);
+                return;
+            } else if (targetHash === '#share') {
+                routerBridges.navigateToShareStep('menu', false);
+                return;
+            } else {
+                routerBridges.closeShareModal(true);
+            }
+        }
+
+        // 2c. AI Choice Modal Dismiss
+        if (elements.aiChoiceModal && !elements.aiChoiceModal.classList.contains('hidden')) {
+            if (targetHash !== '#ai-choice') {
+                routerBridges.closeAiChoiceModal(true);
+                if (targetHash === '#remedial-setup') {
+                    const { openRemedialSetupModal } = await import('../quiz/quizResults.js');
+                    openRemedialSetupModal(false, true);
+                    return;
+                }
+                if (targetHash === '#customize' || targetHash === '#edit') {
+                    return;
+                }
+            }
+        }
+
+        // 2d. Remedial Setup Modal Dismiss
+        const remedialModal = elements.remedialSetupModal || document.getElementById('remedial-setup-modal');
+        if (remedialModal && !remedialModal.classList.contains('hidden')) {
+            if (targetHash !== '#remedial-setup') {
+                const { closeRemedialSetupModal } = await import('../quiz/quizResults.js');
+                closeRemedialSetupModal(true);
+                if (targetHash === '#results') {
+                    return;
+                }
+            }
+        }
+
+        // 3. AI Prompt Modal Dismiss
+        if (elements.aiPromptModal && !elements.aiPromptModal.classList.contains('hidden')) {
+            if (targetHash !== '#ai-prompt') {
+                routerBridges.closeAiPromptModal(true);
+                if (targetHash === '#remedial-setup') {
+                    const { openRemedialSetupModal } = await import('../quiz/quizResults.js');
+                    openRemedialSetupModal(false, true);
+                    return;
+                }
+                if (targetHash === '#customize' || targetHash === '#edit') {
+                    return;
+                }
+                if (targetHash === '#ai-choice') {
+                    if (elements.aiChoiceModal) elements.aiChoiceModal.classList.remove('hidden');
+                    return;
+                }
+            }
+        }
+
+        // 3b. Paste JSON Modal Dismiss
+        if (elements.pasteJsonModal && !elements.pasteJsonModal.classList.contains('hidden')) {
+            if (targetHash !== '#paste-json') {
+                routerBridges.closePasteJsonModal(true);
+                if (targetHash === '#customize' || targetHash === '#edit') {
+                    return;
+                }
+            }
+        }
+
+        // 3c. Import Choice Modal Dismiss
+        if (elements.importChoiceModal && !elements.importChoiceModal.classList.contains('hidden')) {
+            if (targetHash !== '#import-choice') {
+                routerBridges.closeImportChoiceModal(true);
+                if (targetHash === '#customize' || targetHash === '#edit' || targetHash === '#paste-json') {
+                    return;
+                }
+            }
+        }
+
+        // 4. Account Modal Overlay Dismiss
+        if (elements.accountModalOverlay && !elements.accountModalOverlay.classList.contains('hidden')) {
+            if (targetHash !== '#account-modal') {
+                elements.accountModalOverlay.classList.add('hidden');
+                clearSubState('#account-modal');
+                if (targetHash === '#home') {
+                    if (state.preModalScrollY !== null && state.preModalScrollY !== undefined) {
+                        window.scrollTo({ top: state.preModalScrollY, behavior: 'instant' });
+                        state.preModalScrollY = null;
+                    } else if (event.state?.preScrollY !== undefined) {
+                        window.scrollTo({ top: event.state.preScrollY, behavior: 'instant' });
+                    }
+                    return;
+                }
+            }
+        }
+
+        // 5. Mobile Menu Dismiss
+        if (elements.mobileMenuModal && !elements.mobileMenuModal.classList.contains('hidden')) {
+            elements.mobileMenuModal.classList.add('hidden');
+        }
+
+        // 5a. History Actions Submenu Modal Dismiss
+        if (elements.historyActionsModal && !elements.historyActionsModal.classList.contains('hidden')) {
+            if (targetHash !== '#history-actions') {
+                routerBridges.closeHistoryActionsModal(true, false);
+                const returnView = event.state?.view || state.historyMenuOriginView || hashToView(targetHash);
+                if (returnView && currentViewId !== returnView) {
+                    showView(returnView, false);
+                }
+                const scrollY = state.historyMenuPreScrollY ?? state.preModalScrollY ?? event.state?.preScrollY;
+                if (scrollY !== null && scrollY !== undefined) {
+                    window.scrollTo({ top: scrollY, behavior: 'instant' });
+                    requestAnimationFrame(() => {
+                        window.scrollTo({ top: scrollY, behavior: 'instant' });
+                    });
+                    state.historyMenuPreScrollY = null;
+                    state.preModalScrollY = null;
+                }
+                return;
+            }
+        }
+
+        // 5b. Shared Quiz Action Modal Dismiss
+        if (elements.sharedQuizModal && !elements.sharedQuizModal.classList.contains('hidden')) {
+            if (targetHash !== '#shared-quiz') {
+                routerBridges.closeSharedQuizModal(true);
+                if (targetHash === '#home') {
+                    showView('start', false);
+                    return;
+                }
+            }
+        }
+
+        // 5e. Imported Quiz Action Modal Dismiss
+        if (elements.importedQuizModal && !elements.importedQuizModal.classList.contains('hidden')) {
+            if (targetHash !== '#imported-quiz') {
+                routerBridges.closeImportedQuizModal(true);
+                if (targetHash === '#home') {
+                    showView('start', false);
+                    return;
+                }
+            }
+        }
+
+        // 5c. Offline Download Modal Dismiss
+        if (elements.offlineModal && !elements.offlineModal.classList.contains('hidden')) {
+            if (targetHash !== '#offline-modal') {
+                const { closeOfflineModal } = await import('../quiz/quizOffline.js');
+                closeOfflineModal(true);
+            }
+        }
+
+        // 5d. Migration Modal Dismiss
+        const migrationModal = document.getElementById('migration-modal');
+        if (migrationModal && !migrationModal.classList.contains('hidden')) {
+            if (targetHash !== '#migration-modal' && targetHash !== '#migration-choice' && targetHash !== '#migration-progress') {
+                const { closeMigrationModal } = await import('../quiz/quizMigration.js');
+                closeMigrationModal(true);
+                return;
+            }
+        }
+
+        // 5e. Migration Error Modal Dismiss
+        const migrationErrorModal = document.getElementById('migration-error-modal');
+        if (migrationErrorModal && !migrationErrorModal.classList.contains('hidden')) {
+            if (targetHash !== '#migration-error') {
+                const { closeMigrationErrorModal } = await import('../quiz/quizMigration.js');
+                closeMigrationErrorModal(true);
+            }
+        }
+
+        // 5g. Post-Quiz Navigation Guard:
+        // Case 1: Browser Back button pressed while viewing quiz results
+        if (currentViewId === 'results') {
+            if (targetHash !== '#results' && targetHash !== '#remedial-setup') {
+                const redirectHash = state.preQuizHash || sessionStorage.getItem('nodal_pre_quiz_hash') || '#home';
+                console.log(`[Router] Back navigation from results view. Redirecting to pre-quiz page: ${redirectHash}`);
+                window.history.replaceState({ view: hashToView(redirectHash) }, '', redirectHash);
+                await restoreRouteFromHash(redirectHash);
+                return;
+            }
+        }
+
+        // Case 2: Block entering or returning to #quiz or #loading once a quiz has completed
+        if (state.isQuizCompleted && (targetHash === '#quiz' || targetHash === '#loading' || targetViewId === 'quiz')) {
+            const redirectHash = state.preQuizHash || sessionStorage.getItem('nodal_pre_quiz_hash') || '#home';
+            console.log(`[Router] Access to ${targetHash} blocked after quiz completion. Redirecting to ${redirectHash}`);
+            window.history.replaceState({ view: hashToView(redirectHash) }, '', redirectHash);
+            await restoreRouteFromHash(redirectHash);
+            return;
+        }
+
+        // 6. Active Quiz (#quiz) - Prompt before leaving
+        if (currentViewId === 'quiz') {
+            window.history.pushState({ view: 'quiz' }, '', '#quiz');
+            const shouldExit = await customConfirm('Save progress and return to the home screen?', 'Return Home', 'Save & Exit', 'Cancel');
+            if (shouldExit) {
+                const { saveAndGoHome } = await import('../quiz/quizUtils.js');
+                saveAndGoHome();
+            }
+            return;
+        }
+
+        // 6b. Quiz Generation in Progress (#loading) - Prompt before aborting
+        if (currentViewId === 'loading') {
+            window.history.pushState({ view: 'loading' }, '', '#loading');
+            const shouldCancel = await customConfirm(
+                'Quiz generation is currently in progress. Do you want to cancel and return to the home screen?',
+                'Cancel Quiz Generation',
+                'Yes, Cancel',
+                'Keep Generating',
+                true
+            );
+            if (shouldCancel) {
+                const { cancelNodalAiGeneration } = await import('../quiz/quizGeneration.js');
+                cancelNodalAiGeneration();
+            }
+            return;
+        }
+
+        // 7. Document Upload Customization Screen (#customize)
+        const isCustomizingDocs = routerBridges.isCustomizingQuizGeneration();
+        if (isCustomizingDocs) {
+            if (targetHash !== '#customize') {
+                window.history.pushState({ view: 'start', subState: '#customize', fromApp: true }, '', '#customize');
+                const confirmed = await customConfirm(
+                    'You are currently customizing quiz generation. Leaving this page will cancel your current quiz setup and clear your selected documents.\n\nDo you want to stay or cancel generation?',
+                    'Customizing Quiz Generation',
+                    'Cancel Generation',
+                    'Stay',
+                    true
+                );
+                if (confirmed) {
+                    clearSubState('#customize');
+                    const { resetApp } = await import('../quiz/quizUtils.js');
+                    resetApp(true);
+                    window.history.replaceState({ view: 'start' }, '', '#home');
+                    showToast('Quiz generation cancelled.', 2000, 'neutral');
+                }
+                return;
+            }
+        }
+
+        // 8. History Quiz Edit Mode (#edit)
+        const isCustomizingHist = (currentViewId === 'start') && (
+            (state.activeSubState === '#edit') || state.isCustomizingHistory
+        );
+        if (isCustomizingHist) {
+            if (targetHash !== '#edit') {
+                window.history.pushState({ view: 'start', subState: '#edit', fromApp: true }, '', '#edit');
+                if (routerBridges.hasUnsavedChanges()) {
+                    const wantsToSave = await customConfirm(
+                        'You have unsaved changes! Do you want to save them before exiting?\n\n• OK = Save changes\n• Cancel = Discard changes',
+                        'Unsaved Changes',
+                        'Save Changes',
+                        'Discard',
+                        false
+                    );
+                    if (wantsToSave) {
+                        const { handleQuizGeneration } = await import('../quiz/quizGeneration.js');
+                        handleQuizGeneration(false, true);
+                        return;
+                    }
+                }
+                const originView = state.editOriginView;
+                const originScrollY = typeof state.editOriginScrollY === 'number' ? state.editOriginScrollY : 0;
+                clearSubState('#edit');
+                const { resetApp } = await import('../quiz/quizUtils.js');
+                resetApp(true, { skipShowStart: true });
+                if (originView === 'history-fullscreen') {
+                    const { showAllHistoryFullScreen } = await import('../quiz/quizHistory.js');
+                    window.history.replaceState({ view: 'history-fullscreen' }, '', '#history');
+                    await showAllHistoryFullScreen(false, { resetPagination: false, restoreScrollY: originScrollY });
+                } else if (originView === 'downloads') {
+                    const { renderDownloadsView } = await import('../quiz/quizOffline.js');
+                    window.history.replaceState({ view: 'downloads' }, '', '#downloads');
+                    renderDownloadsView(false, { restoreScrollY: originScrollY });
+                } else {
+                    window.history.replaceState({ view: 'start' }, '', '#home');
+                    showView('start', false, { restoreScrollY: originScrollY });
+                }
+                showToast('Customization closed.', 2000, 'info');
+                return;
+            }
+        }
+
+        // 9. Modals when popping back: Options modal is NEVER re-opened on back navigation
+        if (targetHash === '#history-actions') {
+            if (elements.historyActionsModal) {
+                elements.historyActionsModal.classList.add('hidden');
+                elements.historyActionsModal.classList.remove('modal-closing');
+            }
+            clearSubState('#history-actions');
+
+            const originView = event.state?.view || state.historyMenuOriginView || (state.historyMenuOriginHash === '#downloads' ? 'downloads' : (state.historyMenuOriginHash === '#home' ? 'start' : 'history-fullscreen'));
+            const originHash = state.historyMenuOriginHash || (originView === 'downloads' ? '#downloads' : (originView === 'start' ? '#home' : '#history'));
+
+            if (originView === 'history-fullscreen') {
+                state.historyOrigin = 'nav';
+                const { showAllHistoryFullScreen } = await import('../quiz/quizHistory.js');
+                showAllHistoryFullScreen(false);
+                updateNavHighlights('history');
+            } else if (originView === 'downloads') {
+                const { renderDownloadsView } = await import('../quiz/quizOffline.js');
+                renderDownloadsView(false);
+                updateNavHighlights('downloads');
+            } else if (originView === 'start') {
+                showView('start', false);
+                updateNavHighlights('home');
+            } else {
+                showView(originView, false);
+            }
+
+            const scrollY = state.historyMenuPreScrollY ?? state.preModalScrollY ?? event.state?.preScrollY;
+            if (scrollY !== null && scrollY !== undefined) {
+                window.scrollTo({ top: scrollY, behavior: 'instant' });
+                requestAnimationFrame(() => {
+                    window.scrollTo({ top: scrollY, behavior: 'instant' });
+                });
+                state.historyMenuPreScrollY = null;
+                state.preModalScrollY = null;
+            }
+
+            window.history.replaceState({ view: originView }, '', originHash);
+            return;
+        }
+
+        if (targetHash === '#account-modal') {
+            const baseView = event.state?.view || (getActiveViewId() !== 'account' ? getActiveViewId() : 'start');
+            showView(baseView, false);
+            await routerBridges.openAccountAsModal(false);
+            return;
+        }
+
+        if (targetHash === '#offline-modal') {
+            const offKey = event.state?.quizKey || state.activeOfflineModalKey || state.lastHistoryMenuKey || state.currentStatsQuizKey || sessionStorage.getItem('nodal_last_stats_key');
+            const baseView = event.state?.view || getActiveViewId() || 'downloads';
+            showView(baseView, false);
+            if (offKey && state.quizHistory && state.quizHistory[offKey]) {
+                const { openOfflineModal } = await import('../quiz/quizOffline.js');
+                openOfflineModal(offKey, false);
+            }
+            return;
+        }
+
+        if (targetHash.startsWith('#share')) {
+            const shareModalEl = document.getElementById('share-modal');
+            if (!shareModalEl || shareModalEl.classList.contains('hidden')) {
+                const shareKey = event.state?.quizKey || state.currentShareQuizKey || state.lastHistoryMenuKey || state.currentStatsQuizKey;
+                if (shareKey && state.quizHistory && state.quizHistory[shareKey]) {
+                    routerBridges.openShareModal(shareKey);
+                }
+            }
+            const step = targetHash === '#share-config' ? 'config' : (targetHash === '#share-manage' || targetHash === '#share-live' ? 'manage' : 'menu');
+            routerBridges.navigateToShareStep(step, false);
+            return;
+        }
+
+        if (targetHash === '#import-choice') {
+            routerBridges.openImportChoiceModal(true);
+            return;
+        }
+
+        if (targetHash === '#ai-choice') {
+            if (elements.aiChoiceModal) elements.aiChoiceModal.classList.remove('hidden');
+            return;
+        }
+
+        if (targetHash === '#ai-prompt') {
+            if (elements.aiPromptModal) {
+                elements.aiPromptModal.classList.remove('hidden');
+                const noticeEl = elements.aiServiceNotice || document.getElementById('ai-service-notice');
+                if (noticeEl) {
+                    noticeEl.classList.toggle('hidden', !state.aiPromptShowNotice);
+                }
+            }
+            return;
+        }
+
+        if (targetHash === '#paste-json') {
+            routerBridges.openPasteJsonModal(true);
+            return;
+        }
+
+        if (targetHash === '#remedial-setup') {
+            const baseView = event.state?.view || 'results';
+            showView(baseView, false);
+            const { openRemedialSetupModal } = await import('../quiz/quizResults.js');
+            openRemedialSetupModal(false, true);
+            return;
+        }
+
+        // 10. Standard View Navigation (#home, #history, #help, #about, #account, #results, #statistics, #review, #whats-new)
+        if (targetViewId === 'start') {
+            const wasStart = currentViewId === 'start';
+            const returnScrollY = (currentViewId === 'statistics' || currentViewId === 'review') && state.statisticsOrigin === 'home' && typeof state.statisticsOriginScrollY === 'number'
+                ? state.statisticsOriginScrollY
+                : (state.preModalScrollY ?? event.state?.preScrollY ?? null);
+            if (!wasStart) {
+                showView('start', false, { restoreScrollY: returnScrollY });
+            }
+            routerBridges.refreshHistory();
+            if (state.preModalScrollY !== null && state.preModalScrollY !== undefined) {
+                window.scrollTo({ top: state.preModalScrollY, behavior: 'instant' });
+                state.preModalScrollY = null;
+            } else if (typeof returnScrollY === 'number') {
+                window.scrollTo({ top: returnScrollY, behavior: 'instant' });
+            } else if (!wasStart) {
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+            updateNavHighlights('home');
+        } else if (targetViewId === 'history-fullscreen') {
+            state.historyOrigin = 'nav';
+            const { showAllHistoryFullScreen } = await import('../quiz/quizHistory.js');
+            const wasHistory = currentViewId === 'history-fullscreen';
+            const returnScrollY = (currentViewId === 'statistics' || currentViewId === 'review') && typeof state.statisticsOriginScrollY === 'number'
+                ? state.statisticsOriginScrollY
+                : (state.preModalScrollY ?? event.state?.preScrollY ?? null);
+            if (!wasHistory) {
+                await showAllHistoryFullScreen(false, {
+                    resetPagination: false,
+                    restoreScrollY: typeof returnScrollY === 'number' ? returnScrollY : null
+                });
+            }
+            if (state.preModalScrollY !== null && state.preModalScrollY !== undefined) {
+                window.scrollTo({ top: state.preModalScrollY, behavior: 'instant' });
+                state.preModalScrollY = null;
+            } else if (typeof returnScrollY === 'number') {
+                window.scrollTo({ top: returnScrollY, behavior: 'instant' });
+            }
+            updateNavHighlights('history');
+        } else if (targetViewId === 'account') {
+            const wasAccount = currentViewId === 'account';
+            if (!wasAccount) {
+                await routerBridges.openAccountAsView();
+            } else {
+                await routerBridges.populateAccountData({ progressive: true });
+            }
+            if (state.preModalScrollY !== null && state.preModalScrollY !== undefined) {
+                const targetY = state.preModalScrollY;
+                window.scrollTo({ top: targetY, behavior: 'instant' });
+                requestAnimationFrame(() => {
+                    window.scrollTo({ top: targetY, behavior: 'instant' });
+                });
+                state.preModalScrollY = null;
+            } else if (event.state?.preScrollY !== undefined) {
+                const targetY = event.state.preScrollY;
+                window.scrollTo({ top: targetY, behavior: 'instant' });
+                requestAnimationFrame(() => {
+                    window.scrollTo({ top: targetY, behavior: 'instant' });
+                });
+            }
+            updateNavHighlights('account');
+        } else if (targetViewId === 'statistics') {
+            const statsKey = event.state?.quizKey || state.currentStatsQuizKey || state.lastHistoryMenuKey || sessionStorage.getItem('nodal_last_stats_key');
+            if (statsKey && state.quizHistory && state.quizHistory[statsKey]) {
+                state.currentStatsQuizKey = statsKey;
+                try { sessionStorage.setItem('nodal_last_stats_key', statsKey); } catch {}
+                state.statisticsOrigin = event.state?.origin || state.statisticsOrigin || 'history';
+                const { renderQuizStatistics } = await import('../quiz/quizStatistics.js');
+                renderQuizStatistics(statsKey);
+                showView('statistics', false);
+            } else {
+                const { showAllHistoryFullScreen } = await import('../quiz/quizHistory.js');
+                showAllHistoryFullScreen(false);
+                updateNavHighlights('history');
+            }
+        } else if (targetViewId === 'downloads') {
+            const returnScrollY = (currentViewId === 'statistics' || currentViewId === 'review') && state.statisticsOrigin === 'downloads' && typeof state.statisticsOriginScrollY === 'number'
+                ? state.statisticsOriginScrollY
+                : (state.preModalScrollY ?? event.state?.preScrollY ?? null);
+            showView('downloads', false, { restoreScrollY: returnScrollY });
+            const skeleton = elements.downloadsSkeleton || document.getElementById('downloads-skeleton');
+            const list = elements.downloadsList || document.getElementById('downloads-list');
+            if (skeleton) skeleton.classList.remove('hidden');
+            if (list) list.classList.add('hidden');
+            const { renderDownloadsView } = await import('../quiz/quizOffline.js');
+            renderDownloadsView(false, { restoreScrollY: returnScrollY });
+            updateNavHighlights('downloads');
+        } else if (targetViewId === 'review') {
+            const reviewTake = event.state?.takeData || state.currentReviewTake;
+            const statsKey = event.state?.quizKey || state.currentStatsQuizKey || sessionStorage.getItem('nodal_last_stats_key');
+            if (reviewTake) {
+                state.currentReviewTake = reviewTake;
+                if (statsKey) state.currentStatsQuizKey = statsKey;
+                state.reviewOrigin = event.state?.origin || state.reviewOrigin || 'statistics';
+                const { renderTestReview } = await import('../quiz/quizStatistics.js');
+                renderTestReview(reviewTake);
+                showView('review', false);
+            } else if (statsKey && state.quizHistory && state.quizHistory[statsKey]) {
+                state.currentStatsQuizKey = statsKey;
+                const { openQuizStatistics } = await import('../quiz/quizStatistics.js');
+                openQuizStatistics(statsKey, false);
+            } else {
+                showView('start', false);
+                updateNavHighlights('home');
+            }
+        } else if (targetViewId === 'whats-new') {
+            showView('whats-new', false);
+            updateNavHighlights('help');
+        } else if (targetViewId === 'storage-breakdown') {
+            const { openStorageBreakdownView } = await import('../storageBreakdown.js');
+            await openStorageBreakdownView(false);
+            updateNavHighlights('account');
+        } else if (targetViewId === 'live-hub' || targetViewId === 'live-taken' || targetViewId === 'live-hosted') {
+            const wasSameView = currentViewId === targetViewId;
+            if (wasSameView) {
+                updateNavHighlights('live-hub');
+                const savedY = state.preModalScrollY ?? event.state?.preScrollY ?? null;
+                state.preModalScrollY = null;
+                if (typeof savedY === 'number' && Number.isFinite(savedY)) {
+                    window.scrollTo({ top: savedY, behavior: 'instant' });
+                    requestAnimationFrame(() => window.scrollTo({ top: savedY, behavior: 'instant' }));
+                }
+            } else {
+                if (targetViewId === 'live-hub') {
+                    const returnScrollY = (currentViewId === 'live-taken' || currentViewId === 'live-hosted') && typeof state.liveHubScrollY === 'number'
+                        ? state.liveHubScrollY
+                        : null;
+                    showView('live-hub', false, { restoreScrollY: returnScrollY });
+                } else {
+                    showView(targetViewId, false);
+                }
+                updateNavHighlights('live-hub');
+            }
+        } else if (targetViewId === 'help') {
+            showView('help', false);
+            updateNavHighlights('help');
+        } else if (targetViewId === 'about') {
+            showView('about', false);
+            updateNavHighlights('about');
+        } else {
+            showView(targetViewId, false);
+        }
+
+    } finally {
+        isPopStateHandling = false;
+    }
+}
+
+export async function restoreRouteFromHash(hash) {
+    const clean = (hash || '').replace(/^#/, '').toLowerCase();
+
+    if (clean === 'history') {
+        state.historyOrigin = 'nav';
+        const { showAllHistoryFullScreen } = await import('../quiz/quizHistory.js');
+        showAllHistoryFullScreen(false);
+        updateNavHighlights('history');
+    } else if (clean === 'downloads') {
+        showView('downloads', false);
+        const skeleton = elements.downloadsSkeleton || document.getElementById('downloads-skeleton');
+        const list = elements.downloadsList || document.getElementById('downloads-list');
+        if (skeleton) skeleton.classList.remove('hidden');
+        if (list) list.classList.add('hidden');
+        const { renderDownloadsView } = await import('../quiz/quizOffline.js');
+        renderDownloadsView(false);
+        updateNavHighlights('downloads');
+    } else if (clean === 'live-quizzes' || clean === 'live-hub') {
+        showView('live-hub', false);
+        updateNavHighlights('live-hub');
+    } else if (clean === 'live-taken') {
+        showView('live-taken', false);
+        updateNavHighlights('live-hub');
+    } else if (clean === 'live-hosted') {
+        showView('live-hosted', false);
+        updateNavHighlights('live-hub');
+    } else if (clean === 'help') {
+        showView('help', false);
+        updateNavHighlights('help');
+    } else if (clean === 'about') {
+        showView('about', false);
+        updateNavHighlights('about');
+    } else if (clean === 'whats-new') {
+        showView('whats-new', false);
+        updateNavHighlights('help');
+    } else if (clean === 'storage-breakdown') {
+        const { openStorageBreakdownView } = await import('../storageBreakdown.js');
+        await openStorageBreakdownView(false);
+        updateNavHighlights('account');
+    } else if (clean === 'admin') {
+        window.location.replace('/admin');
+        return;
+    } else if (clean === 'account') {
+        await routerBridges.openAccountAsView(false);
+        updateNavHighlights('account');
+    } else if (clean === 'account-modal') {
+        showView('start', false);
+        await routerBridges.openAccountAsModal(false);
+    } else if (clean === 'history-actions') {
+        state.historyOrigin = 'nav';
+        const { showAllHistoryFullScreen } = await import('../quiz/quizHistory.js');
+        showAllHistoryFullScreen(false);
+        updateNavHighlights('history');
+        window.history.replaceState({ view: 'history-fullscreen' }, '', '#history');
+    } else if (clean === 'statistics') {
+        const lastKey = state.currentStatsQuizKey || sessionStorage.getItem('nodal_last_stats_key');
+        if (lastKey && state.quizHistory && state.quizHistory[lastKey]) {
+            state.currentStatsQuizKey = lastKey;
+            const { openQuizStatistics } = await import('../quiz/quizStatistics.js');
+            openQuizStatistics(lastKey, false);
+        } else {
+            const { showAllHistoryFullScreen } = await import('../quiz/quizHistory.js');
+            showAllHistoryFullScreen(false);
+            window.history.replaceState({ view: 'history-fullscreen' }, '', '#history');
+            updateNavHighlights('history');
+        }
+    } else if (clean === 'review') {
+        const lastKey = state.currentStatsQuizKey || sessionStorage.getItem('nodal_last_stats_key');
+        let reviewTake = state.currentReviewTake;
+        if (!reviewTake) {
+            try {
+                const rawTake = sessionStorage.getItem('nodal_last_review_take');
+                if (rawTake) reviewTake = JSON.parse(rawTake);
+            } catch(e) {}
+        }
+        if (reviewTake) {
+            state.currentReviewTake = reviewTake;
+            const { renderTestReview } = await import('../quiz/quizStatistics.js');
+            renderTestReview(reviewTake);
+            showView('review', false);
+            updateNavHighlights('history');
+        } else if (lastKey && state.quizHistory && state.quizHistory[lastKey]) {
+            const { openQuizStatistics } = await import('../quiz/quizStatistics.js');
+            openQuizStatistics(lastKey, false);
+            window.history.replaceState({ view: 'statistics' }, '', '#statistics');
+            updateNavHighlights('history');
+        } else {
+            showView('start', false);
+            window.history.replaceState({ view: 'start' }, '', '#home');
+            updateNavHighlights('home');
+        }
+    } else if (clean === 'migration-import' || clean === 'import') {
+        showView('start', false);
+        const { openMigrationModal } = await import('../quiz/quizMigration.js');
+        openMigrationModal('import', false);
+    } else if (clean === 'remedial-setup') {
+        if (!state.questions || state.questions.length === 0) {
+            const redirectHash = state.preQuizHash || sessionStorage.getItem('nodal_pre_quiz_hash') || '#home';
+            window.history.replaceState({ view: hashToView(redirectHash) }, '', redirectHash);
+            await restoreRouteFromHash(redirectHash);
+        } else {
+            showView('results', false);
+            const { openRemedialSetupModal } = await import('../quiz/quizResults.js');
+            openRemedialSetupModal(false, true);
+        }
+    } else if (clean === 'results') {
+        if (!state.questions || state.questions.length === 0) {
+            const redirectHash = state.preQuizHash || sessionStorage.getItem('nodal_pre_quiz_hash') || '#home';
+            window.history.replaceState({ view: hashToView(redirectHash) }, '', redirectHash);
+            await restoreRouteFromHash(redirectHash);
+        } else {
+            showView('results', false);
+        }
+    } else if (clean === 'quiz' || clean === 'loading') {
+        if (state.isQuizCompleted || !state.questions || state.questions.length === 0) {
+            const redirectHash = state.preQuizHash || sessionStorage.getItem('nodal_pre_quiz_hash') || '#home';
+            window.history.replaceState({ view: hashToView(redirectHash) }, '', redirectHash);
+            await restoreRouteFromHash(redirectHash);
+        } else {
+            showView('quiz', false);
+        }
+    } else {
+        showView('start', false);
+        updateNavHighlights('home');
+    }
+}
+
+export async function initRouter() {
+    const initialHash = window.location.hash;
+    const isMigrationImport = initialHash === '#migration-import' || initialHash === '#import';
+    let isUpdating = false;
+    try {
+        isUpdating = sessionStorage.getItem('nodal_is_updating') === 'true';
+    } catch(e) {}
+
+    window.addEventListener('popstate', handlePopState);
+
+    // If website was being updated, reset route to #home and clear flag
+    if (isUpdating) {
+        try { sessionStorage.removeItem('nodal_is_updating'); } catch(e) {}
+        window.history.replaceState({ view: 'start' }, '', '#home');
+        showView('start', false);
+        updateNavHighlights('home');
+        return;
+    }
+
+    if (isMigrationImport) {
+        window.history.replaceState({ view: 'start' }, '', '#home');
+        showView('start', false);
+        updateNavHighlights('home');
+        import('../quiz/quizMigration.js').then(({ openMigrationModal }) => {
+            openMigrationModal('import', false);
+            showToast('Select your .nodal backup file to restore all your data.', {
+                title: 'Welcome to Nodal AI!',
+                type: 'info',
+                duration: 7000
+            });
+        }).catch(err => console.error('Failed to launch migration modal for import hash', err));
+        return;
+    }
+
+    // Normal refresh or first navigation: restore specific page from URL hash
+    if (!initialHash || initialHash === '#home' || initialHash === '#') {
+        window.history.replaceState({ view: 'start' }, '', '#home');
+        showView('start', false);
+        updateNavHighlights('home');
+    } else {
+        await restoreRouteFromHash(initialHash);
+    }
+}

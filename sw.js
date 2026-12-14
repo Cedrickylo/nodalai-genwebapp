@@ -1,5 +1,5 @@
 // Incremented to v137 to drop cached Puter SDK and adapter assets
-const CACHE_NAME = 'nodal-ai-cache-v151';
+const CACHE_NAME = 'nodal-ai-cache-v155';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode
@@ -12,6 +12,19 @@ const LOCAL_ASSETS_TO_CACHE = [
     '/styles.css',
     '/scripts/main.js',
     '/scripts/helpers.js',
+    '/scripts/helpers/formatters.js',
+    '/scripts/helpers/deepLinks.js',
+    '/scripts/helpers/deviceAndSw.js',
+    '/scripts/helpers/modals.js',
+    '/scripts/helpers/stickyHeader.js',
+    '/scripts/helpers/quotas.js',
+    '/scripts/helpers/cloudSync.js',
+    '/scripts/helpers/router.js',
+    '/scripts/helpers/quizCustomize.js',
+    '/scripts/helpers/accountUi.js',
+    '/scripts/helpers/shareModal.js',
+    '/scripts/helpers/appBootstrap.js',
+    '/scripts/helpers/bridges.js',
     '/scripts/state.js',
     '/scripts/firebaseConfig.js',
     '/scripts/adapters/firebaseAdapter.js',

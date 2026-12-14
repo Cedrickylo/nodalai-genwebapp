@@ -151,6 +151,25 @@
             will-change: transform;
         }
 
+        @media (max-width: 767px) {
+            #mobile-menu-modal > div:last-child {
+                padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px) + 140px);
+                margin-bottom: -140px;
+            }
+
+            #history-actions-modal > div:last-child {
+                padding-bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px) + 140px);
+                margin-bottom: -140px;
+            }
+        }
+
+        @media (min-width: 768px) {
+            #history-actions-modal > div:last-child {
+                margin-bottom: 0;
+                padding-bottom: 1.25rem;
+            }
+        }
+
         @media (max-width: 768px) {
             body { padding-bottom: 120px; }
             /* Safe area spacing buffer to keep content above the bottom nav */

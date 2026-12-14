@@ -1,0 +1,654 @@
+import { elements, state } from '../state.js';
+import { firebaseAdapter } from '../adapters/firebaseAdapter.js';
+import { exportDecryptedQuizJSON } from '../quiz/quizCrypto.js';
+import { isQuizAvailableOffline } from '../quiz/quizOffline.js';
+import { isAppOnline } from '../networkStatus.js';
+import { onViewChanged, deferTutorialPromptIfOpen } from '../tutorial.js';
+import { clearActiveDeepLink, hasPendingOrActiveDeepLink } from './deepLinks.js';
+import {
+    escapeHtml,
+    formatQuizMetadata
+} from './formatters.js';
+import {
+    openModalWithAnimation,
+    closeModalWithAnimation,
+    customAlert,
+    showToast
+} from './modals.js';
+import {
+    getQuizTakes,
+    getQuizDB,
+    saveQuizToDB
+} from './cloudSync.js';
+import {
+    pushSubState,
+    replaceSubState,
+    clearSubState,
+    getActiveViewId,
+    viewToHash,
+    hashToView,
+    showView
+} from './router.js';
+import { isCustomizingQuizGeneration } from './quizCustomize.js';
+
+export function updateShareLinkDisplay(quiz, forceFormat = null) {
+    if (!quiz || !quiz.share) return;
+
+    const shortUrl = quiz.share.shortUrl;
+    const fullUrl = quiz.share.fullShareUrl || quiz.share.shareUrl;
+    const isFirebaseShare = quiz.share.provider === 'firebase' || (!shortUrl && typeof fullUrl === 'string' && fullUrl.includes('?s='));
+    const input = elements.shareLinkInput || document.getElementById('share-link-input');
+    const badge = elements.shareLinkTypeBadge || document.getElementById('share-link-type-badge');
+    const textEl = elements.shareLinkTypeText || document.getElementById('share-link-type-text');
+    const toggleBtn = elements.toggleShareLinkFormatBtn || document.getElementById('toggle-share-link-format-btn');
+
+    if (isFirebaseShare) {
+        if (input) input.value = fullUrl || 'Link unavailable. Please generate again.';
+        if (badge) {
+            badge.className = 'text-[11px] text-emerald-400 flex items-center gap-1 font-medium';
+            badge.classList.remove('hidden');
+        }
+        if (textEl) textEl.textContent = 'Nodal Share Link';
+        if (toggleBtn) toggleBtn.classList.add('hidden');
+        return;
+    }
+
+    // Determine target format
+    let showShort = true;
+    if (forceFormat === 'full') {
+        showShort = false;
+    } else if (forceFormat === 'short') {
+        showShort = true;
+    } else {
+        // Default: prefer shortUrl if available, otherwise fullUrl
+        showShort = !!shortUrl;
+    }
+
+    if (showShort && shortUrl) {
+        if (input) input.value = shortUrl;
+        if (badge) {
+            badge.className = 'text-[11px] text-emerald-400 flex items-center gap-1 font-medium';
+            badge.classList.remove('hidden');
+        }
+        if (textEl) textEl.textContent = 'Short Link';
+        if (toggleBtn) {
+            toggleBtn.textContent = 'Show Full Link';
+            toggleBtn.classList.remove('hidden');
+        }
+    } else {
+        if (input) input.value = fullUrl || 'Link unavailable. Please generate again.';
+        if (badge) {
+            badge.className = 'text-[11px] text-blue-400 flex items-center gap-1 font-medium';
+            badge.classList.remove('hidden');
+        }
+        if (textEl) textEl.textContent = 'Full Link';
+        if (toggleBtn) {
+            if (shortUrl) {
+                toggleBtn.textContent = 'Show Short Link';
+                toggleBtn.classList.remove('hidden');
+            } else {
+                toggleBtn.classList.add('hidden');
+            }
+        }
+    }
+}
+
+export function toggleShareLinkFormat() {
+    const key = state.currentShareQuizKey;
+    const quiz = state.quizHistory && state.quizHistory[key];
+    if (!quiz || !quiz.share) return;
+
+    const currentVal = (elements.shareLinkInput || document.getElementById('share-link-input'))?.value;
+    const shortUrl = quiz.share.shortUrl;
+
+    if (shortUrl && currentVal === shortUrl) {
+        updateShareLinkDisplay(quiz, 'full');
+    } else {
+        updateShareLinkDisplay(quiz, 'short');
+    }
+}
+
+export function isQuizShareActive(quiz) {
+    return Boolean(
+        quiz &&
+        quiz.share &&
+        quiz.share.isShared &&
+        quiz.share.expiryTimestamp &&
+        quiz.share.expiryTimestamp > Date.now()
+    );
+}
+
+export async function openShareModal(quizKey, replaceHash = false) {
+
+    state.currentShareQuizKey = quizKey;
+    const quiz = state.quizHistory[quizKey];
+    
+    // Show the modal backdrop
+    elements.shareModal.classList.remove('hidden');
+    
+    // If opened from history actions modal or explicit replaceHash, replace #history-actions so it is eliminated from history
+    const shouldReplace = replaceHash || window.location.hash === '#history-actions';
+
+    // Check if this quiz already has an active, unexpired share link
+    if (isQuizShareActive(quiz)) {
+        // Populate the existing share details with short/full format handling
+        updateShareLinkDisplay(quiz);
+        
+        // Calculate days remaining
+        if (quiz.share.expiryTimestamp) {
+            const daysLeft = Math.ceil((quiz.share.expiryTimestamp - Date.now()) / (1000 * 60 * 60 * 24));
+            elements.shareExpiryDisplay.textContent = daysLeft > 0 ? `Active for ${daysLeft} more days` : 'Expired';
+            elements.shareExpiryDisplay.className = daysLeft > 0 ? 'text-xs text-blue-300 mt-1' : 'text-xs text-red-400 mt-1 font-bold';
+        }
+        
+        if (shouldReplace) {
+            replaceSubState('#share-live', { 
+                quizKey, 
+                originHash: state.shareOriginHash, 
+                originView: state.shareOriginView, 
+                preScrollY: state.shareOriginScrollY 
+            });
+            navigateToShareStep('manage', false);
+        } else {
+            navigateToShareStep('manage');
+        }
+    } else {
+        if (shouldReplace) {
+            replaceSubState('#share', { 
+                quizKey, 
+                originHash: state.shareOriginHash, 
+                originView: state.shareOriginView, 
+                preScrollY: state.shareOriginScrollY 
+            });
+            navigateToShareStep('menu', false);
+        } else {
+            // Not shared yet, show the main menu
+            navigateToShareStep('menu');
+        }
+    }
+}
+
+export function closeShareModal(fromPopState = false) {
+    clearSubState('#share');
+    clearSubState('#share-config');
+    clearSubState('#share-live');
+    clearSubState('#share-manage');
+
+    const originHash = state.shareOriginHash || viewToHash(state.shareOriginView) || '#home';
+    const originView = state.shareOriginView || hashToView(originHash) || 'start';
+    const originScrollY = state.shareOriginScrollY;
+
+    closeModalWithAnimation(elements.shareModal, () => {
+        const shareOverlay = document.getElementById('share-modal-overlay');
+        if (shareOverlay) {
+            shareOverlay.classList.add('hidden');
+        }
+        
+        if (!fromPopState && window.location.hash.startsWith('#share')) {
+            window.history.replaceState({ view: originView }, '', originHash);
+            showView(originView, false);
+            if (originScrollY !== null && originScrollY !== undefined) {
+                window.scrollTo({ top: originScrollY, behavior: 'instant' });
+                requestAnimationFrame(() => {
+                    window.scrollTo({ top: originScrollY, behavior: 'instant' });
+                });
+            }
+        } else if (fromPopState) {
+            if (!window.location.hash.startsWith('#share')) {
+                if (originView && getActiveViewId() !== originView) {
+                    showView(originView, false);
+                }
+                if (originScrollY !== null && originScrollY !== undefined) {
+                    window.scrollTo({ top: originScrollY, behavior: 'instant' });
+                    requestAnimationFrame(() => {
+                        window.scrollTo({ top: originScrollY, behavior: 'instant' });
+                    });
+                }
+            }
+        }
+        if (originView === 'history-fullscreen' && getActiveViewId() === 'history-fullscreen') {
+            const fullContainer = elements.historyFullList || document.getElementById('history-full-list');
+            const hasSavedQuizzes = Object.keys(state.quizHistory || {}).length > 0;
+            if (fullContainer && fullContainer.children.length === 0 && hasSavedQuizzes) {
+                import('../quiz/quizHistory.js')
+                    .then(({ showAllHistoryFullScreen }) => {
+                        if (getActiveViewId() === 'history-fullscreen') {
+                            return showAllHistoryFullScreen(false, { resetPagination: false, restoreScrollY: originScrollY });
+                        }
+                    })
+                    .catch(() => {});
+            }
+        }
+    });
+}
+
+export function navigateToShareStep(step, pushHash = true) {
+    state.activeShareStep = step;
+    
+    // Hide all step containers
+    elements.shareStepMenu.classList.add('hidden');
+    elements.shareStepConfig.classList.add('hidden');
+    elements.shareStepManage.classList.add('hidden');
+    
+    // Show the requested step and manage the Back button visibility
+    let targetHash = '#share';
+    if (step === 'menu') {
+        elements.shareStepMenu.classList.remove('hidden');
+        elements.shareBackBtn.classList.add('hidden'); // No back button on main menu
+        targetHash = '#share';
+    } else if (step === 'config') {
+        elements.shareStepConfig.classList.remove('hidden');
+        elements.shareBackBtn.classList.remove('hidden');
+        targetHash = '#share-config';
+    } else if (step === 'manage') {
+        elements.shareStepManage.classList.remove('hidden');
+        elements.shareBackBtn.classList.remove('hidden');
+        targetHash = '#share-live';
+    }
+
+    if (pushHash && window.location.hash !== targetHash) {
+        pushSubState(targetHash);
+    }
+}
+
+// ==========================================
+// ISOLATED EXPORT LOGIC
+// ==========================================
+
+export function exportQuizAsJSON(quizKey) {
+    const quiz = state.quizHistory[quizKey];
+    if (!quiz) return;
+    
+    try {
+        const takes = getQuizTakes(quizKey) || [];
+        exportDecryptedQuizJSON(quiz, quizKey, takes);
+        showToast('Quiz exported to your device!', 3000, 'success');
+    } catch (err) {
+        console.error('Export Error:', err);
+        showToast('Failed to export quiz.', 3000, 'error');
+    }
+}
+
+// ==========================================
+// STARTUP WELCOME / FIRST-TIME TUTORIAL CONTROLLER
+// ==========================================
+
+export async function openHistoryActionsModal(quizKey, pushHash = true) {
+    if (!elements.historyActionsModal) return;
+
+    const { isQuizAvailableOffline, isCloudSignedIn, updateHistorySubmenuOfflineButton } = await import('../quiz/quizOffline.js');
+
+    if (!isAppOnline() && isCloudSignedIn() && !isQuizAvailableOffline(quizKey).available) {
+
+        await customAlert(
+            'This quiz is not available offline. Please connect to the internet to open it, or download it for offline use once you are back online.',
+            'Unavailable Offline',
+            'OK'
+        );
+        return;
+    }
+
+    state.activeHistoryMenuKey = quizKey;
+    state.lastHistoryMenuKey = quizKey;
+    
+    const originView = getActiveViewId();
+    const originHash = window.location.hash || viewToHash(originView) || '#home';
+    state.historyMenuOriginView = originView;
+    state.historyMenuOriginHash = originHash;
+    state.historyMenuPreScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+
+    const db = getQuizDB();
+    const item = db[quizKey];
+    const title = (item && item.fileName) ? item.fileName : (quizKey ? quizKey.replace(/_/g, ' ') : 'Quiz Options');
+    if (elements.historySubmenuQuizTitle) {
+        elements.historySubmenuQuizTitle.textContent = title;
+    }
+    updateHistorySubmenuOfflineButton(quizKey);
+    openModalWithAnimation(elements.historyActionsModal);
+    if (pushHash) {
+        pushSubState('#history-actions', { 
+            quizKey, 
+            view: originView, 
+            originHash, 
+            preScrollY: state.historyMenuPreScrollY 
+        });
+    } else {
+        state.activeSubState = '#history-actions';
+        state.authorizedSubStates = state.authorizedSubStates || new Set();
+        state.authorizedSubStates.add('#history-actions');
+    }
+}
+
+export function closeHistoryActionsModal(isFromPopState = false, popHistory = true) {
+    if (!elements.historyActionsModal || elements.historyActionsModal.classList.contains('hidden')) return;
+    clearSubState('#history-actions');
+    const originHash = state.historyMenuOriginHash || viewToHash(state.historyMenuOriginView) || '#home';
+    const originView = state.historyMenuOriginView || hashToView(originHash) || 'start';
+    const originScrollY = state.historyMenuPreScrollY;
+
+    closeModalWithAnimation(elements.historyActionsModal, () => {
+        if (!isFromPopState && window.location.hash === '#history-actions') {
+            window.history.replaceState({ view: originView }, '', originHash);
+            showView(originView, false);
+            if (originScrollY !== null && originScrollY !== undefined) {
+                window.scrollTo({ top: originScrollY, behavior: 'instant' });
+                requestAnimationFrame(() => {
+                    window.scrollTo({ top: originScrollY, behavior: 'instant' });
+                });
+            }
+        }
+    });
+}
+
+// ==========================================
+// SHARED QUIZ HELPERS & ACTION MODAL
+// ==========================================
+
+export function areQuizQuestionsMatching(questionsA, questionsB) {
+    if (!Array.isArray(questionsA) || !Array.isArray(questionsB)) return false;
+    if (questionsA.length !== questionsB.length || questionsA.length === 0) return false;
+    for (let i = 0; i < questionsA.length; i++) {
+        const a = questionsA[i];
+        const b = questionsB[i];
+        if (!a || !b) return false;
+        if (a.question?.trim() !== b.question?.trim()) return false;
+        if (a.type !== b.type) return false;
+    }
+    return true;
+}
+
+export function extractShareId(url) {
+    if (!url || typeof url !== 'string') return '';
+    const trimmed = url.trim();
+    if (/^[a-zA-Z0-9_-]{6,32}$/.test(trimmed)) {
+        return trimmed;
+    }
+    try {
+        let targetUrl = trimmed;
+        const origin = (typeof window !== 'undefined' && window.location?.origin) ? window.location.origin : 'http://localhost';
+        const u = new URL(trimmed, origin);
+        if (u.searchParams.has('s')) {
+            return (u.searchParams.get('s') || '').trim();
+        }
+        if (u.searchParams.has('share')) {
+            targetUrl = u.searchParams.get('share') || '';
+        }
+        const parsed = new URL(targetUrl, origin);
+        const fbCode = parsed.searchParams.get('s');
+        if (fbCode) return fbCode.trim();
+        const uid = parsed.searchParams.get('uid');
+        if (uid) return uid;
+        const token = parsed.searchParams.get('token');
+        if (token) return token;
+        const last = parsed.pathname.split('/').filter(Boolean).pop();
+        if (last && last !== 'token-read' && last !== 'read') {
+            return last;
+        }
+        return '';
+    } catch {
+        const clean = trimmed.split('/').filter(Boolean).pop()?.split('?')[0];
+        if (clean && clean !== 'token-read' && clean !== 'read') {
+            return clean;
+        }
+        return '';
+    }
+}
+
+export function normalizeShareUrl(url) {
+    if (!url || typeof url !== 'string') return '';
+    const trimmed = url.trim();
+    try {
+        const origin = (typeof window !== 'undefined' && window.location?.origin) ? window.location.origin : 'http://localhost';
+        const u = new URL(trimmed, origin);
+        if (u.searchParams.has('s')) {
+            return `fb:${(u.searchParams.get('s') || '').trim()}`;
+        }
+        if (u.searchParams.has('share')) {
+            return u.searchParams.get('share') || '';
+        }
+        return u.href;
+    } catch {
+        return trimmed;
+    }
+}
+
+export function findExactQuizForSharedLink(shareId, shareUrl) {
+    if (!state.quizHistory || typeof state.quizHistory !== 'object') return null;
+
+    const invalidIds = ['token-read', 'read', 'undefined', 'null', ''];
+    const targetId = shareId && !invalidIds.includes(shareId) ? shareId : extractShareId(shareUrl);
+    const targetNormUrl = normalizeShareUrl(shareUrl);
+
+    const entries = Object.entries(state.quizHistory);
+
+    for (const [key, quiz] of entries) {
+        if (!quiz) continue;
+
+        // Auto-heal legacy generic 'token-read' / 'read' from prior bug
+        if (quiz.sourceShareId && invalidIds.includes(quiz.sourceShareId)) {
+            const repaired = extractShareId(quiz.sourceShareUrl);
+            if (repaired) {
+                quiz.sourceShareId = repaired;
+            } else {
+                delete quiz.sourceShareId;
+            }
+            saveQuizToDB(key, quiz);
+        }
+
+        // 1. Direct ID matches (guarded against invalid/generic strings like 'token-read')
+        if (targetId) {
+            if (quiz.sourceShareId && !invalidIds.includes(quiz.sourceShareId) && quiz.sourceShareId === targetId) {
+                return { key, quiz };
+            }
+            if (quiz.share) {
+                if (quiz.share.shareId && !invalidIds.includes(quiz.share.shareId) && quiz.share.shareId === targetId) {
+                    return { key, quiz };
+                }
+                if (quiz.share.uid && quiz.share.uid === targetId) {
+                    return { key, quiz };
+                }
+            }
+        }
+
+        // 2. Normalized URL comparison
+        if (targetNormUrl) {
+            if (quiz.sourceShareUrl && normalizeShareUrl(quiz.sourceShareUrl) === targetNormUrl) {
+                return { key, quiz };
+            }
+            if (quiz.share) {
+                if (quiz.share.shareUrl && normalizeShareUrl(quiz.share.shareUrl) === targetNormUrl) {
+                    return { key, quiz };
+                }
+                if (quiz.share.publicUrl && normalizeShareUrl(quiz.share.publicUrl) === targetNormUrl) {
+                    return { key, quiz };
+                }
+            }
+        }
+
+        // 3. Compare extracted unique IDs from saved URLs
+        if (targetId) {
+            if (quiz.sourceShareUrl && extractShareId(quiz.sourceShareUrl) === targetId) {
+                return { key, quiz };
+            }
+            if (quiz.share && quiz.share.shareUrl && extractShareId(quiz.share.shareUrl) === targetId) {
+                return { key, quiz };
+            }
+        }
+    }
+
+    return null;
+}
+
+export function findExistingQuizForSharedLink(shareId, shareUrl, questions = null) {
+    // 1. Check for exact match first
+    const exactMatch = findExactQuizForSharedLink(shareId, shareUrl);
+    if (exactMatch) return exactMatch;
+
+    // 2. Fallback content match (questions equality)
+    if (!state.quizHistory || typeof state.quizHistory !== 'object') return null;
+    const entries = Object.entries(state.quizHistory);
+
+    if (Array.isArray(questions) && questions.length > 0) {
+        for (const [key, quiz] of entries) {
+            if (!quiz) continue;
+            if (areQuizQuestionsMatching(quiz.questions, questions)) {
+                // Link valid sourceShareId if missing or previously generic
+                const invalidIds = ['token-read', 'read', 'undefined', 'null', ''];
+                const validId = shareId && !invalidIds.includes(shareId) ? shareId : extractShareId(shareUrl);
+                if (validId && (!quiz.sourceShareId || invalidIds.includes(quiz.sourceShareId))) {
+                    quiz.sourceShareId = validId;
+                    if (shareUrl) quiz.sourceShareUrl = shareUrl;
+                    saveQuizToDB(key, quiz);
+                }
+                return { key, quiz };
+            }
+        }
+    }
+
+    return null;
+}
+
+export function openSharedQuizModal() {
+    if (!elements.sharedQuizModal || !state.pendingSharedQuiz) return;
+    deferTutorialPromptIfOpen();
+    const { questions, config, fileName, isAlreadySaved, existingQuiz } = state.pendingSharedQuiz;
+
+    // Determine which quiz data should be displayed.
+    // If the quiz is already saved, prefer the saved quiz's metadata.
+    const sourceQuiz = isAlreadySaved && existingQuiz ? existingQuiz : null;
+
+    // Title
+    const title = sourceQuiz?.fileName
+        || (sourceQuiz?.config && sourceQuiz.config.quizTitle)
+        || fileName
+        || (config && config.quizTitle)
+        || 'Shared Quiz';
+
+    // Config for mode display – prefer the saved config when available.
+    const displayConfig = sourceQuiz?.config || config || {};
+
+    // Question count – use the saved quiz's questions when we have them.
+    const count = sourceQuiz?.questions?.length ?? (Array.isArray(questions) ? questions.length : 0);
+
+    // Difficulty / mode label.
+    const mode = (displayConfig && displayConfig.difficulty)
+        ? (displayConfig.difficulty === 'custom' && displayConfig.customTypeShort
+            ? displayConfig.customTypeShort.toUpperCase()
+            : displayConfig.difficulty.toUpperCase())
+        : 'Mixed Mode';
+    
+    if (elements.sharedQuizTitle) {
+        elements.sharedQuizTitle.textContent = title;
+    }
+    if (elements.sharedQuizMeta) {
+        elements.sharedQuizMeta.textContent = `${count} Questions • ${mode}`;
+    }
+
+    // Dynamic UI states based on whether the quiz is already saved in the user's account
+    if (elements.sharedQuizBadge) {
+        if (isAlreadySaved) {
+            elements.sharedQuizBadge.classList.remove('hidden');
+        } else {
+            elements.sharedQuizBadge.classList.add('hidden');
+        }
+    }
+    if (elements.sharedQuizSubheading) {
+        if (isAlreadySaved) {
+            elements.sharedQuizSubheading.textContent = 'This quiz is already saved in your library.';
+            elements.sharedQuizSubheading.className = 'text-xs text-emerald-400 mt-1 font-medium';
+        } else {
+            elements.sharedQuizSubheading.textContent = 'A practice quiz has been shared with you.';
+            elements.sharedQuizSubheading.className = 'text-xs text-gray-400 mt-1';
+        }
+    }
+    if (elements.sharedQuizSaveText) {
+        if (isAlreadySaved) {
+            elements.sharedQuizSaveText.textContent = 'Already in Library';
+        } else {
+            elements.sharedQuizSaveText.textContent = 'Save for Later';
+        }
+    }
+
+    elements.sharedQuizModal.classList.remove('hidden');
+    pushSubState('#shared-quiz');
+}
+
+export function closeSharedQuizModal(isFromPopState = false, popHistory = true) {
+    if (!elements.sharedQuizModal || elements.sharedQuizModal.classList.contains('hidden')) return;
+    clearSubState('#shared-quiz');
+    state.pendingSharedQuiz = null;
+    clearActiveDeepLink();
+
+    closeModalWithAnimation(elements.sharedQuizModal, () => {
+        if (!isFromPopState && window.location.hash === '#shared-quiz') {
+            if (popHistory) {
+                window.history.back();
+            } else {
+                window.history.replaceState({ view: 'start' }, '', '#home');
+            }
+        }
+        if (getActiveViewId() === 'start' && !isCustomizingQuizGeneration() && !state.customizingQuizData && !state.isQuizCompleted) {
+            setTimeout(() => {
+                if (getActiveViewId() === 'start' && !hasPendingOrActiveDeepLink()) {
+                    onViewChanged('start');
+                }
+            }, 60);
+        }
+    });
+}
+
+export function openImportedQuizModal(quizKey) {
+    if (!elements.importedQuizModal || !quizKey) return;
+    const quizData = state.quizHistory[quizKey] || (state.customizingQuizData?.key === quizKey ? state.customizingQuizData : null);
+    if (!quizData) return;
+
+    state.pendingImportedQuizKey = quizKey;
+
+    const title = quizData.fileName || quizData.config?.quizTitle || 'Imported Quiz';
+    const count = quizData.questions?.length || (Array.isArray(quizData.questions) ? quizData.questions.length : 0);
+    const config = quizData.config || {};
+    const mode = config.difficulty
+        ? (config.difficulty === 'custom' && config.customTypeShort ? config.customTypeShort.toUpperCase() : config.difficulty.toUpperCase())
+        : 'Mixed Mode';
+
+    if (elements.importedQuizTitle) {
+        elements.importedQuizTitle.textContent = title;
+    }
+    if (elements.importedQuizMeta) {
+        elements.importedQuizMeta.textContent = `${count} Questions • ${mode}`;
+    }
+
+    elements.importedQuizModal.classList.remove('hidden');
+    pushSubState('#imported-quiz');
+}
+
+export function closeImportedQuizModal(isFromPopState = false, popHistory = true) {
+    if (!elements.importedQuizModal || elements.importedQuizModal.classList.contains('hidden')) return;
+    clearSubState('#imported-quiz');
+    state.pendingImportedQuizKey = null;
+
+    closeModalWithAnimation(elements.importedQuizModal, () => {
+        if (!isFromPopState && window.location.hash === '#imported-quiz') {
+            if (popHistory) {
+                window.history.back();
+            } else {
+                window.history.replaceState({ view: 'start' }, '', '#home');
+            }
+        }
+    });
+}
+
+// Keep history section responsive layout classes synced on viewport change
+if (typeof window !== 'undefined' && window.matchMedia) {
+    window.matchMedia('(min-width: 768px)').addEventListener('change', () => {
+        const section = elements.historySection || document.getElementById('history-section');
+        if (section) {
+            if (!section.classList.contains('hidden')) section.classList.add('hidden');
+            if (!section.classList.contains('md:block')) section.classList.add('md:block');
+        }
+    });
+}
+
+// ==================================================================
+// COMPLIANCE, COOKIES, AGE CONSENT & PRIVACY GOVERNANCE CONTROLLER
+// ==================================================================
