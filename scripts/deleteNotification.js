@@ -9,6 +9,33 @@ const STACK_CONTAINER_ID = 'optimistic-delete-toast-stack';
 const MAX_REGULAR_TOASTS = 2;
 const DEFAULT_COOLDOWN_MS = 4500;
 
+const NOTIFICATION_GROUP_RULES = [
+    { group: 'cloud-sync', pattern: /\b(sync|syncing|synced|up to date)\b/ },
+    { group: 'offline-downloads', pattern: /\b(saved offline|renewed offline|offline access|offline download)\b/ },
+    { group: 'network-status', pattern: /\b(offline|no internet|internet connection|servers? unreachable|connection.*restored|reconnecting|back online)\b/ },
+    { group: 'audio-mute', pattern: /\b(muted|unmuted|live sounds)\b/ },
+    { group: 'clipboard', pattern: /\b(copied|clipboard)\b/ },
+    { group: 'quiz-save', pattern: /\b(progress saved|changes saved|quiz saved)\b/ },
+    { group: 'live-timer-extend', pattern: /\+10\s*seconds?\s*added/ },
+    { group: 'live-host-role', pattern: /\b(host-only|host-player)\b/ },
+    { group: 'live-moderation', pattern: /\b(removed .* from lobby|allow(ed)? .* to rejoin|removed players can now rejoin)\b/ },
+    { group: 'ai-generation-status', pattern: /\b(ai service|ai response|malformed|more unique questions|generation timed out)\b/ },
+    { group: 'quiz-feedback', pattern: /\b(incorrect response|attempts remaining|time's up|attempts exceeded)\b/ }
+];
+
+export function inferNotificationGroup(title, message, explicitGroup) {
+    const explicit = String(explicitGroup ?? '').trim();
+    if (explicit) return explicit;
+    const combined = `${String(title ?? '')} ${String(message ?? '')}`.trim().toLowerCase();
+    if (!combined) return null;
+    for (const rule of NOTIFICATION_GROUP_RULES) {
+        if (rule.pattern.test(combined)) {
+            return rule.group;
+        }
+    }
+    return null;
+}
+
 const TYPE_META = {
     success: {
         chip: 'Success',
@@ -404,14 +431,17 @@ export function pushNotification({
     const resolvedChip = String(chipLabel || meta.chip).trim() || meta.chip;
     const combinedLen = safeTitle.length + safeMessage.length;
     const waitMs = resolveRegularToastDuration(normType, durationMs, combinedLen);
-    const safeGroup = String(group ?? '').trim();
+    const safeGroup = inferNotificationGroup(safeTitle, safeMessage, group) || '';
     const resolvedHasActions = Boolean(hasActions || (Array.isArray(actions) && actions.length > 0));
     const isInstantOrAction = Boolean(instant || resolvedHasActions);
     const dedupeKey = `${normType}::${safeTitle}::${safeMessage}`;
 
-    // Cancel any pending delayed toast in the same group when a newer toast in that group fires.
-    if (safeGroup) {
-        cancelPendingNotification(safeGroup);
+    // Cancel any pending delayed toast in the same group or with the same dedupeKey.
+    if (!resolvedHasActions) {
+        if (safeGroup) {
+            cancelPendingNotification(safeGroup);
+        }
+        cancelPendingNotification(dedupeKey);
     }
 
     const effectiveDelayMs = isInstantOrAction ? 0 : Math.max(0, Number(delayMs) || 0);
@@ -441,19 +471,34 @@ export function pushNotification({
     if (!_bypassModalCheck) {
         const openModal = findOpenNativeModalDialog();
         if (openModal) {
-            deferredModalToastQueue.push({
+            const queuedItem = {
                 message: safeMessage,
                 title: safeTitle,
                 type: normType,
                 chipLabel: resolvedChip,
                 durationMs: waitMs,
                 group: safeGroup,
+                dedupeKey,
                 delayMs: 0,
                 cooldownMs,
                 instant,
                 hasActions: resolvedHasActions,
                 actions
-            });
+            };
+            if (!resolvedHasActions) {
+                const existingQueueIdx = deferredModalToastQueue.findIndex(
+                    (entry) =>
+                        !entry.hasActions &&
+                        ((safeGroup && entry.group === safeGroup) || entry.dedupeKey === dedupeKey)
+                );
+                if (existingQueueIdx !== -1) {
+                    deferredModalToastQueue[existingQueueIdx] = queuedItem;
+                } else {
+                    deferredModalToastQueue.push(queuedItem);
+                }
+            } else {
+                deferredModalToastQueue.push(queuedItem);
+            }
             watchNativeModalClose(openModal);
             return null;
         }
@@ -462,14 +507,28 @@ export function pushNotification({
     const now = Date.now();
     pruneRecentToastTimestamps(now);
 
-    // If an identical toast is currently visible, refresh its timer in-place.
-    const existingSame = activeRegularToasts.find(
-        (entry) => !entry.isClosing && entry.dedupeKey === dedupeKey
-    );
-    if (existingSame) {
+    // If an existing non-closing, non-action regular toast matches the same group or dedupeKey,
+    // mutate it in-place and reset its countdown instead of creating a second card.
+    const existingMatch = !resolvedHasActions
+        ? activeRegularToasts.find(
+            (entry) =>
+                !entry.isClosing &&
+                !entry.hasActions &&
+                ((safeGroup && entry.group === safeGroup) || entry.dedupeKey === dedupeKey)
+        )
+        : null;
+    if (existingMatch) {
         recentToastTimestamps.set(dedupeKey, now);
-        existingSame.refresh(waitMs);
-        return existingSame;
+        existingMatch.updateContent({
+            title: safeTitle,
+            message: safeMessage,
+            type: normType,
+            chipLabel: resolvedChip,
+            durationMs: waitMs,
+            dedupeKey,
+            group: safeGroup
+        });
+        return existingMatch;
     }
 
     // Suppress duplicate passive toasts within cooldownMs.
@@ -483,26 +542,6 @@ export function pushNotification({
                 return null;
             }
         }
-    }
-
-    // If a visible toast in the same group exists, update it in-place instead of stacking.
-    const existingGroup = safeGroup
-        ? activeRegularToasts.find((entry) => !entry.isClosing && entry.group === safeGroup)
-        : null;
-    if (existingGroup) {
-        recentToastTimestamps.set(dedupeKey, now);
-        existingGroup.updateInPlace({
-            normType,
-            meta,
-            resolvedChip,
-            safeTitle,
-            safeMessage,
-            waitMs,
-            dedupeKey,
-            isProtected: existingGroup.isProtected || isInstantOrAction,
-            hasActions: resolvedHasActions
-        });
-        return existingGroup;
     }
 
     // Evict oldest visible passive regular toast(s) if we are already at MAX_REGULAR_TOASTS.
@@ -572,6 +611,7 @@ export function pushNotification({
         type: normType,
         group: safeGroup,
         dedupeKey,
+        hasActions: resolvedHasActions,
         isProtected: isInstantOrAction,
         lastShownAt: now,
         isClosing: false,
@@ -580,7 +620,7 @@ export function pushNotification({
         },
         close: () => {},
         refresh: () => {},
-        updateInPlace: () => {},
+        updateContent: () => {},
         pause: () => {},
         resume: () => {}
     };
@@ -696,33 +736,54 @@ export function pushNotification({
             scheduleTimer(remainingMs);
         }
     };
-    record.updateInPlace = ({
-        normType: nextType,
-        meta: nextMeta,
-        resolvedChip: nextChip,
-        safeTitle: nextTitle,
-        safeMessage: nextMessage,
-        waitMs: nextWaitMs,
-        dedupeKey: nextDedupeKey,
-        isProtected: nextProtected,
-        hasActions: nextHasActions
-    }) => {
+    record.updateContent = ({
+        title: nextTitleRaw = '',
+        message: nextMessageRaw = '',
+        type: nextTypeRaw = 'success',
+        chipLabel: nextChipRaw = '',
+        durationMs: nextDurationMs = waitMs,
+        dedupeKey: nextDedupeKey = '',
+        group: nextGroupRaw = ''
+    } = {}) => {
         if (record.isClosing) return;
+        const prevType = record.type;
+        const prevMeta = TYPE_META[prevType] || TYPE_META.success;
+        const prevDedupeKey = record.dedupeKey;
+
+        const nextType = normalizeToastType(nextTypeRaw);
+        const nextMeta = TYPE_META[nextType] || TYPE_META.success;
+        const nextTitle = String(nextTitleRaw ?? '').trim();
+        const nextMessage = String(nextMessageRaw ?? '').trim();
+        const nextChip = String(nextChipRaw || nextMeta.chip).trim() || nextMeta.chip;
+        const nextWaitMs = resolveRegularToastDuration(nextType, nextDurationMs, nextTitle.length + nextMessage.length);
+        const nextGroup = String(nextGroupRaw ?? record.group ?? '').trim();
+
         record.type = nextType;
-        record.dedupeKey = nextDedupeKey;
-        record.isProtected = Boolean(nextProtected);
+        record.group = nextGroup;
+        record.dedupeKey = nextDedupeKey || `${nextType}::${nextTitle}::${nextMessage}`;
 
         if (cardEl) {
-            cardEl.className = `optimistic-delete-toast relative overflow-hidden rounded-2xl border ${nextMeta.borderClass} text-gray-100`;
+            if (cardEl.classList) {
+                cardEl.classList.remove(...prevMeta.borderClass.split(/\s+/).filter(Boolean));
+                cardEl.classList.add(...nextMeta.borderClass.split(/\s+/).filter(Boolean));
+            }
             cardEl.setAttribute('role', nextMeta.role);
             cardEl.setAttribute('data-toast-type', nextType);
+            if (nextGroup) {
+                cardEl.setAttribute('data-toast-group', nextGroup);
+            } else {
+                cardEl.removeAttribute?.('data-toast-group');
+            }
 
             const iconEl = cardEl.querySelector?.('.optimistic-delete-icon');
             if (iconEl) iconEl.innerHTML = buildTypeIconHtml(nextType);
 
             const chipEl = cardEl.querySelector?.('.optimistic-delete-chip');
             if (chipEl) {
-                chipEl.className = `optimistic-delete-chip inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${nextMeta.chipClass}`;
+                if (chipEl.classList) {
+                    chipEl.classList.remove(...prevMeta.chipClass.split(/\s+/).filter(Boolean));
+                    chipEl.classList.add(...nextMeta.chipClass.split(/\s+/).filter(Boolean));
+                }
                 chipEl.textContent = nextChip;
             }
 
@@ -733,13 +794,20 @@ export function pushNotification({
         }
 
         if (progressBar) {
-            progressBar.className = `delete-toast-progress-bar h-full w-full ${nextMeta.barClass}`;
+            if (progressBar.classList) {
+                progressBar.classList.remove(...prevMeta.barClass.split(/\s+/).filter(Boolean));
+                progressBar.classList.add(...nextMeta.barClass.split(/\s+/).filter(Boolean));
+            } else {
+                progressBar.className = `delete-toast-progress-bar h-full w-full ${nextMeta.barClass}`;
+            }
         }
 
-        const nextSpoken = nextTitle && nextMessage
-            ? `${nextTitle}. ${nextMessage}`
-            : (nextTitle || nextMessage);
-        announceNotification(nextSpoken, { hasActions: nextHasActions });
+        if (record.dedupeKey !== prevDedupeKey) {
+            const nextSpoken = nextTitle && nextMessage
+                ? `${nextTitle}. ${nextMessage}`
+                : (nextTitle || nextMessage);
+            announceNotification(nextSpoken, { hasActions: record.hasActions });
+        }
 
         record.refresh(nextWaitMs);
     };
