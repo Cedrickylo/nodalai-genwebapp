@@ -124,14 +124,14 @@ const INLINE_SOURCE_DELIMITER_RE = /={3,}\s*(?:END(?:\s+OF)?\s+)?SOURCE\b[^=\r\n
 const CANONICAL_SOURCE_HEADER_RE = /^===\s*SOURCE\s+(\d+)\s+OF\s+(\d+)\s*:\s*(.+?)\s+\(((?:Pages?\s+\d+(?:[–-]\d+)?(?:\s+of\s+\d+)?|Slides?\s+\d+(?:[–-]\d+)?|All Sections),\s*(?:Full|Condensed))\)\s*===$/i;
 const BARE_SOURCE_HEADER_RE = /^===\s*SOURCE\s+(\d+)\s+OF\s+(\d+)\s*:\s*(.+?)\s*===$/i;
 
-export function sanitizeSourceFileName(rawName, fallback = 'Document') {
+export function sanitizeSourceFileName(rawName, fallback = 'Document', maxLen = 80) {
     let cleaned = String(rawName ?? '')
         .replace(/[\u0000-\u001F\u007F-\u009F\uFEFF\r\n]+/g, ' ')
         .replace(/[<>]/g, '');
     while (cleaned.includes('===')) {
         cleaned = cleaned.replace(/={3,}/g, '');
     }
-    cleaned = cleaned.replace(/\s+/g, ' ').trim().slice(0, 80).trim();
+    cleaned = cleaned.replace(/\s+/g, ' ').trim().slice(0, maxLen).trim();
     return cleaned || fallback;
 }
 
@@ -639,7 +639,7 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
     // Resolve quiz title: user-typed title is sanitized & validated; blank/omitted title
     // instructs Gemini to auto-generate a concise, topic-accurate fileName.
     const rawTitle = typeof title === 'string'
-        ? sanitizeSourceFileName(title.replace(/["'`]+/g, ' '), '')
+        ? sanitizeSourceFileName(title.replace(/["'`]+/g, ' '), '', 250)
         : '';
     const resolvedTitle = rawTitle || null;
     let titleRequirementBlock = '';
@@ -1454,8 +1454,10 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
                     const outputObj = (parsedPayload.container && typeof parsedPayload.container === 'object' && !Array.isArray(parsedPayload.container))
                         ? { ...parsedPayload.container }
                         : {};
-                    if (resolvedTitle && !outputObj.fileName) {
+                    if (resolvedTitle) {
                         outputObj.fileName = resolvedTitle;
+                    } else if (typeof outputObj.fileName === 'string') {
+                        outputObj.fileName = sanitizeSourceFileName(outputObj.fileName, 'Quiz', 250);
                     }
                     outputObj.questions = finalQuestions;
                     outputObj.serverValidated = true;

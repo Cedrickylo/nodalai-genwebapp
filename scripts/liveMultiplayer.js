@@ -1368,7 +1368,7 @@ export function navigateToLiveHub({ forceCloudRefresh = true } = {}) {
     if (forceCloudRefresh) {
         pendingLiveHubForceRefresh = true;
     }
-    window.history.replaceState({ view: 'live-hub' }, '', '#live');
+    window.history.replaceState({ view: 'live-hub' }, '', viewToHash('live-hub'));
     showView('live-hub', false);
 }
 
@@ -1383,7 +1383,33 @@ export async function openHostLiveSetup(quizKey, { originView = null, originScro
         return;
     }
 
-    const quiz = state.quizHistory?.[quizKey];
+    let quiz = state.quizHistory?.[quizKey];
+    if (!quiz && quizKey && getActiveAuthProvider() === 'firebase' && state.currentUser?.uid && isAppOnline()) {
+        showLoadingOverlay('Loading Quiz...', 'Fetching quiz from your library...');
+        let loadFailed = false;
+        try {
+            const loaded = await firebaseAdapter.loadQuizzesByKeys(state.currentUser.uid, [quizKey]);
+            const fetchedQuiz = loaded?.items?.[quizKey] || null;
+            if (fetchedQuiz) {
+                state.quizHistory = state.quizHistory || {};
+                state.quizHistory[quizKey] = fetchedQuiz;
+                quiz = fetchedQuiz;
+            }
+        } catch (err) {
+            loadFailed = true;
+            console.warn('[LiveQuiz] Failed to hydrate quiz on demand:', err);
+        } finally {
+            hideLoadingOverlay();
+        }
+        if (!quiz) {
+            showToast(
+                loadFailed ? 'Could not load quiz from your library. Please try again.' : 'This quiz is no longer in your library.',
+                3500,
+                loadFailed ? 'error' : 'warning'
+            );
+            return;
+        }
+    }
     if (!quiz || !Array.isArray(quiz.questions) || quiz.questions.length === 0) {
         showToast('Quiz has no questions to host.', 3000, 'error');
         return;
@@ -1663,11 +1689,17 @@ async function executeJoinRoomAsPlayer(roomCode, nickname, uidOverride = null, p
         lockedJoinRoomCode = null;
         clearActiveDeepLink();
         const joinModal = document.getElementById('live-join-modal');
+        const wasOnJoinHash = window.location.hash === LIVE_MODAL_HASHES.join;
         if (joinModal && !joinModal.classList.contains('hidden')) {
             closeLiveModalWithSubState(joinModal, LIVE_MODAL_HASHES.join, { skipHistoryBack: true });
         }
         await subscribeToRoom(roomCode, 'player', uid);
-        showView('live');
+        if (wasOnJoinHash) {
+            showView('live', false);
+            window.history.replaceState({ view: 'live' }, '', '#live');
+        } else {
+            showView('live');
+        }
         showToast(`Joined Room ${roomCode}!`, 2500, 'success');
         logAuditEvent('live_room_joined', {
             roomCode,
@@ -2060,6 +2092,10 @@ function clearAutoAdvanceTimer() {
     }
 }
 
+export function hasActiveLiveSession() {
+    return Boolean(activeRoomCode && latestRoomData);
+}
+
 export async function cleanupActiveLiveSession({ cancelHostRoom = false, deleteRoomNode = false, clearReconnectSnapshot = true } = {}) {
     setLiveQuizNavLock(false);
     clearAutoAdvanceTimer();
@@ -2109,6 +2145,15 @@ export async function cleanupActiveLiveSession({ cancelHostRoom = false, deleteR
     const toggleBtnEl = document.getElementById('live-reaction-toggle-btn');
     if (popoverEl) popoverEl.classList.add('hidden');
     if (toggleBtnEl) toggleBtnEl.setAttribute('aria-expanded', 'false');
+
+    const hostContainerEl = document.getElementById('live-host-container');
+    const playerContainerEl = document.getElementById('live-player-container');
+    const liveHeaderTitleEl = document.getElementById('live-header-title');
+    const liveRoomBadgeEl = document.getElementById('live-room-badge');
+    if (hostContainerEl) hostContainerEl.classList.add('hidden');
+    if (playerContainerEl) playerContainerEl.classList.add('hidden');
+    if (liveHeaderTitleEl) liveHeaderTitleEl.textContent = 'Live Quiz Session';
+    if (liveRoomBadgeEl) liveRoomBadgeEl.textContent = 'Live';
 
     const lbModal = document.getElementById('live-leaderboard-modal');
     if (lbModal && !lbModal.classList.contains('hidden')) {
@@ -3989,7 +4034,13 @@ async function startOrRematchSessionWithQuiz(quiz, options) {
     });
 
     await subscribeToRoom(roomCode, 'host', user.uid);
-    showView('live');
+    const wasOnModalHash = window.location.hash === LIVE_MODAL_HASHES.setup || window.location.hash === LIVE_MODAL_HASHES.join;
+    if (wasOnModalHash) {
+        showView('live', false);
+        window.history.replaceState({ view: 'live' }, '', '#live');
+    } else {
+        showView('live');
+    }
     logAuditEvent('live_room_created', {
         roomCode,
         quizTitle: publicSession.quizTitle || 'Live Quiz',
@@ -4344,7 +4395,7 @@ export function openLiveStatsModal(kind, record, options = {}) {
             `;
 
             const latestRec = takes[takes.length - 1] || record;
-            const canHostAgain = isHostReport && Boolean(latestRec.sourceQuizKey && state.quizHistory?.[latestRec.sourceQuizKey]);
+            const canHostAgain = isHostReport && canHostQuizAgain(latestRec.sourceQuizKey);
             const hostPersonalMatch = isHostReport ? findHostPersonalTarget(latestRec) : null;
             const hostReportMatch = !isHostReport ? findMatchingHostReport(latestRec) : null;
             const isExplicitOtherHost = Boolean(
@@ -4447,7 +4498,7 @@ export function openLiveStatsModal(kind, record, options = {}) {
                     </details>
                 `;
 
-                const canHostAgain = Boolean(currentRec.sourceQuizKey && state.quizHistory?.[currentRec.sourceQuizKey]);
+                const canHostAgain = canHostQuizAgain(currentRec.sourceQuizKey);
                 const hasHostPersonal = Boolean(currentRec.hostPersonalStats && typeof currentRec.hostPersonalStats === 'object');
                 footerEl.innerHTML = `
                     <button id="live-stats-delete-hosted-btn" type="button" class="px-3.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 hover:text-rose-200 border border-rose-500/35 text-xs font-bold transition cursor-pointer">${hasMultiTakes ? 'Delete Take' : 'Delete Report'}</button>
@@ -4610,15 +4661,25 @@ export function buildTakenSessionCardHtml(rec, allTakenRecords = cachedHubJoined
                 </div>
             </div>
             <div class="live-session-card-actions flex flex-wrap items-center gap-2 shrink-0">
-                <button type="button" class="live-hub-my-stats-btn px-3.5 py-2 rounded-xl bg-blue-600/25 hover:bg-blue-600/40 text-blue-200 border border-blue-500/40 text-xs font-bold transition shrink-0 cursor-pointer" data-session-id="${escapeHtml(rec.sessionId)}" data-series-key="${escapeHtml(seriesKey)}">My Statistics</button>
+                <button type="button" class="live-hub-my-stats-btn px-3.5 py-2 rounded-xl text-xs font-bold shrink-0 cursor-pointer inline-flex items-center justify-center" data-session-id="${escapeHtml(rec.sessionId)}" data-series-key="${escapeHtml(seriesKey)}" aria-label="My Statistics" title="My Statistics">Statistics</button>
             </div>
         </div>
     `;
 }
 
+function canHostQuizAgain(sourceQuizKey, quizHistoryMap = state.quizHistory) {
+    if (typeof sourceQuizKey !== 'string' || !sourceQuizKey.trim()) return false;
+    if (state.deletedQuizKeys && state.deletedQuizKeys[sourceQuizKey]) return false;
+    const isSignedIn = Boolean(state.currentUser?.uid && getActiveAuthProvider() === 'firebase');
+    if (!isSignedIn) {
+        return Boolean(quizHistoryMap?.[sourceQuizKey]);
+    }
+    return true;
+}
+
 export function buildHostedSessionCardHtml(rec, quizHistoryMap = state.quizHistory, allHostedRecords = cachedHubHostedRecords) {
     const seriesKey = rec._seriesKey || resolveLiveSeriesKey(rec);
-    const canHostAgain = Boolean(rec.sourceQuizKey && quizHistoryMap?.[rec.sourceQuizKey]);
+    const canHostAgain = canHostQuizAgain(rec.sourceQuizKey, quizHistoryMap);
     const takeCount = Number(rec._takeCount) > 0
         ? Number(rec._takeCount)
         : (Array.isArray(allHostedRecords) && allHostedRecords.length > 1
@@ -4651,9 +4712,9 @@ export function buildHostedSessionCardHtml(rec, quizHistoryMap = state.quizHisto
                 </div>
             </div>
             <div class="live-session-card-actions flex flex-wrap items-center gap-2 shrink-0">
-                ${canHostAgain ? `<button type="button" class="live-hub-host-again-btn px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition cursor-pointer" data-quiz-key="${escapeHtml(rec.sourceQuizKey)}">Host Again</button>` : ''}
-                <button type="button" class="live-hub-host-stats-btn px-3.5 py-2 rounded-xl bg-purple-600/25 hover:bg-purple-600/40 text-purple-200 border border-purple-500/40 text-xs font-bold transition cursor-pointer" data-session-id="${escapeHtml(rec.sessionId)}" data-series-key="${escapeHtml(seriesKey)}">Host Statistics</button>
-                <button type="button" class="live-hub-delete-hosted-btn px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 hover:text-rose-200 border border-rose-500/35 text-xs font-bold transition inline-flex items-center justify-center gap-1.5 cursor-pointer" data-session-id="${escapeHtml(rec.sessionId)}" data-series-key="${escapeHtml(seriesKey)}" title="Delete hosted live quiz report" aria-label="Delete ${escapeHtml(rec.quizTitle || 'Live Quiz')}">
+                ${canHostAgain ? `<button type="button" class="live-hub-host-again-btn px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer inline-flex items-center justify-center" data-quiz-key="${escapeHtml(rec.sourceQuizKey)}">Host Again</button>` : ''}
+                <button type="button" class="live-hub-host-stats-btn px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer inline-flex items-center justify-center" data-session-id="${escapeHtml(rec.sessionId)}" data-series-key="${escapeHtml(seriesKey)}" aria-label="Host Statistics" title="Host Statistics">Statistics</button>
+                <button type="button" class="live-hub-delete-hosted-btn px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer" data-session-id="${escapeHtml(rec.sessionId)}" data-series-key="${escapeHtml(seriesKey)}" title="Delete hosted live quiz report" aria-label="Delete ${escapeHtml(rec.quizTitle || 'Live Quiz')}">
                     <svg class="w-3.5 h-3.5 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <polyline points="3 6 5 6 21 6"></polyline>
                         <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
@@ -4716,11 +4777,8 @@ function renderLiveHubActiveSection(cards = lastLiveActiveRooms) {
             ? '<span class="text-xs font-bold px-2 py-0.5 rounded bg-purple-500/25 text-purple-200 border border-purple-500/40">Hosting</span>'
             : '<span class="text-xs font-bold px-2 py-0.5 rounded bg-blue-500/20 text-blue-200 border border-blue-500/35">Joined</span>';
         const btnLabel = item.isHost ? 'Resume Hosting' : 'Rejoin Room';
-        const btnCls = item.isHost
-            ? 'bg-purple-600 hover:bg-purple-500 text-white'
-            : 'bg-emerald-700 hover:bg-emerald-600 text-white';
         const deleteActiveBtn = item.isHost
-            ? `<button type="button" class="live-hub-delete-active-room-btn px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 hover:text-rose-200 border border-rose-500/35 text-xs font-bold transition inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer" data-room-code="${escapeHtml(item.roomCode)}" data-quiz-title="${escapeHtml(item.quizTitle)}" title="Delete active live room" aria-label="Delete live room ${escapeHtml(item.roomCode)}">
+            ? `<button type="button" class="live-hub-delete-active-room-btn px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer" data-room-code="${escapeHtml(item.roomCode)}" data-quiz-title="${escapeHtml(item.quizTitle)}" title="Delete active live room" aria-label="Delete live room ${escapeHtml(item.roomCode)}">
                 <svg class="w-3.5 h-3.5 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <polyline points="3 6 5 6 21 6"></polyline>
                     <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
@@ -4744,7 +4802,7 @@ function renderLiveHubActiveSection(cards = lastLiveActiveRooms) {
                     <p class="text-xs text-gray-300">${item.playerCount}/${item.maxPlayers} participant${item.playerCount === 1 ? '' : 's'} connected</p>
                 </div>
                 <div class="live-session-card-actions flex flex-wrap items-center gap-2 shrink-0">
-                    <button type="button" class="live-hub-resume-room-btn px-4 py-2 rounded-xl ${btnCls} text-xs font-bold transition shadow-sm shrink-0 cursor-pointer" data-room-code="${escapeHtml(item.roomCode)}" data-role="${item.isHost ? 'host' : 'player'}" data-source-key="${escapeHtml(item.sourceQuizKey || '')}">${btnLabel}</button>
+                    <button type="button" class="live-hub-resume-room-btn px-4 py-2 rounded-xl text-xs font-bold shadow-sm shrink-0 cursor-pointer inline-flex items-center justify-center" data-room-code="${escapeHtml(item.roomCode)}" data-role="${item.isHost ? 'host' : 'player'}" data-source-key="${escapeHtml(item.sourceQuizKey || '')}">${btnLabel}</button>
                     ${deleteActiveBtn}
                 </div>
             </div>

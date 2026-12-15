@@ -1143,6 +1143,8 @@ export async function handleCloudSync(req, res, deps = {}) {
             }
             const docId = encodeFirestoreDocId(quizId);
             const payload = { ...cleanQuiz, _quizKey: quizId, updatedAt: new Date().toISOString() };
+            if (typeof payload.fileName === 'string') payload.fileName = payload.fileName.trim().slice(0, 250);
+            if (typeof payload.title === 'string') payload.title = payload.title.trim().slice(0, 250);
             delete payload.archivedToR2;
             delete payload.r2Key;
             delete payload.archivedAt;
@@ -1927,6 +1929,8 @@ export async function handleCloudSync(req, res, deps = {}) {
                 if (!cleanQuiz || typeof cleanQuiz !== 'object') continue;
                 const docId = encodeFirestoreDocId(key);
                 const payload = { ...cleanQuiz, _quizKey: String(key), updatedAt: nowIso };
+                if (typeof payload.fileName === 'string') payload.fileName = payload.fileName.trim().slice(0, 250);
+                if (typeof payload.title === 'string') payload.title = payload.title.trim().slice(0, 250);
                 delete payload.archivedToR2;
                 delete payload.r2Key;
                 delete payload.archivedAt;

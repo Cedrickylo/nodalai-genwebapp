@@ -567,14 +567,17 @@ export function pushNotification({
         if (safeGroup) cardEl.setAttribute('data-toast-group', safeGroup);
 
         const bodyHtml = buildBodyHtml(safeTitle, safeMessage);
+        const progressHtml = resolvedHasActions
+            ? `
+            <div class="optimistic-delete-progress-wrap h-1 w-full bg-gray-700/70 overflow-hidden" aria-hidden="true">
+                <div class="delete-toast-progress-bar h-full w-full ${meta.barClass}" style="animation-duration: ${waitMs}ms;"></div>
+            </div>`
+            : '';
 
         cardEl.innerHTML = `
-            <div class="p-3.5 sm:p-4 flex items-start gap-3">
+            <div class="p-3 sm:p-3.5 flex items-start gap-3">
                 <div class="optimistic-delete-icon shrink-0 mt-0.5">${buildTypeIconHtml(normType)}</div>
                 <div class="min-w-0 flex-1 space-y-1">
-                    <div class="optimistic-delete-category-row">
-                        <span class="optimistic-delete-chip inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${meta.chipClass}">${escapeHtml(resolvedChip)}</span>
-                    </div>
                     <div class="optimistic-delete-body space-y-1">${bodyHtml}</div>
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0 self-start">
@@ -582,10 +585,7 @@ export function pushNotification({
                         <svg class="w-3.5 h-3.5 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                     </button>
                 </div>
-            </div>
-            <div class="optimistic-delete-progress-wrap h-1 w-full bg-gray-700/70 overflow-hidden" aria-hidden="true">
-                <div class="delete-toast-progress-bar h-full w-full ${meta.barClass}" style="animation-duration: ${waitMs}ms;"></div>
-            </div>
+            </div>${progressHtml}
         `;
         insertCardIntoStack(stack, cardEl, { pinTop: false });
     }
@@ -948,10 +948,9 @@ export async function scheduleOptimisticDelete({
         cardEl.setAttribute('data-notif-kind', 'delete');
         cardEl.setAttribute('data-delete-active', 'true');
         cardEl.innerHTML = `
-            <div class="p-3.5 sm:p-4 flex items-start gap-3">
+            <div class="p-3 sm:p-3.5 flex items-start gap-3">
                 <div class="optimistic-delete-icon shrink-0 mt-0.5">${buildCountdownIconHtml()}</div>
                 <div class="min-w-0 flex-1 space-y-1">
-                    ${safeLabel ? `<div class="optimistic-delete-category-row"><span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-gray-700/80 text-gray-200 border border-gray-600/70">${escapeHtml(safeLabel)}</span></div>` : ''}
                     <p class="optimistic-delete-title text-xs sm:text-sm font-semibold text-white leading-snug break-words line-clamp-2" title="${escapeHtml(safeTitle)}">Deleting "${escapeHtml(safeTitle)}"</p>
                     <p class="optimistic-delete-subtitle text-[11px] text-amber-300/95 font-medium tabular-nums">Deleting in ${initialSeconds}s...</p>
                 </div>

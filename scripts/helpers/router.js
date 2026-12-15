@@ -1036,6 +1036,18 @@ export async function handlePopState(event) {
                 }
                 updateNavHighlights('live-hub');
             }
+        } else if (targetViewId === 'live') {
+            const { hasActiveLiveSession } = await import('../liveMultiplayer.js');
+            if (hasActiveLiveSession?.()) {
+                showView('live', false);
+            } else {
+                setLiveQuizNavLock(false);
+                window.history.replaceState({ view: 'live-hub' }, '', '#live-quizzes');
+                if (currentViewId !== 'live-hub') {
+                    showView('live-hub', false);
+                }
+                updateNavHighlights('live-hub');
+            }
         } else if (targetViewId === 'help') {
             showView('help', false);
             updateNavHighlights('help');
@@ -1077,6 +1089,18 @@ export async function restoreRouteFromHash(hash) {
     } else if (clean === 'live-hosted') {
         showView('live-hosted', false);
         updateNavHighlights('live-hub');
+    } else if (clean === 'live') {
+        const { hasActiveLiveSession } = await import('../liveMultiplayer.js');
+        if (hasActiveLiveSession?.()) {
+            showView('live', false);
+        } else {
+            setLiveQuizNavLock(false);
+            window.history.replaceState({ view: 'live-hub' }, '', '#live-quizzes');
+            if (getActiveViewId() !== 'live-hub') {
+                showView('live-hub', false);
+            }
+            updateNavHighlights('live-hub');
+        }
     } else if (clean === 'help') {
         showView('help', false);
         updateNavHighlights('help');

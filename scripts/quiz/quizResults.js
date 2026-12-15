@@ -218,7 +218,7 @@ export function openRemedialSetupModal(isNew = true, fromPopState = false) {
 
     if (isNew) {
         if (elements.remedialQuizNameInput) {
-            elements.remedialQuizNameInput.value = ((state.currentFileName || 'Quiz') + ' - Remedial').slice(0, 35);
+            elements.remedialQuizNameInput.value = ((state.currentFileName || 'Quiz') + ' - Remedial').slice(0, 250);
         }
 
         const incorrectLen = state.incorrectQuestionsForRemedial?.length || 1;

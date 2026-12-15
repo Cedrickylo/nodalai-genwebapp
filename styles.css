@@ -754,6 +754,41 @@
             line-height: 1.1 !important;
         }
 
+        /* Auto 2-row stacked state when title wraps (>1 line on desktop, >2 lines on mobile; expanded only) */
+        .page-sticky-header.header-stacked-rows:not(.is-stuck):not(.live-sticky-header) {
+            grid-template-columns: auto minmax(0, 1fr);
+            row-gap: 0.35rem;
+            column-gap: 0.75rem;
+        }
+
+        .page-sticky-header.header-stacked-rows:not(.is-stuck):not(.live-sticky-header) h2,
+        .page-sticky-header.header-stacked-rows:not(.is-stuck):not(.live-sticky-header) .sticky-title-stack {
+            grid-column: 1 / -1;
+            grid-row: 1;
+            text-align: center;
+        }
+
+        .page-sticky-header.header-stacked-rows:not(.is-stuck):not(.live-sticky-header) > :first-child:not(h2):not(.sticky-title-stack) {
+            grid-column: 1;
+            grid-row: 2;
+            justify-self: start;
+        }
+
+        .page-sticky-header.header-stacked-rows:not(.is-stuck):not(.live-sticky-header) > :last-child:not(h2):not(.sticky-title-stack) {
+            grid-column: 2;
+            grid-row: 2;
+            justify-self: end;
+        }
+
+        .page-sticky-header:not(.is-stuck):not(.live-sticky-header) .sticky-title-expanded {
+            display: -webkit-box;
+            -webkit-box-orient: vertical;
+            -webkit-line-clamp: 2;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            overflow-wrap: anywhere;
+        }
+
         /* Mobile Screen Compact Sizing Adjustments */
         @media (max-width: 640px) {
             .page-sticky-header:not(.live-sticky-header) {
@@ -792,6 +827,15 @@
                 padding-right: 0 !important;
             }
 
+            .page-sticky-header:not(.is-stuck):not(.live-sticky-header) .sticky-title-expanded {
+                display: -webkit-box;
+                -webkit-box-orient: vertical;
+                -webkit-line-clamp: 4;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                overflow-wrap: anywhere;
+            }
+
             .page-sticky-header .sticky-title-compact {
                 font-size: 0.875rem !important;
                 line-height: 1.15 !important;
@@ -825,31 +869,11 @@
                 padding: 0 !important;
             }
 
-            /* Auto 2-row stacked state when title exceeds 2 rows on mobile (expanded only) */
+            /* Mobile compact spacing for 2-row stacked state (expanded only) */
             .page-sticky-header.header-stacked-rows:not(.is-stuck):not(.live-sticky-header) {
-                grid-template-columns: auto minmax(0, 1fr);
                 row-gap: 0.3rem;
                 column-gap: 0.5rem;
                 padding: 0.45rem 0.65rem !important;
-            }
-
-            .page-sticky-header.header-stacked-rows:not(.is-stuck):not(.live-sticky-header) h2,
-            .page-sticky-header.header-stacked-rows:not(.is-stuck):not(.live-sticky-header) .sticky-title-stack {
-                grid-column: 1 / -1;
-                grid-row: 1;
-                text-align: center;
-            }
-
-            .page-sticky-header.header-stacked-rows:not(.is-stuck):not(.live-sticky-header) > :first-child:not(h2):not(.sticky-title-stack) {
-                grid-column: 1;
-                grid-row: 2;
-                justify-self: start;
-            }
-
-            .page-sticky-header.header-stacked-rows:not(.is-stuck):not(.live-sticky-header) > :last-child:not(h2):not(.sticky-title-stack) {
-                grid-column: 2;
-                grid-row: 2;
-                justify-self: end;
             }
 
             /* Restore "Back" label ONLY when separated into 2 rows (expanded) */
@@ -2406,6 +2430,324 @@ html.reduce-motion .nodal-skeleton-group .nodal-skeleton-rm-overlay {
         line-height: 1.5;
     }
 }
+
+/* ==================================================================
+   SITEWIDE BACKGROUND-MATCHING CHECKBOXES
+   Eliminates harsh browser-default white boxes across all themes
+   while preserving .sr-only / .peer toggle proxies.
+   ================================================================== */
+:where(input[type="checkbox"]:not(.sr-only):not(.peer)) {
+    width: 1.125rem;
+    height: 1.125rem;
+}
+
+input[type="checkbox"]:not(.sr-only):not(.peer) {
+    appearance: none;
+    -webkit-appearance: none;
+    position: relative;
+    display: inline-block;
+    flex-shrink: 0;
+    vertical-align: middle;
+    background-color: transparent;
+    border: 1.5px solid var(--border-control, #6b7280);
+    border-radius: 0.35rem;
+    cursor: pointer;
+    transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+input[type="checkbox"]:not(.sr-only):not(.peer)::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 120ms ease, transform 120ms ease;
+}
+
+input[type="checkbox"]:not(.sr-only):not(.peer):hover:not(:disabled) {
+    border-color: var(--text-secondary, #d1d5db);
+}
+
+input[type="checkbox"]:not(.sr-only):not(.peer):checked,
+input[type="checkbox"]:not(.sr-only):not(.peer):indeterminate {
+    background-color: var(--accent-primary, #2563eb);
+    border-color: var(--accent-primary, #2563eb);
+}
+
+input[type="checkbox"]:not(.sr-only):not(.peer):checked::after {
+    width: 32%;
+    height: 58%;
+    border-right: 2px solid var(--checkbox-check, #ffffff);
+    border-bottom: 2px solid var(--checkbox-check, #ffffff);
+    transform: translate(-50%, -58%) rotate(45deg) scale(1);
+    opacity: 1;
+}
+
+input[type="checkbox"]:not(.sr-only):not(.peer):indeterminate::after {
+    width: 56%;
+    height: 2px;
+    background-color: var(--checkbox-check, #ffffff);
+    border-radius: 999px;
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 1;
+}
+
+input[type="checkbox"]:not(.sr-only):not(.peer):focus-visible {
+    outline: 2px solid var(--focus-ring, #60a5fa);
+    outline-offset: 2px;
+}
+
+input[type="checkbox"]:not(.sr-only):not(.peer):disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+html.reduce-motion input[type="checkbox"]:not(.sr-only):not(.peer),
+html.reduce-motion input[type="checkbox"]:not(.sr-only):not(.peer)::after {
+    transition: none;
+}
+
+@media (forced-colors: active) {
+    input[type="checkbox"]:not(.sr-only):not(.peer):checked,
+    input[type="checkbox"]:not(.sr-only):not(.peer):indeterminate {
+        background-color: Highlight;
+        border-color: Highlight;
+    }
+
+    input[type="checkbox"]:not(.sr-only):not(.peer):checked::after {
+        border-color: HighlightText;
+    }
+
+    input[type="checkbox"]:not(.sr-only):not(.peer):indeterminate::after {
+        background-color: HighlightText;
+    }
+}
+
+/* ==================================================================
+   ACCOUNT MODAL: UNIFIED ACTION BUTTON SIZING
+   ================================================================== */
+.account-field-action-btn {
+    width: 2.25rem;
+    height: 2.25rem;
+    padding: 0;
+}
+
+.account-provider-action-btn {
+    width: 2.25rem;
+    height: 2.25rem;
+    padding: 0;
+}
+
+.account-danger-action-btn {
+    width: 100%;
+    min-height: 42px;
+    padding: 0.625rem 1rem;
+}
+
+@media (min-width: 640px) {
+    .account-field-action-btn {
+        width: auto;
+        min-width: 7.25rem;
+        height: 2.25rem;
+        padding: 0 0.75rem;
+    }
+
+    .account-provider-action-btn {
+        width: 5.75rem;
+        min-width: 5.75rem;
+        height: 2.25rem;
+        padding: 0 0.625rem;
+    }
+
+    .account-danger-action-btn {
+        width: 13rem;
+    }
+}
+
+/* ==================================================================
+   LIVE QUIZZES CARD BUTTONS: NEUTRAL REST + COLORED HOVER + MOBILE ROW
+   ================================================================== */
+.live-hub-host-stats-btn,
+.live-hub-my-stats-btn,
+.live-hub-host-again-btn,
+.live-hub-delete-hosted-btn,
+.live-hub-delete-active-room-btn,
+.live-hub-resume-room-btn {
+    background-color: var(--surface-card, #1f2937);
+    border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.28));
+    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.live-hub-host-stats-btn,
+.live-hub-my-stats-btn {
+    color: var(--text-primary, #f9fafb);
+}
+
+.live-hub-host-again-btn,
+.live-hub-resume-room-btn[data-role="host"] {
+    color: #c4b5fd;
+}
+
+.live-hub-resume-room-btn[data-role="player"] {
+    color: #6ee7b7;
+}
+
+.live-hub-delete-hosted-btn,
+.live-hub-delete-active-room-btn {
+    color: #fda4af;
+}
+
+.live-hub-host-stats-btn:hover,
+.live-hub-host-stats-btn:focus-visible,
+.live-hub-host-again-btn:hover,
+.live-hub-host-again-btn:focus-visible,
+.live-hub-resume-room-btn[data-role="host"]:hover,
+.live-hub-resume-room-btn[data-role="host"]:focus-visible {
+    background-color: #6d28d9;
+    border-color: #8b5cf6;
+    color: #ffffff;
+}
+
+.live-hub-my-stats-btn:hover,
+.live-hub-my-stats-btn:focus-visible {
+    background-color: #1d4ed8;
+    border-color: #3b82f6;
+    color: #ffffff;
+}
+
+.live-hub-resume-room-btn[data-role="player"]:hover,
+.live-hub-resume-room-btn[data-role="player"]:focus-visible {
+    background-color: #047857;
+    border-color: #10b981;
+    color: #ffffff;
+}
+
+.live-hub-delete-hosted-btn:hover,
+.live-hub-delete-hosted-btn:focus-visible,
+.live-hub-delete-active-room-btn:hover,
+.live-hub-delete-active-room-btn:focus-visible {
+    background-color: #be123c;
+    border-color: #f43f5e;
+    color: #ffffff;
+}
+
+.live-session-card-actions > button:focus-visible {
+    outline: 2px solid var(--focus-ring, #60a5fa);
+    outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .live-hub-host-stats-btn,
+    .live-hub-my-stats-btn,
+    .live-hub-host-again-btn,
+    .live-hub-delete-hosted-btn,
+    .live-hub-delete-active-room-btn,
+    .live-hub-resume-room-btn {
+        transition: none;
+    }
+}
+
+html.reduce-motion .live-hub-host-stats-btn,
+html.reduce-motion .live-hub-my-stats-btn,
+html.reduce-motion .live-hub-host-again-btn,
+html.reduce-motion .live-hub-delete-hosted-btn,
+html.reduce-motion .live-hub-delete-active-room-btn,
+html.reduce-motion .live-hub-resume-room-btn {
+    transition: none;
+}
+
+/* Mobile Full-Row Button Spanning (Excluding Delete) */
+@media (max-width: 639px) {
+    .live-session-card-actions {
+        width: 100%;
+        display: flex;
+        flex-wrap: nowrap;
+        gap: 0.5rem;
+    }
+
+    .live-hub-host-again-btn,
+    .live-hub-host-stats-btn,
+    .live-hub-my-stats-btn,
+    .live-hub-resume-room-btn {
+        flex: 1 1 0%;
+        justify-content: center;
+        text-align: center;
+        min-width: 0;
+    }
+
+    .live-hub-delete-hosted-btn,
+    .live-hub-delete-active-room-btn {
+        flex: 0 0 auto;
+        width: auto;
+    }
+}
+
+/* ==================================================================
+   STORAGE BREAKDOWN: CATEGORY FILTER DROPDOWN
+   ================================================================== */
+#storage-breakdown-category-filter,
+#storage-breakdown-sort-btn {
+    background-color: var(--surface-card, #1f2937);
+    color: var(--text-primary, #f9fafb);
+    border: 1px solid var(--border-control, rgba(148, 163, 184, 0.35));
+    min-height: 2.125rem;
+    line-height: 1.25;
+}
+
+#storage-breakdown-category-filter:hover:not(:disabled),
+#storage-breakdown-sort-btn:hover:not(:disabled) {
+    border-color: var(--text-secondary, #d1d5db);
+}
+
+#storage-breakdown-category-filter:focus-visible,
+#storage-breakdown-sort-btn:focus-visible {
+    outline: 2px solid var(--focus-ring, #60a5fa);
+    outline-offset: 2px;
+}
+
+#storage-breakdown-category-filter option {
+    background-color: var(--surface-card, #1f2937);
+    color: var(--text-primary, #f9fafb);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #storage-breakdown-category-filter,
+    #storage-breakdown-sort-btn,
+    #storage-breakdown-sort-icon {
+        transition: none;
+    }
+}
+
+html.reduce-motion #storage-breakdown-category-filter,
+html.reduce-motion #storage-breakdown-sort-btn,
+html.reduce-motion #storage-breakdown-sort-icon {
+    transition: none;
+}
+
+.storage-breakdown-item-bar {
+    width: 100%;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+@media (max-width: 640px) {
+    #storage-breakdown-categories {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0.5rem;
+        width: 100%;
+    }
+
+    #storage-breakdown-categories .storage-breakdown-category-chip {
+        width: 100%;
+        justify-content: space-between;
+        align-items: center;
+        min-width: 0;
+        box-sizing: border-box;
+    }
+}
+
 
 
 

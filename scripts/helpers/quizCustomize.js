@@ -180,9 +180,10 @@ export function buildOfflinePlaceholderCard(slotKey = 'locked') {
                 <div class="h-4 bg-gray-600/50 rounded w-3/5"></div>
                 <div class="h-3 bg-gray-600/35 rounded w-2/5"></div>
             </div>
-            <div class="flex flex-shrink-0 gap-1.5 items-center">
-                <div class="h-7 w-7 md:w-16 bg-gray-600/40 rounded-lg"></div>
-                <div class="h-7 w-14 bg-blue-600/35 rounded-lg"></div>
+            <div class="flex flex-shrink-0 gap-1.5 sm:gap-2 items-center">
+                <div class="h-8 w-8 bg-gray-600/40 rounded-lg"></div>
+                <div class="hidden md:block h-8 w-8 bg-gray-600/40 rounded-lg"></div>
+                <div class="h-10 w-10 bg-blue-600/35 rounded-xl"></div>
             </div>
         </div>
         <button type="button" data-key="${escapeHtml(slotKey)}" data-action="offline-locked" class="absolute inset-0 z-10 w-full h-full rounded-lg bg-gray-900/65 backdrop-blur-[1.5px] hover:bg-gray-900/55 border border-gray-600/50 flex items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400" aria-label="Unavailable Offline">
@@ -341,37 +342,33 @@ export function refreshHistory() {
                     </div>
                 </div>
             </div>
-            <!-- Mobile 2-button layout: 3-dot Options (Submenu) and Load -->
+            <!-- Mobile 2-button layout: 3-dot Options (Submenu) and Play -->
             <div class="flex md:hidden flex-shrink-0 gap-1.5 items-center">
-                <button class="h-7 w-7 bg-gray-700/90 hover:bg-gray-700 text-gray-200 rounded-lg inline-flex items-center justify-center border border-gray-600/60 transition-colors" data-key="${safeKey}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+                <button type="button" class="w-8 h-8 bg-gray-700/75 hover:bg-gray-600/90 text-gray-200 rounded-lg inline-flex items-center justify-center border border-gray-600/50 transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400" data-key="${safeKey}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                         <circle cx="12" cy="5" r="2"/>
                         <circle cx="12" cy="12" r="2"/>
                         <circle cx="12" cy="19" r="2"/>
                     </svg>
                 </button>
-                <button class="h-7 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-2.5 rounded-lg inline-flex items-center justify-center gap-1 transition-colors border border-blue-500/50" data-key="${safeKey}" data-action="load" title="Load Quiz">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
-                    <span>Load</span>
+                <button type="button" class="w-10 h-10 bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white rounded-xl inline-flex items-center justify-center transition-colors border border-blue-500/50 shadow-sm cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400" data-key="${safeKey}" data-action="load" title="Start Quiz" aria-label="Start Quiz">
+                    <svg class="w-4 h-4 translate-x-[1px]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
                 </button>
             </div>
-            <!-- Desktop buttons: Option, Edit, Load -->
-            <div class="quiz-card-desktop-actions hidden md:flex flex-shrink-0 gap-1 sm:gap-2"> 
-                <button class="bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs font-bold py-1 px-2.5 sm:px-3 rounded inline-flex items-center justify-center gap-1.5 border border-gray-600/60 transition-colors cursor-pointer" data-key="${safeKey}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+            <!-- Desktop buttons: Option, Edit, Play -->
+            <div class="quiz-card-desktop-actions hidden md:flex flex-shrink-0 gap-1.5 sm:gap-2 items-center">
+                <button type="button" class="w-8 h-8 bg-gray-700/75 hover:bg-gray-600/90 text-gray-200 rounded-lg inline-flex items-center justify-center border border-gray-600/50 transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400" data-key="${safeKey}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                         <circle cx="12" cy="5" r="2"/>
                         <circle cx="12" cy="12" r="2"/>
                         <circle cx="12" cy="19" r="2"/>
                     </svg>
-                    <span class="quiz-action-label">Option</span>
                 </button>
-                <button class="bg-amber-400 hover:bg-amber-300 text-gray-950 text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer" data-key="${safeKey}" data-action="customize" title="Edit" aria-label="Edit">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19.5 3 21l1.5-4L16.5 3.5z"/></svg>
-                    <span class="quiz-action-label">Edit</span>
+                <button type="button" class="w-8 h-8 bg-gray-700/75 text-gray-200 hover:bg-amber-500/20 hover:text-amber-300 hover:border-amber-400/50 focus-visible:bg-amber-500/20 focus-visible:text-amber-300 focus-visible:border-amber-400/50 rounded-lg inline-flex items-center justify-center border border-gray-600/50 transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400" data-key="${safeKey}" data-action="customize" title="Edit Quiz" aria-label="Edit Quiz">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
                 </button>
-                <button class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer" data-key="${safeKey}" data-action="load" title="Load">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
-                    <span>Load</span>
+                <button type="button" class="w-10 h-10 bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white rounded-xl inline-flex items-center justify-center transition-colors border border-blue-500/50 shadow-sm cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400" data-key="${safeKey}" data-action="load" title="Start Quiz" aria-label="Start Quiz">
+                    <svg class="w-4 h-4 translate-x-[1px]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
                 </button>
             </div>
         `;
@@ -532,7 +529,7 @@ export function hasUnsavedChanges() {
 export function setupCustomizeView(config, name) {
     state.isCustomizingHistory = true;
     renameContainer.classList.remove('hidden');
-    const cleanName = (name || '').slice(0, 35);
+    const cleanName = (name || '').slice(0, 250);
     editQuizNameInput.value = cleanName;
 
     startSubtitle.textContent = `Customizing: "${cleanName || 'quiz'}" (Options only)`;

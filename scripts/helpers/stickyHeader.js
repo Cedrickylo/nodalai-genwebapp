@@ -68,10 +68,10 @@ function measureStickyTitleStack(header, options = {}) {
         header.style.setProperty('--sticky-side-compact-w', `${compactMetrics.side}px`);
     }
 
-    // Measure whether mobile single-row wraps > 2 lines using an offscreen clone so the live header never flashes.
+    // Measure whether single-row wraps (>1 line on desktop, >2 lines on mobile) using an offscreen clone so the live header never flashes.
     // Never recalculate or strip .header-stacked-rows during vertical scroll or .is-stuck side-button transitions.
     if (!options.skipStackMeasure) {
-        if (isMobile && !isLiveHeader && headerRect.width >= 24) {
+        if (!isLiveHeader && headerRect.width >= 24) {
             let shouldStack = expandedOverflowsCenter;
             if (!shouldStack) {
                 const probe = header.cloneNode(true);
@@ -93,13 +93,14 @@ function measureStickyTitleStack(header, options = {}) {
                             lineHeight = fontSize * 1.25;
                         }
                         const renderedHeight = probeExpanded.scrollHeight || pRect.height;
-                        shouldStack = (renderedHeight / lineHeight) > 2.2;
+                        const maxLinesThreshold = isMobile ? 2.2 : 1.25;
+                        shouldStack = (renderedHeight / lineHeight) > maxLinesThreshold;
                     }
                 }
                 probe.remove();
             }
             header.classList.toggle('header-stacked-rows', shouldStack);
-        } else if (!isMobile || isLiveHeader) {
+        } else if (isLiveHeader) {
             header.classList.remove('header-stacked-rows');
         }
     }
@@ -135,6 +136,11 @@ function ensureStickyTitleCrossfade(header) {
         compactEl.textContent = expandedEl.textContent;
     }
 
+    const initialTitleText = expandedEl.textContent.trim();
+    if (expandedEl.title !== initialTitleText) {
+        expandedEl.title = initialTitleText;
+    }
+
     measureStickyTitleStack(header);
     requestAnimationFrame(() => measureStickyTitleStack(header));
     setTimeout(() => measureStickyTitleStack(header), 80);
@@ -143,6 +149,10 @@ function ensureStickyTitleCrossfade(header) {
         const titleObserver = new MutationObserver(() => {
             if (compactEl.textContent !== expandedEl.textContent) {
                 compactEl.textContent = expandedEl.textContent;
+            }
+            const nextTitleText = expandedEl.textContent.trim();
+            if (expandedEl.title !== nextTitleText) {
+                expandedEl.title = nextTitleText;
             }
             measureStickyTitleStack(header);
         });

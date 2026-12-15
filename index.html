@@ -449,7 +449,7 @@
                         
                         <div id="rename-container" class="hidden">
                             <label for="edit-quiz-name" class="block text-sm font-medium text-gray-300 mb-2">Quiz Name</label>
-                            <input type="text" id="edit-quiz-name" maxlength="35" autocomplete="off" data-1p-ignore data-bwignore class="w-full bg-gray-700 border border-blue-500 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="e.g. Cellular Respiration (Leave blank to auto-generate title)...">                        </div>
+                            <input type="text" id="edit-quiz-name" maxlength="250" autocomplete="off" data-1p-ignore data-bwignore class="w-full bg-gray-700 border border-blue-500 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="e.g. Cellular Respiration (Leave blank to auto-generate title)...">                        </div>
 
                         <div id="selected-files-container" class="hidden p-4 bg-gray-700/30 border border-gray-600 rounded-lg w-full min-w-0 overflow-hidden">
                             <div class="flex justify-between items-center mb-2">
@@ -2006,11 +2006,24 @@
                     <!-- Files by Size List Section -->
                     <div id="storage-breakdown-list-section" class="mt-6">
                         <div class="flex flex-wrap items-center justify-between gap-2 mb-3 px-1">
-                            <h3 class="text-base sm:text-lg font-semibold text-gray-200 flex items-center gap-2">
-                                <span>Files by Size</span>
+                            <div class="flex flex-wrap items-center gap-2 min-w-0">
+                                <label for="storage-breakdown-category-filter" class="sr-only">Filter storage items by category</label>
+                                <select id="storage-breakdown-category-filter" class="storage-breakdown-filter-select text-sm font-semibold rounded-lg px-3 py-1.5 cursor-pointer transition-colors">
+                                    <option value="all" selected>All Files</option>
+                                    <option value="quiz">Quizzes</option>
+                                    <option value="takes">Retakes</option>
+                                    <option value="liveReport">Hosted Live Quizzes</option>
+                                    <option value="liveJoined">Joined Live Quizzes</option>
+                                    <option value="other">Other</option>
+                                </select>
                                 <span id="storage-breakdown-count-badge" class="text-xs font-semibold px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-400 border border-blue-500/30">0 Files</span>
-                            </h3>
-                            <span class="text-xs text-gray-400">Largest to smallest</span>
+                            </div>
+                            <button id="storage-breakdown-sort-btn" type="button" class="storage-breakdown-sort-btn inline-flex items-center gap-1.5 text-xs font-medium rounded-lg px-2.5 py-1.5 cursor-pointer transition-colors" aria-label="Sort by size: Largest to smallest. Click to switch to Smallest to largest." title="Sorted largest to smallest (click to sort smallest to largest)">
+                                <svg id="storage-breakdown-sort-icon" class="w-3.5 h-3.5 shrink-0 transition-transform duration-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M12 5v14M19 12l-7 7-7-7"></path>
+                                </svg>
+                                <span id="storage-breakdown-sort-label">Largest to smallest</span>
+                            </button>
                         </div>
                         <div id="storage-breakdown-list-container" class="rounded-xl border border-gray-700/60 bg-gray-900/40 overflow-hidden shadow-inner">
                             <div id="storage-breakdown-list" class="divide-y divide-gray-700/60"></div>
@@ -3467,12 +3480,12 @@
                 <label id="modal-username-label" class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Username</label>
                 <div class="flex items-center gap-2">
                     <p id="modal-username" class="flex-1 min-w-0 text-lg font-medium text-white truncate">---</p>
-                    <button id="firebase-edit-username-btn" type="button" class="hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold p-2 sm:px-3 sm:py-1.5 rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer inline-flex items-center justify-center gap-1.5" aria-label="Change Username" title="Change Username">
+                    <button id="firebase-edit-username-btn" type="button" class="account-field-action-btn hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer inline-flex items-center justify-center gap-1.5" aria-label="Change Username" title="Change Username">
                         <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
                             <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
                         </svg>
-                        <span class="hidden sm:inline">Change Username</span>
+                        <span class="hidden sm:inline">Change</span>
                     </button>
                 </div>
             </div>
@@ -3484,12 +3497,12 @@
                 <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Email / Session</label>
                 <div class="flex items-center gap-2">
                     <p id="modal-email" class="flex-1 min-w-0 text-sm text-gray-300 truncate font-mono bg-gray-900/20 p-2 rounded border border-gray-700/30">---</p>
-                    <button id="change-email-btn" type="button" class="hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold p-2 sm:px-3 sm:py-2 rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer inline-flex items-center justify-center gap-1.5" aria-label="Change Email" title="Change Email">
+                    <button id="change-email-btn" type="button" class="account-field-action-btn hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer inline-flex items-center justify-center gap-1.5" aria-label="Change Email" title="Change Email">
                         <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path>
                             <polyline points="22,6 12,13 2,6"></polyline>
                         </svg>
-                        <span class="hidden sm:inline">Change Email</span>
+                        <span class="hidden sm:inline">Change</span>
                     </button>
                     <span id="firebase-google-email-note" class="hidden shrink-0 text-[11px] font-medium text-gray-400 bg-gray-800/80 border border-gray-700 px-2.5 py-1.5 rounded-lg whitespace-nowrap">Managed by Google</span>
                 </div>
@@ -3505,14 +3518,14 @@
                 <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Password</label>
                 <div class="flex items-center gap-2">
                     <p id="account-password-status" class="flex-1 min-w-0 text-sm text-gray-300 truncate font-mono bg-gray-900/20 p-2 rounded border border-gray-700/30">••••••••••••</p>
-                    <button id="change-password-btn" type="button" hidden class="hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold p-2 sm:px-3 sm:py-2 rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Change Password" title="Change Password">
+                    <button id="change-password-btn" type="button" hidden class="account-field-action-btn hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Change Password" title="Change Password">
                         <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
                             <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
                         </svg>
-                        <span class="hidden sm:inline">Change Password</span>
+                        <span class="hidden sm:inline">Change</span>
                     </button>
-                    <button id="add-password-btn" type="button" hidden class="hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold p-2 sm:px-3 sm:py-2 rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Add Password" title="Add Password">
+                    <button id="add-password-btn" type="button" hidden class="account-field-action-btn hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Add Password" title="Add Password">
                         <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
                             <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
@@ -3538,11 +3551,11 @@
                             <p class="text-xs font-semibold text-gray-200 leading-tight">Google</p>
                             <p id="account-google-status" class="text-[11px] text-gray-400 italic truncate">Not connected</p>
                         </div>
-                        <button id="link-google-btn" type="button" hidden class="hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold p-2 sm:px-2.5 sm:py-1.5 rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Link Google Account" title="Link Google Account">
+                        <button id="link-google-btn" type="button" hidden class="account-provider-action-btn hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Link Google Account" title="Link Google Account">
                             <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
                             <span class="hidden sm:inline">Link</span>
                         </button>
-                        <button id="unlink-google-btn" type="button" hidden class="hidden shrink-0 bg-red-600/15 hover:bg-red-600/30 text-red-300 hover:text-white border border-red-500/30 font-semibold p-2 sm:px-2.5 sm:py-1.5 rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Unlink Google Account" title="Unlink Google Account">
+                        <button id="unlink-google-btn" type="button" hidden class="account-provider-action-btn hidden shrink-0 bg-red-600/15 hover:bg-red-600/30 text-red-300 hover:text-white border border-red-500/30 font-semibold rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Unlink Google Account" title="Unlink Google Account">
                             <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18.84 12.25 1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71"></path><path d="m5.17 11.75-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71"></path><line x1="8" y1="2" x2="8" y2="5"></line><line x1="2" y1="8" x2="5" y2="8"></line><line x1="16" y1="19" x2="16" y2="22"></line><line x1="19" y1="16" x2="22" y2="16"></line></svg>
                             <span class="hidden sm:inline">Unlink</span>
                         </button>
@@ -3556,11 +3569,11 @@
                             <p class="text-xs font-semibold text-gray-200 leading-tight">GitHub</p>
                             <p id="account-github-status" class="text-[11px] text-gray-400 italic truncate">Not connected</p>
                         </div>
-                        <button id="link-github-btn" type="button" hidden class="hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold p-2 sm:px-2.5 sm:py-1.5 rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Link GitHub Account" title="Link GitHub Account">
+                        <button id="link-github-btn" type="button" hidden class="account-provider-action-btn hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Link GitHub Account" title="Link GitHub Account">
                             <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
                             <span class="hidden sm:inline">Link</span>
                         </button>
-                        <button id="unlink-github-btn" type="button" hidden class="hidden shrink-0 bg-red-600/15 hover:bg-red-600/30 text-red-300 hover:text-white border border-red-500/30 font-semibold p-2 sm:px-2.5 sm:py-1.5 rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Unlink GitHub Account" title="Unlink GitHub Account">
+                        <button id="unlink-github-btn" type="button" hidden class="account-provider-action-btn hidden shrink-0 bg-red-600/15 hover:bg-red-600/30 text-red-300 hover:text-white border border-red-500/30 font-semibold rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Unlink GitHub Account" title="Unlink GitHub Account">
                             <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18.84 12.25 1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71"></path><path d="m5.17 11.75-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71"></path><line x1="8" y1="2" x2="8" y2="5"></line><line x1="2" y1="8" x2="5" y2="8"></line><line x1="16" y1="19" x2="16" y2="22"></line><line x1="19" y1="16" x2="22" y2="16"></line></svg>
                             <span class="hidden sm:inline">Unlink</span>
                         </button>
@@ -3577,11 +3590,11 @@
                             <p class="text-xs font-semibold text-gray-200 leading-tight">Microsoft</p>
                             <p id="account-microsoft-status" class="text-[11px] text-gray-400 italic truncate">Not connected</p>
                         </div>
-                        <button id="link-microsoft-btn" type="button" hidden class="hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold p-2 sm:px-2.5 sm:py-1.5 rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Link Microsoft Account" title="Link Microsoft Account">
+                        <button id="link-microsoft-btn" type="button" hidden class="account-provider-action-btn hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Link Microsoft Account" title="Link Microsoft Account">
                             <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
                             <span class="hidden sm:inline">Link</span>
                         </button>
-                        <button id="unlink-microsoft-btn" type="button" hidden class="hidden shrink-0 bg-red-600/15 hover:bg-red-600/30 text-red-300 hover:text-white border border-red-500/30 font-semibold p-2 sm:px-2.5 sm:py-1.5 rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Unlink Microsoft Account" title="Unlink Microsoft Account">
+                        <button id="unlink-microsoft-btn" type="button" hidden class="account-provider-action-btn hidden shrink-0 bg-red-600/15 hover:bg-red-600/30 text-red-300 hover:text-white border border-red-500/30 font-semibold rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Unlink Microsoft Account" title="Unlink Microsoft Account">
                             <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18.84 12.25 1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71"></path><path d="m5.17 11.75-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71"></path><line x1="8" y1="2" x2="8" y2="5"></line><line x1="2" y1="8" x2="5" y2="8"></line><line x1="16" y1="19" x2="16" y2="22"></line><line x1="19" y1="16" x2="22" y2="16"></line></svg>
                             <span class="hidden sm:inline">Unlink</span>
                         </button>
@@ -3754,8 +3767,8 @@
                                 <p class="text-xs font-semibold text-red-300">Data Deletion Request (GDPR / CCPA)</p>
                                 <p class="text-[11px] text-gray-400">Formal right to erasure with tracking receipt.</p>
                             </div>
-                            <button id="data-deletion-request-btn" type="button" class="w-full sm:w-auto shrink-0 bg-gray-800 hover:bg-gray-700 text-gray-200 border border-gray-600 font-semibold py-2 px-3.5 rounded-xl transition-all flex items-center justify-center gap-1.5 text-xs cursor-pointer">
-                                <svg class="w-3.5 h-3.5 text-red-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="9" y1="15" x2="15" y2="15"></line></svg>
+                            <button id="data-deletion-request-btn" type="button" class="account-danger-action-btn w-full sm:w-52 min-h-[42px] shrink-0 bg-gray-800 hover:bg-gray-700 text-gray-200 border border-gray-600 font-semibold py-2.5 px-4 rounded-xl transition-all flex items-center justify-center gap-2 text-xs cursor-pointer">
+                                <svg class="w-4 h-4 shrink-0 text-red-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="9" y1="15" x2="15" y2="15"></line></svg>
                                 <span>Request Erasure</span>
                             </button>
                         </div>
@@ -3764,7 +3777,7 @@
                                 <p class="text-xs font-semibold text-red-300">Permanent Wipe</p>
                                 <p class="text-[11px] text-gray-400">Permanently erase profile, local cache &amp; cloud records.</p>
                             </div>
-                            <button id="delete-profile-btn" class="w-full sm:w-auto shrink-0 bg-red-950/60 hover:bg-red-900/80 text-red-300 hover:text-white border border-red-800/50 hover:border-red-600 font-bold py-2.5 px-4 rounded-xl transition-all flex items-center justify-center gap-2 text-xs cursor-pointer" title="Permanently delete your profile and all associated data">
+                            <button id="delete-profile-btn" class="account-danger-action-btn w-full sm:w-52 min-h-[42px] shrink-0 bg-red-950/60 hover:bg-red-900/80 text-red-300 hover:text-white border border-red-800/50 hover:border-red-600 font-bold py-2.5 px-4 rounded-xl transition-all flex items-center justify-center gap-2 text-xs cursor-pointer" title="Permanently delete your profile and all associated data">
                                 <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                     <polyline points="3 6 5 6 21 6"></polyline>
                                     <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
@@ -5061,7 +5074,7 @@
             <!-- Quiz Name -->
             <div>
                 <label for="remedial-quiz-name" class="block text-sm font-medium text-gray-300 mb-2">Remedial Quiz Name</label>
-                <input type="text" id="remedial-quiz-name" maxlength="35" class="w-full bg-gray-700 border border-yellow-500 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-yellow-500" placeholder="Enter remedial quiz name (max 35 chars)...">
+                <input type="text" id="remedial-quiz-name" maxlength="250" class="w-full bg-gray-700 border border-yellow-500 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-yellow-500" placeholder="Enter remedial quiz name (max 250 chars)...">
             </div>
 
             <!-- Question Count & Difficulty -->
@@ -5395,19 +5408,19 @@
         <div class="fixed inset-0 z-0 bg-black/70 backdrop-blur-md" id="history-actions-backdrop"></div>
         <div class="w-full md:max-w-md bg-gray-800 border-t md:border border-gray-700 p-5 rounded-t-2xl md:rounded-2xl shadow-2xl space-y-4 relative z-10 mt-auto md:mt-0 max-h-[90vh] overflow-y-auto">
             <div class="w-12 h-1.5 bg-gray-600 rounded-full mx-auto mb-1 md:hidden cursor-grab sheet-drag-handle" aria-hidden="true"></div>
-            <div class="flex justify-between items-center pb-2 border-b border-gray-700/60 sheet-header">
+            <div class="flex justify-between items-center pb-2 border-b border-gray-700/60 sheet-header md:!mt-0">
                 <div class="min-w-0 flex-1 mr-3">
                     <h3 class="text-lg font-bold text-white leading-tight">Quiz Options</h3>
                     <p id="history-submenu-quiz-title" class="text-xs text-blue-400 font-medium truncate mt-0.5">Quiz Name</p>
                 </div>
-                <button id="history-actions-close-btn" class="p-1.5 text-gray-400 hover:text-white rounded-lg hover:bg-gray-700/50 transition-colors cursor-pointer" title="Close">
+                <button id="history-actions-close-btn" class="p-1.5 text-gray-400 hover:text-white rounded-lg hover:bg-gray-700/50 transition-colors cursor-pointer" title="Close" aria-label="Close">
                     <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                 </button>
             </div>
             <div class="space-y-2.5">
                 <!-- Offline Download Action -->
-                <button id="history-submenu-offline-btn" class="w-full flex items-center gap-3.5 p-3 rounded-xl bg-cyan-950/40 hover:bg-cyan-900/50 border border-cyan-800/50 text-left transition-colors cursor-pointer">
-                    <div id="history-submenu-offline-icon-container" class="p-2.5 bg-cyan-500/20 text-cyan-400 rounded-lg flex-shrink-0">
+                <button id="history-submenu-offline-btn" class="w-full min-h-[60px] flex items-center gap-3.5 py-3.5 px-3.5 rounded-xl bg-gray-700/45 hover:bg-gray-700/80 border border-gray-600/50 text-left transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400">
+                    <div id="history-submenu-offline-icon-container" class="p-2 bg-gray-700/70 text-gray-200 rounded-lg flex-shrink-0">
                         <svg id="history-submenu-offline-icon" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                             <polyline points="7 10 12 15 17 10"></polyline>
@@ -5415,14 +5428,13 @@
                         </svg>
                     </div>
                     <div class="min-w-0 flex-1">
-                        <span id="history-submenu-offline-text" class="block text-sm font-semibold text-cyan-200">Make Available Offline</span>
-                        <span id="history-submenu-offline-subtext" class="block text-xs text-cyan-300/70">Download quiz & stats for 1 week offline use</span>
+                        <span id="history-submenu-offline-text" class="block text-sm font-semibold text-gray-100">Make Available Offline</span>
                     </div>
                 </button>
 
                 <!-- Statistics Action -->
-                <button id="history-submenu-stats-btn" class="w-full flex items-center gap-3.5 p-3 rounded-xl bg-blue-950/40 hover:bg-blue-900/50 border border-blue-800/50 text-left transition-colors cursor-pointer">
-                    <div class="p-2.5 bg-blue-500/20 text-blue-400 rounded-lg flex-shrink-0">
+                <button id="history-submenu-stats-btn" class="w-full min-h-[60px] flex items-center gap-3.5 py-3.5 px-3.5 rounded-xl bg-gray-700/45 hover:bg-gray-700/80 border border-gray-600/50 text-left transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400">
+                    <div class="p-2 bg-gray-700/70 text-gray-200 rounded-lg flex-shrink-0">
                         <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                             <line x1="18" y1="20" x2="18" y2="10"></line>
                             <line x1="12" y1="20" x2="12" y2="4"></line>
@@ -5430,52 +5442,47 @@
                         </svg>
                     </div>
                     <div class="min-w-0 flex-1">
-                        <span class="block text-sm font-semibold text-blue-200">Quiz Statistics</span>
-                        <span class="block text-xs text-blue-300/70">View retakes, scores & review past tests</span>
+                        <span class="block text-sm font-semibold text-gray-100">Quiz Statistics</span>
                     </div>
                 </button>
 
                 <!-- Host Live Quiz Action -->
-                <button id="history-submenu-host-live-btn" class="w-full flex items-center gap-3.5 p-3 rounded-xl bg-emerald-950/40 hover:bg-emerald-900/50 border border-emerald-800/50 text-left transition-colors cursor-pointer">
-                    <div class="p-2.5 bg-emerald-500/20 text-emerald-400 rounded-lg flex-shrink-0">
+                <button id="history-submenu-host-live-btn" class="w-full min-h-[60px] flex items-center gap-3.5 py-3.5 px-3.5 rounded-xl bg-gray-700/45 hover:bg-gray-700/80 border border-gray-600/50 text-left transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400">
+                    <div class="p-2 bg-gray-700/70 text-gray-200 rounded-lg flex-shrink-0">
                         <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/></svg>
                     </div>
                     <div class="min-w-0 flex-1">
-                        <span class="block text-sm font-semibold text-emerald-200">Host Live Quiz</span>
-                        <span class="block text-xs text-emerald-300/70">Run a real-time multiplayer session</span>
+                        <span class="block text-sm font-semibold text-gray-100">Host Live Quiz</span>
                     </div>
                 </button>
 
                 <!-- Share / Export Action -->
-                <button id="history-submenu-share-btn" class="w-full flex items-center gap-3.5 p-3 rounded-xl bg-purple-950/40 hover:bg-purple-900/50 border border-purple-800/50 text-left transition-colors cursor-pointer">
-                    <div class="p-2.5 bg-purple-500/20 text-purple-400 rounded-lg flex-shrink-0">
+                <button id="history-submenu-share-btn" class="w-full min-h-[60px] flex items-center gap-3.5 py-3.5 px-3.5 rounded-xl bg-gray-700/45 hover:bg-gray-700/80 border border-gray-600/50 text-left transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400">
+                    <div class="p-2 bg-gray-700/70 text-gray-200 rounded-lg flex-shrink-0">
                         <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
                     </div>
                     <div class="min-w-0 flex-1">
-                        <span class="block text-sm font-semibold text-purple-200">Share / Export</span>
-                        <span class="block text-xs text-purple-300/70">Create cloud link or download JSON</span>
+                        <span class="block text-sm font-semibold text-gray-100">Share / Export</span>
                     </div>
                 </button>
 
                 <!-- Edit Action -->
-                <button id="history-submenu-edit-btn" class="w-full flex md:hidden items-center gap-3.5 p-3 rounded-xl bg-amber-950/40 hover:bg-amber-900/50 border border-amber-800/50 text-left transition-colors cursor-pointer">
-                    <div class="p-2.5 bg-amber-500/20 text-amber-400 rounded-lg flex-shrink-0">
-                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19.5 3 21l1.5-4L16.5 3.5z"/></svg>
+                <button id="history-submenu-edit-btn" class="w-full min-h-[60px] flex md:hidden items-center gap-3.5 py-3.5 px-3.5 rounded-xl bg-gray-700/45 hover:bg-gray-700/80 border border-gray-600/50 text-left transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400">
+                    <div class="p-2 bg-gray-700/70 text-amber-300 rounded-lg flex-shrink-0">
+                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
                     </div>
                     <div class="min-w-0 flex-1">
-                        <span class="block text-sm font-semibold text-amber-200">Edit Quiz</span>
-                        <span class="block text-xs text-amber-300/70">Modify timer, attempts & settings</span>
+                        <span class="block text-sm font-semibold text-amber-300">Edit Quiz</span>
                     </div>
                 </button>
 
                 <!-- Delete Action -->
-                <button id="history-submenu-delete-btn" class="w-full flex items-center gap-3.5 p-3 rounded-xl bg-red-950/40 hover:bg-red-900/50 border border-red-800/50 text-left transition-colors cursor-pointer">
-                    <div class="p-2.5 bg-red-500/20 text-red-400 rounded-lg flex-shrink-0">
+                <button id="history-submenu-delete-btn" class="w-full min-h-[60px] flex items-center gap-3.5 py-3.5 px-3.5 rounded-xl bg-gray-700/45 hover:bg-gray-700/80 border border-gray-600/50 text-left transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-400">
+                    <div class="p-2 bg-gray-700/70 text-rose-400 rounded-lg flex-shrink-0">
                         <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
                     </div>
                     <div class="min-w-0 flex-1">
-                        <span class="block text-sm font-semibold text-red-300">Delete Quiz</span>
-                        <span class="block text-xs text-red-300/70">Permanently delete from history</span>
+                        <span class="block text-sm font-semibold text-rose-400">Delete Quiz</span>
                     </div>
                 </button>
             </div>

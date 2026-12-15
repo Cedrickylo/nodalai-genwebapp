@@ -247,13 +247,13 @@ export function attachQuizEventListeners() {
         i.addEventListener('change', validateAllInputs);
     });
     elements.editQuizNameInput?.addEventListener('input', (e) => {
-        if (e.target.value.length > 35) {
-            e.target.value = e.target.value.slice(0, 35);
+        if (e.target.value.length > 250) {
+            e.target.value = e.target.value.slice(0, 250);
         }
     });
     elements.remedialQuizNameInput?.addEventListener('input', (e) => {
-        if (e.target.value.length > 35) {
-            e.target.value = e.target.value.slice(0, 35);
+        if (e.target.value.length > 250) {
+            e.target.value = e.target.value.slice(0, 250);
         }
     });
     prevQuestionBtn?.addEventListener('click', displayPreviousQuestion);

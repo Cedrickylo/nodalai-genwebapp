@@ -45,6 +45,35 @@ import {
 
 let breakdownRequestSeq = 0;
 let handlersAttached = false;
+let activeStorageCategoryFilter = 'all';
+let activeStorageSortOrder = 'desc';
+
+function updateSortToggleUI() {
+    const sortBtn = document.getElementById('storage-breakdown-sort-btn');
+    const sortLabel = document.getElementById('storage-breakdown-sort-label');
+    const sortIcon = document.getElementById('storage-breakdown-sort-icon');
+    const isAsc = activeStorageSortOrder === 'asc';
+    if (sortLabel) {
+        sortLabel.textContent = isAsc ? 'Smallest to largest' : 'Largest to smallest';
+    }
+    if (sortIcon) {
+        sortIcon.classList.toggle('rotate-180', isAsc);
+    }
+    if (sortBtn) {
+        sortBtn.setAttribute(
+            'aria-label',
+            isAsc
+                ? 'Sort by size: Smallest to largest. Click to switch to Largest to smallest.'
+                : 'Sort by size: Largest to smallest. Click to switch to Smallest to largest.'
+        );
+        sortBtn.setAttribute(
+            'title',
+            isAsc
+                ? 'Sorted smallest to largest (click to sort largest to smallest)'
+                : 'Sorted largest to smallest (click to sort smallest to largest)'
+        );
+    }
+}
 const mobileByteExpandedIds = new Set();
 
 const CATEGORY_STYLE_MAP = {
@@ -104,6 +133,19 @@ function getCurrentBreakdownUid(provider) {
 
 function getEl(cached, id) {
     return cached || document.getElementById(id);
+}
+
+const FILTER_CATEGORY_LABELS = {
+    all: 'All Files',
+    quiz: 'Quizzes',
+    takes: 'Retakes',
+    liveReport: 'Hosted Live Quizzes',
+    liveJoined: 'Joined Live Quizzes',
+    other: 'Other'
+};
+
+function getCategoryFilterLabel(categoryKey) {
+    return FILTER_CATEGORY_LABELS[categoryKey] || CATEGORY_STYLE_MAP[categoryKey]?.label || 'Category';
 }
 
 function decodeBreakdownDocId(docId) {
@@ -419,11 +461,34 @@ export function renderBreakdownData(payload) {
     const progressFillEl = getEl(elements.storageBreakdownProgressFill, 'storage-breakdown-progress-fill');
     const categoriesEl = getEl(elements.storageBreakdownCategories, 'storage-breakdown-categories');
     const listSectionEl = getEl(elements.storageBreakdownListSection, 'storage-breakdown-list-section');
+    const categoryFilterEl = getEl(elements.storageBreakdownCategoryFilter, 'storage-breakdown-category-filter');
     const countBadgeEl = getEl(elements.storageBreakdownCountBadge, 'storage-breakdown-count-badge');
     const listEl = getEl(elements.storageBreakdownList, 'storage-breakdown-list');
     const totalRowEl = getEl(elements.storageBreakdownTotalRow, 'storage-breakdown-total-row');
 
+    if (categoryFilterEl) {
+        const hasMatchingOption = Array.from(categoryFilterEl.options || []).some((opt) => opt.value === activeStorageCategoryFilter);
+        if (!hasMatchingOption) {
+            activeStorageCategoryFilter = 'all';
+        }
+        categoryFilterEl.value = activeStorageCategoryFilter;
+    }
+
     const { items, totalBytes } = normalizeAndReconcileItems(payload.items, payload.totalBytes);
+    const isFiltered = activeStorageCategoryFilter !== 'all';
+    const filteredItems = (isFiltered
+        ? items.filter((item) => item.category === activeStorageCategoryFilter)
+        : items
+    ).slice().sort((a, b) => {
+        const diff = activeStorageSortOrder === 'asc'
+            ? (a.bytes - b.bytes)
+            : (b.bytes - a.bytes);
+        if (diff !== 0) return diff;
+        const titleCmp = String(a.title || '').localeCompare(String(b.title || ''));
+        if (titleCmp !== 0) return titleCmp;
+        return String(a.id || '').localeCompare(String(b.id || ''));
+    });
+    const filteredBytes = filteredItems.reduce((sum, item) => sum + item.bytes, 0);
     const maxBytes = Math.max(1, Number(payload.maxBytes) || (50 * 1024 * 1024));
     const maxStorageLabel = payload.maxStorageLabel || formatBytes(maxBytes);
     const tierLabel = payload.tierLabel || 'Free';
@@ -514,7 +579,7 @@ export function renderBreakdownData(payload) {
                 categoriesEl.innerHTML = sortedCats.map((cat) => {
                     const style = CATEGORY_STYLE_MAP[cat.category] || CATEGORY_STYLE_MAP.other;
                     const pct = totalBytes > 0 ? ((cat.bytes / totalBytes) * 100).toFixed(1) : '0.0';
-                    return `<span class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full border ${style.pillClass}"><span class="w-2 h-2 rounded-full ${style.barClass} shrink-0" aria-hidden="true"></span><span>${escapeHtml(cat.label)} (${cat.count}):</span><span class="tabular-nums">${escapeHtml(formatBreakdownSize(cat.bytes))} (${pct}%)</span></span>`;
+                    return `<span class="storage-breakdown-category-chip inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full border ${style.pillClass}"><span class="inline-flex items-center gap-1.5 min-w-0"><span class="w-2 h-2 rounded-full ${style.barClass} shrink-0" aria-hidden="true"></span><span class="truncate">${escapeHtml(cat.label)} (${cat.count})</span></span><span class="tabular-nums shrink-0">${escapeHtml(formatBreakdownSize(cat.bytes))} (${pct}%)</span></span>`;
                 }).join('');
             }
         }
@@ -522,7 +587,9 @@ export function renderBreakdownData(payload) {
     }
 
     if (countBadgeEl) {
-        countBadgeEl.textContent = `${items.length} ${items.length === 1 ? 'File' : 'Files'}`;
+        countBadgeEl.textContent = isFiltered
+            ? `${filteredItems.length} of ${items.length} ${items.length === 1 ? 'File' : 'Files'}`
+            : `${items.length} ${items.length === 1 ? 'File' : 'Files'}`;
     }
 
     if (listEl) {
@@ -537,8 +604,20 @@ export function renderBreakdownData(payload) {
                 totalRowEl.classList.add('hidden');
                 totalRowEl.innerHTML = '';
             }
+        } else if (filteredItems.length === 0) {
+            const filterLabel = getCategoryFilterLabel(activeStorageCategoryFilter);
+            listEl.innerHTML = `
+                <div class="p-8 text-center space-y-1.5">
+                    <p class="text-sm font-medium text-gray-200">No ${escapeHtml(filterLabel)} items stored.</p>
+                    <p class="text-xs text-gray-400">Select "All Files" above to view all ${items.length} stored ${items.length === 1 ? 'file' : 'files'}.</p>
+                </div>
+            `;
+            if (totalRowEl) {
+                totalRowEl.classList.add('hidden');
+                totalRowEl.innerHTML = '';
+            }
         } else {
-            listEl.innerHTML = items.map((item, idx) => {
+            listEl.innerHTML = filteredItems.map((item, idx) => {
                 const style = CATEGORY_STYLE_MAP[item.category] || CATEGORY_STYLE_MAP.other;
                 const sharePct = totalBytes > 0 ? (item.bytes / totalBytes) * 100 : 0;
                 const shareLabel = sharePct > 0 && sharePct < 0.1 ? '<0.1%' : `${sharePct.toFixed(1)}%`;
@@ -570,16 +649,13 @@ export function renderBreakdownData(payload) {
                             <button type="button" class="storage-breakdown-size-toggle sm:hidden shrink-0 text-right text-xs font-bold tabular-nums px-1.5 py-0.5 rounded-md hover:bg-gray-800/80 active:bg-gray-700/80 transition-colors cursor-pointer ${isByteExpanded ? 'font-mono text-blue-300' : 'text-gray-100'}" data-item-id="${escapeHtml(item.id)}" data-formatted="${escapeHtml(formattedSize)}" data-bytes="${escapeHtml(bytesLabel)}" aria-pressed="${isByteExpanded ? 'true' : 'false'}" title="Tap to toggle bytes">${escapeHtml(mobileSizeText)}</button>
                         </div>
                         <div class="mt-2 flex items-center justify-between gap-3 sm:gap-4">
-                            <div class="min-w-0 flex-1 space-y-1.5">
+                            <div class="min-w-0 flex-1 space-y-1">
                                 <div class="quiz-marquee-wrapper text-sm font-semibold text-gray-100 min-w-0" title="${escapeHtml(item.name)}">
                                     <div class="quiz-marquee-track">
                                         <span class="quiz-marquee-text">${escapeHtml(item.name)}</span>
                                     </div>
                                 </div>
                                 <p class="text-xs text-gray-400 truncate">${escapeHtml(metaLine)}</p>
-                                <div class="w-full sm:max-w-md bg-gray-800 h-1.5 rounded-full overflow-hidden" aria-hidden="true">
-                                    <div class="${style.barClass} h-full rounded-full" style="width: ${barWidth.toFixed(2)}%"></div>
-                                </div>
                             </div>
                             <div class="flex items-center gap-2.5 sm:gap-3 shrink-0">
                                 <div class="hidden sm:block text-right shrink-0">
@@ -589,19 +665,28 @@ export function renderBreakdownData(payload) {
                                 ${deleteBtnHtml}
                             </div>
                         </div>
+                        <div class="storage-breakdown-item-bar mt-2.5 w-full bg-gray-800 h-1.5 rounded-full overflow-hidden" aria-hidden="true">
+                            <div class="${style.barClass} h-full rounded-full" style="width: ${barWidth.toFixed(2)}%"></div>
+                        </div>
                     </div>
                 `;
             }).join('');
 
             if (totalRowEl) {
+                const displayTotalBytes = isFiltered ? filteredBytes : totalBytes;
+                const filteredPct = totalBytes > 0 ? ((filteredBytes / totalBytes) * 100).toFixed(1) : '0.0';
+                const totalTitle = isFiltered ? 'Filtered Total' : 'Total Stored';
+                const totalSubtitle = isFiltered
+                    ? `${escapeHtml(getCategoryFilterLabel(activeStorageCategoryFilter))} • ${filteredItems.length} of ${items.length} ${items.length === 1 ? 'file' : 'files'} (${filteredPct}% of used storage)`
+                    : `${items.length} ${items.length === 1 ? 'file' : 'files'} (100% of used storage)`;
                 totalRowEl.innerHTML = `
                     <div class="min-w-0">
-                        <p class="text-sm font-bold text-gray-100">Total Account Usage</p>
-                        <p class="text-xs text-gray-400">${items.length} ${items.length === 1 ? 'file' : 'files'} (100% of used storage)</p>
+                        <p class="text-sm font-bold text-gray-100">${totalTitle}</p>
+                        <p class="text-xs text-gray-400">${totalSubtitle}</p>
                     </div>
                     <div class="text-right shrink-0">
-                        <p class="text-base font-bold text-blue-300 tabular-nums">${escapeHtml(formatBytes(totalBytes))}</p>
-                        <p class="text-[11px] text-gray-400 font-mono tabular-nums">${totalBytes.toLocaleString()} B</p>
+                        <p class="text-base font-bold text-blue-300 tabular-nums">${escapeHtml(formatBytes(displayTotalBytes))}</p>
+                        <p class="text-[11px] text-gray-400 font-mono tabular-nums">${displayTotalBytes.toLocaleString()} B</p>
                     </div>
                 `;
                 totalRowEl.classList.remove('hidden');
@@ -730,6 +815,14 @@ export async function renderStorageBreakdownView({ forceRefresh = false } = {}) 
 }
 
 export async function openStorageBreakdownView(pushHash = true) {
+    activeStorageCategoryFilter = 'all';
+    activeStorageSortOrder = 'desc';
+    updateSortToggleUI();
+    const categoryFilterEl = getEl(elements.storageBreakdownCategoryFilter, 'storage-breakdown-category-filter');
+    if (categoryFilterEl) {
+        categoryFilterEl.value = 'all';
+    }
+
     const openedFromModal = elements.accountCard?.parentElement?.id === 'account-modal-overlay';
     if (openedFromModal) {
         state.storageBreakdownOpenedFromAccount = false;
@@ -1128,6 +1221,27 @@ export function attachStorageBreakdownHandlers() {
     if (refreshBtn) {
         refreshBtn.addEventListener('click', () => {
             renderStorageBreakdownView({ forceRefresh: true });
+        });
+    }
+
+    const categoryFilterEl = getEl(elements.storageBreakdownCategoryFilter, 'storage-breakdown-category-filter');
+    if (categoryFilterEl) {
+        categoryFilterEl.addEventListener('change', (e) => {
+            activeStorageCategoryFilter = String(e.target?.value || 'all') || 'all';
+            if (state.lastStorageBreakdown && getActiveViewId() === 'storage-breakdown') {
+                renderBreakdownData(state.lastStorageBreakdown);
+            }
+        });
+    }
+
+    const sortBtn = document.getElementById('storage-breakdown-sort-btn');
+    if (sortBtn) {
+        sortBtn.addEventListener('click', () => {
+            activeStorageSortOrder = activeStorageSortOrder === 'desc' ? 'asc' : 'desc';
+            updateSortToggleUI();
+            if (state.lastStorageBreakdown && getActiveViewId() === 'storage-breakdown') {
+                renderBreakdownData(state.lastStorageBreakdown);
+            }
         });
     }
 

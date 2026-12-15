@@ -923,17 +923,15 @@ export function updateHistorySubmenuOfflineButton(quizKey) {
 
     const status = isQuizAvailableOffline(quizKey);
 
+    const neutralBtnClass = 'w-full min-h-[60px] flex items-center gap-3.5 py-3.5 px-3.5 rounded-xl bg-gray-700/45 hover:bg-gray-700/80 border border-gray-600/50 text-left transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400';
+
     if (status.available) {
         if (elements.historySubmenuOfflineText) {
             elements.historySubmenuOfflineText.textContent = 'Offline Download Status';
-            elements.historySubmenuOfflineText.className = 'block text-sm font-semibold text-emerald-200';
-        }
-        if (elements.historySubmenuOfflineSubtext) {
-            elements.historySubmenuOfflineSubtext.textContent = `Expires in ${status.formattedTimeLeft} • Tap to manage or delete`;
-            elements.historySubmenuOfflineSubtext.className = 'block text-xs text-emerald-300/70';
+            elements.historySubmenuOfflineText.className = 'block text-sm font-semibold text-gray-100';
         }
         if (elements.historySubmenuOfflineIconContainer) {
-            elements.historySubmenuOfflineIconContainer.className = 'p-2.5 bg-emerald-500/20 text-emerald-400 rounded-lg flex-shrink-0';
+            elements.historySubmenuOfflineIconContainer.className = 'p-2 bg-gray-700/70 text-gray-200 rounded-lg flex-shrink-0';
             elements.historySubmenuOfflineIconContainer.innerHTML = `
                 <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
@@ -941,18 +939,14 @@ export function updateHistorySubmenuOfflineButton(quizKey) {
                 </svg>
             `;
         }
-        elements.historySubmenuOfflineBtn.className = 'w-full flex items-center gap-3.5 p-3 rounded-xl bg-emerald-950/40 hover:bg-emerald-900/50 border border-emerald-800/50 text-left transition-colors cursor-pointer';
+        elements.historySubmenuOfflineBtn.className = neutralBtnClass;
     } else {
         if (elements.historySubmenuOfflineText) {
             elements.historySubmenuOfflineText.textContent = 'Download for Offline Use';
-            elements.historySubmenuOfflineText.className = 'block text-sm font-semibold text-cyan-200';
-        }
-        if (elements.historySubmenuOfflineSubtext) {
-            elements.historySubmenuOfflineSubtext.textContent = 'Download quiz & stats for 1 week offline use';
-            elements.historySubmenuOfflineSubtext.className = 'block text-xs text-cyan-300/70';
+            elements.historySubmenuOfflineText.className = 'block text-sm font-semibold text-gray-100';
         }
         if (elements.historySubmenuOfflineIconContainer) {
-            elements.historySubmenuOfflineIconContainer.className = 'p-2.5 bg-cyan-500/20 text-cyan-400 rounded-lg flex-shrink-0';
+            elements.historySubmenuOfflineIconContainer.className = 'p-2 bg-gray-700/70 text-gray-200 rounded-lg flex-shrink-0';
             elements.historySubmenuOfflineIconContainer.innerHTML = `
                 <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
@@ -961,7 +955,7 @@ export function updateHistorySubmenuOfflineButton(quizKey) {
                 </svg>
             `;
         }
-        elements.historySubmenuOfflineBtn.className = 'w-full flex items-center gap-3.5 p-3 rounded-xl bg-cyan-950/40 hover:bg-cyan-900/50 border border-cyan-800/50 text-left transition-colors cursor-pointer';
+        elements.historySubmenuOfflineBtn.className = neutralBtnClass;
     }
 }
 
@@ -1227,42 +1221,37 @@ export async function renderDownloadsView(pushHash = true, options = {}) {
                 ${titleHtml}
                 <div class="quiz-metadata-scroll-wrapper relative overflow-hidden text-xs text-gray-400 offline-meta-row">
                     <div class="quiz-metadata-track flex items-center">
-                        <span class="quiz-metadata-content whitespace-nowrap">${formatQuizMetadata(config, quiz.questions)} • Saved with statistics</span>
+                        <span class="quiz-metadata-content whitespace-nowrap">${formatQuizMetadata(config, quiz.questions)}</span>
                     </div>
                 </div>
             </div>
-            <!-- Mobile 2-button layout: Stacked Load on top, Option button with text below -->
-            <div class="flex flex-col md:hidden flex-shrink-0 gap-1.5 items-stretch min-w-[70px]">
-                <button class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-1.5 px-2.5 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer w-full" data-key="${safeKey}" data-action="load" title="Load Quiz">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
-                    <span>Load</span>
-                </button>
-                <button class="bg-gray-700/90 hover:bg-gray-700 text-gray-200 text-xs font-semibold py-1 px-2 rounded inline-flex items-center justify-center gap-1 border border-gray-600/60 transition-colors cursor-pointer w-full" data-key="${safeKey}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
+            <!-- Mobile 2-button layout: 3-dot Options (Submenu) and Play -->
+            <div class="flex md:hidden flex-shrink-0 gap-1.5 items-center">
+                <button type="button" class="w-8 h-8 bg-gray-700/75 hover:bg-gray-600/90 text-gray-200 rounded-lg inline-flex items-center justify-center border border-gray-600/50 transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400" data-key="${safeKey}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                         <circle cx="12" cy="5" r="2"/>
                         <circle cx="12" cy="12" r="2"/>
                         <circle cx="12" cy="19" r="2"/>
                     </svg>
-                    <span>Option</span>
+                </button>
+                <button type="button" class="w-10 h-10 bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white rounded-xl inline-flex items-center justify-center transition-colors border border-blue-500/50 shadow-sm cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400" data-key="${safeKey}" data-action="load" title="Start Quiz" aria-label="Start Quiz">
+                    <svg class="w-4 h-4 translate-x-[1px]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
                 </button>
             </div>
-            <!-- Desktop buttons: Option, Edit, Load -->
-            <div class="quiz-card-desktop-actions hidden md:flex flex-shrink-0 gap-1 sm:gap-2">
-                <button class="bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs font-bold py-1 px-2.5 sm:px-3 rounded inline-flex items-center justify-center gap-1.5 border border-gray-600/60 transition-colors cursor-pointer" data-key="${safeKey}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+            <!-- Desktop buttons: Option, Edit, Play -->
+            <div class="quiz-card-desktop-actions hidden md:flex flex-shrink-0 gap-1.5 sm:gap-2 items-center">
+                <button type="button" class="w-8 h-8 bg-gray-700/75 hover:bg-gray-600/90 text-gray-200 rounded-lg inline-flex items-center justify-center border border-gray-600/50 transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400" data-key="${safeKey}" data-action="history-submenu" title="Quiz Options" aria-label="Quiz Options">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                         <circle cx="12" cy="5" r="2"/>
                         <circle cx="12" cy="12" r="2"/>
                         <circle cx="12" cy="19" r="2"/>
                     </svg>
-                    <span class="quiz-action-label">Option</span>
                 </button>
-                <button class="bg-yellow-600 hover:bg-yellow-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer" data-key="${safeKey}" data-action="customize" title="Edit" aria-label="Edit">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19.5 3 21l1.5-4L16.5 3.5z"/></svg>
-                    <span class="quiz-action-label">Edit</span>
+                <button type="button" class="w-8 h-8 bg-gray-700/75 text-gray-200 hover:bg-amber-500/20 hover:text-amber-300 hover:border-amber-400/50 focus-visible:bg-amber-500/20 focus-visible:text-amber-300 focus-visible:border-amber-400/50 rounded-lg inline-flex items-center justify-center border border-gray-600/50 transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400" data-key="${safeKey}" data-action="customize" title="Edit Quiz" aria-label="Edit Quiz">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
                 </button>
-                <button class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-1 px-2 sm:px-3 rounded inline-flex items-center justify-center gap-1 transition-colors cursor-pointer" data-key="${safeKey}" data-action="load" title="Load">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
-                    <span>Load</span>
+                <button type="button" class="w-10 h-10 bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white rounded-xl inline-flex items-center justify-center transition-colors border border-blue-500/50 shadow-sm cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400" data-key="${safeKey}" data-action="load" title="Start Quiz" aria-label="Start Quiz">
+                    <svg class="w-4 h-4 translate-x-[1px]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
                 </button>
             </div>
         `;

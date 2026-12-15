@@ -581,9 +581,13 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
             } catch {}
 
             cloudSyncBridges.refreshHistory();
-            if (getActiveViewId() === 'history-fullscreen') {
+            const activeViewAfterSync = getActiveViewId();
+            if (activeViewAfterSync === 'history-fullscreen') {
                 const { showAllHistoryFullScreen } = await import('../quiz/quizHistory.js');
                 showAllHistoryFullScreen(false, { resetPagination: false });
+            } else if (activeViewAfterSync === 'live-hub' || activeViewAfterSync === 'live-hosted') {
+                const { rerenderLiveViewsFromCache } = await import('../liveMultiplayer.js');
+                rerenderLiveViewsFromCache?.();
             }
             setSyncing('synced');
             refreshCloudStorageQuotaUI();

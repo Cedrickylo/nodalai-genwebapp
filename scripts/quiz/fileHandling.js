@@ -1515,7 +1515,7 @@ export async function handleQuizImport(event) {
             }
             state.currentQuizConfig = config;
             const rawImportedName = data.fileName || file.name || 'Imported Quiz';
-            state.currentFileName = rawImportedName.length > 35 ? rawImportedName.slice(0, 35) : rawImportedName;
+            state.currentFileName = rawImportedName.length > 250 ? rawImportedName.slice(0, 250) : rawImportedName;
             state.currentQuizKey = importedId;
             state.isTimedQuiz = state.currentQuizConfig.isTimed || false;
             state.totalQuizTime = state.currentQuizConfig.totalTime || 0;
@@ -1733,7 +1733,7 @@ export async function importQuizFromText(rawText) {
         }
         state.currentQuizConfig = config;
         const rawImportedName = data.fileName || 'Pasted Quiz';
-        state.currentFileName = rawImportedName.length > 35 ? rawImportedName.slice(0, 35) : rawImportedName;
+        state.currentFileName = rawImportedName.length > 250 ? rawImportedName.slice(0, 250) : rawImportedName;
         state.currentQuizKey = importedId;
         state.isTimedQuiz = state.currentQuizConfig.isTimed || false;
         state.totalQuizTime = state.currentQuizConfig.totalTime || 0;

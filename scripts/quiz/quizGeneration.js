@@ -62,7 +62,7 @@ export async function handleQuizGeneration(isRemedial = false, skipStart = false
             clearInProgressQuiz();
         }
 
-        const newName = (editQuizNameInput?.value?.trim() || state.customizingQuizData.fileName || 'Custom Quiz').slice(0, 35);
+        const newName = (editQuizNameInput?.value?.trim() || state.customizingQuizData.fileName || 'Custom Quiz').slice(0, 250);
         state.questions = state.customizingQuizData.questions;
         state.currentFileName = newName;
         state.currentQuizConfig = { ...state.customizingQuizData.config };
@@ -279,12 +279,12 @@ export async function handleQuizGeneration(isRemedial = false, skipStart = false
         customInstructions
     };
 
-    const userTypedTitle = (elements.editQuizNameInput?.value.trim() || '');
+    const userTypedTitle = (elements.editQuizNameInput?.value.trim() || '').slice(0, 250);
     let quizName = 'Custom Quiz';
     if (isRemedial) {
-        quizName = (elements.remedialQuizNameInput?.value.trim() || ((state.currentFileName || 'Quiz') + ' - Remedial')).slice(0, 35);
+        quizName = (elements.remedialQuizNameInput?.value.trim() || ((state.currentFileName || 'Quiz') + ' - Remedial')).slice(0, 250);
     } else {
-        quizName = userTypedTitle || state.currentFileName || 'Custom Quiz';
+        quizName = (userTypedTitle || state.currentFileName || 'Custom Quiz').slice(0, 250);
     }
     state.currentFileName = quizName;
     // Preserve the raw (possibly blank) user-typed title so the server can auto-generate
@@ -773,7 +773,7 @@ ${activeSourceText}`;
         // Update application state
         state.questions = parsedQuiz.questions;
         state.currentQuizConfig = { ...config, ...parsedQuiz.config, count: state.questions.length };
-        state.currentFileName = parsedQuiz.fileName || fileName;
+        state.currentFileName = (parsedQuiz.fileName || fileName || 'Quiz').slice(0, 250);
 
         // Save generated quiz to database
         const newKey = 'quiz_' + Date.now();
