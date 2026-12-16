@@ -1,4 +1,5 @@
 import { elements, state, constants } from '../state.js';
+import { attachBottomSheetGestures } from '../bottomSheet.js';
 import { isAnyCloudAccountSignedIn, getActiveAuthProvider } from '../authProvider.js';
 import { getEncryptedStorageItem, setEncryptedStorageItem } from './quizCrypto.js';
 import { firebaseAdapter } from '../adapters/firebaseAdapter.js';
@@ -18,7 +19,9 @@ import {
     pushSubState,
     replaceSubState,
     clearSubState,
+    openModalWithAnimation,
     closeModalWithAnimation,
+    openHistoryActionsModal,
     getQuizTypeLabel,
     formatQuizMetadata,
     initMetadataAutoScroll,
@@ -771,6 +774,16 @@ export function getExportableOfflineDownloads() {
 export function openOfflineModal(quizKey, pushHash = true) {
     if (!quizKey || !elements.offlineModal) return;
 
+    if (!elements.offlineModal._sheetGesturesAttached) {
+        elements.offlineModal._sheetGesturesAttached = true;
+        attachBottomSheetGestures({
+            modalContainer: elements.offlineModal,
+            contentEl: elements.offlineModal.lastElementChild,
+            backdropEl: document.getElementById('offline-modal-backdrop'),
+            onClose: () => closeOfflineModal(false)
+        });
+    }
+
     if (!isCloudSignedIn()) {
         showToast('Offline downloads are only needed for cloud-synced Nodal Accounts. Your quizzes are already stored on this device.', 4500, 'info');
         return;
@@ -800,7 +813,29 @@ export function openOfflineModal(quizKey, pushHash = true) {
 
     refreshOfflineModalContent(quizKey);
 
-    elements.offlineModal.classList.remove('hidden');
+    const backBtn = document.getElementById('offline-modal-back-btn');
+    if (backBtn) {
+        backBtn.classList.toggle('hidden', state.returnToOptionsKey !== quizKey);
+        if (!backBtn._boundBackToOptions) {
+            backBtn._boundBackToOptions = true;
+            backBtn.addEventListener('click', () => {
+                const returnKey = state.returnToOptionsKey;
+                state.returnToOptionsKey = null;
+                if (returnKey) {
+                    openHistoryActionsModal(returnKey, false);
+                    replaceSubState('#history-actions', {
+                        quizKey: returnKey,
+                        view: state.historyMenuOriginView || getActiveViewId(),
+                        originHash: state.historyMenuOriginHash,
+                        preScrollY: state.historyMenuPreScrollY
+                    });
+                }
+                closeOfflineModal(false, false);
+            });
+        }
+    }
+
+    openModalWithAnimation(elements.offlineModal);
     if (pushHash) {
         if (window.location.hash === '#history-actions') {
             clearSubState('#history-actions');
@@ -894,6 +929,7 @@ export function refreshOfflineModalContent(quizKey) {
  * @param {boolean} popHistory
  */
 export function closeOfflineModal(isFromPopState = false, popHistory = true) {
+    state.returnToOptionsKey = null;
     if (!elements.offlineModal || elements.offlineModal.classList.contains('hidden')) return;
 
     clearSubState('#offline-modal');

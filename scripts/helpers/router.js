@@ -1,6 +1,6 @@
 import { elements, state } from '../state.js';
 import { onViewChanged } from '../tutorial.js';
-import { customConfirm, closeModalWithAnimation, showToast } from './modals.js';
+import { customConfirm, openModalWithAnimation, closeModalWithAnimation, unlockBackgroundScroll, showToast } from './modals.js';
 import { setupScrollReactiveHeader } from './stickyHeader.js';
 
 const routerBridges = {
@@ -456,7 +456,7 @@ export async function handlePopState(event) {
         }
         if (elements.unansweredModal && !elements.unansweredModal.classList.contains('hidden')) {
             window.history.pushState(event.state || { view: currentViewId }, '', window.location.hash);
-            elements.unansweredModal.classList.add('hidden');
+            closeModalWithAnimation(elements.unansweredModal);
             return;
         }
 
@@ -498,7 +498,7 @@ export async function handlePopState(event) {
                     showView(targetViewId, false);
                 }
                 closeLiveModalsOnPopState?.(targetHash, () => {
-                    if (isReturningToLiveList && typeof savedY === 'number' && Number.isFinite(savedY)) {
+                    if (isReturningToLiveList && targetViewId !== currentViewId && typeof savedY === 'number' && Number.isFinite(savedY)) {
                         window.scrollTo({ top: savedY, behavior: 'instant' });
                         requestAnimationFrame(() => window.scrollTo({ top: savedY, behavior: 'instant' }));
                     }
@@ -564,7 +564,7 @@ export async function handlePopState(event) {
                     return;
                 }
                 if (targetHash === '#ai-choice') {
-                    if (elements.aiChoiceModal) elements.aiChoiceModal.classList.remove('hidden');
+                    if (elements.aiChoiceModal) openModalWithAnimation(elements.aiChoiceModal);
                     return;
                 }
             }
@@ -593,15 +593,10 @@ export async function handlePopState(event) {
         // 4. Account Modal Overlay Dismiss
         if (elements.accountModalOverlay && !elements.accountModalOverlay.classList.contains('hidden')) {
             if (targetHash !== '#account-modal') {
-                elements.accountModalOverlay.classList.add('hidden');
+                closeModalWithAnimation(elements.accountModalOverlay);
                 clearSubState('#account-modal');
-                if (targetHash === '#home') {
-                    if (state.preModalScrollY !== null && state.preModalScrollY !== undefined) {
-                        window.scrollTo({ top: state.preModalScrollY, behavior: 'instant' });
-                        state.preModalScrollY = null;
-                    } else if (event.state?.preScrollY !== undefined) {
-                        window.scrollTo({ top: event.state.preScrollY, behavior: 'instant' });
-                    }
+                if (targetViewId === currentViewId || targetHash === '#home') {
+                    state.preModalScrollY = null;
                     return;
                 }
             }
@@ -609,7 +604,7 @@ export async function handlePopState(event) {
 
         // 5. Mobile Menu Dismiss
         if (elements.mobileMenuModal && !elements.mobileMenuModal.classList.contains('hidden')) {
-            elements.mobileMenuModal.classList.add('hidden');
+            closeModalWithAnimation(elements.mobileMenuModal);
         }
 
         // 5a. History Actions Submenu Modal Dismiss
@@ -617,18 +612,19 @@ export async function handlePopState(event) {
             if (targetHash !== '#history-actions') {
                 routerBridges.closeHistoryActionsModal(true, false);
                 const returnView = event.state?.view || state.historyMenuOriginView || hashToView(targetHash);
-                if (returnView && currentViewId !== returnView) {
+                const switchedView = Boolean(returnView && currentViewId !== returnView);
+                if (switchedView) {
                     showView(returnView, false);
-                }
-                const scrollY = state.historyMenuPreScrollY ?? state.preModalScrollY ?? event.state?.preScrollY;
-                if (scrollY !== null && scrollY !== undefined) {
-                    window.scrollTo({ top: scrollY, behavior: 'instant' });
-                    requestAnimationFrame(() => {
+                    const scrollY = state.historyMenuPreScrollY ?? state.preModalScrollY ?? event.state?.preScrollY;
+                    if (scrollY !== null && scrollY !== undefined) {
                         window.scrollTo({ top: scrollY, behavior: 'instant' });
-                    });
-                    state.historyMenuPreScrollY = null;
-                    state.preModalScrollY = null;
+                        requestAnimationFrame(() => {
+                            window.scrollTo({ top: scrollY, behavior: 'instant' });
+                        });
+                    }
                 }
+                state.historyMenuPreScrollY = null;
+                state.preModalScrollY = null;
                 return;
             }
         }
@@ -638,7 +634,7 @@ export async function handlePopState(event) {
             if (targetHash !== '#shared-quiz') {
                 routerBridges.closeSharedQuizModal(true);
                 if (targetHash === '#home') {
-                    showView('start', false);
+                    if (currentViewId !== 'start') showView('start', false);
                     return;
                 }
             }
@@ -649,7 +645,7 @@ export async function handlePopState(event) {
             if (targetHash !== '#imported-quiz') {
                 routerBridges.closeImportedQuizModal(true);
                 if (targetHash === '#home') {
-                    showView('start', false);
+                    if (currentViewId !== 'start') showView('start', false);
                     return;
                 }
             }
@@ -802,6 +798,7 @@ export async function handlePopState(event) {
             if (elements.historyActionsModal) {
                 elements.historyActionsModal.classList.add('hidden');
                 elements.historyActionsModal.classList.remove('modal-closing');
+                unlockBackgroundScroll(elements.historyActionsModal);
             }
             clearSubState('#history-actions');
 
@@ -875,13 +872,13 @@ export async function handlePopState(event) {
         }
 
         if (targetHash === '#ai-choice') {
-            if (elements.aiChoiceModal) elements.aiChoiceModal.classList.remove('hidden');
+            if (elements.aiChoiceModal) openModalWithAnimation(elements.aiChoiceModal);
             return;
         }
 
         if (targetHash === '#ai-prompt') {
             if (elements.aiPromptModal) {
-                elements.aiPromptModal.classList.remove('hidden');
+                openModalWithAnimation(elements.aiPromptModal);
                 const noticeEl = elements.aiServiceNotice || document.getElementById('ai-service-notice');
                 if (noticeEl) {
                     noticeEl.classList.toggle('hidden', !state.aiPromptShowNotice);
@@ -1019,12 +1016,7 @@ export async function handlePopState(event) {
             const wasSameView = currentViewId === targetViewId;
             if (wasSameView) {
                 updateNavHighlights('live-hub');
-                const savedY = state.preModalScrollY ?? event.state?.preScrollY ?? null;
                 state.preModalScrollY = null;
-                if (typeof savedY === 'number' && Number.isFinite(savedY)) {
-                    window.scrollTo({ top: savedY, behavior: 'instant' });
-                    requestAnimationFrame(() => window.scrollTo({ top: savedY, behavior: 'instant' }));
-                }
             } else {
                 if (targetViewId === 'live-hub') {
                     const returnScrollY = (currentViewId === 'live-taken' || currentViewId === 'live-hosted') && typeof state.liveHubScrollY === 'number'

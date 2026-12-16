@@ -4,6 +4,7 @@ import { exportDecryptedQuizJSON } from '../quiz/quizCrypto.js';
 import { isQuizAvailableOffline } from '../quiz/quizOffline.js';
 import { isAppOnline } from '../networkStatus.js';
 import { onViewChanged, deferTutorialPromptIfOpen } from '../tutorial.js';
+import { attachBottomSheetGestures } from '../bottomSheet.js';
 import { clearActiveDeepLink, hasPendingOrActiveDeepLink } from './deepLinks.js';
 import {
     escapeHtml,
@@ -119,12 +120,39 @@ export function isQuizShareActive(quiz) {
 }
 
 export async function openShareModal(quizKey, replaceHash = false) {
+    if (elements.shareModal && !elements.shareModal._sheetGesturesAttached) {
+        elements.shareModal._sheetGesturesAttached = true;
+        attachBottomSheetGestures({
+            modalContainer: elements.shareModal,
+            contentEl: elements.shareModal.lastElementChild,
+            backdropEl: document.getElementById('share-modal-backdrop'),
+            onClose: () => closeShareModal(false)
+        });
+    }
+    const backToOptionsBtn = document.getElementById('share-modal-back-to-options-btn');
+    if (backToOptionsBtn && !backToOptionsBtn._boundBackToOptions) {
+        backToOptionsBtn._boundBackToOptions = true;
+        backToOptionsBtn.addEventListener('click', () => {
+            const returnKey = state.returnToOptionsKey;
+            state.returnToOptionsKey = null;
+            if (returnKey) {
+                openHistoryActionsModal(returnKey, false);
+                replaceSubState('#history-actions', {
+                    quizKey: returnKey,
+                    view: state.historyMenuOriginView || getActiveViewId(),
+                    originHash: state.historyMenuOriginHash,
+                    preScrollY: state.historyMenuPreScrollY
+                });
+            }
+            closeShareModal(true);
+        });
+    }
 
     state.currentShareQuizKey = quizKey;
     const quiz = state.quizHistory[quizKey];
     
     // Show the modal backdrop
-    elements.shareModal.classList.remove('hidden');
+    openModalWithAnimation(elements.shareModal);
     
     // If opened from history actions modal or explicit replaceHash, replace #history-actions so it is eliminated from history
     const shouldReplace = replaceHash || window.location.hash === '#history-actions';
@@ -169,6 +197,7 @@ export async function openShareModal(quizKey, replaceHash = false) {
 }
 
 export function closeShareModal(fromPopState = false) {
+    state.returnToOptionsKey = null;
     clearSubState('#share');
     clearSubState('#share-config');
     clearSubState('#share-live');
@@ -231,18 +260,22 @@ export function navigateToShareStep(step, pushHash = true) {
     elements.shareStepManage.classList.add('hidden');
     
     // Show the requested step and manage the Back button visibility
+    const backToOptionsBtn = document.getElementById('share-modal-back-to-options-btn');
     let targetHash = '#share';
     if (step === 'menu') {
         elements.shareStepMenu.classList.remove('hidden');
         elements.shareBackBtn.classList.add('hidden'); // No back button on main menu
+        if (backToOptionsBtn) backToOptionsBtn.classList.toggle('hidden', !state.returnToOptionsKey);
         targetHash = '#share';
     } else if (step === 'config') {
         elements.shareStepConfig.classList.remove('hidden');
         elements.shareBackBtn.classList.remove('hidden');
+        if (backToOptionsBtn) backToOptionsBtn.classList.add('hidden');
         targetHash = '#share-config';
     } else if (step === 'manage') {
         elements.shareStepManage.classList.remove('hidden');
         elements.shareBackBtn.classList.remove('hidden');
+        if (backToOptionsBtn) backToOptionsBtn.classList.add('hidden');
         targetHash = '#share-live';
     }
 
@@ -569,7 +602,7 @@ export function openSharedQuizModal() {
         }
     }
 
-    elements.sharedQuizModal.classList.remove('hidden');
+    openModalWithAnimation(elements.sharedQuizModal);
     pushSubState('#shared-quiz');
 }
 
@@ -618,7 +651,7 @@ export function openImportedQuizModal(quizKey) {
         elements.importedQuizMeta.textContent = `${count} Questions • ${mode}`;
     }
 
-    elements.importedQuizModal.classList.remove('hidden');
+    openModalWithAnimation(elements.importedQuizModal);
     pushSubState('#imported-quiz');
 }
 

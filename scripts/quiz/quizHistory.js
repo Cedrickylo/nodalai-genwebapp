@@ -13,6 +13,8 @@ import {
     syncHistoryWithCloud,
     closeShareModal,
     openShareModal,
+    openModalWithAnimation,
+    openHistoryActionsModal,
     navigateToShareStep,
     formatTime,
     exportQuizAsJSON,
@@ -158,7 +160,7 @@ export async function generateShareableLink(quizKey) {
 
         // Re-reveal the share modal now that the link text is ready!
         if (elements.shareModal) {
-            elements.shareModal.classList.remove('hidden');
+            openModalWithAnimation(elements.shareModal);
         }
         navigateToShareStep('manage');
         showToast('Link generated!', 3000, 'success');
@@ -175,7 +177,7 @@ export async function generateShareableLink(quizKey) {
         showToast('Failed to generate link.', 4000, 'error');
         // Bring back the menu if an error occurs so the user isn't stuck
         if (elements.shareModal) {
-            elements.shareModal.classList.remove('hidden');
+            openModalWithAnimation(elements.shareModal);
         }
     }
 }
@@ -299,12 +301,26 @@ export async function handleHistoryClick(e) {
         // Open the share modal seamlessly for all users (JSON export is free, cloud link prompts sign-in)
         openShareModal(key);
     } else if (action === 'delete') {
+        const returnKey = state.returnToOptionsKey === key ? key : null;
+        state.returnToOptionsKey = null;
         const confirmed = await customConfirm(
             'Delete this quiz from history? This action cannot be undone.',
             'Delete Quiz',
             'Delete',
             'Cancel',
-            true
+            true,
+            returnKey ? {
+                showBackButton: true,
+                onBack: () => {
+                    openHistoryActionsModal(returnKey, false);
+                    replaceSubState('#history-actions', {
+                        quizKey: returnKey,
+                        view: state.historyMenuOriginView || getActiveViewId(),
+                        originHash: state.historyMenuOriginHash,
+                        preScrollY: state.historyMenuPreScrollY
+                    });
+                }
+            } : {}
         );
         if (!confirmed) return;
 

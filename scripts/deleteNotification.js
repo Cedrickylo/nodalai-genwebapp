@@ -345,12 +345,12 @@ function resolveRegularToastDuration(normType, explicitDurationMs, combinedLengt
 function buildBodyHtml(safeTitle, safeMessage) {
     if (safeTitle) {
         return `
-            <p class="optimistic-delete-title text-xs sm:text-sm font-semibold text-white leading-snug break-words line-clamp-2" title="${escapeHtml(safeTitle)}">${escapeHtml(safeTitle)}</p>
-            ${safeMessage ? `<p class="optimistic-delete-subtitle text-[11px] sm:text-xs text-gray-300 leading-relaxed break-words line-clamp-3" title="${escapeHtml(safeMessage)}">${escapeHtml(safeMessage)}</p>` : ''}
+            <p class="optimistic-delete-title m-0 text-xs sm:text-sm font-semibold text-white leading-snug break-words line-clamp-2" title="${escapeHtml(safeTitle)}">${escapeHtml(safeTitle)}</p>
+            ${safeMessage ? `<p class="optimistic-delete-subtitle m-0 text-[11px] sm:text-xs text-gray-300 leading-relaxed break-words line-clamp-3" title="${escapeHtml(safeMessage)}">${escapeHtml(safeMessage)}</p>` : ''}
         `;
     }
     return `
-        <p class="optimistic-delete-title text-xs sm:text-sm font-semibold text-white leading-snug break-words line-clamp-3" title="${escapeHtml(safeMessage)}">${escapeHtml(safeMessage)}</p>
+        <p class="optimistic-delete-title m-0 text-xs sm:text-sm font-semibold text-white leading-snug break-words line-clamp-3" title="${escapeHtml(safeMessage)}">${escapeHtml(safeMessage)}</p>
     `;
 }
 
@@ -574,13 +574,17 @@ export function pushNotification({
             </div>`
             : '';
 
+        const bodyClass = safeTitle && safeMessage
+            ? 'optimistic-delete-body space-y-0.5'
+            : 'optimistic-delete-body';
+
         cardEl.innerHTML = `
-            <div class="p-3 sm:p-3.5 flex items-start gap-3">
-                <div class="optimistic-delete-icon shrink-0 mt-0.5">${buildTypeIconHtml(normType)}</div>
-                <div class="min-w-0 flex-1 space-y-1">
-                    <div class="optimistic-delete-body space-y-1">${bodyHtml}</div>
+            <div class="p-3.5 sm:p-4 flex items-center gap-3">
+                <div class="optimistic-delete-icon shrink-0">${buildTypeIconHtml(normType)}</div>
+                <div class="min-w-0 flex-1">
+                    <div class="${bodyClass}">${bodyHtml}</div>
                 </div>
-                <div class="flex items-center gap-1.5 shrink-0 self-start">
+                <div class="flex items-center gap-1.5 shrink-0 self-center">
                     <button type="button" class="optimistic-delete-dismiss-btn w-7 h-7 rounded-lg bg-gray-700/60 hover:bg-gray-700 text-gray-300 hover:text-white border border-gray-600/60 inline-flex items-center justify-center transition-colors cursor-pointer" aria-label="Dismiss notification" title="Dismiss">
                         <svg class="w-3.5 h-3.5 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                     </button>
@@ -789,6 +793,9 @@ export function pushNotification({
 
             const bodyEl = cardEl.querySelector?.('.optimistic-delete-body');
             if (bodyEl) {
+                bodyEl.className = nextTitle && nextMessage
+                    ? 'optimistic-delete-body space-y-0.5'
+                    : 'optimistic-delete-body';
                 bodyEl.innerHTML = buildBodyHtml(nextTitle, nextMessage);
             }
         }
@@ -948,11 +955,11 @@ export async function scheduleOptimisticDelete({
         cardEl.setAttribute('data-notif-kind', 'delete');
         cardEl.setAttribute('data-delete-active', 'true');
         cardEl.innerHTML = `
-            <div class="p-3 sm:p-3.5 flex items-start gap-3">
-                <div class="optimistic-delete-icon shrink-0 mt-0.5">${buildCountdownIconHtml()}</div>
-                <div class="min-w-0 flex-1 space-y-1">
-                    <p class="optimistic-delete-title text-xs sm:text-sm font-semibold text-white leading-snug break-words line-clamp-2" title="${escapeHtml(safeTitle)}">Deleting "${escapeHtml(safeTitle)}"</p>
-                    <p class="optimistic-delete-subtitle text-[11px] text-amber-300/95 font-medium tabular-nums">Deleting in ${initialSeconds}s...</p>
+            <div class="p-3.5 sm:p-4 flex items-center gap-3">
+                <div class="optimistic-delete-icon shrink-0">${buildCountdownIconHtml()}</div>
+                <div class="min-w-0 flex-1 space-y-0.5">
+                    <p class="optimistic-delete-title m-0 text-xs sm:text-sm font-semibold text-white leading-snug break-words line-clamp-2" title="${escapeHtml(safeTitle)}">Deleting "${escapeHtml(safeTitle)}"</p>
+                    <p class="optimistic-delete-subtitle m-0 text-[11px] text-amber-300/95 font-medium tabular-nums">Deleting in ${initialSeconds}s...</p>
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0 self-center">
                     <button type="button" class="optimistic-delete-undo-btn px-3 py-1.5 rounded-xl bg-blue-600/20 hover:bg-blue-600/35 text-blue-200 hover:text-white border border-blue-500/40 text-xs font-bold transition-colors cursor-pointer">Undo</button>

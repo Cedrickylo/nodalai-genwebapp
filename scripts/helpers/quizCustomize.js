@@ -16,6 +16,8 @@ import {
     openModalWithAnimation,
     closeModalWithAnimation,
     customConfirm,
+    customAlert,
+    focusWithoutScroll,
     showToast
 } from './modals.js';
 import { initMetadataAutoScroll } from './stickyHeader.js';
@@ -1385,7 +1387,7 @@ export function openPasteJsonModal(fromPopState = false) {
         }
     }
     setTimeout(() => {
-        textarea?.focus();
+        focusWithoutScroll(textarea);
     }, 100);
 }
 
@@ -1398,4 +1400,46 @@ export function closePasteJsonModal(fromPopState = false) {
             window.history.back();
         }
     });
+}
+
+export function attachCustomizeTooltipHandlers() {
+    if (typeof document === 'undefined') return;
+    const containers = [
+        document.getElementById('customize-content'),
+        document.getElementById('remedial-setup-modal')
+    ].filter(Boolean);
+
+    const handleTooltipTrigger = (e) => {
+        if (window.innerWidth >= 768) return;
+        const tooltipContainer = e.target?.closest?.('.tooltip-container');
+        if (!tooltipContainer) return;
+        if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') {
+            return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+
+        const tooltipText = tooltipContainer.querySelector('.tooltip-text')?.textContent?.trim();
+        if (!tooltipText) return;
+
+        const labelEl = tooltipContainer.parentElement?.querySelector('label');
+        const rawTitle = labelEl ? labelEl.textContent.replace(/\(Optional\)/gi, '').replace(/\s+/g, ' ').trim() : '';
+        const title = rawTitle || 'Quiz Setting Info';
+        customAlert(tooltipText, title, 'Got It');
+    };
+
+    containers.forEach((container) => {
+        if (container.dataset.tooltipBound === '1') return;
+        container.dataset.tooltipBound = '1';
+        container.addEventListener('click', handleTooltipTrigger);
+        container.addEventListener('keydown', handleTooltipTrigger);
+    });
+}
+
+if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', attachCustomizeTooltipHandlers, { once: true });
+    } else {
+        attachCustomizeTooltipHandlers();
+    }
 }

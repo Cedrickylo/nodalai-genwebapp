@@ -12,6 +12,7 @@ import {
 
 export const OTP_ALLOWED_ACTIONS = Object.freeze([
     'login',
+    'admin_login',
     'change_email',
     'change_password',
     'link_provider',
@@ -21,12 +22,15 @@ export const OTP_ALLOWED_ACTIONS = Object.freeze([
 export const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes
 export const OTP_MAX_ATTEMPTS = 5;
 export const OTP_PROOF_TTL_MS = 10 * 60 * 1000; // 10 minutes
+export const ADMIN_OTP_COOKIE_NAME = 'nodal_admin_otp';
+export const ADMIN_OTP_SESSION_TTL_SECONDS = 12 * 60 * 60; // 12 hours
 
 const OTP_COLLECTION = 'otpChallenges';
 const RESEND_API_URL = 'https://api.resend.com/emails';
 
 const ACTION_LABELS = Object.freeze({
     login: 'Sign in to Nodal AI',
+    admin_login: 'Sign in to Nodal AI Admin Console',
     change_email: 'Confirm email address change',
     change_password: 'Confirm password change',
     link_provider: 'Confirm linking a sign-in method',
@@ -50,10 +54,64 @@ function getOtpSecret(env = null) {
     const secret = getEnv('OTP_SECRET', env);
     if (!secret || typeof secret !== 'string' || !secret.trim()) {
         const err = new Error('OTP_SECRET is not configured on the server.');
-        err.status = 500;
+        err.status = 503;
+        err.code = 'SERVER_NOT_CONFIGURED';
         throw err;
     }
     return secret.trim();
+}
+
+function getFirebasePrivateKeySecret(env = null) {
+    const rawSa = getEnv('FIREBASE_SERVICE_ACCOUNT_JSON', env);
+    if (typeof rawSa === 'string' && rawSa.trim().startsWith('{')) {
+        try {
+            const parsed = JSON.parse(rawSa);
+            if (typeof parsed?.private_key === 'string' && parsed.private_key.trim()) {
+                return parsed.private_key.trim();
+            }
+        } catch {
+            // ignore malformed JSON
+        }
+    }
+    const rawPk = getEnv('FIREBASE_PRIVATE_KEY', env);
+    if (typeof rawPk === 'string' && rawPk.trim()) {
+        return rawPk.trim();
+    }
+    return '';
+}
+
+async function getAdminOtpSecret(env = null) {
+    const explicitAdminSecret = getEnv('ADMIN_OTP_SECRET', env);
+    if (typeof explicitAdminSecret === 'string' && explicitAdminSecret.trim()) {
+        return explicitAdminSecret.trim();
+    }
+    const otpSecret = getEnv('OTP_SECRET', env);
+    if (typeof otpSecret === 'string' && otpSecret.trim()) {
+        return otpSecret.trim();
+    }
+
+    // Derive an HMAC key strictly from an existing high-entropy server secret + domain salt
+    const sourceSecret = getFirebasePrivateKeySecret(env) || String(getEnv('RESEND_API_KEY', env) || '').trim();
+    if (!sourceSecret) {
+        const err = new Error('Admin OTP signing secret is not configured on the server.');
+        err.status = 503;
+        err.code = 'SERVER_NOT_CONFIGURED';
+        throw err;
+    }
+
+    const baseKey = await globalThis.crypto.subtle.importKey(
+        'raw',
+        new TextEncoder().encode(sourceSecret),
+        { name: 'HMAC', hash: 'SHA-256' },
+        false,
+        ['sign']
+    );
+    const derivedBuf = await globalThis.crypto.subtle.sign(
+        'HMAC',
+        baseKey,
+        new TextEncoder().encode('nodal-admin-otp-v1')
+    );
+    return uint8ArrayToHex(new Uint8Array(derivedBuf));
 }
 
 function getResendConfig(env = null) {
@@ -61,12 +119,14 @@ function getResendConfig(env = null) {
     const fromEmail = getEnv('OTP_FROM_EMAIL', env);
     if (!apiKey || !String(apiKey).trim()) {
         const err = new Error('RESEND_API_KEY is not configured on the server.');
-        err.status = 500;
+        err.status = 503;
+        err.code = 'SERVER_NOT_CONFIGURED';
         throw err;
     }
     if (!fromEmail || !String(fromEmail).trim()) {
         const err = new Error('OTP_FROM_EMAIL is not configured on the server.');
-        err.status = 500;
+        err.status = 503;
+        err.code = 'SERVER_NOT_CONFIGURED';
         throw err;
     }
     return {
@@ -165,7 +225,7 @@ export function generateChallengeId() {
  * Hashes an OTP code with OTP_SECRET + SHA-256, scoped to challengeId, email, and action.
  */
 export async function hashOtpCode({ challengeId, email, action, code }, env = null) {
-    const secret = getOtpSecret(env);
+    const secret = await getAdminOtpSecret(env);
     const normalizedEmail = normalizeEmail(email);
     const cleanAction = String(action || '').trim();
     const cleanCode = String(code || '').trim();
@@ -195,7 +255,7 @@ export async function createOtpProofToken(
     env = null,
     ttlMs = OTP_PROOF_TTL_MS
 ) {
-    const secret = getOtpSecret(env);
+    const secret = await getAdminOtpSecret(env);
     const nowSec = Math.floor(Date.now() / 1000);
     const payload = {
         typ: 'otp_proof',
@@ -238,7 +298,7 @@ export async function verifyOtpProofToken(
     const [payloadB64, sigB64] = parts;
     let secret;
     try {
-        secret = getOtpSecret(env);
+        secret = await getAdminOtpSecret(env);
     } catch (err) {
         return { valid: false, reason: err?.message || 'OTP secret not configured.' };
     }
@@ -288,6 +348,206 @@ export async function verifyOtpProofToken(
     }
 
     return { valid: true, payload };
+}
+
+/**
+ * Parses an HTTP Cookie header string into a key-value map.
+ */
+export function parseCookies(cookieHeader) {
+    const cookies = {};
+    if (!cookieHeader || typeof cookieHeader !== 'string') return cookies;
+    for (const part of cookieHeader.split(';')) {
+        const eqIdx = part.indexOf('=');
+        if (eqIdx <= 0) continue;
+        const name = part.slice(0, eqIdx).trim();
+        if (!name) continue;
+        const rawVal = part.slice(eqIdx + 1).trim();
+        try {
+            cookies[name] = decodeURIComponent(rawVal);
+        } catch {
+            cookies[name] = rawVal;
+        }
+    }
+    return cookies;
+}
+
+/**
+ * Returns true ONLY for plain HTTP local development origins (localhost / 127.0.0.1).
+ * Defaults to false (so Secure is always set in production and ambiguous cases).
+ */
+export function isLocalHttpRequest(req) {
+    const headers = req?.headers || {};
+    const forwardedProto = String(headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+    const cfVisitor = String(headers['cf-visitor'] || '').toLowerCase();
+    const origin = String(headers.origin || '').trim().toLowerCase();
+    const host = String(headers.host || '').trim().toLowerCase();
+    const reqUrl = String(req?.url || '').trim().toLowerCase();
+
+    if (
+        forwardedProto === 'https'
+        || cfVisitor.includes('"https"')
+        || origin.startsWith('https://')
+        || reqUrl.startsWith('https://')
+    ) {
+        return false;
+    }
+
+    if (
+        origin.startsWith('http://localhost')
+        || origin.startsWith('http://127.0.0.1')
+        || reqUrl.startsWith('http://localhost')
+        || reqUrl.startsWith('http://127.0.0.1')
+    ) {
+        return true;
+    }
+
+    if (/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host) && forwardedProto !== 'https') {
+        return true;
+    }
+
+    return false;
+}
+
+/**
+ * Creates an HMAC-SHA256 signed session cookie token bound to an admin UID and Firebase auth_time.
+ */
+export async function createAdminOtpSessionToken(
+    { uid, authTime },
+    env = null,
+    ttlSeconds = ADMIN_OTP_SESSION_TTL_SECONDS
+) {
+    const cleanUid = String(uid || '').trim();
+    const numericAuthTime = Math.floor(Number(authTime));
+    if (!cleanUid) {
+        const err = new Error('Admin UID is required for OTP session token.');
+        err.status = 400;
+        throw err;
+    }
+    if (!Number.isFinite(numericAuthTime) || numericAuthTime <= 0) {
+        const err = new Error('Valid Firebase auth_time is required for OTP session token.');
+        err.status = 401;
+        throw err;
+    }
+
+    const secret = await getAdminOtpSecret(env);
+    const nowSec = Math.floor(Date.now() / 1000);
+    const lifetimeSec = Math.max(60, Math.floor(Number(ttlSeconds) || ADMIN_OTP_SESSION_TTL_SECONDS));
+    const payload = {
+        typ: 'admin_otp_session',
+        uid: cleanUid,
+        authTime: numericAuthTime,
+        iat: nowSec,
+        exp: nowSec + lifetimeSec
+    };
+
+    const payloadB64 = encodeJsonBase64Url(payload);
+    const key = await importHmacKey(secret, ['sign']);
+    const sigBuf = await globalThis.crypto.subtle.sign(
+        'HMAC',
+        key,
+        new TextEncoder().encode(payloadB64)
+    );
+    const sigB64 = uint8ArrayToBase64Url(new Uint8Array(sigBuf));
+    return `${payloadB64}.${sigB64}`;
+}
+
+/**
+ * Verifies the HMAC-SHA256 signed nodal_admin_otp cookie against expected UID, auth_time, and expiration.
+ * @returns {Promise<{ valid: boolean, payload?: object, reason?: string }>}
+ */
+export async function verifyAdminOtpSessionToken(
+    token,
+    { expectedUid, expectedAuthTime } = {},
+    env = null
+) {
+    if (!token || typeof token !== 'string') {
+        return { valid: false, reason: 'Missing admin OTP cookie.' };
+    }
+    const parts = token.trim().split('.');
+    if (parts.length !== 2 || !parts[0] || !parts[1]) {
+        return { valid: false, reason: 'Malformed admin OTP cookie.' };
+    }
+
+    const [payloadB64, sigB64] = parts;
+    let secret;
+    try {
+        secret = await getAdminOtpSecret(env);
+    } catch (err) {
+        return { valid: false, reason: err?.message || 'OTP secret not configured.' };
+    }
+
+    let sigBytes;
+    try {
+        sigBytes = base64UrlToUint8Array(sigB64);
+    } catch {
+        return { valid: false, reason: 'Malformed admin OTP signature.' };
+    }
+
+    const key = await importHmacKey(secret, ['verify']);
+    const sigOk = await globalThis.crypto.subtle.verify(
+        'HMAC',
+        key,
+        sigBytes,
+        new TextEncoder().encode(payloadB64)
+    );
+    if (!sigOk) {
+        return { valid: false, reason: 'Invalid admin OTP signature.' };
+    }
+
+    let payload;
+    try {
+        payload = decodeBase64UrlJson(payloadB64);
+    } catch {
+        return { valid: false, reason: 'Malformed admin OTP payload.' };
+    }
+
+    if (!payload || payload.typ !== 'admin_otp_session') {
+        return { valid: false, reason: 'Invalid admin OTP cookie type.' };
+    }
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (!Number.isFinite(Number(payload.exp)) || Number(payload.exp) <= nowSec) {
+        return { valid: false, reason: 'Admin OTP session has expired.' };
+    }
+
+    if (!expectedUid || typeof payload.uid !== 'string' || payload.uid !== String(expectedUid)) {
+        return { valid: false, reason: 'Admin OTP session UID mismatch.' };
+    }
+
+    const expectedAuthSec = Math.floor(Number(expectedAuthTime));
+    const tokenAuthSec = Math.floor(Number(payload.authTime));
+    if (
+        !Number.isFinite(expectedAuthSec)
+        || expectedAuthSec <= 0
+        || !Number.isFinite(tokenAuthSec)
+        || tokenAuthSec !== expectedAuthSec
+    ) {
+        return { valid: false, reason: 'Admin OTP session auth_time mismatch.' };
+    }
+
+    return { valid: true, payload };
+}
+
+export function buildAdminOtpCookieHeader(token, req, maxAgeSeconds = ADMIN_OTP_SESSION_TTL_SECONDS) {
+    const safeAge = Math.max(0, Math.floor(Number(maxAgeSeconds) || 0));
+    const parts = [
+        `${ADMIN_OTP_COOKIE_NAME}=${encodeURIComponent(String(token || ''))}`,
+        'Path=/',
+        'HttpOnly',
+        'SameSite=Strict',
+        `Max-Age=${safeAge}`
+    ];
+    if (safeAge === 0) {
+        parts.push('Expires=Thu, 01 Jan 1970 00:00:00 GMT');
+    }
+    if (!isLocalHttpRequest(req)) {
+        parts.push('Secure');
+    }
+    return parts.join('; ');
+}
+
+export function buildClearAdminOtpCookieHeader(req) {
+    return buildAdminOtpCookieHeader('', req, 0);
 }
 
 function buildOtpEmailContent({ code, action }) {
@@ -364,7 +624,8 @@ export async function createAndSendOtpChallenge(
 ) {
     if (!isFirebaseServerConfigured(env)) {
         const err = new Error('Firebase server credentials are not configured.');
-        err.status = 500;
+        err.status = 503;
+        err.code = 'SERVER_NOT_CONFIGURED';
         throw err;
     }
 
@@ -438,7 +699,7 @@ export async function verifyOtpChallenge(
     env = null
 ) {
     if (!isFirebaseServerConfigured(env)) {
-        return { ok: false, status: 500, error: 'Firebase server credentials are not configured.' };
+        return { ok: false, status: 503, code: 'SERVER_NOT_CONFIGURED', error: 'Firebase server credentials are not configured.' };
     }
 
     const cleanChallengeId = String(challengeId || '').trim();

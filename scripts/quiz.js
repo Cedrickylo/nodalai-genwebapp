@@ -1280,6 +1280,7 @@ export function attachQuizEventListeners() {
             dismissHistoryActionsImmediately();
             if (key) {
                 state.lastHistoryMenuKey = key;
+                state.returnToOptionsKey = key;
                 const { openOfflineModal } = await import('./quiz/quizOffline.js');
                 openOfflineModal(key);
             }
@@ -1317,7 +1318,7 @@ export function attachQuizEventListeners() {
             if (key) {
                 state.lastHistoryMenuKey = key;
                 const { openHostLiveSetup } = await import('./liveMultiplayer.js');
-                await openHostLiveSetup(key, { originView, originScrollY });
+                await openHostLiveSetup(key, { originView, originScrollY, fromOptionsMenu: true });
             }
         });
     }
@@ -1355,6 +1356,7 @@ export function attachQuizEventListeners() {
 
             if (key) {
                 state.lastHistoryMenuKey = key;
+                state.returnToOptionsKey = key;
                 state.currentShareQuizKey = key;
                 openShareModal(key, true);
             }
@@ -1380,6 +1382,7 @@ export function attachQuizEventListeners() {
             const key = state.activeHistoryMenuKey;
             closeHistoryActionsModal(false, false);
             if (key) {
+                state.returnToOptionsKey = key;
                 handleHistoryClick({ target: { closest: (sel) => (sel === 'button' ? { dataset: { key, action: 'delete' } } : null) } });
             }
         });

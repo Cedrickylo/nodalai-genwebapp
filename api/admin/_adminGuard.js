@@ -14,6 +14,11 @@ import {
     writeSystemAuditLog as defaultWriteSystemAuditLog
 } from '../_firebaseServer.js';
 import { hashClientIp } from '../_quotas.js';
+import {
+    ADMIN_OTP_COOKIE_NAME,
+    parseCookies,
+    verifyAdminOtpSessionToken as defaultVerifyAdminOtpSessionToken
+} from '../_otp.js';
 
 export async function guardAdminRequest(
     req,
@@ -30,6 +35,7 @@ export async function guardAdminRequest(
     const requireAdminFn = deps.requireAdmin || defaultRequireAdmin;
     const isServerConfiguredFn = deps.isFirebaseServerConfigured || defaultIsFirebaseServerConfigured;
     const writeSystemAuditLogFn = deps.writeSystemAuditLog || defaultWriteSystemAuditLog;
+    const verifyAdminOtpFn = deps.verifyAdminOtpSessionToken || defaultVerifyAdminOtpSessionToken;
 
     const corsAllowed = applyCors(req, res);
     if (!corsAllowed) {
@@ -99,6 +105,51 @@ export async function guardAdminRequest(
     if (requireServiceAccount && !isServerConfiguredFn()) {
         res.status(503).json({
             error: 'Admin server credentials are not configured on this environment yet.'
+        });
+        return { ok: false };
+    }
+
+    const cookies = parseCookies(req.headers?.cookie || req.headers?.Cookie || '');
+    const otpCookieToken = cookies[ADMIN_OTP_COOKIE_NAME] || '';
+    const otpCheck = await verifyAdminOtpFn(
+        otpCookieToken,
+        {
+            expectedUid: admin?.uid,
+            expectedAuthTime: Number(admin?.auth_time || 0)
+        },
+        req.env || null
+    );
+
+    if (!otpCheck?.valid) {
+        logSecurityEvent('ADMIN_OTP_REQUIRED', {
+            ip,
+            uid: admin?.uid || null,
+            path: req.url || null,
+            reason: otpCheck?.reason || 'Missing or invalid admin OTP session cookie.'
+        });
+        if (isServerConfiguredFn()) {
+            const shortIpHash = (await hashClientIp(ip).catch(() => '')).slice(0, 16) || null;
+            writeSystemAuditLogFn({
+                category: 'security',
+                action: 'admin_access_denied',
+                severity: 'warning',
+                actorType: 'admin',
+                actorUid: admin?.uid || null,
+                actorEmail: admin?.email || null,
+                summary: 'Admin API access blocked: Email OTP verification required',
+                details: {
+                    path: req.url || null,
+                    status: 403,
+                    code: 'ADMIN_OTP_REQUIRED',
+                    reason: otpCheck?.reason || 'Missing or invalid admin OTP cookie'
+                },
+                source: 'server',
+                ipHash: shortIpHash
+            }).catch(() => {});
+        }
+        res.status(403).json({
+            error: 'Admin email OTP verification required.',
+            code: 'ADMIN_OTP_REQUIRED'
         });
         return { ok: false };
     }

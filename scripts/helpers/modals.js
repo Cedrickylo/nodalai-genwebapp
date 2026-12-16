@@ -1,4 +1,5 @@
 import { elements, state } from '../state.js';
+import { attachBottomSheetGestures } from '../bottomSheet.js';
 import { showToastNotification, pushNotification } from '../deleteNotification.js';
 import { formatSafeDialogHtml } from './formatters.js';
 import { isStorageCacheAllowed } from './deviceAndSw.js';
@@ -15,7 +16,103 @@ const {
 } = elements;
 
 const lockedScrollOwners = new Set();
-let overlaySavedScrollY = 0;
+let savedBodyPaddingRight = null;
+let isScrollGuardAttached = false;
+let scrollGuardTouchStartY = 0;
+
+export function focusWithoutScroll(el) {
+    if (!el || typeof el.focus !== 'function') return;
+    try {
+        el.focus({ preventScroll: true });
+    } catch (_) {
+        try { el.focus(); } catch (_) {}
+    }
+}
+
+function getScrollableAncestorInsideDialog(target, dialog) {
+    let el = target instanceof Element ? target : target?.parentElement;
+    while (el && el !== document.body && el !== document.documentElement) {
+        const style = window.getComputedStyle(el);
+        const overflowY = style.overflowY;
+        if ((overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') && el.scrollHeight > el.clientHeight + 1) {
+            return el;
+        }
+        if (el === dialog) break;
+        el = el.parentElement;
+    }
+    return null;
+}
+
+function handleScrollLockWheel(e) {
+    if (lockedScrollOwners.size === 0) return;
+    const topDialog = getTopmostVisibleDialog();
+    if (!topDialog) return;
+    const target = e.target instanceof Node ? e.target : null;
+    if (!target || !topDialog.contains(target)) {
+        e.preventDefault();
+        return;
+    }
+    const scrollable = getScrollableAncestorInsideDialog(target, topDialog);
+    if (!scrollable) {
+        e.preventDefault();
+        return;
+    }
+    const deltaY = e.deltaY;
+    const atTop = scrollable.scrollTop <= 0;
+    const atBottom = scrollable.scrollTop + scrollable.clientHeight >= scrollable.scrollHeight - 1;
+    if ((deltaY < 0 && atTop) || (deltaY > 0 && atBottom)) {
+        e.preventDefault();
+    }
+}
+
+function handleScrollLockTouchStart(e) {
+    if (e.touches && e.touches.length > 0) {
+        scrollGuardTouchStartY = e.touches[0].clientY;
+    }
+}
+
+function handleScrollLockTouchMove(e) {
+    if (lockedScrollOwners.size === 0) return;
+    if (e.touches && e.touches.length > 1) return;
+    const targetEl = e.target instanceof Element ? e.target : e.target?.parentElement;
+    if (targetEl && targetEl.closest('.sheet-drag-handle, .sheet-header, [data-sheet-drag-handle]')) {
+        return;
+    }
+    const topDialog = getTopmostVisibleDialog();
+    if (!topDialog) return;
+    if (!targetEl || !topDialog.contains(targetEl)) {
+        e.preventDefault();
+        return;
+    }
+    const scrollable = getScrollableAncestorInsideDialog(targetEl, topDialog);
+    if (!scrollable) {
+        e.preventDefault();
+        return;
+    }
+    const currentY = e.touches?.[0]?.clientY ?? scrollGuardTouchStartY;
+    const deltaY = scrollGuardTouchStartY - currentY;
+    const atTop = scrollable.scrollTop <= 0;
+    const atBottom = scrollable.scrollTop + scrollable.clientHeight >= scrollable.scrollHeight - 1;
+    if ((deltaY < 0 && atTop) || (deltaY > 0 && atBottom)) {
+        e.preventDefault();
+    }
+}
+
+function attachScrollLockGuards() {
+    if (isScrollGuardAttached || typeof document === 'undefined') return;
+    isScrollGuardAttached = true;
+    document.addEventListener('wheel', handleScrollLockWheel, { passive: false });
+    document.addEventListener('touchstart', handleScrollLockTouchStart, { passive: true });
+    document.addEventListener('touchmove', handleScrollLockTouchMove, { passive: false });
+}
+
+function detachScrollLockGuards() {
+    if (!isScrollGuardAttached || typeof document === 'undefined') return;
+    isScrollGuardAttached = false;
+    document.removeEventListener('wheel', handleScrollLockWheel, { passive: false });
+    document.removeEventListener('touchstart', handleScrollLockTouchStart, { passive: true });
+    document.removeEventListener('touchmove', handleScrollLockTouchMove, { passive: false });
+}
 
 function hasVisibleModalOverlay() {
     if (typeof document === 'undefined') return false;
@@ -27,31 +124,31 @@ function hasVisibleModalOverlay() {
 
 export function forceResetScrollLock() {
     lockedScrollOwners.clear();
-    const hadScrollLock = document.documentElement.classList.contains('scroll-locked')
-        || document.body.classList.contains('scroll-locked')
-        || Boolean(document.body.style.top)
-        || Boolean(document.body.style.overflow)
-        || Boolean(document.documentElement.style.overflow);
-    const restoreY = Math.abs(parseInt(document.body.style.top || '0', 10)) || overlaySavedScrollY;
+    detachScrollLockGuards();
     document.documentElement.classList.remove('scroll-locked');
     document.body.classList.remove('scroll-locked');
     document.body.style.top = '';
     document.body.style.overflow = '';
     document.documentElement.style.overflow = '';
-    if (hadScrollLock) {
-        window.scrollTo({ top: restoreY, behavior: 'instant' });
+    if (savedBodyPaddingRight !== null) {
+        document.body.style.paddingRight = savedBodyPaddingRight;
+        savedBodyPaddingRight = null;
     }
-    overlaySavedScrollY = 0;
 }
 
 export function lockBackgroundScroll(owner = '__global__') {
     const key = owner || '__global__';
     if (lockedScrollOwners.has(key)) return;
     if (lockedScrollOwners.size === 0) {
-        overlaySavedScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+        const sbw = Math.max(0, window.innerWidth - document.documentElement.clientWidth);
+        savedBodyPaddingRight = document.body.style.paddingRight;
+        if (sbw > 0) {
+            const currentPadRight = parseFloat(window.getComputedStyle(document.body).paddingRight) || 0;
+            document.body.style.paddingRight = `${currentPadRight + sbw}px`;
+        }
         document.documentElement.classList.add('scroll-locked');
         document.body.classList.add('scroll-locked');
-        document.body.style.top = `-${overlaySavedScrollY}px`;
+        attachScrollLockGuards();
     }
     lockedScrollOwners.add(key);
 }
@@ -130,12 +227,12 @@ function initModalKeyboardTrap() {
             if (e.shiftKey) {
                 if (document.activeElement === firstEl || !topDialog.contains(document.activeElement)) {
                     e.preventDefault();
-                    lastEl.focus();
+                    focusWithoutScroll(lastEl);
                 }
             } else {
                 if (document.activeElement === lastEl || !topDialog.contains(document.activeElement)) {
                     e.preventDefault();
-                    firstEl.focus();
+                    focusWithoutScroll(firstEl);
                 }
             }
         }
@@ -171,12 +268,12 @@ export function openModalWithAnimation(modal, triggerSource = null) {
     requestAnimationFrame(() => {
         const autofocusEl = modalEl.querySelector('[autofocus], input:not([type="hidden"]), button:not([aria-label="Close"]):not([disabled]), [tabindex="0"]');
         if (autofocusEl && typeof autofocusEl.focus === 'function') {
-            autofocusEl.focus();
+            focusWithoutScroll(autofocusEl);
         } else if (typeof modalEl.focus === 'function') {
             if (!modalEl.hasAttribute('tabindex')) {
                 modalEl.setAttribute('tabindex', '-1');
             }
-            modalEl.focus();
+            focusWithoutScroll(modalEl);
         }
     });
 
@@ -219,11 +316,7 @@ export function closeModalWithAnimation(modal, onClosed) {
     const restoreTrigger = () => {
         const prevEl = modalTriggerStack.get(modalEl);
         if (prevEl && typeof prevEl.focus === 'function' && document.body.contains(prevEl)) {
-            try {
-                prevEl.focus({ preventScroll: true });
-            } catch (_) {
-                try { prevEl.focus(); } catch (_) {}
-            }
+            focusWithoutScroll(prevEl);
         }
         modalTriggerStack.delete(modalEl);
     };
@@ -258,12 +351,36 @@ export function closeModalWithAnimation(modal, onClosed) {
     }, 180);
 }
 
-export function customConfirm(message, title = 'Confirm', acceptText = 'OK', cancelText = 'Cancel', isDestructive = false) {
+export function customConfirm(message, title = 'Confirm', acceptText = 'OK', cancelText = 'Cancel', isDestructive = false, options = {}) {
     return new Promise((resolve) => {
         const inputContainer = confirmInputContainer || document.getElementById('confirm-input-container');
         if (inputContainer) inputContainer.classList.add('hidden');
         acceptConfirmBtn.disabled = false;
         acceptConfirmBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+
+        const useMobileSheet = Boolean(isDestructive || options?.mobileSheet);
+        const dragHandle = document.getElementById('confirm-sheet-drag-handle');
+        if (confirmModal) {
+            confirmModal.classList.toggle('responsive-bottom-sheet-modal', useMobileSheet);
+            if (!confirmModal._sheetGesturesAttached) {
+                confirmModal._sheetGesturesAttached = true;
+                attachBottomSheetGestures({
+                    modalContainer: confirmModal,
+                    contentEl: confirmModal.lastElementChild,
+                    backdropEl: document.getElementById('custom-confirm-backdrop'),
+                    onClose: () => cancelConfirmBtn?.click()
+                });
+            }
+        }
+        if (dragHandle) {
+            dragHandle.classList.toggle('hidden', !useMobileSheet);
+        }
+
+        const backBtn = document.getElementById('confirm-modal-back-btn');
+        const showBack = Boolean(options?.showBackButton || typeof options?.onBack === 'function');
+        if (backBtn) {
+            backBtn.classList.toggle('hidden', !showBack);
+        }
 
         confirmTitle.textContent = title;
         // Safely allow basic emphasis and line breaks while encoding untrusted HTML
@@ -289,7 +406,13 @@ export function customConfirm(message, title = 'Confirm', acceptText = 'OK', can
         openModalWithAnimation(confirmModal);
 
         const cleanup = (result) => {
+            if (backBtn) {
+                backBtn.removeEventListener('click', onBackClick);
+            }
             closeModalWithAnimation(confirmModal, () => {
+                if (confirmModal) confirmModal.classList.remove('responsive-bottom-sheet-modal');
+                if (dragHandle) dragHandle.classList.add('hidden');
+                if (backBtn) backBtn.classList.add('hidden');
                 acceptConfirmBtn.removeEventListener('click', onAccept);
                 cancelConfirmBtn.removeEventListener('click', onCancel);
                 resolve(result);
@@ -298,9 +421,18 @@ export function customConfirm(message, title = 'Confirm', acceptText = 'OK', can
 
         const onAccept = () => { cleanup(true); };
         const onCancel = () => { cleanup(false); };
+        const onBackClick = () => {
+            if (typeof options?.onBack === 'function') {
+                options.onBack();
+            }
+            cleanup(false);
+        };
 
         acceptConfirmBtn.addEventListener('click', onAccept);
         cancelConfirmBtn.addEventListener('click', onCancel);
+        if (backBtn && showBack) {
+            backBtn.addEventListener('click', onBackClick);
+        }
     });
 }
 
@@ -363,7 +495,7 @@ export function customTypingConfirm(message, title = 'Confirm Action', expectedT
         openModalWithAnimation(confirmModal);
         if (inputField) {
             setTimeout(() => {
-                inputField.focus();
+                focusWithoutScroll(inputField);
             }, 60);
         }
 

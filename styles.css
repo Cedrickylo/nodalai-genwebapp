@@ -41,14 +41,9 @@
         html.scroll-locked,
         body.scroll-locked {
             overflow: hidden !important;
+            overscroll-behavior: none !important;
             touch-action: none;
             -webkit-overflow-scrolling: auto;
-        }
-        body.scroll-locked {
-            position: fixed !important;
-            left: 0;
-            right: 0;
-            width: 100%;
         }
 
         /* Account PRO plan badge */
@@ -145,7 +140,8 @@
 
         /* Direct Manipulation Bottom Sheet Panel Optimization */
         #mobile-menu-modal > div:last-child,
-        #history-actions-modal > div:last-child {
+        #history-actions-modal > div:last-child,
+        .responsive-bottom-sheet-modal > div:last-child {
             touch-action: pan-x;
             overscroll-behavior-y: contain;
             will-change: transform;
@@ -157,15 +153,32 @@
                 margin-bottom: -140px;
             }
 
-            #history-actions-modal > div:last-child {
+            #history-actions-modal > div:last-child,
+            .responsive-bottom-sheet-modal > div:last-child {
                 padding-bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px) + 140px);
                 margin-bottom: -140px;
+            }
+
+            .responsive-bottom-sheet-modal {
+                justify-content: flex-end !important;
+                align-items: stretch !important;
+                padding: 0 !important;
+            }
+
+            .responsive-bottom-sheet-modal > div:last-child {
+                width: 100% !important;
+                max-width: none !important;
+                border-radius: 1rem 1rem 0 0 !important;
+                margin-top: auto !important;
             }
         }
 
         @media (min-width: 768px) {
-            #history-actions-modal > div:last-child {
+            #history-actions-modal > div:last-child,
+            .responsive-bottom-sheet-modal > div:last-child {
                 margin-bottom: 0;
+            }
+            #history-actions-modal > div:last-child {
                 padding-bottom: 1.25rem;
             }
         }
@@ -1607,8 +1620,8 @@
    ================================================================== */
 
 /* Prevent Tailwind transition property conflicts with keyframes */
-[role="dialog"]:not(#mobile-menu-modal):not(#history-actions-modal),
-[role="dialog"]:not(#mobile-menu-modal):not(#history-actions-modal) > div,
+[role="dialog"]:not(#mobile-menu-modal):not(#history-actions-modal):not(.responsive-bottom-sheet-modal),
+[role="dialog"]:not(#mobile-menu-modal):not(#history-actions-modal):not(.responsive-bottom-sheet-modal) > div,
 #account-modal-overlay,
 #share-modal,
 #share-modal > div,
@@ -1633,7 +1646,7 @@
 }
 
 /* Modal Overlays & Backdrops - Entrance */
-[role="dialog"]:not(#mobile-menu-modal):not(#history-actions-modal):not(.hidden):not(.modal-closing),
+[role="dialog"]:not(#mobile-menu-modal):not(#history-actions-modal):not(.responsive-bottom-sheet-modal):not(.hidden):not(.modal-closing),
 #account-modal-overlay:not(.hidden):not(.modal-closing),
 #share-modal:not(.hidden):not(.modal-closing),
 #migration-modal:not(.hidden):not(.modal-closing),
@@ -1653,7 +1666,7 @@
 }
 
 /* Modal Content Cards - Pop-In Entrance */
-[role="dialog"]:not(#mobile-menu-modal):not(#history-actions-modal):not(.hidden):not(.modal-closing) > div,
+[role="dialog"]:not(#mobile-menu-modal):not(#history-actions-modal):not(.responsive-bottom-sheet-modal):not(.hidden):not(.modal-closing) > div,
 #account-modal-overlay:not(.hidden):not(.modal-closing) > #account-card,
 #share-modal:not(.hidden):not(.modal-closing) > div,
 #migration-modal:not(.hidden):not(.modal-closing) > div,
@@ -1686,12 +1699,18 @@
     animation: modalBackdropFadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-#history-actions-modal:not(.hidden) > div:last-child {
+#history-actions-modal:not(.hidden) > div:last-child,
+.responsive-bottom-sheet-modal:not(.hidden) > div:last-child {
     animation: drawerSlideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+.responsive-bottom-sheet-modal:not(.hidden) > div:first-child {
+    animation: modalBackdropFadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 @media (min-width: 768px) {
-    #history-actions-modal:not(.hidden) > div:last-child {
+    #history-actions-modal:not(.hidden) > div:last-child,
+    .responsive-bottom-sheet-modal:not(.hidden) > div:last-child {
         animation: modalContentPopIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
     }
 }
@@ -1701,7 +1720,7 @@
    ================================================================== */
 
 /* Modal Overlays & Backdrops - Exit */
-[role="dialog"]:not(#mobile-menu-modal):not(#history-actions-modal).modal-closing,
+[role="dialog"]:not(#mobile-menu-modal):not(#history-actions-modal):not(.responsive-bottom-sheet-modal).modal-closing,
 #account-modal-overlay.modal-closing,
 #share-modal.modal-closing,
 #migration-modal.modal-closing,
@@ -1721,7 +1740,7 @@
 }
 
 /* Modal Content Cards - Exit Pop-Out */
-[role="dialog"]:not(#mobile-menu-modal):not(#history-actions-modal).modal-closing > div,
+[role="dialog"]:not(#mobile-menu-modal):not(#history-actions-modal):not(.responsive-bottom-sheet-modal).modal-closing > div,
 #account-modal-overlay.modal-closing > #account-card,
 #share-modal.modal-closing > div,
 #migration-modal.modal-closing > div,
@@ -1754,12 +1773,18 @@
     animation: modalBackdropFadeOut 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards !important;
 }
 
-#history-actions-modal.modal-closing > div:last-child {
+#history-actions-modal.modal-closing > div:last-child,
+.responsive-bottom-sheet-modal.modal-closing > div:last-child {
     animation: drawerSlideDown 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards !important;
 }
 
+.responsive-bottom-sheet-modal.modal-closing > div:first-child {
+    animation: modalBackdropFadeOut 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards !important;
+}
+
 @media (min-width: 768px) {
-    #history-actions-modal.modal-closing > div:last-child {
+    #history-actions-modal.modal-closing > div:last-child,
+    .responsive-bottom-sheet-modal.modal-closing > div:last-child {
         animation: modalContentPopOut 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards !important;
     }
 }
@@ -2113,6 +2138,11 @@ dialog.tutorial-prompt-dialog::backdrop {
 }
 
 @media (max-width: 767px) {
+    .tooltip-text {
+        display: none !important;
+        visibility: hidden !important;
+        pointer-events: none !important;
+    }
     #tutorial-tour-popover[popover]:is(:popover-open, .\:popover-open) {
         left: 12px;
         right: 12px;
@@ -2632,7 +2662,8 @@ html.reduce-motion input[type="checkbox"]:not(.sr-only):not(.peer)::after {
     color: #ffffff;
 }
 
-.live-session-card-actions > button:focus-visible {
+.live-session-card-actions > button:focus-visible,
+.live-hosted-card-actions button:focus-visible {
     outline: 2px solid var(--focus-ring, #60a5fa);
     outline-offset: 2px;
 }
@@ -2666,6 +2697,11 @@ html.reduce-motion .live-hub-resume-room-btn {
         gap: 0.5rem;
     }
 
+    .live-session-card-actions.live-hosted-card-actions {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
     .live-hub-host-again-btn,
     .live-hub-host-stats-btn,
     .live-hub-my-stats-btn,
@@ -2674,6 +2710,11 @@ html.reduce-motion .live-hub-resume-room-btn {
         justify-content: center;
         text-align: center;
         min-width: 0;
+    }
+
+    .live-hosted-actions-row-1 .live-hub-host-again-btn {
+        width: 100%;
+        flex: none;
     }
 
     .live-hub-delete-hosted-btn,

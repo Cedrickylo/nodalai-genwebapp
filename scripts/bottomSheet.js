@@ -14,8 +14,9 @@ import { project } from './spring.js';
  * @param {HTMLElement} options.contentEl The sliding drawer panel
  * @param {HTMLElement} options.backdropEl The background backdrop to fade
  * @param {Function} options.onClose Function to call when dismissed
+ * @param {Function} [options.canDismiss] Optional guard returning false to block drag/dismiss
  */
-export function attachBottomSheetGestures({ modalContainer, contentEl, backdropEl, onClose }) {
+export function attachBottomSheetGestures({ modalContainer, contentEl, backdropEl, onClose, canDismiss }) {
     if (!modalContainer || !contentEl) return;
 
     let isTracking = false;
@@ -31,7 +32,11 @@ export function attachBottomSheetGestures({ modalContainer, contentEl, backdropE
     let isDismissing = false;
 
     function isMobileDrawer() {
-        return window.innerWidth < 768;
+        if (window.innerWidth >= 768) return false;
+        if (modalContainer.id === 'custom-confirm-modal') {
+            return modalContainer.classList.contains('responsive-bottom-sheet-modal');
+        }
+        return true;
     }
 
     function isReducedMotion() {
@@ -52,10 +57,17 @@ export function attachBottomSheetGestures({ modalContainer, contentEl, backdropE
     function onPointerDown(e) {
         if (!isMobileDrawer()) return;
         if (isDismissing) return;
+        if (typeof canDismiss === 'function' && !canDismiss()) return;
         if (e.button !== 0 && e.pointerType === 'mouse') return;
 
-        // If content is scrollable and user scrolled down into it, let internal scroll handle it
-        if (contentEl.scrollTop > 5) return;
+        // If content or an inner scrollable container is scrolled down, let internal scroll handle it
+        // (unless dragging from the drag handle or sheet header)
+        const isHandleOrHeader = Boolean(e.target.closest('.sheet-drag-handle, .sheet-header'));
+        if (!isHandleOrHeader) {
+            if (contentEl.scrollTop > 5) return;
+            const scrollableParent = e.target.closest('.overflow-y-auto');
+            if (scrollableParent && scrollableParent !== contentEl && scrollableParent.scrollTop > 5) return;
+        }
 
         isTracking = true;
         isDragging = false;

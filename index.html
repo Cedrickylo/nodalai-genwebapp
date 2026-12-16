@@ -994,11 +994,11 @@
 
                     <!-- Recently Taken Live Quizzes (Joined - Latest 3 Preview) -->
                     <section id="live-hub-joined-section" class="space-y-3">
-                        <div class="flex items-center justify-between gap-2 flex-wrap">
+                        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                             <h3 class="text-base sm:text-lg font-bold text-white">Recently Taken Live Quizzes</h3>
-                            <div class="flex items-center gap-2 shrink-0">
-                                <button id="live-hub-show-all-taken-btn" type="button" class="text-xs font-semibold text-blue-300 hover:text-blue-200 px-2.5 py-1 rounded-lg bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/25 transition cursor-pointer">Show All</button>
+                            <div class="w-full sm:w-auto flex items-center justify-between sm:justify-end gap-2 shrink-0">
                                 <span id="live-hub-joined-badge" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30">0 sessions</span>
+                                <button id="live-hub-show-all-taken-btn" type="button" class="text-xs font-semibold text-blue-300 hover:text-blue-200 px-2.5 py-1 rounded-lg bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/25 transition cursor-pointer">Show All</button>
                             </div>
                         </div>
                         <div id="live-hub-joined-skeleton" class="hidden grid grid-cols-1 gap-3 animate-pulse nodal-skeleton-group" aria-hidden="true">
@@ -1036,11 +1036,11 @@
 
                     <!-- Hosted Live Quizzes (Latest 3 Preview) -->
                     <section id="live-hub-hosted-section" class="space-y-3">
-                        <div class="flex items-center justify-between gap-2 flex-wrap">
+                        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                             <h3 class="text-base sm:text-lg font-bold text-white">Your Hosted Live Quizzes</h3>
-                            <div class="flex items-center gap-2 shrink-0">
-                                <button id="live-hub-show-all-hosted-btn" type="button" class="text-xs font-semibold text-purple-300 hover:text-purple-200 px-2.5 py-1 rounded-lg bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/25 transition cursor-pointer">Show All</button>
+                            <div class="w-full sm:w-auto flex items-center justify-between sm:justify-end gap-2 shrink-0">
                                 <span id="live-hub-hosted-badge" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30">0 sessions</span>
+                                <button id="live-hub-show-all-hosted-btn" type="button" class="text-xs font-semibold text-purple-300 hover:text-purple-200 px-2.5 py-1 rounded-lg bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/25 transition cursor-pointer">Show All</button>
                             </div>
                         </div>
                         <div id="live-hub-hosted-skeleton" class="hidden grid grid-cols-1 gap-3 animate-pulse nodal-skeleton-group" aria-hidden="true">
@@ -2889,9 +2889,14 @@
     <div id="live-host-setup-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[210] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
         <div class="bg-gray-800 w-full max-w-xl rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[88vh]">
             <div class="p-4 sm:p-5 border-b border-gray-700 flex items-center justify-between gap-3 shrink-0">
-                <div>
-                    <h3 id="live-host-setup-title" class="text-base sm:text-lg font-bold text-white">Host Live Quiz</h3>
-                    <p class="text-[11px] text-gray-400">Customize pacing, randomization, scoring, and quiz rules</p>
+                <div class="flex items-center gap-2 min-w-0 flex-1">
+                    <button id="live-host-setup-back-btn" type="button" class="hidden p-1.5 -ml-1.5 text-gray-400 hover:text-white rounded-lg hover:bg-gray-700/60 transition cursor-pointer flex-shrink-0" aria-label="Back to Quiz Options" title="Back to Quiz Options">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
+                    </button>
+                    <div class="min-w-0 flex-1">
+                        <h3 id="live-host-setup-title" class="text-base sm:text-lg font-bold text-white">Host Live Quiz</h3>
+                        <p class="text-[11px] text-gray-400">Customize pacing, randomization, scoring, and quiz rules</p>
+                    </div>
                 </div>
                 <button id="close-live-host-setup-btn" type="button" class="text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-700/60 transition cursor-pointer" aria-label="Close">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
@@ -3049,15 +3054,17 @@
     </div>
 
     <!-- Join Live Quiz Modal -->
-    <div id="live-join-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[210] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-        <div class="bg-gray-800 w-full max-w-sm rounded-2xl shadow-2xl border border-gray-700 overflow-hidden">
-            <div class="p-4 sm:p-5 border-b border-gray-700 flex items-center justify-between gap-3">
+    <div id="live-join-modal" role="dialog" aria-modal="true" class="responsive-bottom-sheet-modal hidden fixed inset-0 z-[210] flex flex-col justify-end md:justify-center md:items-center p-0 md:p-4">
+        <div id="live-join-modal-backdrop" class="fixed inset-0 z-0 bg-black/60 backdrop-blur-sm"></div>
+        <div class="relative z-10 mt-auto md:mt-0 bg-gray-800 w-full max-w-none md:max-w-sm rounded-t-2xl rounded-b-none md:rounded-2xl shadow-2xl border-t md:border border-gray-700 overflow-hidden flex flex-col max-h-[88dvh] md:max-h-[90vh]">
+            <div class="w-12 h-1.5 bg-gray-600 rounded-full mx-auto mt-3 mb-1 md:hidden cursor-grab sheet-drag-handle" aria-hidden="true"></div>
+            <div class="p-4 sm:p-5 border-b border-gray-700 flex items-center justify-between gap-3 sheet-header md:!mt-0 shrink-0">
                 <h3 class="text-base sm:text-lg font-bold text-white">Join Live Quiz</h3>
                 <button id="close-live-join-modal-btn" type="button" class="text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-700/60 transition cursor-pointer" aria-label="Close">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                 </button>
             </div>
-            <form id="live-join-form" class="p-4 sm:p-5 space-y-3.5" novalidate>
+            <form id="live-join-form" class="p-4 sm:p-5 space-y-3.5 overflow-y-auto overscroll-contain" novalidate>
                 <div id="live-join-verified-banner" class="hidden rounded-xl border border-emerald-500/35 bg-emerald-950/35 px-3 py-2 text-xs text-emerald-200 space-y-0.5">
                     <p id="live-join-verified-title" class="font-bold text-white truncate">Verified Room</p>
                     <p id="live-join-verified-meta" class="text-[11px] text-emerald-200/90"></p>
@@ -4139,16 +4146,20 @@
     </div>
 </div>
 <!-- 2-Step Change Email Modal (Firebase Email/Password Users) -->
-<div id="change-email-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[210] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
-    <div class="bg-gray-800 w-full max-w-md rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[90vh]">
-        <div class="p-4 sm:p-5 border-b border-gray-700 flex items-center justify-between gap-3">
+<div id="change-email-modal" role="dialog" aria-modal="true" class="responsive-bottom-sheet-modal hidden fixed inset-0 z-[210] flex items-end md:items-center md:justify-center md:p-4">
+    <div class="fixed inset-0 z-0 bg-black/60 backdrop-blur-sm"></div>
+    <div class="relative z-10 bg-gray-800 w-full md:max-w-md rounded-t-2xl md:rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[88dvh] md:max-h-[90vh]">
+        <div class="md:hidden flex justify-center pt-2.5 pb-1 shrink-0 sheet-drag-handle" aria-hidden="true">
+            <div class="w-10 h-1 bg-gray-500/70 rounded-full"></div>
+        </div>
+        <div class="p-4 pt-2 md:p-5 border-b border-gray-700 flex items-center justify-between gap-3 shrink-0 sheet-header">
             <h3 class="text-base sm:text-lg font-bold text-white">Change Email</h3>
             <button id="close-change-email-modal-btn" type="button" class="text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-700/60 transition cursor-pointer" aria-label="Close Change Email modal">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
             </button>
         </div>
 
-        <div class="p-4 sm:p-5 space-y-4 overflow-y-auto">
+        <div class="p-4 sm:p-5 space-y-4 overscroll-contain overflow-y-auto">
             <!-- 2-Step Progress Indicator -->
             <div class="grid grid-cols-2 gap-2 text-xs font-semibold">
                 <div id="change-email-step1-badge" class="px-3 py-2 rounded-xl border bg-blue-600/20 border-blue-500/40 text-blue-300 text-center">1. Verify Password</div>
@@ -4220,16 +4231,20 @@
 
 
 <!-- Change Password Modal (Nodal Email/Password Accounts) -->
-<div id="change-password-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[210] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
-    <div class="bg-gray-800 w-full max-w-md rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[90vh]">
-        <div class="p-4 sm:p-5 border-b border-gray-700 flex items-center justify-between gap-3">
+<div id="change-password-modal" role="dialog" aria-modal="true" class="responsive-bottom-sheet-modal hidden fixed inset-0 z-[210] flex items-end md:items-center md:justify-center md:p-4">
+    <div class="fixed inset-0 z-0 bg-black/60 backdrop-blur-sm"></div>
+    <div class="relative z-10 bg-gray-800 w-full md:max-w-md rounded-t-2xl md:rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[88dvh] md:max-h-[90vh]">
+        <div class="md:hidden flex justify-center pt-2.5 pb-1 shrink-0 sheet-drag-handle" aria-hidden="true">
+            <div class="w-10 h-1 bg-gray-500/70 rounded-full"></div>
+        </div>
+        <div class="p-4 pt-2 md:p-5 border-b border-gray-700 flex items-center justify-between gap-3 shrink-0 sheet-header">
             <h3 class="text-base sm:text-lg font-bold text-white">Change Password</h3>
             <button id="close-change-password-modal-btn" type="button" class="text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-700/60 transition cursor-pointer" aria-label="Close Change Password modal">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
             </button>
         </div>
 
-        <form id="change-password-form" class="p-4 sm:p-5 space-y-3.5 overflow-y-auto" novalidate>
+        <form id="change-password-form" class="p-4 sm:p-5 space-y-3.5 overscroll-contain overflow-y-auto" novalidate>
             <div class="space-y-1">
                 <label for="change-password-old-input" class="block text-xs font-semibold text-gray-300">Current Password</label>
                 <div class="relative">
@@ -4290,16 +4305,20 @@
 
 
 <!-- Add Password Modal (Google-Signed-In Nodal Accounts) -->
-<div id="add-password-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[210] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
-    <div class="bg-gray-800 w-full max-w-md rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[90vh]">
-        <div class="p-4 sm:p-5 border-b border-gray-700 flex items-center justify-between gap-3">
+<div id="add-password-modal" role="dialog" aria-modal="true" class="responsive-bottom-sheet-modal hidden fixed inset-0 z-[210] flex items-end md:items-center md:justify-center md:p-4">
+    <div class="fixed inset-0 z-0 bg-black/60 backdrop-blur-sm"></div>
+    <div class="relative z-10 bg-gray-800 w-full md:max-w-md rounded-t-2xl md:rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[88dvh] md:max-h-[90vh]">
+        <div class="md:hidden flex justify-center pt-2.5 pb-1 shrink-0 sheet-drag-handle" aria-hidden="true">
+            <div class="w-10 h-1 bg-gray-500/70 rounded-full"></div>
+        </div>
+        <div class="p-4 pt-2 md:p-5 border-b border-gray-700 flex items-center justify-between gap-3 shrink-0 sheet-header">
             <h3 class="text-base sm:text-lg font-bold text-white">Add Account Password</h3>
             <button id="close-add-password-modal-btn" type="button" class="text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-700/60 transition cursor-pointer" aria-label="Close Add Password modal">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
             </button>
         </div>
 
-        <form id="add-password-form" class="p-4 sm:p-5 space-y-3.5 overflow-y-auto" novalidate>
+        <form id="add-password-form" class="p-4 sm:p-5 space-y-3.5 overscroll-contain overflow-y-auto" novalidate>
             <div class="bg-gray-900/50 border border-gray-700/80 rounded-xl p-3 space-y-1 text-xs">
                 <p class="text-gray-400">Account Email: <span id="add-password-email-display" class="font-mono text-gray-200">---</span></p>
                 <p class="text-[11px] text-gray-400 leading-relaxed">You will be able to sign in with either Google or your email &amp; password.</p>
@@ -4348,16 +4367,20 @@
 
 
 <!-- Change Username Modal (Firebase Accounts) -->
-<div id="change-username-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[210] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
-    <div class="bg-gray-800 w-full max-w-md rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[90vh]">
-        <div class="p-4 sm:p-5 border-b border-gray-700 flex items-center justify-between gap-3">
+<div id="change-username-modal" role="dialog" aria-modal="true" class="responsive-bottom-sheet-modal hidden fixed inset-0 z-[210] flex items-end md:items-center md:justify-center md:p-4">
+    <div class="fixed inset-0 z-0 bg-black/60 backdrop-blur-sm"></div>
+    <div class="relative z-10 bg-gray-800 w-full md:max-w-md rounded-t-2xl md:rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[88dvh] md:max-h-[90vh]">
+        <div class="md:hidden flex justify-center pt-2.5 pb-1 shrink-0 sheet-drag-handle" aria-hidden="true">
+            <div class="w-10 h-1 bg-gray-500/70 rounded-full"></div>
+        </div>
+        <div class="p-4 pt-2 md:p-5 border-b border-gray-700 flex items-center justify-between gap-3 shrink-0 sheet-header">
             <h3 class="text-base sm:text-lg font-bold text-white">Change Username</h3>
             <button id="close-change-username-modal-btn" type="button" class="text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-700/60 transition cursor-pointer" aria-label="Close Change Username modal">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
             </button>
         </div>
 
-        <div class="p-4 sm:p-5 space-y-4 overflow-y-auto">
+        <div class="p-4 sm:p-5 space-y-4 overscroll-contain overflow-y-auto">
             <div class="space-y-1">
                 <span class="block text-xs font-semibold text-gray-400 uppercase tracking-wider">Current Username</span>
                 <p id="change-username-current-display" class="text-sm text-gray-200 font-mono bg-gray-900/50 px-3 py-2 rounded-xl border border-gray-700 truncate">---</p>
@@ -4384,23 +4407,28 @@
 
 
 
-<div id="share-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[200] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-    <div class="bg-gray-800 w-full max-w-sm rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[90vh]">
-        
-        <div class="p-4 border-b border-gray-700 flex justify-between items-center relative">
-            <button id="share-back-btn" class="hidden text-gray-400 hover:text-white transition-colors flex items-center gap-1 absolute left-4">
+<div id="share-modal" role="dialog" aria-modal="true" class="responsive-bottom-sheet-modal hidden fixed inset-0 z-[200] flex flex-col justify-end md:justify-center md:items-center p-0 md:p-4">
+    <div id="share-modal-backdrop" class="fixed inset-0 z-0 bg-black/60 backdrop-blur-sm"></div>
+    <div class="relative z-10 mt-auto md:mt-0 bg-gray-800 w-full max-w-none md:max-w-sm rounded-t-2xl rounded-b-none md:rounded-2xl shadow-2xl border-t md:border border-gray-700 overflow-hidden flex flex-col max-h-[88dvh] md:max-h-[90vh]">
+        <div class="w-12 h-1.5 bg-gray-600 rounded-full mx-auto mt-3 mb-1 md:hidden cursor-grab sheet-drag-handle" aria-hidden="true"></div>
+        <div class="p-4 border-b border-gray-700 flex justify-between items-center relative sheet-header md:!mt-0">
+            <button id="share-modal-back-to-options-btn" class="hidden text-gray-400 hover:text-white transition-colors flex items-center gap-1 absolute left-4 cursor-pointer" title="Back to Quiz Options" aria-label="Back to Quiz Options">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
+                <span class="text-sm font-medium">Back</span>
+            </button>
+            <button id="share-back-btn" class="hidden text-gray-400 hover:text-white transition-colors flex items-center gap-1 absolute left-4 cursor-pointer">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
                 <span class="text-sm font-medium">Back</span>
             </button>
             
             <h3 class="text-lg font-bold text-white w-full text-center" id="share-modal-title">Share Quiz</h3>
             
-            <button id="close-share-modal-btn" class="text-gray-400 hover:text-white transition-colors absolute right-4">
+            <button id="close-share-modal-btn" class="text-gray-400 hover:text-white transition-colors absolute right-4 cursor-pointer" title="Close" aria-label="Close">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
             </button>
         </div>
 
-        <div class="p-6 overflow-y-auto">
+        <div class="p-6 overflow-y-auto flex-1 min-h-0 overscroll-contain">
             
             <div id="share-step-menu" class="space-y-3">
                 <p class="text-gray-400 text-sm text-center mb-4">Choose how you want to share or save this quiz.</p>
@@ -5291,10 +5319,17 @@
         </div>
     </div>
 
-    <div id="custom-confirm-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[350] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 transition-opacity duration-300">
-        <div class="bg-gray-800 w-full max-w-sm rounded-2xl shadow-2xl border border-gray-700 overflow-hidden transform scale-100 transition-transform duration-300">
+    <div id="custom-confirm-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[350] flex items-center justify-center p-4 transition-opacity duration-300">
+        <div id="custom-confirm-backdrop" class="fixed inset-0 z-0 bg-black/60 backdrop-blur-sm"></div>
+        <div class="relative z-10 bg-gray-800 w-full max-w-sm rounded-2xl shadow-2xl border border-gray-700 overflow-hidden transform scale-100 transition-transform duration-300">
+            <div id="confirm-sheet-drag-handle" class="w-12 h-1.5 bg-gray-600 rounded-full mx-auto mt-3 mb-1 md:hidden cursor-grab sheet-drag-handle hidden" aria-hidden="true"></div>
             <div class="p-6">
-                <h3 class="text-xl font-bold text-white mb-3" id="confirm-title">Confirm</h3>
+                <div class="flex items-center gap-2 mb-3 sheet-header">
+                    <button id="confirm-modal-back-btn" type="button" class="hidden p-1.5 -ml-1.5 text-gray-400 hover:text-white rounded-lg hover:bg-gray-700/50 transition-colors cursor-pointer flex items-center gap-1" title="Back to Quiz Options" aria-label="Back to Quiz Options">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
+                    </button>
+                    <h3 class="text-xl font-bold text-white" id="confirm-title">Confirm</h3>
+                </div>
                 <p id="confirm-message" class="text-gray-300 text-sm leading-relaxed mb-4"></p>
                 <div id="confirm-input-container" class="hidden mb-5">
                     <label id="confirm-input-label" for="confirm-input" class="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Type "CONFIRM" to proceed</label>
@@ -5491,14 +5526,21 @@
     </div>
 
     <!-- Offline Download & Management Modal -->
-    <div id="offline-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[120] flex items-center justify-center bg-black/70 backdrop-blur-md p-4 transition-all duration-200">
-        <div class="w-full max-w-md bg-gray-800 border border-gray-700 p-6 rounded-2xl shadow-2xl space-y-5 relative">
-            <div class="flex justify-between items-center pb-2 border-b border-gray-700/60">
-                <div class="min-w-0 flex-1 mr-3">
-                    <h3 class="text-lg font-bold text-white leading-tight">Offline Access</h3>
-                    <p id="offline-modal-quiz-title" class="text-xs text-cyan-400 font-medium truncate mt-0.5">Quiz Name</p>
+    <div id="offline-modal" role="dialog" aria-modal="true" class="responsive-bottom-sheet-modal hidden fixed inset-0 z-[120] flex flex-col justify-end md:justify-center md:items-center p-0 md:p-4 transition-all duration-200">
+        <div id="offline-modal-backdrop" class="fixed inset-0 z-0 bg-black/70 backdrop-blur-md"></div>
+        <div class="w-full max-w-none md:max-w-md bg-gray-800 border-t md:border border-gray-700 p-5 md:p-6 rounded-t-2xl rounded-b-none md:rounded-2xl shadow-2xl space-y-5 relative z-10 mt-auto md:mt-0 max-h-[88dvh] md:max-h-[90vh] overflow-y-auto overscroll-contain">
+            <div class="w-12 h-1.5 bg-gray-600 rounded-full mx-auto mb-1 md:hidden cursor-grab sheet-drag-handle" aria-hidden="true"></div>
+            <div class="flex justify-between items-center pb-2 border-b border-gray-700/60 sheet-header md:!mt-0">
+                <div class="flex items-center gap-2 min-w-0 flex-1 mr-3">
+                    <button id="offline-modal-back-btn" class="hidden p-1.5 -ml-1.5 text-gray-400 hover:text-white rounded-lg hover:bg-gray-700/50 transition-colors cursor-pointer flex-shrink-0" title="Back to Quiz Options" aria-label="Back to Quiz Options">
+                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
+                    </button>
+                    <div class="min-w-0 flex-1">
+                        <h3 class="text-lg font-bold text-white leading-tight">Offline Access</h3>
+                        <p id="offline-modal-quiz-title" class="text-xs text-cyan-400 font-medium truncate mt-0.5">Quiz Name</p>
+                    </div>
                 </div>
-                <button id="offline-modal-close-btn" class="p-1.5 text-gray-400 hover:text-white rounded-lg hover:bg-gray-700/50 transition-colors cursor-pointer" title="Close">
+                <button id="offline-modal-close-btn" class="p-1.5 text-gray-400 hover:text-white rounded-lg hover:bg-gray-700/50 transition-colors cursor-pointer" title="Close" aria-label="Close">
                     <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                 </button>
             </div>

@@ -23,6 +23,7 @@ import { logAuditEvent } from '../auditLogger.js';
 import { isAppOnline, withTimeout, checkServerReachability } from '../networkStatus.js';
 import { deferTutorialPromptIfOpen } from '../tutorial.js';
 import { promptOtpVerification } from '../authOtp.js';
+import { attachBottomSheetGestures } from '../bottomSheet.js';
 import {
     escapeHtml,
     formatBytes,
@@ -48,7 +49,8 @@ import {
     ensureStorageCacheAllowed,
     showToast,
     showLoadingOverlay,
-    hideLoadingOverlay
+    hideLoadingOverlay,
+    focusWithoutScroll
 } from './modals.js';
 import {
     setAccountCardSkeleton,
@@ -111,12 +113,19 @@ let isAuthActionInFlight = false;
 let accountPopulateSeq = 0;
 const buttonCooldownTimers = new WeakMap();
 
-function setButtonLoading(btn, isLoading, loadingText = 'Processing...') {
+function setButtonLoading(btn, isLoading, loadingText = 'Processing...', { iconOnlyOnMobile = false } = {}) {
     if (!btn) return;
     if (isLoading) {
         if (!btn.dataset.originalHtml) {
             btn.dataset.originalHtml = btn.innerHTML;
         }
+        const hideLabelOnMobile = iconOnlyOnMobile ||
+            btn.classList.contains('account-provider-action-btn') ||
+            Boolean(btn.querySelector('span.hidden.sm\\:inline'));
+        const safeText = escapeHtml(loadingText);
+        const labelHtml = hideLabelOnMobile
+            ? `<span class="hidden sm:inline">${safeText}</span><span class="sr-only">${safeText}</span>`
+            : `<span>${safeText}</span>`;
         btn.disabled = true;
         btn.classList.add('opacity-70', 'pointer-events-none');
         btn.innerHTML = `
@@ -124,7 +133,7 @@ function setButtonLoading(btn, isLoading, loadingText = 'Processing...') {
                 <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
                 <path class="opacity-90" fill="currentColor" d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z"></path>
             </svg>
-            <span>${escapeHtml(loadingText)}</span>
+            ${labelHtml}
         `;
     } else {
         if (btn.dataset.originalHtml) {
@@ -1624,7 +1633,7 @@ export function attachAuthHandlers() {
             const check = validateUsername(rawUsername);
             if (!check.valid) {
                 await showAuthFeedback(check.error, 'error', 'Invalid Username');
-                activeUsernameEl?.focus();
+                focusWithoutScroll(activeUsernameEl);
                 return;
             }
             normalizedUsername = check.normalized;
@@ -1632,17 +1641,17 @@ export function attachAuthHandlers() {
 
         if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
             await showAuthFeedback('Please enter a valid email address.', 'error', 'Invalid Email');
-            activeEmailEl?.focus();
+            focusWithoutScroll(activeEmailEl);
             return;
         }
         if (password.length < 6) {
             await showAuthFeedback('Password must be at least 6 characters long.', 'error', 'Invalid Password');
-            activePasswordEl?.focus();
+            focusWithoutScroll(activePasswordEl);
             return;
         }
         if (authMode === 'signup' && password !== confirmPassword) {
             await showAuthFeedback('Passwords do not match. Please re-enter your password.', 'error', 'Password Mismatch');
-            activeConfirmEl?.focus();
+            focusWithoutScroll(activeConfirmEl);
             return;
         }
 
@@ -1820,7 +1829,7 @@ export function attachAuthHandlers() {
         const email = (targetEmailInput?.value || '').trim();
         if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
             await showAuthFeedback('Enter your email address above first, then click Forgot Password.', 'error', 'Password Reset');
-            targetEmailInput?.focus();
+            focusWithoutScroll(targetEmailInput);
             return;
         }
         isAuthActionInFlight = true;
@@ -1981,7 +1990,7 @@ export function attachAuthHandlers() {
             }
             if (pendingPopup) {
                 await showAuthFeedback(pendingPopup.msg, pendingPopup.type, pendingPopup.title);
-                if (focusEmailAfter) emailInput?.focus();
+                if (focusEmailAfter) focusWithoutScroll(emailInput);
             }
         };
     }
@@ -2098,29 +2107,49 @@ export function attachAuthHandlers() {
         setChangeEmailFeedback('');
         setChangeEmailStep(1);
         openModalWithAnimation(changeEmailModal);
-        setTimeout(() => changeEmailCurrentPwdInput?.focus(), 60);
+        setTimeout(() => focusWithoutScroll(changeEmailCurrentPwdInput), 60);
+    };
+
+    const resetChangeEmailModalState = () => {
+        if (changeEmailCurrentPwdInput) changeEmailCurrentPwdInput.value = '';
+        if (changeEmailNewInput) changeEmailNewInput.value = '';
+        resetPasswordToggle('change-email-current-password');
+        pendingChangeEmailTarget = '';
+        setChangeEmailFeedback('');
+        setChangeEmailStep(1);
     };
 
     const closeChangeEmailModal = () => {
         if (isAuthActionInFlight || !changeEmailModal) return;
-        closeModalWithAnimation(changeEmailModal, () => {
-            if (changeEmailCurrentPwdInput) changeEmailCurrentPwdInput.value = '';
-            if (changeEmailNewInput) changeEmailNewInput.value = '';
-            resetPasswordToggle('change-email-current-password');
-            pendingChangeEmailTarget = '';
-            setChangeEmailFeedback('');
-            setChangeEmailStep(1);
-        });
+        closeModalWithAnimation(changeEmailModal, resetChangeEmailModalState);
     };
 
     if (changeEmailBtn) changeEmailBtn.onclick = openChangeEmailModal;
     if (closeChangeEmailBtn) closeChangeEmailBtn.onclick = closeChangeEmailModal;
     if (changeEmailDoneBtn) changeEmailDoneBtn.onclick = closeChangeEmailModal;
-    if (changeEmailModal) {
-        changeEmailModal.onclick = (e) => {
-            if (e.target === changeEmailModal) closeChangeEmailModal();
+    const wireAccountBottomSheet = (modalEl, closeFn, resetFn) => {
+        if (!modalEl) return;
+        const backdropEl = modalEl.firstElementChild;
+        const contentEl = modalEl.lastElementChild;
+        modalEl.onclick = (e) => {
+            if (e.target === modalEl || e.target === backdropEl) closeFn();
         };
-    }
+        attachBottomSheetGestures({
+            modalContainer: modalEl,
+            contentEl,
+            backdropEl,
+            canDismiss: () => !isAuthActionInFlight,
+            onClose: () => {
+                if (!modalEl.classList.contains('hidden')) {
+                    closeFn();
+                } else if (typeof resetFn === 'function') {
+                    resetFn();
+                }
+            }
+        });
+    };
+
+    wireAccountBottomSheet(changeEmailModal, closeChangeEmailModal, resetChangeEmailModalState);
 
     if (changeEmailStep1Form) {
         changeEmailStep1Form.onsubmit = async (e) => {
@@ -2134,7 +2163,7 @@ export function attachAuthHandlers() {
             const pwd = changeEmailCurrentPwdInput?.value || '';
             if (!pwd) {
                 await setChangeEmailFeedback('Please enter your current password.', 'error', 'Password Required');
-                changeEmailCurrentPwdInput?.focus();
+                focusWithoutScroll(changeEmailCurrentPwdInput);
                 return;
             }
             isAuthActionInFlight = true;
@@ -2166,7 +2195,7 @@ export function attachAuthHandlers() {
             }
             if (pendingPopup) {
                 await setChangeEmailFeedback(pendingPopup.msg, pendingPopup.type, pendingPopup.title);
-                if (focusNewEmail) changeEmailNewInput?.focus();
+                if (focusNewEmail) focusWithoutScroll(changeEmailNewInput);
             }
         };
     }
@@ -2184,12 +2213,12 @@ export function attachAuthHandlers() {
             const newEmail = (changeEmailNewInput?.value || '').trim();
             if (!newEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)) {
                 await setChangeEmailFeedback('Please enter a valid new email address.', 'error', 'Invalid Email');
-                changeEmailNewInput?.focus();
+                focusWithoutScroll(changeEmailNewInput);
                 return;
             }
             if (currentEmail && newEmail.toLowerCase() === currentEmail) {
                 await setChangeEmailFeedback('New email address must be different from your current email.', 'error', 'Invalid Email');
-                changeEmailNewInput?.focus();
+                focusWithoutScroll(changeEmailNewInput);
                 return;
             }
 
@@ -2326,7 +2355,7 @@ export function attachAuthHandlers() {
         if (!canShowChangePasswordForAccount(getActiveAuthProvider(), firebaseAdapter.getCurrentUserSync())) return;
         resetChangePasswordModalInputs();
         openModalWithAnimation(changePasswordModal);
-        setTimeout(() => changePasswordOldInput?.focus(), 60);
+        setTimeout(() => focusWithoutScroll(changePasswordOldInput), 60);
     };
 
     const closeChangePasswordModal = () => {
@@ -2338,11 +2367,7 @@ export function attachAuthHandlers() {
 
     if (changePasswordBtn) changePasswordBtn.onclick = openChangePasswordModal;
     if (closeChangePasswordBtn) closeChangePasswordBtn.onclick = closeChangePasswordModal;
-    if (changePasswordModal) {
-        changePasswordModal.onclick = (e) => {
-            if (e.target === changePasswordModal) closeChangePasswordModal();
-        };
-    }
+    wireAccountBottomSheet(changePasswordModal, closeChangePasswordModal, resetChangePasswordModalInputs);
 
     if (changePasswordForm) {
         changePasswordForm.onsubmit = async (e) => {
@@ -2365,9 +2390,9 @@ export function attachAuthHandlers() {
             const check = validateChangePasswordInputs(oldPwd, newPwd, confirmPwd);
             if (!check.valid) {
                 await showAuthPopup(check.error, 'error', check.title || 'Invalid Password');
-                if (check.field === 'old') changePasswordOldInput?.focus();
-                else if (check.field === 'new') changePasswordNewInput?.focus();
-                else changePasswordConfirmInput?.focus();
+                if (check.field === 'old') focusWithoutScroll(changePasswordOldInput);
+                else if (check.field === 'new') focusWithoutScroll(changePasswordNewInput);
+                else focusWithoutScroll(changePasswordConfirmInput);
                 return;
             }
 
@@ -2415,7 +2440,7 @@ export function attachAuthHandlers() {
             }
             if (pendingPopup) {
                 await showAuthPopup(pendingPopup.msg, pendingPopup.type, pendingPopup.title);
-                if (!didUpdate) changePasswordOldInput?.focus();
+                if (!didUpdate) focusWithoutScroll(changePasswordOldInput);
             }
         };
     }
@@ -2450,7 +2475,7 @@ export function attachAuthHandlers() {
         }
         resetAddPasswordModalInputs();
         openModalWithAnimation(addPasswordModal);
-        setTimeout(() => addPasswordNewInput?.focus(), 60);
+        setTimeout(() => focusWithoutScroll(addPasswordNewInput), 60);
     };
 
     const closeAddPasswordModal = () => {
@@ -2462,11 +2487,7 @@ export function attachAuthHandlers() {
 
     if (addPasswordBtn) addPasswordBtn.onclick = openAddPasswordModal;
     if (closeAddPasswordBtn) closeAddPasswordBtn.onclick = closeAddPasswordModal;
-    if (addPasswordModal) {
-        addPasswordModal.onclick = (e) => {
-            if (e.target === addPasswordModal) closeAddPasswordModal();
-        };
-    }
+    wireAccountBottomSheet(addPasswordModal, closeAddPasswordModal, resetAddPasswordModalInputs);
 
     if (addPasswordForm) {
         addPasswordForm.onsubmit = async (e) => {
@@ -2488,8 +2509,8 @@ export function attachAuthHandlers() {
             const check = validateAddPasswordInputs(newPwd, confirmPwd);
             if (!check.valid) {
                 await showAuthPopup(check.error, 'error', check.title || 'Invalid Password');
-                if (check.field === 'new') addPasswordNewInput?.focus();
-                else addPasswordConfirmInput?.focus();
+                if (check.field === 'new') focusWithoutScroll(addPasswordNewInput);
+                else focusWithoutScroll(addPasswordConfirmInput);
                 return;
             }
 
@@ -2530,7 +2551,7 @@ export function attachAuthHandlers() {
             }
             if (pendingPopup) {
                 await showAuthPopup(pendingPopup.msg, pendingPopup.type, pendingPopup.title);
-                if (!didLink) addPasswordNewInput?.focus();
+                if (!didLink) focusWithoutScroll(addPasswordNewInput);
             }
         };
     }
@@ -2553,7 +2574,7 @@ export function attachAuthHandlers() {
 
                 isAuthActionInFlight = true;
                 setAllAuthActionButtonsDisabled(true);
-                setButtonLoading(linkBtn, true, 'Linking...');
+                setButtonLoading(linkBtn, true, 'Linking...', { iconOnlyOnMobile: true });
                 let pendingPopup = null;
                 let didLink = false;
                 try {
@@ -2640,7 +2661,7 @@ export function attachAuthHandlers() {
 
                 isAuthActionInFlight = true;
                 setAllAuthActionButtonsDisabled(true);
-                setButtonLoading(unlinkBtn, true, 'Unlinking...');
+                setButtonLoading(unlinkBtn, true, 'Unlinking...', { iconOnlyOnMobile: true });
                 let pendingPopup = null;
                 let didUnlink = false;
                 try {
@@ -2736,29 +2757,27 @@ export function attachAuthHandlers() {
         setChangeUsernameFeedback('');
         setUsernameAvailabilityHint('');
         openModalWithAnimation(changeUsernameModal);
-        setTimeout(() => changeUsernameInput?.focus(), 60);
+        setTimeout(() => focusWithoutScroll(changeUsernameInput), 60);
     };
 
-    const closeChangeUsernameModal = () => {
-        if (isAuthActionInFlight || !changeUsernameModal) return;
+    const resetChangeUsernameModalState = () => {
         if (usernameCheckTimer) {
             clearTimeout(usernameCheckTimer);
             usernameCheckTimer = null;
         }
-        closeModalWithAnimation(changeUsernameModal, () => {
-            if (changeUsernameInput) changeUsernameInput.value = '';
-            setChangeUsernameFeedback('');
-            setUsernameAvailabilityHint('');
-        });
+        if (changeUsernameInput) changeUsernameInput.value = '';
+        setChangeUsernameFeedback('');
+        setUsernameAvailabilityHint('');
+    };
+
+    const closeChangeUsernameModal = () => {
+        if (isAuthActionInFlight || !changeUsernameModal) return;
+        closeModalWithAnimation(changeUsernameModal, resetChangeUsernameModalState);
     };
 
     if (editUsernameBtn) editUsernameBtn.onclick = openChangeUsernameModal;
     if (closeChangeUsernameBtn) closeChangeUsernameBtn.onclick = closeChangeUsernameModal;
-    if (changeUsernameModal) {
-        changeUsernameModal.onclick = (e) => {
-            if (e.target === changeUsernameModal) closeChangeUsernameModal();
-        };
-    }
+    wireAccountBottomSheet(changeUsernameModal, closeChangeUsernameModal, resetChangeUsernameModalState);
 
     if (changeUsernameInput) {
         changeUsernameInput.oninput = () => {
@@ -2808,13 +2827,13 @@ export function attachAuthHandlers() {
             const check = validateUsername(changeUsernameInput?.value || '');
             if (!check.valid) {
                 await setChangeUsernameFeedback(check.error, 'error', 'Invalid Username');
-                changeUsernameInput?.focus();
+                focusWithoutScroll(changeUsernameInput);
                 return;
             }
             const currentNorm = normalizeUsername(firebaseAdapter.getCurrentUserSync()?.username || '');
             if (currentNorm && check.normalized === currentNorm) {
                 await setChangeUsernameFeedback('Enter a different username to update.', 'error', 'Change Username');
-                changeUsernameInput?.focus();
+                focusWithoutScroll(changeUsernameInput);
                 return;
             }
 

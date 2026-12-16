@@ -9,7 +9,8 @@ import { promptOtpVerification } from './authOtp.js';
 
 let adminAuth = null;
 let currentAdminUser = null;
-let pendingAdminOtp = false;
+let isPendingAdminOtp = false;
+let adminSignOutHelper = null;
 let activeAdminTab = 'users';
 let nextPageToken = null;
 let loadedUsers = [];
@@ -177,8 +178,14 @@ function formatLastOnline(isoOrMs, rawMs) {
 }
 
 function formatAdminLoginError(err) {
+    if (err?.cancelled || err?.code === 'admin/otp-cancelled') {
+        return 'Email verification was cancelled. Please sign in again to verify your identity.';
+    }
     const code = err?.code || '';
     switch (code) {
+        case 'ADMIN_OTP_REQUIRED':
+        case 'admin/otp-required':
+            return 'Email verification was not completed. Please sign in again and enter your 6-digit verification code.';
         case 'auth/invalid-credential':
         case 'auth/wrong-password':
         case 'auth/user-not-found':
@@ -318,6 +325,43 @@ async function getIsolatedAdminAuth() {
     return adminAuth;
 }
 
+function clearAdminClientState() {
+    currentAdminUser = null;
+    loadedUsers = [];
+    loadedLiveSessions = [];
+    loadedDeletionRequests = [];
+    loadedLogs = [];
+    updateLivePollingTimer();
+}
+
+async function clearAdminOtpSessionCookie() {
+    await fetch('/api/admin/logout', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: buildAdminAuthHeaders(null, false)
+    }).catch(() => {});
+}
+
+async function verifyAdminServerSession(user) {
+    if (!user) {
+        throw Object.assign(new Error('Administrator session unavailable.'), { code: 'ADMIN_OTP_REQUIRED' });
+    }
+    const idToken = await user.getIdToken(false);
+    const res = await fetch('/api/admin/session', {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: buildAdminAuthHeaders(idToken, false)
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) {
+        const err = new Error(payload?.error || `Admin verification failed (${res.status}).`);
+        err.status = res.status;
+        err.code = payload?.code || (res.status === 403 ? 'ADMIN_OTP_REQUIRED' : '');
+        throw err;
+    }
+    return payload;
+}
+
 async function fetchAdminJson(url, options = {}, forceTokenRefresh = false) {
     if (!currentAdminUser) {
         throw new Error('Administrator session unavailable. Please sign in again.');
@@ -326,6 +370,7 @@ async function fetchAdminJson(url, options = {}, forceTokenRefresh = false) {
     const headers = buildAdminAuthHeaders(idToken, Boolean(options.body));
     const res = await fetch(url, {
         ...options,
+        credentials: 'same-origin',
         headers: {
             ...headers,
             ...(options.headers || {})
@@ -335,6 +380,15 @@ async function fetchAdminJson(url, options = {}, forceTokenRefresh = false) {
     if (!res.ok) {
         const err = new Error(payload?.error || `Admin request failed (${res.status})`);
         err.status = res.status;
+        err.code = payload?.code || '';
+        if (res.status === 403 && err.code === 'ADMIN_OTP_REQUIRED') {
+            clearAdminClientState();
+            switchPortalScreen(false);
+            if (adminSignOutHelper) {
+                await adminSignOutHelper().catch(() => {});
+            }
+            showLoginError(formatAdminLoginError({ code: 'ADMIN_OTP_REQUIRED' }));
+        }
         throw err;
     }
     return payload;
@@ -1621,17 +1675,23 @@ async function bootstrapAdminPage() {
         const { signInWithEmailAndPassword, signOut, onAuthStateChanged } = await import(
             `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-auth.js`
         );
+        adminSignOutHelper = () => signOut(auth);
 
         const completeAdminSignIn = async (user) => {
+            switchPortalScreen(false);
             try {
                 const tokenRes = await user.getIdTokenResult(true);
                 if (tokenRes?.claims?.role !== 'admin') {
                     await signOut(auth).catch(() => {});
-                    currentAdminUser = null;
+                    await clearAdminOtpSessionCookie();
+                    clearAdminClientState();
                     switchPortalScreen(false);
                     showLoginError(formatAdminLoginError({ code: 'admin/not-authorized' }));
-                    return;
+                    return false;
                 }
+
+                await verifyAdminServerSession(user);
+
                 currentAdminUser = user;
                 if (actorEmailEl) {
                     actorEmailEl.textContent = user.email || user.uid;
@@ -1639,18 +1699,23 @@ async function bootstrapAdminPage() {
                 showLoginError('');
                 switchPortalScreen(true);
                 await loadAllDashboardData();
+                return true;
             } catch (err) {
                 await signOut(auth).catch(() => {});
-                currentAdminUser = null;
+                if (err?.code !== 'ADMIN_OTP_REQUIRED') {
+                    await clearAdminOtpSessionCookie();
+                }
+                clearAdminClientState();
                 switchPortalScreen(false);
                 showLoginError(formatAdminLoginError(err));
+                return false;
             }
         };
 
         onAuthStateChanged(auth, async (user) => {
-            if (pendingAdminOtp) return;
+            if (isPendingAdminOtp) return;
             if (!user) {
-                currentAdminUser = null;
+                clearAdminClientState();
                 switchPortalScreen(false);
                 return;
             }
@@ -1664,13 +1729,9 @@ async function bootstrapAdminPage() {
                         uid: currentAdminUser.uid || ''
                     }, currentAdminUser).catch(() => {});
                 }
+                await clearAdminOtpSessionCookie();
                 await signOut(auth).catch(() => {});
-                currentAdminUser = null;
-                loadedUsers = [];
-                loadedLiveSessions = [];
-                loadedDeletionRequests = [];
-                loadedLogs = [];
-                updateLivePollingTimer();
+                clearAdminClientState();
                 switchPortalScreen(false);
                 showToast('Signed out of Admin Console.');
             };
@@ -1699,35 +1760,43 @@ async function bootstrapAdminPage() {
                     loginSubmitBtn.textContent = 'Verifying...';
                 }
                 try {
-                    pendingAdminOtp = true;
+                    isPendingAdminOtp = true;
                     const cred = await signInWithEmailAndPassword(auth, email, password);
                     const tokenRes = await cred.user.getIdTokenResult(true);
                     if (tokenRes?.claims?.role !== 'admin') {
-                        pendingAdminOtp = false;
                         await signOut(auth).catch(() => {});
+                        await clearAdminOtpSessionCookie();
+                        clearAdminClientState();
+                        switchPortalScreen(false);
                         throw Object.assign(new Error(), { code: 'admin/not-authorized' });
                     }
                     try {
+                        if (loginSubmitBtn) {
+                            loginSubmitBtn.textContent = 'Awaiting Email Verification...';
+                        }
                         const idToken = await cred.user.getIdToken();
                         await promptOtpVerification({
                             email: cred.user.email,
-                            securityAction: 'login',
-                            idToken
+                            securityAction: 'admin_login',
+                            idToken,
+                            getIdToken: () => cred.user.getIdToken()
                         });
                     } catch (otpErr) {
-                        pendingAdminOtp = false;
                         await signOut(auth).catch(() => {});
+                        await clearAdminOtpSessionCookie();
+                        clearAdminClientState();
+                        switchPortalScreen(false);
                         throw otpErr;
                     }
-                    pendingAdminOtp = false;
-                    sendAdminPortalAuditEvent('admin_login', { method: 'email' }, cred.user).catch(() => {});
-                    if (passwordInput) passwordInput.value = '';
-                    await completeAdminSignIn(cred.user);
+                    const verified = await completeAdminSignIn(cred.user);
+                    if (verified) {
+                        sendAdminPortalAuditEvent('admin_login', { method: 'email' }, cred.user).catch(() => {});
+                        if (passwordInput) passwordInput.value = '';
+                    }
                 } catch (err) {
-                    pendingAdminOtp = false;
                     showLoginError(formatAdminLoginError(err));
                 } finally {
-                    pendingAdminOtp = false;
+                    isPendingAdminOtp = false;
                     if (loginSubmitBtn) {
                         loginSubmitBtn.disabled = false;
                         loginSubmitBtn.textContent = 'Sign In to Admin Console';

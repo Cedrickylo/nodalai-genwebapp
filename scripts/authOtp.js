@@ -7,9 +7,27 @@ import { closeModalWithAnimation, openModalWithAnimation } from './helpers.js';
 let activeOtpResolve = null;
 let activeOtpReject = null;
 let resendTimerInterval = null;
+let activeEscapeHandler = null;
+let activeOverlayObserver = null;
 
-export function promptOtpVerification({ email, securityAction = 'login', idToken = null }) {
+export function promptOtpVerification({ email, securityAction = 'login', idToken = null, getIdToken = null }) {
     return new Promise(async (resolve, reject) => {
+        if (activeOtpReject) {
+            const supersededErr = new Error('OTP verification superseded by a new request.');
+            supersededErr.cancelled = true;
+            try { activeOtpReject(supersededErr); } catch {}
+        }
+        clearInterval(resendTimerInterval);
+        if (activeEscapeHandler) {
+            document.removeEventListener('keydown', activeEscapeHandler);
+            activeEscapeHandler = null;
+        }
+        if (activeOverlayObserver) {
+            activeOverlayObserver.disconnect();
+            activeOverlayObserver = null;
+        }
+
+        let settled = false;
         activeOtpResolve = resolve;
         activeOtpReject = reject;
 
@@ -19,15 +37,53 @@ export function promptOtpVerification({ email, securityAction = 'login', idToken
         const feedback = document.getElementById('otp-feedback');
         const closeBtn = document.getElementById('otp-modal-close-btn');
         const form = document.getElementById('otp-verification-form');
+        const submitBtn = document.getElementById('otp-submit-btn');
         const resendBtn = document.getElementById('otp-resend-btn');
         const timerText = document.getElementById('otp-timer-text');
 
+        const cleanupListeners = () => {
+            clearInterval(resendTimerInterval);
+            if (activeEscapeHandler) {
+                document.removeEventListener('keydown', activeEscapeHandler);
+                activeEscapeHandler = null;
+            }
+            if (activeOverlayObserver) {
+                activeOverlayObserver.disconnect();
+                activeOverlayObserver = null;
+            }
+            if (closeBtn) closeBtn.onclick = null;
+            if (form) form.onsubmit = null;
+            if (resendBtn) resendBtn.onclick = null;
+        };
+
+        const finishResolve = (value) => {
+            if (settled) return;
+            settled = true;
+            cleanupListeners();
+            activeOtpResolve = null;
+            activeOtpReject = null;
+            resolve(value);
+        };
+
+        const finishReject = (err) => {
+            if (settled) return;
+            settled = true;
+            cleanupListeners();
+            activeOtpResolve = null;
+            activeOtpReject = null;
+            reject(err);
+        };
+
         if (!overlay || !codeInput) {
-            return reject(new Error('OTP modal elements not found.'));
+            return finishReject(new Error('OTP modal elements not found.'));
         }
 
         if (targetEmailEl) targetEmailEl.textContent = email;
         codeInput.value = '';
+        if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Verify Code';
+        }
         if (feedback) {
             feedback.classList.add('hidden');
             feedback.textContent = '';
@@ -36,7 +92,9 @@ export function promptOtpVerification({ email, securityAction = 'login', idToken
         let activeChallengeId = null;
 
         const getOtpRequestHeaders = async () => {
-            const token = idToken || (await firebaseAdapter.getIdToken().catch(() => null));
+            const token = (typeof getIdToken === 'function' ? await getIdToken().catch(() => null) : null)
+                || idToken
+                || (await firebaseAdapter.getIdToken().catch(() => null));
             const headers = {
                 'Content-Type': 'application/json',
                 'x-csrf-token': 'nodal-cloud-sync'
@@ -51,6 +109,7 @@ export function promptOtpVerification({ email, securityAction = 'login', idToken
         try {
             const sendRes = await fetch('/api/otp', {
                 method: 'POST',
+                credentials: 'same-origin',
                 headers: await getOtpRequestHeaders(),
                 body: JSON.stringify({
                     operation: 'send',
@@ -62,17 +121,52 @@ export function promptOtpVerification({ email, securityAction = 'login', idToken
             if (!sendRes.ok) {
                 const err = new Error(sendData.error || `Failed to dispatch verification code (${sendRes.status}).`);
                 err.status = sendRes.status;
-                return reject(err);
+                return finishReject(err);
             }
             activeChallengeId = sendData.challengeId || null;
         } catch (err) {
-            return reject(err);
+            return finishReject(err);
         }
 
-        // Ensure OTP modal always sits above #firstLaunchAuthScreen and #loading-overlay
+        // Hide any blocking loading overlay before opening OTP modal
+        const loadingOverlay = document.getElementById('loading-overlay');
+        if (loadingOverlay && !loadingOverlay.classList.contains('hidden')) {
+            loadingOverlay.classList.add('hidden');
+        }
+
+        // Ensure OTP modal always sits above #firstLaunchAuthScreen, login card, and overlays
         overlay.style.zIndex = '650';
         openModalWithAnimation(overlay);
+        if (overlay.classList.contains('hidden')) {
+            overlay.classList.remove('hidden');
+        }
         setTimeout(() => codeInput.focus(), 50);
+
+        const cancelVerification = () => {
+            if (settled) return;
+            closeModalWithAnimation(overlay);
+            const cancelErr = new Error('OTP verification cancelled.');
+            cancelErr.cancelled = true;
+            finishReject(cancelErr);
+        };
+
+        activeEscapeHandler = (e) => {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                cancelVerification();
+            }
+        };
+        document.addEventListener('keydown', activeEscapeHandler);
+
+        // If external modal manager hides the overlay (e.g. Esc handler), ensure promise rejects cleanly
+        activeOverlayObserver = new MutationObserver(() => {
+            if (!settled && overlay.classList.contains('hidden')) {
+                const cancelErr = new Error('OTP verification cancelled.');
+                cancelErr.cancelled = true;
+                finishReject(cancelErr);
+            }
+        });
+        activeOverlayObserver.observe(overlay, { attributes: true, attributeFilter: ['class'] });
 
         const startResendCountdown = (initialSeconds = 60) => {
             if (!resendBtn || !timerText) return;
@@ -103,6 +197,7 @@ export function promptOtpVerification({ email, securityAction = 'login', idToken
                 try {
                     const resendRes = await fetch('/api/otp', {
                         method: 'POST',
+                        credentials: 'same-origin',
                         headers: await getOtpRequestHeaders(),
                         body: JSON.stringify({ operation: 'send', email, action: securityAction })
                     });
@@ -118,6 +213,11 @@ export function promptOtpVerification({ email, securityAction = 'login', idToken
                         return;
                     }
                     activeChallengeId = resendData.challengeId || activeChallengeId;
+                    if (feedback) {
+                        feedback.className = 'text-xs text-center p-2 rounded-lg bg-emerald-900/35 text-emerald-300 border border-emerald-700/50';
+                        feedback.textContent = 'A new verification code was sent to your email.';
+                        feedback.classList.remove('hidden');
+                    }
                     startResendCountdown(60);
                 } catch {
                     resendBtn.classList.remove('hidden');
@@ -127,22 +227,14 @@ export function promptOtpVerification({ email, securityAction = 'login', idToken
         }
 
         if (closeBtn) {
-            closeBtn.onclick = () => {
-                closeModalWithAnimation(overlay);
-                clearInterval(resendTimerInterval);
-                if (activeOtpReject) {
-                    const cancelErr = new Error('OTP verification cancelled.');
-                    cancelErr.cancelled = true;
-                    activeOtpReject(cancelErr);
-                }
-            };
+            closeBtn.onclick = cancelVerification;
         }
 
         if (form) {
             form.onsubmit = async (e) => {
                 e.preventDefault();
                 const code = codeInput.value.trim();
-                if (!code || code.length !== 6) {
+                if (!/^\d{6}$/.test(code)) {
                     if (feedback) {
                         feedback.className = 'text-xs text-center p-2 rounded-lg bg-red-900/40 text-red-300 border border-red-700/60';
                         feedback.textContent = 'Please enter a valid 6-digit code.';
@@ -151,9 +243,14 @@ export function promptOtpVerification({ email, securityAction = 'login', idToken
                     return;
                 }
 
+                if (submitBtn) {
+                    submitBtn.disabled = true;
+                    submitBtn.textContent = 'Verifying...';
+                }
                 try {
                     const verifyRes = await fetch('/api/otp', {
                         method: 'POST',
+                        credentials: 'same-origin',
                         headers: await getOtpRequestHeaders(),
                         body: JSON.stringify({
                             operation: 'verify',
@@ -175,13 +272,17 @@ export function promptOtpVerification({ email, securityAction = 'login', idToken
                     }
 
                     closeModalWithAnimation(overlay);
-                    clearInterval(resendTimerInterval);
-                    if (activeOtpResolve) activeOtpResolve(verifyData);
+                    finishResolve(verifyData);
                 } catch (err) {
                     if (feedback) {
                         feedback.className = 'text-xs text-center p-2 rounded-lg bg-red-900/40 text-red-300 border border-red-700/60';
                         feedback.textContent = err?.message || 'Verification failed.';
                         feedback.classList.remove('hidden');
+                    }
+                } finally {
+                    if (!settled && submitBtn) {
+                        submitBtn.disabled = false;
+                        submitBtn.textContent = 'Verify Code';
                     }
                 }
             };

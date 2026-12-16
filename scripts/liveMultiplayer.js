@@ -33,6 +33,7 @@ import {
     openAccountAsModal,
     openModalWithAnimation,
     closeModalWithAnimation,
+    openHistoryActionsModal,
     showLoadingOverlay,
     hideLoadingOverlay,
     pushSubState,
@@ -47,6 +48,7 @@ import {
     refreshCloudStorageQuotaUI
 } from './helpers.js';
 import { deferTutorialPromptIfOpen, onViewChanged } from './tutorial.js';
+import { attachBottomSheetGestures } from './bottomSheet.js';
 
 export const LIVE_MODAL_HASHES = {
     picker: '#live-host-picker',
@@ -69,6 +71,7 @@ let pendingHostQuizKey = null;
 let lastHostedQuizKey = null;
 let lastHostedOptions = null;
 let hostSetupModalMode = 'create'; // 'create' | 'edit_lobby'
+let hostSetupReturnOptionsKey = null;
 let roomUnsubscribe = null;
 let disconnectHandlerRef = null;
 let timerInterval = null;
@@ -1372,14 +1375,14 @@ export function navigateToLiveHub({ forceCloudRefresh = true } = {}) {
     showView('live-hub', false);
 }
 
-export async function openHostLiveSetup(quizKey, { originView = null, originScrollY = null } = {}) {
+export async function openHostLiveSetup(quizKey, { originView = null, originScrollY = null, fromOptionsMenu = false } = {}) {
     if (!isAppOnline()) {
         await customAlert('Live Quiz requires an active internet connection. Please reconnect and try again.', 'No Internet Connection', 'OK');
         return;
     }
     const gate = checkFeatureAccess('live_multiplayer_host');
     if (!gate.allowed) {
-        await handleGateFailure(gate, () => openHostLiveSetup(quizKey, { originView, originScrollY }));
+        await handleGateFailure(gate, () => openHostLiveSetup(quizKey, { originView, originScrollY, fromOptionsMenu }));
         return;
     }
 
@@ -1427,7 +1430,12 @@ export async function openHostLiveSetup(quizKey, { originView = null, originScro
 
     pendingHostQuizKey = quizKey;
     hostSetupModalMode = 'create';
+    hostSetupReturnOptionsKey = fromOptionsMenu ? quizKey : null;
     const modal = document.getElementById('live-host-setup-modal');
+    const backBtn = document.getElementById('live-host-setup-back-btn');
+    if (backBtn) {
+        backBtn.classList.toggle('hidden', !Boolean(hostSetupReturnOptionsKey && hostSetupModalMode === 'create'));
+    }
     const modalTitleEl = document.getElementById('live-host-setup-title');
     const modalSubmitEl = document.getElementById('live-host-setup-submit-btn');
     const titleEl = document.getElementById('live-host-setup-quiz-title');
@@ -1968,8 +1976,12 @@ export async function openJoinLiveModal(prefillCode = '', { validateRoomFirst = 
     if (modal) {
         openLiveModalWithSubState(modal, LIVE_MODAL_HASHES.join);
         setTimeout(() => {
-            if (!shouldHideCodeInput && codeInput && !codeInput.value) codeInput.focus();
-            else if (!identity?.isSignedIn) nickInput?.focus();
+            const targetFocusEl = (!shouldHideCodeInput && codeInput && !codeInput.value)
+                ? codeInput
+                : (!identity?.isSignedIn ? nickInput : null);
+            if (targetFocusEl && typeof targetFocusEl.focus === 'function') {
+                try { targetFocusEl.focus({ preventScroll: true }); } catch { targetFocusEl.focus(); }
+            }
         }, 60);
     }
 }
@@ -2031,6 +2043,7 @@ export function closeLiveModalsOnPopState(targetHash = '', onClosed = null) {
     }
     const setupModal = document.getElementById('live-host-setup-modal');
     if (setupModal && !setupModal.classList.contains('hidden') && targetHash !== LIVE_MODAL_HASHES.setup) {
+        hostSetupReturnOptionsKey = null;
         clearSubState(LIVE_MODAL_HASHES.setup);
         queueClose(setupModal);
     }
@@ -4711,16 +4724,22 @@ export function buildHostedSessionCardHtml(rec, quizHistoryMap = state.quizHisto
                     </div>
                 </div>
             </div>
-            <div class="live-session-card-actions flex flex-wrap items-center gap-2 shrink-0">
-                ${canHostAgain ? `<button type="button" class="live-hub-host-again-btn px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer inline-flex items-center justify-center" data-quiz-key="${escapeHtml(rec.sourceQuizKey)}">Host Again</button>` : ''}
-                <button type="button" class="live-hub-host-stats-btn px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer inline-flex items-center justify-center" data-session-id="${escapeHtml(rec.sessionId)}" data-series-key="${escapeHtml(seriesKey)}" aria-label="Host Statistics" title="Host Statistics">Statistics</button>
-                <button type="button" class="live-hub-delete-hosted-btn px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer" data-session-id="${escapeHtml(rec.sessionId)}" data-series-key="${escapeHtml(seriesKey)}" title="Delete hosted live quiz report" aria-label="Delete ${escapeHtml(rec.quizTitle || 'Live Quiz')}">
-                    <svg class="w-3.5 h-3.5 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <polyline points="3 6 5 6 21 6"></polyline>
-                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-                    </svg>
-                    <span>Delete</span>
-                </button>
+            <div class="live-session-card-actions live-hosted-card-actions flex flex-col items-stretch gap-2 w-full sm:w-auto shrink-0">
+                ${canHostAgain ? `
+                    <div class="live-hosted-actions-row-1 w-full">
+                        <button type="button" class="live-hub-host-again-btn w-full px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer inline-flex items-center justify-center text-center" data-quiz-key="${escapeHtml(rec.sourceQuizKey)}">Host Again</button>
+                    </div>
+                ` : ''}
+                <div class="live-hosted-actions-row-2 flex items-center gap-2 w-full">
+                    <button type="button" class="live-hub-host-stats-btn flex-1 px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer inline-flex items-center justify-center text-center" data-session-id="${escapeHtml(rec.sessionId)}" data-series-key="${escapeHtml(seriesKey)}" aria-label="Host Statistics" title="Host Statistics">Statistics</button>
+                    <button type="button" class="live-hub-delete-hosted-btn shrink-0 px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer" data-session-id="${escapeHtml(rec.sessionId)}" data-series-key="${escapeHtml(seriesKey)}" title="Delete hosted live quiz report" aria-label="Delete ${escapeHtml(rec.quizTitle || 'Live Quiz')}">
+                        <svg class="w-3.5 h-3.5 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="3 6 5 6 21 6"></polyline>
+                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                        </svg>
+                        <span>Delete</span>
+                    </button>
+                </div>
             </div>
         </div>
     `;
@@ -5957,11 +5976,11 @@ export function initLiveMultiplayer() {
         liveHubJoinForm.onsubmit = async (e) => {
             e.preventDefault();
             const rawCode = String(liveHubJoinCodeInput?.value || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-            if (rawCode) {
-                await openJoinLiveModal(rawCode, { validateRoomFirst: true });
-            } else {
-                await openJoinLiveModal('');
+            if (!rawCode) {
+                await customAlert('Please enter a Live Room Code before joining.', 'Room Code Required', 'OK');
+                return;
             }
+            await openJoinLiveModal(rawCode, { validateRoomFirst: true });
         };
     }
     if (liveHubRefreshBtn) {
@@ -6229,10 +6248,33 @@ export function initLiveMultiplayer() {
     });
 
     if (hostSetupCloseBtn && hostSetupModal) {
-        hostSetupCloseBtn.onclick = () => closeLiveModalWithSubState(hostSetupModal, LIVE_MODAL_HASHES.setup);
-        hostSetupModal.onclick = (e) => {
-            if (e.target === hostSetupModal) closeLiveModalWithSubState(hostSetupModal, LIVE_MODAL_HASHES.setup);
+        const dismissHostSetupModal = () => {
+            hostSetupReturnOptionsKey = null;
+            closeLiveModalWithSubState(hostSetupModal, LIVE_MODAL_HASHES.setup);
         };
+        hostSetupCloseBtn.onclick = dismissHostSetupModal;
+        hostSetupModal.onclick = (e) => {
+            if (e.target === hostSetupModal) dismissHostSetupModal();
+        };
+    }
+
+    const hostSetupBackBtn = document.getElementById('live-host-setup-back-btn');
+    if (hostSetupBackBtn && hostSetupModal && !hostSetupBackBtn._boundBackToOptions) {
+        hostSetupBackBtn._boundBackToOptions = true;
+        hostSetupBackBtn.addEventListener('click', () => {
+            const returnKey = hostSetupReturnOptionsKey;
+            hostSetupReturnOptionsKey = null;
+            if (returnKey) {
+                openHistoryActionsModal(returnKey, false);
+                replaceSubState('#history-actions', {
+                    quizKey: returnKey,
+                    view: state.historyMenuOriginView || getActiveViewId(),
+                    originHash: state.historyMenuOriginHash,
+                    preScrollY: state.historyMenuPreScrollY
+                });
+            }
+            closeLiveModalWithSubState(hostSetupModal, LIVE_MODAL_HASHES.setup, { skipHistoryBack: true });
+        });
     }
 
     if (joinCloseBtn && joinModal) {
@@ -6252,9 +6294,22 @@ export function initLiveMultiplayer() {
             });
         };
         joinCloseBtn.onclick = dismissJoinModal;
+        const joinBackdrop = document.getElementById('live-join-modal-backdrop');
+        if (joinBackdrop) {
+            joinBackdrop.onclick = dismissJoinModal;
+        }
         joinModal.onclick = (e) => {
-            if (e.target === joinModal) dismissJoinModal();
+            if (e.target === joinModal || e.target === joinBackdrop) dismissJoinModal();
         };
+        if (!joinModal._sheetGesturesAttached) {
+            joinModal._sheetGesturesAttached = true;
+            attachBottomSheetGestures({
+                modalContainer: joinModal,
+                contentEl: joinModal.lastElementChild,
+                backdropEl: joinBackdrop,
+                onClose: dismissJoinModal
+            });
+        }
     }
 
     if (openLeaderboardBtn && leaderboardModal) {
@@ -6414,7 +6469,7 @@ export function initLiveMultiplayer() {
 
             if (!roomCode || roomCode.length < 4) {
                 await customAlert('Please enter a valid Room Code.', 'Invalid Room Code', 'OK');
-                codeInput?.focus();
+                try { codeInput?.focus({ preventScroll: true }); } catch { codeInput?.focus(); }
                 return;
             }
             if (!isAppOnline()) {
@@ -6436,7 +6491,7 @@ export function initLiveMultiplayer() {
 
             if (!nickname) {
                 await customAlert('Please enter a nickname to join.', 'Nickname Required', 'OK');
-                nickInput?.focus();
+                try { nickInput?.focus({ preventScroll: true }); } catch { nickInput?.focus(); }
                 return;
             }
 
@@ -6529,6 +6584,9 @@ export function initLiveMultiplayer() {
         editSettingsBtn.onclick = () => {
             if (activeMode !== 'host' || !activeRoomCode || !latestRoomData || latestRoomData.status !== 'lobby') return;
             hostSetupModalMode = 'edit_lobby';
+            hostSetupReturnOptionsKey = null;
+            const backBtn = document.getElementById('live-host-setup-back-btn');
+            if (backBtn) backBtn.classList.add('hidden');
             const modalTitleEl = document.getElementById('live-host-setup-title');
             const modalSubmitEl = document.getElementById('live-host-setup-submit-btn');
             const titleEl = document.getElementById('live-host-setup-quiz-title');

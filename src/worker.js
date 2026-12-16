@@ -8,7 +8,9 @@ import adminAuditLogsHandler from "../api/admin/audit-logs.js";
 import adminDeletionRequestsHandler from "../api/admin/deletion-requests.js";
 import adminLiveActionsHandler from "../api/admin/live-actions.js";
 import adminLiveSessionsHandler from "../api/admin/live-sessions.js";
+import adminLogoutHandler from "../api/admin/logout.js";
 import adminMetricsHandler from "../api/admin/metrics.js";
+import adminSessionHandler from "../api/admin/session.js";
 import adminUserActionsHandler from "../api/admin/user-actions.js";
 import adminUsersHandler from "../api/admin/users.js";
 
@@ -18,11 +20,14 @@ const ROUTES = {
   "/api/cloud-sync": cloudSyncHandler,
   "/api/data-deletion-request": dataDeletionHandler,
   "/api/otp": otpHandler,
+  "/api/auth-otp": otpHandler,
   "/api/admin/audit-logs": adminAuditLogsHandler,
   "/api/admin/deletion-requests": adminDeletionRequestsHandler,
   "/api/admin/live-actions": adminLiveActionsHandler,
   "/api/admin/live-sessions": adminLiveSessionsHandler,
+  "/api/admin/logout": adminLogoutHandler,
   "/api/admin/metrics": adminMetricsHandler,
+  "/api/admin/session": adminSessionHandler,
   "/api/admin/user-actions": adminUserActionsHandler,
   "/api/admin/users": adminUsersHandler,
 };
@@ -33,6 +38,8 @@ const DEFAULT_ALLOWED_ORIGINS = [
 ];
 
 const EXPLICIT_STRING_ENV_KEYS = [
+  "ADMIN_OTP_SECRET",
+  "FIREBASE_SERVICE_ACCOUNT_JSON",
   "RESEND_API_KEY",
   "OTP_FROM_EMAIL",
   "OTP_SECRET",

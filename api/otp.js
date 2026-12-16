@@ -9,8 +9,11 @@ import {
     rollbackRateLimit,
     validateCsrf
 } from './_security.js';
-import { requireAuth } from './_firebaseServer.js';
+import { requireAdmin, requireAuth } from './_firebaseServer.js';
 import {
+    buildAdminOtpCookieHeader,
+    buildClearAdminOtpCookieHeader,
+    createAdminOtpSessionToken,
     createAndSendOtpChallenge,
     isValidEmail,
     isValidOtpAction,
@@ -80,11 +83,25 @@ export default async function handler(req, res, context = {}) {
 
     const body = parseBody(req);
     const operation = String(body.operation || body.mode || req.query?.operation || '').trim().toLowerCase();
+    const rawAction = String(body.action || '').trim();
     const clientIp = getClientIp(req);
 
+    if (operation === 'logout_admin' || rawAction === 'logout_admin') {
+        try {
+            res.setHeader('Set-Cookie', buildClearAdminOtpCookieHeader(req));
+        } catch {
+            res.setHeader('Set-Cookie', 'nodal_admin_otp=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT');
+        }
+        logSecurityEvent('ADMIN_OTP_COOKIE_CLEARED', { clientIp });
+        return res.status(200).json({ ok: true, cleared: true });
+    }
+
+    const isAdminLoginAction = rawAction === 'admin_login';
     let decoded;
     try {
-        decoded = await requireAuth(req, env);
+        decoded = isAdminLoginAction
+            ? await requireAdmin(req, env)
+            : await requireAuth(req, env);
     } catch (authError) {
         return res.status(authError?.status || 401).json({
             error: authError?.message || 'Authentication required.'
@@ -185,6 +202,12 @@ export default async function handler(req, res, context = {}) {
                 message: err?.message || String(err)
             });
             const status = err?.status || 500;
+            if (status === 503 || err?.code === 'SERVER_NOT_CONFIGURED') {
+                return res.status(503).json({
+                    error: err?.message || 'OTP service is not configured on this server.',
+                    code: 'SERVER_NOT_CONFIGURED'
+                });
+            }
             return res.status(status).json({
                 error: status >= 500
                     ? 'Failed to send verification code.'
@@ -278,10 +301,25 @@ export default async function handler(req, res, context = {}) {
                 return res.status(result.status || 400).json({
                     ok: false,
                     error: result.error,
+                    ...(result.code ? { code: result.code } : {}),
                     ...(result.remainingAttempts !== undefined
                         ? { remainingAttempts: result.remainingAttempts }
                         : {})
                 });
+            }
+
+            if (result.action === 'admin_login') {
+                const authTime = Number(decoded.auth_time || 0);
+                if (!Number.isFinite(authTime) || authTime <= 0) {
+                    return res.status(401).json({
+                        error: 'Invalid Firebase authentication timestamp for admin session.'
+                    });
+                }
+                const adminCookieToken = await createAdminOtpSessionToken(
+                    { uid: decoded.uid, authTime },
+                    env
+                );
+                res.setHeader('Set-Cookie', buildAdminOtpCookieHeader(adminCookieToken, req));
             }
 
             logSecurityEvent('OTP_VERIFY_SUCCESS', {
@@ -297,6 +335,7 @@ export default async function handler(req, res, context = {}) {
                 challengeId: result.challengeId,
                 email: result.email,
                 action: result.action,
+                ...(result.action === 'admin_login' ? { adminOtpVerified: true } : {}),
                 verificationToken: result.verificationToken,
                 expiresInSeconds: result.expiresInSeconds
             });
@@ -308,6 +347,12 @@ export default async function handler(req, res, context = {}) {
                 message: err?.message || String(err)
             });
             const status = err?.status || 500;
+            if (status === 503 || err?.code === 'SERVER_NOT_CONFIGURED') {
+                return res.status(503).json({
+                    error: err?.message || 'OTP verification service is not configured on this server.',
+                    code: 'SERVER_NOT_CONFIGURED'
+                });
+            }
             return res.status(status).json({
                 error: status >= 500
                     ? 'Failed to verify code.'
