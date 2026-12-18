@@ -498,7 +498,7 @@ export async function handlePopState(event) {
                     showView(targetViewId, false);
                 }
                 closeLiveModalsOnPopState?.(targetHash, () => {
-                    if (isReturningToLiveList && targetViewId !== currentViewId && typeof savedY === 'number' && Number.isFinite(savedY)) {
+                    if (isReturningToLiveList && typeof savedY === 'number' && Number.isFinite(savedY)) {
                         window.scrollTo({ top: savedY, behavior: 'instant' });
                         requestAnimationFrame(() => window.scrollTo({ top: savedY, behavior: 'instant' }));
                     }
@@ -543,9 +543,15 @@ export async function handlePopState(event) {
         const remedialModal = elements.remedialSetupModal || document.getElementById('remedial-setup-modal');
         if (remedialModal && !remedialModal.classList.contains('hidden')) {
             if (targetHash !== '#remedial-setup') {
+                const savedY = state.preModalScrollY ?? event.state?.preScrollY ?? null;
+                state.preModalScrollY = null;
                 const { closeRemedialSetupModal } = await import('../quiz/quizResults.js');
                 closeRemedialSetupModal(true);
-                if (targetHash === '#results') {
+                if (targetHash === '#results' || targetViewId === currentViewId) {
+                    if (typeof savedY === 'number' && Number.isFinite(savedY)) {
+                        window.scrollTo({ top: savedY, behavior: 'instant' });
+                        requestAnimationFrame(() => window.scrollTo({ top: savedY, behavior: 'instant' }));
+                    }
                     return;
                 }
             }
@@ -894,7 +900,9 @@ export async function handlePopState(event) {
 
         if (targetHash === '#remedial-setup') {
             const baseView = event.state?.view || 'results';
-            showView(baseView, false);
+            if (currentViewId !== baseView) {
+                showView(baseView, false);
+            }
             const { openRemedialSetupModal } = await import('../quiz/quizResults.js');
             openRemedialSetupModal(false, true);
             return;
@@ -961,6 +969,17 @@ export async function handlePopState(event) {
                 });
             }
             updateNavHighlights('account');
+        } else if (targetViewId === 'results') {
+            const returnScrollY = currentViewId === 'review' && typeof state.reviewOriginScrollY === 'number'
+                ? state.reviewOriginScrollY
+                : (state.preModalScrollY ?? event.state?.preScrollY ?? null);
+            if (currentViewId !== 'results') {
+                showView('results', false, { restoreScrollY: returnScrollY });
+            } else if (typeof returnScrollY === 'number' && Number.isFinite(returnScrollY)) {
+                window.scrollTo({ top: returnScrollY, behavior: 'instant' });
+                requestAnimationFrame(() => window.scrollTo({ top: returnScrollY, behavior: 'instant' }));
+            }
+            state.preModalScrollY = null;
         } else if (targetViewId === 'statistics') {
             const statsKey = event.state?.quizKey || state.currentStatsQuizKey || state.lastHistoryMenuKey || sessionStorage.getItem('nodal_last_stats_key');
             if (statsKey && state.quizHistory && state.quizHistory[statsKey]) {
@@ -969,7 +988,10 @@ export async function handlePopState(event) {
                 state.statisticsOrigin = event.state?.origin || state.statisticsOrigin || 'history';
                 const { renderQuizStatistics } = await import('../quiz/quizStatistics.js');
                 renderQuizStatistics(statsKey);
-                showView('statistics', false);
+                const returnScrollY = currentViewId === 'review' && typeof state.reviewOriginScrollY === 'number'
+                    ? state.reviewOriginScrollY
+                    : (state.preModalScrollY ?? event.state?.preScrollY ?? null);
+                showView('statistics', false, { restoreScrollY: returnScrollY });
             } else {
                 const { showAllHistoryFullScreen } = await import('../quiz/quizHistory.js');
                 showAllHistoryFullScreen(false);

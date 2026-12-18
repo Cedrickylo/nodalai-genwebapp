@@ -113,16 +113,20 @@ export async function showResults() {
     const totalQ = state.questions.length;
     const perc = totalQ > 0 ? Math.round((state.score / totalQ) * 100) : 0;
     const incorrectCount = Math.max(0, totalQ - state.score);
-    document.getElementById('final-percentage').textContent = `Score: ${state.score}/${totalQ} (${perc}%)`;
+    const finalPercEl = document.getElementById('final-percentage');
+    if (finalPercEl) finalPercEl.textContent = `${perc}%`;
+    const finalScoreDetailEl = document.getElementById('final-score-detail');
+    if (finalScoreDetailEl) finalScoreDetailEl.textContent = `${state.score} / ${totalQ} correct`;
     const msg = perc >= 90 ? 'Excellent!' : perc >= 75 ? 'Great!' : perc >= 50 ? 'Good.' : 'Practice!';
-    document.getElementById('final-message').textContent = msg;
+    const finalMsgEl = document.getElementById('final-message');
+    if (finalMsgEl) finalMsgEl.textContent = msg;
 
     const kpiCorrectEl = document.getElementById('results-kpi-correct');
     const kpiIncorrectEl = document.getElementById('results-kpi-incorrect');
-    const kpiAccuracyEl = document.getElementById('results-kpi-accuracy');
+    const kpiTotalEl = document.getElementById('results-kpi-total');
     if (kpiCorrectEl) kpiCorrectEl.textContent = String(state.score);
     if (kpiIncorrectEl) kpiIncorrectEl.textContent = String(incorrectCount);
-    if (kpiAccuracyEl) kpiAccuracyEl.textContent = `${perc}%`;
+    if (kpiTotalEl) kpiTotalEl.textContent = String(totalQ);
 
     const scoreBarEl = document.getElementById('results-score-bar');
     const scoreProgressEl = document.getElementById('results-score-progressbar');
@@ -141,13 +145,6 @@ export async function showResults() {
         scoreProgressEl.setAttribute('aria-valuenow', String(perc));
     }
 
-    const summaryCountEl = document.getElementById('results-summary-count');
-    if (summaryCountEl) {
-        summaryCountEl.textContent = `${totalQ} ${totalQ === 1 ? 'item' : 'items'}`;
-    }
-
-    const summaryCont = document.getElementById('summary-container');
-    summaryCont.innerHTML = '';
     state.incorrectQuestionsForRemedial = [];
 
     // Order questions according to their presentation sequence on the quiz screen
@@ -155,53 +152,12 @@ export async function showResults() {
         ? state.shuffledIndices
         : state.questions.map((_, idx) => idx);
 
-    displayOrder.forEach((origIdx, displayIdx) => {
+    displayOrder.forEach((origIdx) => {
         const qData = state.questions[origIdx];
         if (!qData) return;
 
         const userAnsObj = state.userAnswers.find(a => a.originalIndex === origIdx);
         const isCorrect = userAnsObj ? userAnsObj.isCorrect : false;
-        const hasAnswer = Boolean(
-            userAnsObj &&
-            userAnsObj.userAnswer !== undefined &&
-            userAnsObj.userAnswer !== null &&
-            userAnsObj.userAnswer !== '' &&
-            (!Array.isArray(userAnsObj.userAnswer) || userAnsObj.userAnswer.length > 0)
-        );
-        const isSkipped = !isCorrect && !hasAnswer;
-
-        const item = document.createElement('div');
-        const stateBorderClass = isCorrect
-            ? 'summary-correct'
-            : (isSkipped ? 'summary-skipped' : 'summary-incorrect');
-        item.className = `summary-item bg-gray-900/60 border border-gray-700/65 p-4 rounded-xl ${stateBorderClass}`;
-
-        const badgeClass = isCorrect
-            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
-            : (isSkipped
-                ? 'bg-amber-500/15 text-amber-300 border-amber-500/35'
-                : 'bg-rose-500/15 text-rose-300 border-rose-500/35');
-        const badgeLabel = isCorrect ? 'Correct' : (isSkipped ? 'Skipped' : 'Incorrect');
-
-        let userAnsTxt = 'No answer';
-        if (hasAnswer) {
-            userAnsTxt = Array.isArray(userAnsObj.userAnswer) ? userAnsObj.userAnswer.join(', ') : userAnsObj.userAnswer;
-        }
-
-        const corrAnsTxt = Array.isArray(qData.answer) ? qData.answer.join(', ') : qData.answer;
-
-        item.innerHTML = `
-            <div class="flex items-start justify-between gap-3">
-                <p class="font-semibold text-gray-100 break-words whitespace-normal leading-snug">Q${displayIdx + 1}: ${escapeHtml(qData.question)}</p>
-                <span class="shrink-0 inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${badgeClass}">${badgeLabel}</span>
-            </div>
-            <div class="mt-2.5 space-y-1 text-sm">
-                <p class="text-gray-400 break-words whitespace-normal">Your answer: <span class="font-mono ${isCorrect ? 'text-emerald-300' : 'text-gray-200'} break-words">${escapeHtml(userAnsTxt)}</span></p>
-                ${!isCorrect ? `<p class="text-gray-400 break-words whitespace-normal">Correct answer: <span class="font-mono text-emerald-300 break-words">${escapeHtml(corrAnsTxt || 'N/A')}</span></p>` : ''}
-            </div>
-        `;
-
-        summaryCont.appendChild(item);
         if (!isCorrect) {
             state.incorrectQuestionsForRemedial.push(qData);
         }
@@ -260,6 +216,7 @@ export async function showResults() {
     // Wire up Review Quiz button to launch test review with 'results' origin
     if (elements.reviewQuizBtn) {
         elements.reviewQuizBtn.onclick = async () => {
+            state.reviewOriginScrollY = window.scrollY || document.documentElement.scrollTop || 0;
             const { openTestReview } = await import('./quizStatistics.js');
             openTestReview(state.currentCompletedTake, 'results');
         };
@@ -336,14 +293,20 @@ export function openRemedialSetupModal(isNew = true, fromPopState = false) {
     handleRemedialSecondChanceToggle();
     validateRemedialInputs();
 
+    const savedScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+    if (!fromPopState) {
+        state.preModalScrollY = savedScrollY;
+    }
+
     openModalWithAnimation(elements.remedialSetupModal);
 
     if (!fromPopState) {
-        pushSubState('#remedial-setup', { view: 'results' });
+        pushSubState('#remedial-setup', { view: 'results', preScrollY: savedScrollY });
     }
 }
 
 export function closeRemedialSetupModal(fromPopState = false) {
+    const savedY = state.preModalScrollY;
     clearSubState('#remedial-setup');
     const modal = elements.remedialSetupModal || document.getElementById('remedial-setup-modal');
     if (!modal || modal.classList.contains('hidden')) return;
@@ -351,6 +314,14 @@ export function closeRemedialSetupModal(fromPopState = false) {
     closeModalWithAnimation(modal, () => {
         if (!fromPopState && window.location.hash === '#remedial-setup') {
             window.history.back();
+        } else if (typeof savedY === 'number' && Number.isFinite(savedY)) {
+            window.scrollTo({ top: savedY, behavior: 'instant' });
+            requestAnimationFrame(() => window.scrollTo({ top: savedY, behavior: 'instant' }));
+            state.preModalScrollY = null;
+        }
+        const triggerBtn = document.getElementById('create-remedial-btn');
+        if (triggerBtn && !triggerBtn.classList.contains('hidden')) {
+            try { triggerBtn.focus({ preventScroll: true }); } catch (e) {}
         }
     });
 }

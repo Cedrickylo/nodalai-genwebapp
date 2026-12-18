@@ -1273,14 +1273,40 @@
 /* Review Choice Cards */
 .review-choice {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-    padding: 0.875rem 1rem;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.5rem;
+    padding: 0.75rem 0.875rem;
     border-radius: 0.75rem;
     border-width: 1.5px;
     font-size: 0.9375rem;
+    min-width: 0;
     transition: all 0.15s ease-in-out;
+}
+
+.review-choice-text {
+    width: 100%;
+    min-width: 0;
+    overflow-wrap: break-word;
+    word-break: normal;
+}
+
+@media (min-width: 640px) {
+    .review-choice {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        padding: 0.875rem 1rem;
+    }
+
+    .review-choice-text {
+        width: auto;
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow-wrap: break-word;
+        word-break: normal;
+    }
 }
 
 /* Correct Choice */
@@ -1315,6 +1341,8 @@
     border-radius: 9999px;
     white-space: nowrap;
     flex-shrink: 0;
+    max-width: 100%;
+    box-sizing: border-box;
 }
 
 .review-badge-user-correct {

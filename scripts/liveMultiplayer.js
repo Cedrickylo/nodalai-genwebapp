@@ -1423,10 +1423,10 @@ export async function openHostLiveSetup(quizKey, { originView = null, originScro
     const resolvedScrollY = (typeof originScrollY === 'number' && Number.isFinite(originScrollY))
         ? originScrollY
         : (window.scrollY || document.documentElement.scrollTop || 0);
+    state.preModalScrollY = resolvedScrollY;
     if (resolvedOriginView !== 'live' && resolvedOriginView !== 'live-taken' && resolvedOriginView !== 'live-hosted') {
         state.liveOriginView = resolvedOriginView;
         state.liveOriginScrollY = resolvedScrollY;
-        state.preModalScrollY = resolvedScrollY;
     }
 
     pendingHostQuizKey = quizKey;
@@ -1989,10 +1989,13 @@ export async function openJoinLiveModal(prefillCode = '', { validateRoomFirst = 
 
 function openLiveModalWithSubState(modalEl, hash, { replace = false } = {}) {
     if (!modalEl || !hash) return;
+    const preScrollY = typeof state.preModalScrollY === 'number' && Number.isFinite(state.preModalScrollY)
+        ? state.preModalScrollY
+        : (window.scrollY || document.documentElement.scrollTop || 0);
     if (replace) {
-        replaceSubState(hash, { view: getActiveViewId() });
+        replaceSubState(hash, { view: getActiveViewId(), preScrollY });
     } else {
-        pushSubState(hash, { view: getActiveViewId() });
+        pushSubState(hash, { view: getActiveViewId(), preScrollY });
     }
     openModalWithAnimation(modalEl);
 }
@@ -2002,6 +2005,7 @@ function closeLiveModalWithSubState(modalEl, hash, { fromPopState = false, skipH
         if (typeof onClosed === 'function') onClosed();
         return;
     }
+    const savedY = state.preModalScrollY;
     if (Array.isArray(hash)) {
         hash.forEach((h) => clearSubState(h));
     } else if (hash) {
@@ -2015,7 +2019,15 @@ function closeLiveModalWithSubState(modalEl, hash, { fromPopState = false, skipH
             } else {
                 const viewId = getActiveViewId();
                 window.history.replaceState({ view: viewId }, '', viewToHash(viewId));
+                if (typeof savedY === 'number' && Number.isFinite(savedY)) {
+                    window.scrollTo({ top: savedY, behavior: 'instant' });
+                    requestAnimationFrame(() => window.scrollTo({ top: savedY, behavior: 'instant' }));
+                    state.preModalScrollY = null;
+                }
             }
+        } else if (typeof savedY === 'number' && Number.isFinite(savedY) && (fromPopState || skipHistoryBack)) {
+            window.scrollTo({ top: savedY, behavior: 'instant' });
+            requestAnimationFrame(() => window.scrollTo({ top: savedY, behavior: 'instant' }));
         }
         if (typeof onClosed === 'function') onClosed();
     });

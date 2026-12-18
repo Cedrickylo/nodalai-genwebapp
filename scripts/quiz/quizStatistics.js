@@ -9,7 +9,8 @@ import { updateStatisticsOfflineBar } from './quizOffline.js';
  */
 export function openQuizStatistics(quizKey, pushHash = true, origin = null, options = {}) {
     if (!quizKey) return;
-    const { originView = null, originScrollY = null } = options || {};
+    const { originView = null, originScrollY = null, restoreScrollY = null } = options || {};
+    const hasRestoreScroll = typeof restoreScrollY === 'number' && Number.isFinite(restoreScrollY) && restoreScrollY >= 0;
     state.currentStatsQuizKey = quizKey;
     try {
         sessionStorage.setItem('nodal_last_stats_key', quizKey);
@@ -47,11 +48,13 @@ export function openQuizStatistics(quizKey, pushHash = true, origin = null, opti
                 window.history.pushState(stateObj, '', '#statistics');
             }
         }
-        showView('statistics', false);
+        showView('statistics', false, hasRestoreScroll ? { restoreScrollY } : {});
     } else {
-        showView('statistics', false);
+        showView('statistics', false, hasRestoreScroll ? { restoreScrollY } : {});
     }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (!hasRestoreScroll) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
 }
 
 /**
@@ -223,6 +226,7 @@ export function renderQuizStatistics(quizKey) {
                 const takeId = btn.dataset.takeId;
                 const foundTake = takes.find(t => t.id === takeId);
                 if (foundTake) {
+                    state.reviewOriginScrollY = window.scrollY || document.documentElement.scrollTop || 0;
                     openTestReview(foundTake, 'statistics');
                 }
             });
@@ -238,6 +242,9 @@ export function renderQuizStatistics(quizKey) {
  */
 export function openTestReview(takeData, origin = 'statistics', pushHash = true) {
     if (!takeData) return;
+    if (pushHash) {
+        state.reviewOriginScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+    }
     state.currentReviewTake = takeData;
     state.reviewOrigin = origin;
     try {
@@ -392,7 +399,7 @@ export function renderTestReview(takeData) {
 
                             return `
                                 <div class="review-choice ${choiceClass}">
-                                    <span class="font-medium">${escapeHtml(opt)}</span>
+                                    <span class="review-choice-text font-medium">${escapeHtml(opt)}</span>
                                     ${badgeHtml}
                                 </div>
                             `;
@@ -407,12 +414,12 @@ export function renderTestReview(takeData) {
                     <div class="mt-3.5 space-y-2.5">
                         <div class="p-3 rounded-lg border ${isCorrect ? 'border-emerald-500/60 bg-emerald-950/20' : 'border-rose-500/60 bg-rose-950/20'}">
                             <span class="text-xs text-gray-400 block mb-1">Your Answer:</span>
-                            <span class="font-mono text-sm font-semibold ${isCorrect ? 'text-emerald-300' : 'text-rose-300'}">${escapeHtml(userText)}</span>
+                            <span class="font-mono text-sm font-semibold break-words ${isCorrect ? 'text-emerald-300' : 'text-rose-300'}">${escapeHtml(userText)}</span>
                         </div>
                         ${!isCorrect ? `
                             <div class="p-3 rounded-lg border border-emerald-500/50 bg-emerald-950/20">
                                 <span class="text-xs text-gray-400 block mb-1">Correct Answer:</span>
-                                <span class="font-mono text-sm font-semibold text-emerald-300">${escapeHtml(corrText)}</span>
+                                <span class="font-mono text-sm font-semibold break-words text-emerald-300">${escapeHtml(corrText)}</span>
                             </div>
                         ` : ''}
                     </div>
@@ -447,18 +454,18 @@ export function renderTestReview(takeData) {
 
             // Explanation card
             const explanationHtml = qData.explanation ? `
-                <div class="mt-4 p-3.5 rounded-xl bg-gray-900/60 border border-gray-700/60">
+                <div class="mt-3.5 sm:mt-4 p-3 sm:p-4 rounded-xl bg-gray-900/60 border border-gray-700/60">
                     <div class="flex items-center gap-1.5 text-xs font-semibold text-blue-400 mb-1">
                         <svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
                         <span>Explanation</span>
                     </div>
-                    <p class="text-xs sm:text-sm text-gray-300 leading-relaxed">${escapeHtml(qData.explanation)}</p>
+                    <p class="text-xs sm:text-sm text-gray-300 leading-relaxed break-words">${escapeHtml(qData.explanation)}</p>
                 </div>
             ` : '';
 
             return `
-                <div class="bg-gray-800/80 border ${isCorrect ? 'border-emerald-500/30' : 'border-rose-500/30'} rounded-2xl p-4 sm:p-5 shadow-md">
-                    <div class="flex items-center justify-between gap-2 mb-2 pb-2 border-b border-gray-700/50">
+                <div class="bg-gray-800/80 border ${isCorrect ? 'border-emerald-500/30' : 'border-rose-500/30'} rounded-2xl p-3.5 sm:p-5 shadow-md">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-2 pb-2 border-b border-gray-700/50">
                         <div class="flex items-center gap-2 flex-wrap">
                             <span class="font-bold text-sm sm:text-base text-white">Q${displayIdx + 1}</span>
                             <span class="text-[11px] font-medium px-2 py-0.5 rounded-md bg-gray-700 text-gray-300 border border-gray-600/60">${typeLabel}</span>
@@ -478,7 +485,7 @@ export function renderTestReview(takeData) {
                         </div>
                     </div>
 
-                    <p class="text-sm sm:text-base font-semibold text-gray-200 mt-2">${escapeHtml(qData.question)}</p>
+                    <p class="text-sm sm:text-base font-semibold text-gray-200 mt-2 break-words">${escapeHtml(qData.question)}</p>
 
                     ${choicesHtml}
                     ${explanationHtml}
@@ -531,9 +538,11 @@ export function initQuizStatisticsListeners() {
         if (window.history.length > 1 && window.location.hash === '#review') {
             window.history.back();
         } else if (state.reviewOrigin === 'results') {
-            showView('results');
+            const returnY = typeof state.reviewOriginScrollY === 'number' ? state.reviewOriginScrollY : 0;
+            showView('results', true, { restoreScrollY: returnY });
         } else {
-            openQuizStatistics(state.currentStatsQuizKey, false, state.statisticsOrigin);
+            const returnY = typeof state.reviewOriginScrollY === 'number' ? state.reviewOriginScrollY : 0;
+            openQuizStatistics(state.currentStatsQuizKey, false, state.statisticsOrigin, { restoreScrollY: returnY });
         }
     };
 
