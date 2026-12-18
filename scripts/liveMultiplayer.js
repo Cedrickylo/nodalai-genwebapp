@@ -33,6 +33,7 @@ import {
     openAccountAsModal,
     openModalWithAnimation,
     closeModalWithAnimation,
+    isModalBackdropClick,
     openHistoryActionsModal,
     showLoadingOverlay,
     hideLoadingOverlay,
@@ -6140,7 +6141,7 @@ export function initLiveMultiplayer() {
     if (closeHostPickerBtn && hostPickerModal) {
         closeHostPickerBtn.onclick = () => closeLiveModalWithSubState(hostPickerModal, LIVE_MODAL_HASHES.picker);
         hostPickerModal.onclick = (e) => {
-            if (e.target === hostPickerModal) closeLiveModalWithSubState(hostPickerModal, LIVE_MODAL_HASHES.picker);
+            if (isModalBackdropClick(e, hostPickerModal)) closeLiveModalWithSubState(hostPickerModal, LIVE_MODAL_HASHES.picker);
         };
     }
     if (pickerTabSaved && pickerTabCreate && pickerSavedPanel && pickerCreatePanel) {
@@ -6209,7 +6210,7 @@ export function initLiveMultiplayer() {
         const closeStats = () => closeLiveModalWithSubState(liveStatsModal, [LIVE_MODAL_HASHES.hostStats, LIVE_MODAL_HASHES.myStats]);
         closeLiveStatsBtn.onclick = closeStats;
         liveStatsModal.onclick = (e) => {
-            if (e.target === liveStatsModal) closeStats();
+            if (isModalBackdropClick(e, liveStatsModal)) closeStats();
         };
     }
 
@@ -6254,7 +6255,7 @@ export function initLiveMultiplayer() {
         };
         hostSetupCloseBtn.onclick = dismissHostSetupModal;
         hostSetupModal.onclick = (e) => {
-            if (e.target === hostSetupModal) dismissHostSetupModal();
+            if (isModalBackdropClick(e, hostSetupModal)) dismissHostSetupModal();
         };
     }
 
@@ -6299,7 +6300,7 @@ export function initLiveMultiplayer() {
             joinBackdrop.onclick = dismissJoinModal;
         }
         joinModal.onclick = (e) => {
-            if (e.target === joinModal || e.target === joinBackdrop) dismissJoinModal();
+            if (isModalBackdropClick(e, joinModal)) dismissJoinModal();
         };
         if (!joinModal._sheetGesturesAttached) {
             joinModal._sheetGesturesAttached = true;
@@ -6321,7 +6322,7 @@ export function initLiveMultiplayer() {
     if (closeLeaderboardBtn && leaderboardModal) {
         closeLeaderboardBtn.onclick = () => closeLiveModalWithSubState(leaderboardModal, LIVE_MODAL_HASHES.leaderboard);
         leaderboardModal.onclick = (e) => {
-            if (e.target === leaderboardModal) closeLiveModalWithSubState(leaderboardModal, LIVE_MODAL_HASHES.leaderboard);
+            if (isModalBackdropClick(e, leaderboardModal)) closeLiveModalWithSubState(leaderboardModal, LIVE_MODAL_HASHES.leaderboard);
         };
     }
 
@@ -6345,7 +6346,7 @@ export function initLiveMultiplayer() {
     if (closeQrModalBtn && qrModal) {
         closeQrModalBtn.onclick = () => closeLiveModalWithSubState(qrModal, LIVE_MODAL_HASHES.qr);
         qrModal.onclick = (e) => {
-            if (e.target === qrModal) closeLiveModalWithSubState(qrModal, LIVE_MODAL_HASHES.qr);
+            if (isModalBackdropClick(e, qrModal)) closeLiveModalWithSubState(qrModal, LIVE_MODAL_HASHES.qr);
         };
     }
 

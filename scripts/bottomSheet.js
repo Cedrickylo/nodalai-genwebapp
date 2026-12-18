@@ -20,8 +20,11 @@ import { unlockBackgroundScroll } from './helpers/modals.js';
 export function attachBottomSheetGestures({ modalContainer, contentEl, backdropEl, onClose, canDismiss }) {
     if (!modalContainer || !contentEl) return;
 
+    const INTERACTIVE_SELECTOR = 'button, a, input, select, textarea, label, summary, [role="button"]';
+
     let isTracking = false;
     let isDragging = false;
+    let startedOnInteractive = false;
     let suppressClick = false;
     let startX = 0;
     let startY = 0;
@@ -55,32 +58,7 @@ export function attachBottomSheetGestures({ modalContainer, contentEl, backdropE
     }
     contentEl.addEventListener('click', captureClick, { capture: true });
 
-    function onPointerDown(e) {
-        if (!isMobileDrawer()) return;
-        if (isDismissing) return;
-        if (typeof canDismiss === 'function' && !canDismiss()) return;
-        if (e.button !== 0 && e.pointerType === 'mouse') return;
-
-        // If content or an inner scrollable container is scrolled down, let internal scroll handle it
-        // (unless dragging from the drag handle or sheet header)
-        const isHandleOrHeader = Boolean(e.target.closest('.sheet-drag-handle, .sheet-header'));
-        if (!isHandleOrHeader) {
-            if (contentEl.scrollTop > 5) return;
-            const scrollableParent = e.target.closest('.overflow-y-auto');
-            if (scrollableParent && scrollableParent !== contentEl && scrollableParent.scrollTop > 5) return;
-        }
-
-        isTracking = true;
-        isDragging = false;
-        suppressClick = false;
-        activePointerId = e.pointerId;
-        startX = e.clientX;
-        startY = e.clientY;
-        lastY = e.clientY;
-        lastTime = performance.now();
-        velocityY = 0;
-
-        // Interrupt any active inline transition or keyframe
+    function interruptActiveAnimations() {
         contentEl.style.transition = 'none';
         contentEl.style.animation = 'none';
         if (backdropEl) {
@@ -89,17 +67,58 @@ export function attachBottomSheetGestures({ modalContainer, contentEl, backdropE
         }
     }
 
+    function onPointerDown(e) {
+        if (!isMobileDrawer()) return;
+        if (isDismissing) return;
+        if (typeof canDismiss === 'function' && !canDismiss()) return;
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+
+        const isHandle = Boolean(e.target.closest('.sheet-drag-handle'));
+        const isHeader = Boolean(e.target.closest('.sheet-header'));
+        const isInteractive = Boolean(e.target.closest(INTERACTIVE_SELECTOR));
+
+        // If content or an inner scrollable container is scrolled down, let internal scroll handle it
+        // (unless dragging from the drag handle or sheet header)
+        if (!isHandle && !isHeader) {
+            if (contentEl.scrollTop > 5) return;
+            const scrollableParent = e.target.closest('.overflow-y-auto');
+            if (scrollableParent && scrollableParent !== contentEl && scrollableParent.scrollTop > 5) return;
+        }
+
+        isTracking = true;
+        isDragging = isHandle;
+        startedOnInteractive = isInteractive;
+        suppressClick = isHandle;
+        activePointerId = e.pointerId;
+        startX = e.clientX;
+        startY = e.clientY;
+        lastY = e.clientY;
+        lastTime = performance.now();
+        velocityY = 0;
+
+        // Only start dragging immediately when starting on .sheet-drag-handle.
+        // Never call preventDefault() or setPointerCapture() on pointerdown for interactive controls.
+        if (isHandle) {
+            interruptActiveAnimations();
+            try {
+                contentEl.setPointerCapture(e.pointerId);
+            } catch (_) {}
+        }
+    }
+
     function onPointerMove(e) {
         if (!isTracking || e.pointerId !== activePointerId) return;
 
         const deltaX = e.clientX - startX;
         const deltaY = e.clientY - startY;
+        const dragThreshold = startedOnInteractive ? 10 : 9;
 
-        // Touch-slop detection: lock in swipe when vertical movement exceeds 6px and exceeds horizontal
+        // Touch-slop detection: lock in swipe only after vertical movement exceeds threshold
         if (!isDragging) {
-            if (Math.abs(deltaY) > 6 && Math.abs(deltaY) > Math.abs(deltaX)) {
+            if (Math.abs(deltaY) > dragThreshold && Math.abs(deltaY) > Math.abs(deltaX)) {
                 isDragging = true;
                 suppressClick = true;
+                interruptActiveAnimations();
                 try {
                     contentEl.setPointerCapture(e.pointerId);
                 } catch (_) {}

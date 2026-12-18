@@ -147,6 +147,30 @@
             will-change: transform;
         }
 
+        #mobile-menu-modal > div:last-child button,
+        #mobile-menu-modal > div:last-child a,
+        #mobile-menu-modal > div:last-child input,
+        #mobile-menu-modal > div:last-child select,
+        #mobile-menu-modal > div:last-child textarea,
+        #mobile-menu-modal > div:last-child label,
+        #mobile-menu-modal > div:last-child summary,
+        #history-actions-modal > div:last-child button,
+        #history-actions-modal > div:last-child a,
+        #history-actions-modal > div:last-child input,
+        #history-actions-modal > div:last-child select,
+        #history-actions-modal > div:last-child textarea,
+        #history-actions-modal > div:last-child label,
+        #history-actions-modal > div:last-child summary,
+        .responsive-bottom-sheet-modal > div:last-child button,
+        .responsive-bottom-sheet-modal > div:last-child a,
+        .responsive-bottom-sheet-modal > div:last-child input,
+        .responsive-bottom-sheet-modal > div:last-child select,
+        .responsive-bottom-sheet-modal > div:last-child textarea,
+        .responsive-bottom-sheet-modal > div:last-child label,
+        .responsive-bottom-sheet-modal > div:last-child summary {
+            touch-action: manipulation;
+        }
+
         @media (max-width: 767px) {
             #mobile-menu-modal > div:last-child {
                 padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px) + 140px);
@@ -2670,37 +2694,7 @@ html.reduce-motion .account-provider-action-btn {
     transition: none;
 }
 
-/* Reduce Motion Card: 2-Row Layout on Mobile (< 768px), Horizontal on Desktop (>= 768px) */
-@media (max-width: 767px) {
-    .reduce-motion-card {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) auto;
-        gap: 0.375rem 0.75rem;
-        align-items: center;
-    }
-
-    .reduce-motion-card > div {
-        display: contents;
-    }
-
-    .reduce-motion-card > div > label {
-        grid-column: 1;
-        grid-row: 1;
-        min-width: 0;
-    }
-
-    .reduce-motion-card > input[type="checkbox"] {
-        grid-column: 2;
-        grid-row: 1;
-        justify-self: end;
-    }
-
-    .reduce-motion-card > div > p {
-        grid-column: 1 / -1;
-        grid-row: 2;
-        width: 100%;
-    }
-}
+/* Reduce Motion Card: explicit responsive CSS Grid in index.html */
 
 /* ==================================================================
    LIVE QUIZZES CARD BUTTONS: NEUTRAL REST + COLORED HOVER + MOBILE ROW

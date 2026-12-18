@@ -42,6 +42,7 @@ import {
 import {
     openModalWithAnimation,
     closeModalWithAnimation,
+    isModalBackdropClick,
     customConfirm,
     customTypingConfirm,
     customAlert,
@@ -2145,7 +2146,7 @@ export function attachAuthHandlers() {
         const backdropEl = modalEl.firstElementChild;
         const contentEl = modalEl.lastElementChild;
         modalEl.onclick = (e) => {
-            if (e.target === modalEl || e.target === backdropEl) closeFn();
+            if (isModalBackdropClick(e, modalEl)) closeFn();
         };
         attachBottomSheetGestures({
             modalContainer: modalEl,

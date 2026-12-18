@@ -322,12 +322,27 @@ export function openModalWithAnimation(modal, triggerSource = null) {
     }
 }
 
+export function isModalBackdropClick(event, modalEl) {
+    if (!event || !modalEl) return false;
+    if (event.target === modalEl) return true;
+    return event.target instanceof Element && event.target.hasAttribute('data-modal-backdrop');
+}
+
 export function closeModalWithAnimation(modal, onClosed) {
     if (!modal) {
         if (typeof onClosed === 'function') onClosed();
         return;
     }
     const modalEl = typeof modal === 'string' ? document.getElementById(modal) : modal;
+    const restoreTrigger = () => {
+        if (!modalEl) return;
+        const prevEl = modalTriggerStack.get(modalEl);
+        if (prevEl && typeof prevEl.focus === 'function' && document.body.contains(prevEl)) {
+            focusWithoutScroll(prevEl);
+        }
+        modalTriggerStack.delete(modalEl);
+    };
+
     if (!modalEl || modalEl.classList.contains('hidden')) {
         if (modalEl) {
             unlockBackgroundScroll(modalEl);
@@ -336,14 +351,6 @@ export function closeModalWithAnimation(modal, onClosed) {
         if (typeof onClosed === 'function') onClosed();
         return;
     }
-
-    const restoreTrigger = () => {
-        const prevEl = modalTriggerStack.get(modalEl);
-        if (prevEl && typeof prevEl.focus === 'function' && document.body.contains(prevEl)) {
-            focusWithoutScroll(prevEl);
-        }
-        modalTriggerStack.delete(modalEl);
-    };
 
     if (state.isReduceMotion) {
         if (modalEl._closeTimer) {
@@ -454,7 +461,7 @@ export function customConfirm(message, title = 'Confirm', acceptText = 'OK', can
         const onAccept = () => { cleanup(true); };
         const onCancel = () => { cleanup(false); };
         const onBackdropClick = (e) => {
-            if (e.target === confirmModal || (backdropEl && e.target === backdropEl)) {
+            if (isModalBackdropClick(e, confirmModal)) {
                 onCancel();
             }
         };
@@ -569,7 +576,7 @@ export function customTypingConfirm(message, title = 'Confirm Action', expectedT
         const onAccept = () => { cleanup(true); };
         const onCancel = () => { cleanup(false); };
         const onBackdropClick = (e) => {
-            if (e.target === confirmModal || (backdropEl && e.target === backdropEl)) {
+            if (isModalBackdropClick(e, confirmModal)) {
                 onCancel();
             }
         };
@@ -620,7 +627,7 @@ export function customAlert(message, title = 'Alert', acceptText = 'OK') {
 
         const onAccept = () => { cleanup(); };
         const onBackdropClick = (e) => {
-            if (e.target === confirmModal || (backdropEl && e.target === backdropEl)) {
+            if (isModalBackdropClick(e, confirmModal)) {
                 onAccept();
             }
         };
@@ -696,7 +703,7 @@ export function showQuestionLimitModal({ tier = 'guest', maxQuestions = 10, requ
         if (upgradeBtn) upgradeBtn.onclick = () => cleanup('upgrade');
         if (closeBtn) closeBtn.onclick = () => cleanup('cancel');
         if (xBtn) xBtn.onclick = () => cleanup('cancel');
-        modal.onclick = (e) => { if (e.target === modal) cleanup('cancel'); };
+        modal.onclick = (e) => { if (isModalBackdropClick(e, modal)) cleanup('cancel'); };
 
         openModalWithAnimation(modal);
     });

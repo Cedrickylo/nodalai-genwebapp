@@ -3,7 +3,7 @@
 
 import { firebaseAdapter } from './adapters/firebaseAdapter.js';
 import { attachBottomSheetGestures } from './bottomSheet.js';
-import { closeModalWithAnimation, openModalWithAnimation } from './helpers.js';
+import { closeModalWithAnimation, openModalWithAnimation, isModalBackdropClick } from './helpers.js';
 
 let activeOtpResolve = null;
 let activeOtpReject = null;
@@ -170,8 +170,7 @@ export function promptOtpVerification({ email, securityAction = 'login', idToken
                 }
             });
             overlay.addEventListener('click', (e) => {
-                const backdrop = document.getElementById('otp-modal-backdrop');
-                if ((e.target === overlay || (backdrop && e.target === backdrop)) && typeof overlay._onSheetCancel === 'function') {
+                if (isModalBackdropClick(e, overlay) && typeof overlay._onSheetCancel === 'function') {
                     overlay._onSheetCancel();
                 }
             });

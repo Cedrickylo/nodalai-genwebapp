@@ -13,6 +13,7 @@ import {
 import {
     openModalWithAnimation,
     closeModalWithAnimation,
+    isModalBackdropClick,
     customAlert,
     showToast
 } from './modals.js';
@@ -127,6 +128,11 @@ export async function openShareModal(quizKey, replaceHash = false) {
             contentEl: elements.shareModal.lastElementChild,
             backdropEl: document.getElementById('share-modal-backdrop'),
             onClose: () => closeShareModal(false)
+        });
+        elements.shareModal.addEventListener('click', (e) => {
+            if (isModalBackdropClick(e, elements.shareModal)) {
+                closeShareModal(false);
+            }
         });
     }
     const backToOptionsBtn = document.getElementById('share-modal-back-to-options-btn');

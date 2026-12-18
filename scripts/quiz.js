@@ -46,6 +46,7 @@ import {
     extractShareId,
     closeModalWithAnimation,
     openModalWithAnimation,
+    isModalBackdropClick,
     unlockBackgroundScroll,
     updateResumeButtonVisibility,
     getGenerationCooldownWarning,
@@ -1252,7 +1253,13 @@ export function attachQuizEventListeners() {
     }
 
     // Mobile History Actions Submenu Event Listeners
-    if (elements.historyActionsBackdrop) {
+    if (elements.historyActionsModal) {
+        elements.historyActionsModal.addEventListener('click', (e) => {
+            if (isModalBackdropClick(e, elements.historyActionsModal)) {
+                closeHistoryActionsModal(false);
+            }
+        });
+    } else if (elements.historyActionsBackdrop) {
         elements.historyActionsBackdrop.addEventListener('click', () => closeHistoryActionsModal(false));
     }
     if (elements.historyActionsCloseBtn) {

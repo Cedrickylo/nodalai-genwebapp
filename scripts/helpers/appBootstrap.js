@@ -21,6 +21,7 @@ import {
 import {
     openModalWithAnimation,
     closeModalWithAnimation,
+    isModalBackdropClick,
     openCookiePreferencesModal,
     showToast
 } from './modals.js';
@@ -59,6 +60,11 @@ export function initAppleDesignInteractions() {
                 contentEl: content,
                 backdropEl: backdrop,
                 onClose: () => closeModalWithAnimation(elements.mobileMenuModal)
+            });
+            elements.mobileMenuModal.addEventListener('click', (e) => {
+                if (isModalBackdropClick(e, elements.mobileMenuModal)) {
+                    closeModalWithAnimation(elements.mobileMenuModal);
+                }
             });
         }
     }
@@ -678,6 +684,11 @@ export function initComplianceAndGovernance() {
                 onClose: () => closeModalWithAnimation(modal)
             });
         }
+        modal.addEventListener('click', (e) => {
+            if (isModalBackdropClick(e, modal)) {
+                closeModalWithAnimation(modal);
+            }
+        });
     });
 
     // 5. Age Gate & COPPA / Minor Consent Handling

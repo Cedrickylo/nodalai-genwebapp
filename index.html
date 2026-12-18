@@ -3055,7 +3055,7 @@
 
     <!-- Join Live Quiz Modal -->
     <div id="live-join-modal" role="dialog" aria-modal="true" class="responsive-bottom-sheet-modal hidden fixed inset-0 z-[210] flex flex-col justify-end md:justify-center md:items-center p-0 md:p-4">
-        <div id="live-join-modal-backdrop" class="fixed inset-0 z-0 bg-black/60 backdrop-blur-sm"></div>
+        <div id="live-join-modal-backdrop" data-modal-backdrop class="fixed inset-0 z-0 bg-black/60 backdrop-blur-sm"></div>
         <div class="relative z-10 mt-auto md:mt-0 bg-gray-800 w-full max-w-none md:max-w-sm rounded-t-2xl rounded-b-none md:rounded-2xl shadow-2xl border-t md:border border-gray-700 overflow-hidden flex flex-col max-h-[88dvh] md:max-h-[90vh]">
             <div class="w-12 h-1.5 bg-gray-600 rounded-full mx-auto mt-3 mb-1 md:hidden cursor-grab sheet-drag-handle" aria-hidden="true"></div>
             <div class="p-4 sm:p-5 border-b border-gray-700 flex items-center justify-between gap-3 sheet-header md:!mt-0 shrink-0">
@@ -3200,7 +3200,7 @@
     </div>
 
     <div id="mobile-menu-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[100] flex flex-col md:hidden">
-        <div class="fixed inset-0 z-0 bg-black/60 backdrop-blur-sm" id="mobile-menu-backdrop"></div>
+        <div class="fixed inset-0 z-0 bg-black/60 backdrop-blur-sm" id="mobile-menu-backdrop" data-modal-backdrop></div>
         <div class="relative z-10 mt-auto w-full bg-gray-800 p-4 rounded-t-xl shadow-xl border-t border-gray-700">
             <div class="w-12 h-1.5 bg-gray-600 rounded-full mx-auto mb-3 cursor-grab sheet-drag-handle md:hidden" aria-hidden="true"></div>
             <div class="flex justify-between items-center mb-4 sheet-header">
@@ -3753,15 +3753,13 @@
                 </summary>
                 <div class="advanced-options-body p-4 pt-3 space-y-3 border-t border-gray-700/60">
                     <!-- Accessibility / Reduce Motion Toggle -->
-                    <div class="reduce-motion-card bg-gray-900/50 p-4 rounded-xl border border-gray-700 shadow-inner flex items-center justify-between">
-                        <div class="space-y-0.5 md:pr-3">
-                            <label for="reduce-motion-toggle" class="text-sm font-semibold text-white flex items-center gap-2 cursor-pointer">
-                                <svg class="w-4 h-4 text-blue-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
-                                <span>Reduce Motion</span>
-                            </label>
-                            <p class="text-xs text-gray-400">Disable transitions and animations across the entire website for better performance.</p>
-                        </div>
-                        <input type="checkbox" id="reduce-motion-toggle" class="h-5 w-5 rounded bg-gray-800 border-gray-500 text-blue-600 focus:ring-blue-500 cursor-pointer flex-shrink-0">
+                    <div class="reduce-motion-card bg-gray-900/50 p-4 rounded-xl border border-gray-700 shadow-inner grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 md:gap-y-0.5">
+                        <label for="reduce-motion-toggle" class="col-start-1 row-start-1 text-sm font-semibold text-white flex items-center gap-2 cursor-pointer min-w-0">
+                            <svg class="w-4 h-4 text-blue-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+                            <span class="whitespace-nowrap">Reduce Motion</span>
+                        </label>
+                        <input type="checkbox" id="reduce-motion-toggle" class="col-start-2 row-start-1 justify-self-end md:row-span-2 md:self-center h-5 w-5 rounded bg-gray-800 border-gray-500 text-blue-600 focus:ring-blue-500 cursor-pointer flex-shrink-0">
+                        <p class="col-span-2 row-start-2 md:col-span-1 md:col-start-1 md:pr-3 text-xs text-gray-400">Disable transitions and animations across the entire website for better performance.</p>
                     </div>
 
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -3969,15 +3967,13 @@
             </summary>
             <div class="advanced-options-body p-4 pt-3 space-y-3 border-t border-gray-700/60">
                 <!-- Accessibility / Reduce Motion Toggle -->
-                <div class="reduce-motion-card bg-gray-900/50 p-4 rounded-xl border border-gray-700 shadow-inner flex items-center justify-between text-left">
-                    <div class="space-y-0.5 md:pr-3">
-                        <label for="reduce-motion-toggle-logged-out" class="text-sm font-semibold text-white flex items-center gap-2 cursor-pointer">
-                            <svg class="w-4 h-4 text-blue-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
-                            <span>Reduce Motion</span>
-                        </label>
-                        <p class="text-xs text-gray-400">Disable transitions and animations across the entire website for better performance.</p>
-                    </div>
-                    <input type="checkbox" id="reduce-motion-toggle-logged-out" class="h-5 w-5 rounded bg-gray-800 border-gray-500 text-blue-600 focus:ring-blue-500 cursor-pointer flex-shrink-0">
+                <div class="reduce-motion-card bg-gray-900/50 p-4 rounded-xl border border-gray-700 shadow-inner grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 md:gap-y-0.5 text-left">
+                    <label for="reduce-motion-toggle-logged-out" class="col-start-1 row-start-1 text-sm font-semibold text-white flex items-center gap-2 cursor-pointer min-w-0">
+                        <svg class="w-4 h-4 text-blue-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+                        <span class="whitespace-nowrap">Reduce Motion</span>
+                    </label>
+                    <input type="checkbox" id="reduce-motion-toggle-logged-out" class="col-start-2 row-start-1 justify-self-end md:row-span-2 md:self-center h-5 w-5 rounded bg-gray-800 border-gray-500 text-blue-600 focus:ring-blue-500 cursor-pointer flex-shrink-0">
+                    <p class="col-span-2 row-start-2 md:col-span-1 md:col-start-1 md:pr-3 text-xs text-gray-400">Disable transitions and animations across the entire website for better performance.</p>
                 </div>
                 <button id="open-migration-logged-out-btn" class="w-full bg-gray-700/60 hover:bg-gray-700 text-gray-200 border border-gray-600/60 font-semibold py-3 px-4 rounded-xl transition-all flex items-center justify-center gap-2 text-sm cursor-pointer">
                     <svg class="w-4 h-4 text-blue-400 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -4135,7 +4131,7 @@
 
 <!-- Email OTP Verification Modal -->
 <div id="otp-modal-overlay" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[220] flex items-center justify-center p-4 responsive-bottom-sheet-modal">
-    <div id="otp-modal-backdrop" class="fixed inset-0 z-0 bg-black/75 backdrop-blur-sm"></div>
+    <div id="otp-modal-backdrop" data-modal-backdrop class="fixed inset-0 z-0 bg-black/75 backdrop-blur-sm"></div>
     <div class="relative z-10 bg-gray-800 w-full max-w-sm rounded-2xl shadow-2xl border border-gray-700 p-6 space-y-4">
         <div class="w-12 h-1.5 bg-gray-600 rounded-full mx-auto -mt-2 mb-2 md:hidden cursor-grab sheet-drag-handle" aria-hidden="true"></div>
         <button id="otp-modal-close-btn" type="button" class="hidden md:inline-flex absolute top-4 right-4 text-gray-400 hover:text-white transition cursor-pointer" aria-label="Close">
@@ -4158,7 +4154,7 @@
 </div>
 <!-- 2-Step Change Email Modal (Firebase Email/Password Users) -->
 <div id="change-email-modal" role="dialog" aria-modal="true" class="responsive-bottom-sheet-modal hidden fixed inset-0 z-[210] flex items-end md:items-center md:justify-center md:p-4">
-    <div class="fixed inset-0 z-0 bg-black/60 backdrop-blur-sm"></div>
+    <div data-modal-backdrop class="fixed inset-0 z-0 bg-black/60 backdrop-blur-sm"></div>
     <div class="relative z-10 bg-gray-800 w-full md:max-w-md rounded-t-2xl md:rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[88dvh] md:max-h-[90vh]">
         <div class="md:hidden flex justify-center pt-2.5 pb-1 shrink-0 sheet-drag-handle" aria-hidden="true">
             <div class="w-10 h-1 bg-gray-500/70 rounded-full"></div>
@@ -4243,7 +4239,7 @@
 
 <!-- Change Password Modal (Nodal Email/Password Accounts) -->
 <div id="change-password-modal" role="dialog" aria-modal="true" class="responsive-bottom-sheet-modal hidden fixed inset-0 z-[210] flex items-end md:items-center md:justify-center md:p-4">
-    <div class="fixed inset-0 z-0 bg-black/60 backdrop-blur-sm"></div>
+    <div data-modal-backdrop class="fixed inset-0 z-0 bg-black/60 backdrop-blur-sm"></div>
     <div class="relative z-10 bg-gray-800 w-full md:max-w-md rounded-t-2xl md:rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[88dvh] md:max-h-[90vh]">
         <div class="md:hidden flex justify-center pt-2.5 pb-1 shrink-0 sheet-drag-handle" aria-hidden="true">
             <div class="w-10 h-1 bg-gray-500/70 rounded-full"></div>
@@ -4317,7 +4313,7 @@
 
 <!-- Add Password Modal (Google-Signed-In Nodal Accounts) -->
 <div id="add-password-modal" role="dialog" aria-modal="true" class="responsive-bottom-sheet-modal hidden fixed inset-0 z-[210] flex items-end md:items-center md:justify-center md:p-4">
-    <div class="fixed inset-0 z-0 bg-black/60 backdrop-blur-sm"></div>
+    <div data-modal-backdrop class="fixed inset-0 z-0 bg-black/60 backdrop-blur-sm"></div>
     <div class="relative z-10 bg-gray-800 w-full md:max-w-md rounded-t-2xl md:rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[88dvh] md:max-h-[90vh]">
         <div class="md:hidden flex justify-center pt-2.5 pb-1 shrink-0 sheet-drag-handle" aria-hidden="true">
             <div class="w-10 h-1 bg-gray-500/70 rounded-full"></div>
@@ -4379,7 +4375,7 @@
 
 <!-- Change Username Modal (Firebase Accounts) -->
 <div id="change-username-modal" role="dialog" aria-modal="true" class="responsive-bottom-sheet-modal hidden fixed inset-0 z-[210] flex items-end md:items-center md:justify-center md:p-4">
-    <div class="fixed inset-0 z-0 bg-black/60 backdrop-blur-sm"></div>
+    <div data-modal-backdrop class="fixed inset-0 z-0 bg-black/60 backdrop-blur-sm"></div>
     <div class="relative z-10 bg-gray-800 w-full md:max-w-md rounded-t-2xl md:rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[88dvh] md:max-h-[90vh]">
         <div class="md:hidden flex justify-center pt-2.5 pb-1 shrink-0 sheet-drag-handle" aria-hidden="true">
             <div class="w-10 h-1 bg-gray-500/70 rounded-full"></div>
@@ -4417,7 +4413,7 @@
 
 <!-- Change Account Name Modal (Firebase Accounts) -->
 <div id="change-account-name-modal" role="dialog" aria-modal="true" class="responsive-bottom-sheet-modal hidden fixed inset-0 z-[210] flex items-end md:items-center md:justify-center md:p-4">
-    <div class="fixed inset-0 z-0 bg-black/60 backdrop-blur-sm"></div>
+    <div data-modal-backdrop class="fixed inset-0 z-0 bg-black/60 backdrop-blur-sm"></div>
     <div class="relative z-10 bg-gray-800 w-full md:max-w-md rounded-t-2xl md:rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[88dvh] md:max-h-[90vh]">
         <div class="md:hidden flex justify-center pt-2.5 pb-1 shrink-0 sheet-drag-handle" aria-hidden="true">
             <div class="w-10 h-1 bg-gray-500/70 rounded-full"></div>
@@ -4452,7 +4448,7 @@
 
 
 <div id="share-modal" role="dialog" aria-modal="true" class="responsive-bottom-sheet-modal hidden fixed inset-0 z-[200] flex flex-col justify-end md:justify-center md:items-center p-0 md:p-4">
-    <div id="share-modal-backdrop" class="fixed inset-0 z-0 bg-black/60 backdrop-blur-sm"></div>
+    <div id="share-modal-backdrop" data-modal-backdrop class="fixed inset-0 z-0 bg-black/60 backdrop-blur-sm"></div>
     <div class="relative z-10 mt-auto md:mt-0 bg-gray-800 w-full max-w-none md:max-w-sm rounded-t-2xl rounded-b-none md:rounded-2xl shadow-2xl border-t md:border border-gray-700 overflow-hidden flex flex-col max-h-[88dvh] md:max-h-[90vh]">
         <div class="w-12 h-1.5 bg-gray-600 rounded-full mx-auto mt-3 mb-1 md:hidden cursor-grab sheet-drag-handle" aria-hidden="true"></div>
         <div class="p-4 border-b border-gray-700 flex justify-between items-center relative sheet-header md:!mt-0">
@@ -4565,7 +4561,7 @@
 
 <!-- Unified Data Migration Popup Modal -->
 <div id="migration-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[200] flex items-center justify-center p-4 transition-opacity duration-300 responsive-bottom-sheet-modal">
-    <div id="migration-backdrop" class="fixed inset-0 z-0 bg-black/75 backdrop-blur-sm"></div>
+    <div id="migration-backdrop" data-modal-backdrop class="fixed inset-0 z-0 bg-black/75 backdrop-blur-sm"></div>
     <div class="relative z-10 bg-gray-800 w-full max-w-lg rounded-2xl shadow-2xl border border-gray-700 overflow-hidden transform scale-100 transition-transform duration-300 flex flex-col max-h-[90vh]">
         <div class="w-12 h-1.5 bg-gray-600 rounded-full mx-auto mt-3 mb-1 md:hidden cursor-grab sheet-drag-handle" aria-hidden="true"></div>
         
@@ -4995,7 +4991,7 @@
 
 <!-- Import Choice Modal -->
 <div id="import-choice-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[200] flex items-center justify-center p-4 responsive-bottom-sheet-modal">
-    <div id="import-choice-backdrop" class="fixed inset-0 z-0 bg-black/70 backdrop-blur-md"></div>
+    <div id="import-choice-backdrop" data-modal-backdrop class="fixed inset-0 z-0 bg-black/70 backdrop-blur-md"></div>
     <div class="relative z-10 bg-gray-800 w-full max-w-md rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col">
         <div class="w-12 h-1.5 bg-gray-600 rounded-full mx-auto mt-3 mb-1 md:hidden cursor-grab sheet-drag-handle" aria-hidden="true"></div>
         <div class="p-4 sm:p-5 border-b border-gray-700 flex justify-between items-center bg-gray-800/90 relative sheet-header">
@@ -5353,7 +5349,7 @@
     </div>
 
     <div id="custom-confirm-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[350] flex items-center justify-center p-4 transition-opacity duration-300">
-        <div id="custom-confirm-backdrop" class="fixed inset-0 z-0 bg-black/60 backdrop-blur-sm"></div>
+        <div id="custom-confirm-backdrop" data-modal-backdrop class="fixed inset-0 z-0 bg-black/60 backdrop-blur-sm"></div>
         <div class="relative z-10 bg-gray-800 w-full max-w-sm rounded-2xl shadow-2xl border border-gray-700 overflow-hidden transform scale-100 transition-transform duration-300">
             <div id="confirm-sheet-drag-handle" class="w-12 h-1.5 bg-gray-600 rounded-full mx-auto mt-3 mb-1 md:hidden cursor-grab sheet-drag-handle hidden" aria-hidden="true"></div>
             <div class="p-6">
@@ -5473,7 +5469,7 @@
 
     <!-- History Actions Submenu Modal (Bottom Sheet on Mobile, Centered Popup Modal on Desktop) -->
     <div id="history-actions-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[110] flex flex-col justify-end md:justify-center md:items-center p-0 md:p-4 transition-all duration-200">
-        <div class="fixed inset-0 z-0 bg-black/70 backdrop-blur-md" id="history-actions-backdrop"></div>
+        <div class="fixed inset-0 z-0 bg-black/70 backdrop-blur-md" id="history-actions-backdrop" data-modal-backdrop></div>
         <div class="w-full md:max-w-md bg-gray-800 border-t md:border border-gray-700 p-5 rounded-t-2xl md:rounded-2xl shadow-2xl space-y-4 relative z-10 mt-auto md:mt-0 max-h-[90vh] overflow-y-auto">
             <div class="w-12 h-1.5 bg-gray-600 rounded-full mx-auto mb-1 md:hidden cursor-grab sheet-drag-handle" aria-hidden="true"></div>
             <div class="flex justify-between items-center pb-2 border-b border-gray-700/60 sheet-header md:!mt-0">
@@ -5560,7 +5556,7 @@
 
     <!-- Offline Download & Management Modal -->
     <div id="offline-modal" role="dialog" aria-modal="true" class="responsive-bottom-sheet-modal hidden fixed inset-0 z-[120] flex flex-col justify-end md:justify-center md:items-center p-0 md:p-4 transition-all duration-200">
-        <div id="offline-modal-backdrop" class="fixed inset-0 z-0 bg-black/70 backdrop-blur-md"></div>
+        <div id="offline-modal-backdrop" data-modal-backdrop class="fixed inset-0 z-0 bg-black/70 backdrop-blur-md"></div>
         <div class="w-full max-w-none md:max-w-md bg-gray-800 border-t md:border border-gray-700 p-5 md:p-6 rounded-t-2xl rounded-b-none md:rounded-2xl shadow-2xl space-y-5 relative z-10 mt-auto md:mt-0 max-h-[88dvh] md:max-h-[90vh] overflow-y-auto overscroll-contain">
             <div class="w-12 h-1.5 bg-gray-600 rounded-full mx-auto mb-1 md:hidden cursor-grab sheet-drag-handle" aria-hidden="true"></div>
             <div class="flex justify-between items-center pb-2 border-b border-gray-700/60 sheet-header md:!mt-0">
@@ -5750,7 +5746,7 @@
 
     <!-- 2. Granular Cookie Preferences Modal -->
     <div id="cookie-preferences-modal" class="responsive-bottom-sheet-modal hidden fixed inset-0 z-[450] flex flex-col justify-end md:justify-center md:items-center p-0 md:p-4" role="dialog" aria-modal="true" aria-labelledby="cookie-prefs-title">
-        <div id="cookie-preferences-backdrop" class="fixed inset-0 z-0 bg-black/70 backdrop-blur-sm"></div>
+        <div id="cookie-preferences-backdrop" data-modal-backdrop class="fixed inset-0 z-0 bg-black/70 backdrop-blur-sm"></div>
         <div class="relative z-10 mt-auto md:mt-0 bg-gray-800/95 border-t md:border border-gray-700/80 w-full max-w-none md:max-w-lg rounded-t-2xl rounded-b-none md:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[88dvh] md:max-h-[85vh]">
             <div class="w-12 h-1.5 bg-gray-600 rounded-full mx-auto mt-3 mb-1 md:hidden cursor-grab sheet-drag-handle shrink-0" aria-hidden="true"></div>
             <div class="p-4 sm:p-5 border-b border-gray-700 flex justify-between items-center bg-gray-800 shrink-0 md:!mt-0">
@@ -5799,7 +5795,7 @@
 
     <!-- 3. Dedicated Privacy Policy Modal -->
     <div id="privacy-modal" class="responsive-bottom-sheet-modal hidden fixed inset-0 z-[450] flex flex-col justify-end md:justify-center md:items-center p-0 md:p-4" role="dialog" aria-modal="true" aria-labelledby="privacy-modal-title">
-        <div id="privacy-modal-backdrop" class="fixed inset-0 z-0 bg-black/70 backdrop-blur-sm"></div>
+        <div id="privacy-modal-backdrop" data-modal-backdrop class="fixed inset-0 z-0 bg-black/70 backdrop-blur-sm"></div>
         <div class="relative z-10 mt-auto md:mt-0 bg-gray-800/95 border-t md:border border-gray-700/80 w-full max-w-none md:max-w-2xl rounded-t-2xl rounded-b-none md:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[88dvh] md:max-h-[90vh]">
             <div class="w-12 h-1.5 bg-gray-600 rounded-full mx-auto mt-3 mb-1 md:hidden cursor-grab sheet-drag-handle shrink-0" aria-hidden="true"></div>
             <div class="p-4 sm:p-5 border-b border-gray-700 flex justify-between items-center bg-gray-800 shrink-0 md:!mt-0">
@@ -5862,7 +5858,7 @@
 
     <!-- 4. Dedicated Terms of Service Modal -->
     <div id="terms-modal" class="responsive-bottom-sheet-modal hidden fixed inset-0 z-[450] flex flex-col justify-end md:justify-center md:items-center p-0 md:p-4" role="dialog" aria-modal="true" aria-labelledby="terms-modal-title">
-        <div id="terms-modal-backdrop" class="fixed inset-0 z-0 bg-black/70 backdrop-blur-sm"></div>
+        <div id="terms-modal-backdrop" data-modal-backdrop class="fixed inset-0 z-0 bg-black/70 backdrop-blur-sm"></div>
         <div class="relative z-10 mt-auto md:mt-0 bg-gray-800/95 border-t md:border border-gray-700/80 w-full max-w-none md:max-w-2xl rounded-t-2xl rounded-b-none md:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[88dvh] md:max-h-[90vh]">
             <div class="w-12 h-1.5 bg-gray-600 rounded-full mx-auto mt-3 mb-1 md:hidden cursor-grab sheet-drag-handle shrink-0" aria-hidden="true"></div>
             <div class="p-4 sm:p-5 border-b border-gray-700 flex justify-between items-center bg-gray-800 shrink-0 md:!mt-0">
@@ -5920,7 +5916,7 @@
 
     <!-- 5. Formal Data Deletion Request Modal (GDPR Art. 17 / CCPA) -->
     <div id="data-deletion-modal" class="responsive-bottom-sheet-modal hidden fixed inset-0 z-[450] flex flex-col justify-end md:justify-center md:items-center p-0 md:p-4" role="dialog" aria-modal="true" aria-labelledby="data-deletion-modal-title">
-        <div id="data-deletion-modal-backdrop" class="fixed inset-0 z-0 bg-black/70 backdrop-blur-sm"></div>
+        <div id="data-deletion-modal-backdrop" data-modal-backdrop class="fixed inset-0 z-0 bg-black/70 backdrop-blur-sm"></div>
         <div class="relative z-10 mt-auto md:mt-0 bg-gray-800/95 border-t md:border border-gray-700/80 w-full max-w-none md:max-w-md rounded-t-2xl rounded-b-none md:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[88dvh] md:max-h-[90vh]">
             <div class="w-12 h-1.5 bg-gray-600 rounded-full mx-auto mt-3 mb-1 md:hidden cursor-grab sheet-drag-handle shrink-0" aria-hidden="true"></div>
             <div class="p-4 sm:p-5 border-b border-gray-700 flex justify-between items-center bg-gray-800 shrink-0 md:!mt-0">

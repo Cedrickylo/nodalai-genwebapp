@@ -14,6 +14,7 @@ import {
     getQuizDB,
     openModalWithAnimation,
     closeModalWithAnimation,
+    isModalBackdropClick,
     handleDeleteProfile,
     customConfirm
 } from '../helpers.js';
@@ -61,8 +62,7 @@ export function openMigrationModal(step = 'choice', pushHash = true) {
             onClose: () => closeMigrationModal(false)
         });
         modal.addEventListener('click', (e) => {
-            const backdrop = document.getElementById('migration-backdrop');
-            if ((e.target === modal || (backdrop && e.target === backdrop)) && !isMigrationTransferring()) {
+            if (isModalBackdropClick(e, modal) && !isMigrationTransferring()) {
                 closeMigrationModal(false);
             }
         });

@@ -16,6 +16,7 @@ import {
 import {
     openModalWithAnimation,
     closeModalWithAnimation,
+    isModalBackdropClick,
     customConfirm,
     customAlert,
     focusWithoutScroll,
@@ -1366,8 +1367,7 @@ export function openImportChoiceModal(fromPopState = false) {
             onClose: () => closeImportChoiceModal(false)
         });
         modal.addEventListener('click', (e) => {
-            const backdrop = document.getElementById('import-choice-backdrop');
-            if (e.target === modal || (backdrop && e.target === backdrop)) {
+            if (isModalBackdropClick(e, modal)) {
                 closeImportChoiceModal(false);
             }
         });

@@ -21,6 +21,7 @@ import {
     clearSubState,
     openModalWithAnimation,
     closeModalWithAnimation,
+    isModalBackdropClick,
     openHistoryActionsModal,
     getQuizTypeLabel,
     formatQuizMetadata,
@@ -781,6 +782,11 @@ export function openOfflineModal(quizKey, pushHash = true) {
             contentEl: elements.offlineModal.lastElementChild,
             backdropEl: document.getElementById('offline-modal-backdrop'),
             onClose: () => closeOfflineModal(false)
+        });
+        elements.offlineModal.addEventListener('click', (e) => {
+            if (isModalBackdropClick(e, elements.offlineModal)) {
+                closeOfflineModal(false);
+            }
         });
     }
 
