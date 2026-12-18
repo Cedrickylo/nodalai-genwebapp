@@ -1,4 +1,4 @@
-import { initializeAudio, initializeAppState, attachAuthHandlers, updateAuthUI, prepareSavedProgress, initWelcomeModal, initRouter, isCustomizingQuizGeneration, initComplianceAndGovernance, refreshHistory, populateAccountData, getActiveViewId, initAutoReduceMotionCheck, shouldBypassServiceWorker, cleanupWebsiteServiceWorkerCacheOnly, shouldReloadOnServiceWorkerControllerChange, capturePendingDeepLinkFromUrl, extractDeepLinkFromSearch, getPendingDeepLink, persistPendingDeepLink, clearPendingDeepLink, setActiveDeepLink } from './helpers.js';
+import { initializeAudio, initializeAppState, attachAuthHandlers, updateAuthUI, prepareSavedProgress, initWelcomeModal, initRouter, isCustomizingQuizGeneration, initComplianceAndGovernance, refreshHistory, populateAccountData, getActiveViewId, initAutoReduceMotionCheck, shouldBypassServiceWorker, cleanupWebsiteServiceWorkerCacheOnly, shouldReloadOnServiceWorkerControllerChange, capturePendingDeepLinkFromUrl, extractDeepLinkFromSearch, getPendingDeepLink, persistPendingDeepLink, clearPendingDeepLink, setActiveDeepLink, captureAccountDeletionFromUrl, openAccountDeletionActionModal } from './helpers.js';
 import { attachQuizEventListeners, loadSharedQuiz } from './quiz.js';
 import { showToast, syncHistoryWithCloud, validateAllInputs, setSyncing, cleanupExpiredSharedQuizzes, flushPendingDataDeletionRequests, customAlert, openAccountAsModal, openFirstLaunchLoginScreen, closeFirstLaunchLoginScreen, isFirstLaunchScreenVisible } from './helpers.js';
 import { flushPendingAuditLogs } from './auditLogger.js';
@@ -101,6 +101,7 @@ async function initApp() {
         // Capture validated deep links (?s=, ?share=, ?join=) before any SW update or route cleanup
         capturePendingDeepLinkFromUrl();
         const pendingMigrationCode = captureAndClearMigrationHash();
+        const pendingDeletionAction = captureAccountDeletionFromUrl();
 
         // Bind user gesture to initialize and resume AudioContext (Tone.js)
         function bindUserGestureToStartAudio() {
@@ -217,6 +218,10 @@ async function initApp() {
         } else {
             closeFirstLaunchLoginScreen();
             ensureComplianceInitialized();
+        }
+
+        if (pendingDeletionAction) {
+            openAccountDeletionActionModal(pendingDeletionAction);
         }
 
         // Start Background Auth & Cloud Hydration BEFORE initRouter so direct #account refreshes

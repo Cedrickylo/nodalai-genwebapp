@@ -333,12 +333,10 @@ export async function handleDeleteProfile() {
 
     // 1. Warning confirmation dialog
     const warningMsg = isSignedIn
-        ? 'This will <strong>permanently delete</strong> your entire Nodal AI profile and wipe all data:\n\n' +
-          '• All quiz library history, scores, and retake records\n' +
-          '• All offline downloaded quizzes and cached materials\n' +
-          '• All cloud storage files and synced records for this site\n' +
-          '• All custom preferences, saved settings, and session data\n\n' +
-          '<strong>This action is completely irreversible.</strong>'
+        ? 'Confirming will <strong>immediately disable</strong> your Nodal AI account and start a <strong>30-day deletion countdown</strong>:\n\n' +
+          '• You will be signed out and local data on this device will be cleared\n' +
+          '• A <strong>confirmation email</strong> will be sent with links to <strong>stop the countdown</strong> or <strong>request faster deletion</strong> from the Nodal AI team\n' +
+          '• If you do not cancel within 30 days, your account and all cloud data will be permanently erased'
         : 'This will <strong>permanently delete</strong> all local Nodal AI data on this device:\n\n' +
           '• All local quiz library history, scores, and retake records\n' +
           '• All offline downloaded quizzes and cached materials\n' +
@@ -356,46 +354,99 @@ export async function handleDeleteProfile() {
 
     // 2. Typing confirmation requiring exact "CONFIRM"
     const typingMsg = isSignedIn
-        ? 'Are you absolutely sure you want to permanently delete your Nodal AI profile? All local and cloud records for this website will be permanently destroyed.\n\nPlease type <strong>CONFIRM</strong> to proceed.'
+        ? 'Are you sure you want to immediately disable your Nodal AI account and start the 30-day deletion countdown?\n\nPlease type <strong>CONFIRM</strong> to proceed.'
         : 'Are you absolutely sure you want to permanently delete all your local Nodal AI data on this device? This cannot be recovered.\n\nPlease type <strong>CONFIRM</strong> to proceed.';
 
     const secondConfirm = await customTypingConfirm(
         typingMsg,
         'Final Confirmation',
         'CONFIRM',
-        'Permanently Delete',
+        isSignedIn ? 'Disable & Schedule Deletion' : 'Permanently Delete',
         'Cancel'
     );
     if (!secondConfirm) return;
 
-    if (elements.accountModalOverlay) elements.accountModalOverlay.classList.add('hidden');
-
-    let requiresRecentLogin = false;
-
-    try {
-        // 3. Remote cloud cleanup based on active provider
-        if (provider === 'firebase' && isAppOnline()) {
-            const uid = state.currentUser?.uid || (await firebaseAdapter.getCurrentUser())?.uid;
-            if (uid) {
-                try {
-                    await firebaseAdapter.deleteRemoteAccountData(uid);
-                } catch (fbDataErr) {
-                    console.warn('Firebase remote data deletion error:', fbDataErr);
-                }
-            }
-            try {
-                const delRes = await firebaseAdapter.deleteCurrentAuthUser();
-                if (!delRes?.deleted) {
-                    requiresRecentLogin = Boolean(delRes?.requiresRecentLogin);
-                    await firebaseAdapter.signOut().catch(() => {});
-                }
-            } catch (fbAuthErr) {
-                console.warn('Firebase user delete error:', fbAuthErr);
-                await firebaseAdapter.signOut().catch(() => {});
-            }
+    if (provider === 'firebase') {
+        if (!isAppOnline()) {
+            await customAlert(
+                'An internet connection is required to disable your account and schedule deletion.',
+                'Offline',
+                'Close'
+            );
+            return;
         }
 
-        // 4. Wipe Local Storage, Session Storage, and Cookies completely
+        showLoadingOverlay('Scheduling Deletion...', 'Disabling your account and sending confirmation email...');
+        let scheduledData = null;
+        try {
+            const idToken = await firebaseAdapter.getIdToken(true).catch(() => firebaseAdapter.getIdToken(false).catch(() => null));
+            if (!idToken) {
+                throw new Error('Unable to verify your active session. Please sign in again and retry.');
+            }
+            const res = await fetch('/api/account/request-deletion', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${idToken}`,
+                    'x-csrf-token': 'nodal-deletion-request'
+                },
+                body: JSON.stringify({})
+            });
+            const payload = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                throw new Error(payload?.message || payload?.error || 'Failed to schedule account deletion.');
+            }
+            scheduledData = payload;
+        } catch (reqErr) {
+            hideLoadingOverlay();
+            await customAlert(
+                reqErr?.message || 'Unable to schedule account deletion right now. Please try again.',
+                'Deletion Request Failed',
+                'Close'
+            );
+            return;
+        }
+
+        await firebaseAdapter.signOut().catch(() => {});
+        hideLoadingOverlay();
+
+        const dataDeletionModal = document.getElementById('data-deletion-modal');
+        if (dataDeletionModal && !dataDeletionModal.classList.contains('hidden')) {
+            closeModalWithAnimation(dataDeletionModal);
+        }
+        if (elements.accountModalOverlay && !elements.accountModalOverlay.classList.contains('hidden')) {
+            closeModalWithAnimation(elements.accountModalOverlay);
+        }
+
+        await clearLocalDeviceDataAfterDeletion();
+
+        const scheduledDateStr = scheduledData?.scheduledDeleteAt
+            ? new Date(scheduledData.scheduledDeleteAt).toLocaleDateString(undefined, {
+                year: 'numeric',
+                month: 'long',
+                day: 'numeric'
+            })
+            : '30 days from today';
+
+        showToast(`Account disabled. Scheduled deletion: ${scheduledDateStr}.`, 6000, 'neutral');
+        await customAlert(
+            `Your Nodal AI account has been <strong>immediately disabled</strong> and scheduled for permanent deletion on <strong>${escapeHtml(scheduledDateStr)}</strong>.\n\nWe sent a confirmation email with links to <strong>stop the countdown</strong> or <strong>request faster deletion</strong> from the Nodal AI team.`,
+            'Account Deletion Scheduled',
+            'Close'
+        );
+        return;
+    }
+
+    if (elements.accountModalOverlay) elements.accountModalOverlay.classList.add('hidden');
+    await clearLocalDeviceDataAfterDeletion();
+    await openFirstLaunchLoginScreen().catch(() => {});
+    showToast('Your Nodal AI profile and all data have been permanently deleted.', 5000, 'neutral');
+}
+
+async function clearLocalDeviceDataAfterDeletion() {
+    try {
+        // Wipe Local Storage, Session Storage, and Cookies completely
         try {
             localStorage.clear();
         } catch (lsErr) {
@@ -417,7 +468,7 @@ export async function handleDeleteProfile() {
             console.warn('Cookie cleanup error:', cookieErr);
         }
 
-        // 5. Delete all Cache API caches
+        // Delete all Cache API caches
         try {
             if (typeof caches !== 'undefined' && caches.keys) {
                 const cacheNames = await caches.keys();
@@ -429,7 +480,7 @@ export async function handleDeleteProfile() {
             console.warn('Cache API cleanup error:', cacheErr);
         }
 
-        // 6. Reset in-memory application state
+        // Reset in-memory application state
         state.authProvider = 'guest';
         state.currentUser = null;
         state.quizHistory = {};
@@ -446,31 +497,314 @@ export async function handleDeleteProfile() {
         state.isReduceMotion = false;
         state.deletedQuizKeys = {};
 
-        // 7. Update UI to fresh guest state and re-show launch gate
+        // Update UI to fresh guest state
         refreshHistory();
         clearInProgressQuiz();
         try { sessionStorage.removeItem('nodal_guest_session'); } catch {}
         clearAllAuthInputs();
         await updateAuthUI();
         showView('start');
-        await openFirstLaunchLoginScreen().catch(() => {});
-
-        if (requiresRecentLogin) {
-            showToast('Sign in again soon if you want to remove the Auth login record.', {
-                title: 'Cloud & local data erased',
-                type: 'warning',
-                duration: 5500
-            });
-        } else {
-            showToast('Your Nodal AI profile and all data have been permanently deleted.', 5000, 'neutral');
-        }
-
     } catch (err) {
-        console.error('Delete profile general error:', err);
-        showToast('Profile deletion completed with warnings.', 4000, 'warning');
+        console.error('Local data cleanup error:', err);
         await updateAuthUI();
         showView('start');
     }
+}
+
+let inMemoryDeletionActionState = { action: '', token: '', completed: false };
+let isDeletionActionInFlight = false;
+
+export function captureAccountDeletionFromUrl(hashOverride = null) {
+    const rawHash = (typeof hashOverride === 'string' ? hashOverride : window.location.hash || '').replace(/^#/, '');
+    const [hashPathRaw, hashQueryRaw = ''] = rawHash.split('?');
+    if ((hashPathRaw || '').trim().toLowerCase() !== 'account-deletion') {
+        return null;
+    }
+
+    const hashParams = new URLSearchParams(hashQueryRaw);
+    const searchParams = new URLSearchParams(window.location.search);
+    const action = (hashParams.get('action') || searchParams.get('action') || '').trim().toLowerCase();
+    const token = (hashParams.get('token') || searchParams.get('token') || '').trim();
+
+    inMemoryDeletionActionState = {
+        action,
+        token,
+        completed: false
+    };
+
+    try {
+        searchParams.delete('action');
+        searchParams.delete('token');
+        const remainingSearch = searchParams.toString();
+        const cleanUrl = `${window.location.pathname}${remainingSearch ? `?${remainingSearch}` : ''}#home`;
+        window.history.replaceState(window.history.state, document.title, cleanUrl);
+    } catch {}
+
+    return { action, token };
+}
+
+export function closeAccountDeletionActionModal() {
+    const modal = document.getElementById('account-deletion-action-modal');
+    if (modal) {
+        closeModalWithAnimation(modal);
+    }
+}
+
+function ensureAccountDeletionModalWired() {
+    const modal = document.getElementById('account-deletion-action-modal');
+    if (!modal || modal.dataset.deletionSheetWired === '1') return;
+    modal.dataset.deletionSheetWired = '1';
+
+    const topCloseBtn = document.getElementById('close-account-deletion-modal-btn');
+    const footerCloseBtn = document.getElementById('account-deletion-action-close-btn');
+    if (topCloseBtn) {
+        topCloseBtn.onclick = () => {
+            if (!isDeletionActionInFlight) closeAccountDeletionActionModal();
+        };
+    }
+    if (footerCloseBtn) {
+        footerCloseBtn.onclick = () => {
+            if (!isDeletionActionInFlight) closeAccountDeletionActionModal();
+        };
+    }
+
+    modal.onclick = (e) => {
+        if (!isDeletionActionInFlight && isModalBackdropClick(e, modal)) {
+            closeAccountDeletionActionModal();
+        }
+    };
+
+    attachBottomSheetGestures({
+        modalContainer: modal,
+        contentEl: modal.lastElementChild,
+        backdropEl: modal.firstElementChild,
+        canDismiss: () => !isDeletionActionInFlight,
+        onClose: () => {
+            if (!modal.classList.contains('hidden')) {
+                closeAccountDeletionActionModal();
+            }
+        }
+    });
+}
+
+let deletionActionVerifySeq = 0;
+
+export function openAccountDeletionActionModal(params = null) {
+    if (params && (params.action || params.token)) {
+        inMemoryDeletionActionState = {
+            action: String(params.action || '').trim().toLowerCase(),
+            token: String(params.token || '').trim(),
+            completed: false
+        };
+    }
+
+    const modal = document.getElementById('account-deletion-action-modal');
+    if (!modal) return;
+    ensureAccountDeletionModalWired();
+
+    const titleEl = document.getElementById('account-deletion-action-title');
+    const descEl = document.getElementById('account-deletion-action-desc');
+    const statusEl = document.getElementById('account-deletion-action-status');
+    const submitBtn = document.getElementById('account-deletion-action-submit-btn');
+    const signInBtn = document.getElementById('account-deletion-action-signin-btn');
+    const closeBtn = document.getElementById('account-deletion-action-close-btn');
+    const iconWrap = document.getElementById('account-deletion-action-icon-wrap');
+
+    const { action, token } = inMemoryDeletionActionState;
+    const isValidAction = (action === 'cancel' || action === 'expedite') && Boolean(token);
+    const verifySeq = ++deletionActionVerifySeq;
+
+    const showExpiredOrUsedState = (detailMsg = '') => {
+        inMemoryDeletionActionState.token = '';
+        inMemoryDeletionActionState.completed = true;
+        if (titleEl) titleEl.textContent = 'Link Expired or Already Used';
+        if (descEl) {
+            descEl.textContent = 'This link is past its 30-day expiration date, has already been used, or the account has already been recovered or permanently deleted.';
+        }
+        if (iconWrap) iconWrap.className = 'w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400 shrink-0';
+        if (submitBtn) submitBtn.classList.add('hidden');
+        if (signInBtn) signInBtn.classList.add('hidden');
+        if (statusEl) {
+            statusEl.textContent = detailMsg || 'If you need help with your account, please close this dialog or contact support.';
+            statusEl.className = 'rounded-xl px-4 py-3 text-xs sm:text-sm leading-relaxed border bg-rose-500/10 border-rose-500/30 text-rose-200';
+        }
+    };
+
+    const showExpediteSentState = (detailMsg = '', alreadySent = false) => {
+        inMemoryDeletionActionState.token = '';
+        inMemoryDeletionActionState.completed = true;
+        if (titleEl) titleEl.textContent = 'Deletion Speed-Up Request Sent';
+        if (descEl) {
+            descEl.textContent = alreadySent
+                ? 'Your request to speed up account deletion has already been sent to the Nodal AI team. If you change your mind before it is processed, you can still use the Stop Deletion link in your email.'
+                : 'Your speed-up request has been sent to the Nodal AI team. If you change your mind before it is processed, you can still use the Stop Deletion link in your email.';
+        }
+        if (iconWrap) iconWrap.className = 'w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0';
+        if (submitBtn) submitBtn.classList.add('hidden');
+        if (signInBtn) signInBtn.classList.add('hidden');
+        if (closeBtn) closeBtn.textContent = 'Close';
+        if (statusEl) {
+            statusEl.textContent = detailMsg || (alreadySent
+                ? 'Your expedited deletion request has already been sent to the team.'
+                : 'Your expedited deletion request has been sent to our team. You can still cancel until the deletion is executed.');
+            statusEl.className = 'rounded-xl px-4 py-3 text-xs sm:text-sm leading-relaxed border bg-emerald-500/10 border-emerald-500/30 text-emerald-200';
+        }
+    };
+
+    const showTransientVerifyErrorState = (detailMsg = '') => {
+        if (titleEl) titleEl.textContent = 'Unable to Verify Request';
+        if (descEl) {
+            descEl.textContent = 'We could not verify this deletion action right now. Please try again in a moment.';
+        }
+        if (iconWrap) iconWrap.className = 'w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400 shrink-0';
+        if (submitBtn) submitBtn.classList.add('hidden');
+        if (signInBtn) signInBtn.classList.add('hidden');
+        if (statusEl) {
+            statusEl.textContent = detailMsg || 'Unable to verify this request right now. Please try again.';
+            statusEl.className = 'rounded-xl px-4 py-3 text-xs sm:text-sm leading-relaxed border bg-rose-500/10 border-rose-500/30 text-rose-200';
+        }
+    };
+
+    if (statusEl) {
+        statusEl.className = 'hidden rounded-xl px-4 py-3 text-xs sm:text-sm leading-relaxed border';
+        statusEl.textContent = '';
+    }
+    if (closeBtn) {
+        closeBtn.textContent = 'Close';
+    }
+    if (signInBtn) {
+        signInBtn.classList.add('hidden');
+        signInBtn.onclick = async () => {
+            closeAccountDeletionActionModal();
+            if (isFirstLaunchScreenVisible()) {
+                document.getElementById('first-launch-tab-signin')?.click();
+                document.getElementById('first-launch-email-input')?.focus();
+            } else {
+                await openAccountAsModal(true);
+            }
+        };
+    }
+
+    if (!isValidAction) {
+        showExpiredOrUsedState('This account deletion action link is missing required verification details or is no longer valid.');
+        openModalWithAnimation(modal);
+        return;
+    }
+
+    // Show brief loading state while pre-checking token validity (read-only)
+    if (titleEl) titleEl.textContent = 'Verifying Link...';
+    if (descEl) descEl.textContent = 'Checking whether this account deletion link is still active.';
+    if (iconWrap) iconWrap.className = 'w-10 h-10 rounded-xl bg-slate-500/15 border border-slate-500/30 flex items-center justify-center text-slate-300 shrink-0';
+    if (submitBtn) {
+        submitBtn.classList.add('hidden');
+        submitBtn.onclick = null;
+    }
+
+    openModalWithAnimation(modal);
+
+    (async () => {
+        try {
+            const verifyRes = await fetch('/api/account/deletion-action', {
+                method: 'POST',
+                credentials: 'omit',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'x-csrf-token': 'nodal-deletion-request'
+                },
+                body: JSON.stringify({ action, token, verifyOnly: true })
+            });
+            const verifyPayload = await verifyRes.json().catch(() => ({}));
+            if (verifySeq !== deletionActionVerifySeq) return;
+            if (!verifyRes.ok || verifyPayload?.valid === false) {
+                if (verifyRes.status === 410 || verifyPayload?.code === 'LINK_INVALID_OR_EXPIRED') {
+                    showExpiredOrUsedState(verifyPayload?.error || verifyPayload?.message || 'This link has expired or has already been used.');
+                } else {
+                    showTransientVerifyErrorState(verifyPayload?.error || verifyPayload?.message);
+                }
+                return;
+            }
+            if (action === 'expedite' && verifyPayload?.alreadyExpedited === true) {
+                showExpediteSentState(verifyPayload?.message, true);
+                return;
+            }
+        } catch {
+            if (verifySeq !== deletionActionVerifySeq) return;
+            showTransientVerifyErrorState('Unable to reach the server to verify this link. Please try again.');
+            return;
+        }
+
+        if (action === 'cancel') {
+            if (titleEl) titleEl.textContent = 'Stop Account Deletion';
+            if (descEl) descEl.textContent = 'Your account is currently disabled and scheduled for permanent deletion. Confirm below to cancel the 30-day countdown and re-enable your account.';
+            if (iconWrap) iconWrap.className = 'w-10 h-10 rounded-xl bg-blue-500/15 border border-blue-500/30 flex items-center justify-center text-blue-400 shrink-0';
+            if (submitBtn) {
+                submitBtn.className = 'w-full sm:w-auto px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white bg-blue-600 hover:bg-blue-500 transition shadow cursor-pointer inline-flex items-center justify-center gap-2';
+                submitBtn.textContent = 'Cancel Deletion & Re-enable Account';
+                submitBtn.disabled = false;
+            }
+        } else {
+            if (titleEl) titleEl.textContent = 'Request Expedited Account Deletion';
+            if (descEl) descEl.textContent = 'This notifies the Nodal AI team to permanently delete your account before the 30-day timer ends.';
+            if (iconWrap) iconWrap.className = 'w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0';
+            if (submitBtn) {
+                submitBtn.className = 'w-full sm:w-auto px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white bg-red-600 hover:bg-red-500 transition shadow cursor-pointer inline-flex items-center justify-center gap-2';
+                submitBtn.textContent = 'Send Speed-Up Request to Team';
+                submitBtn.disabled = false;
+            }
+        }
+
+        if (submitBtn) {
+            submitBtn.onclick = async () => {
+                const activeToken = inMemoryDeletionActionState.token;
+                if (!activeToken || inMemoryDeletionActionState.completed || isDeletionActionInFlight) return;
+                isDeletionActionInFlight = true;
+                setButtonLoading(submitBtn, true, action === 'cancel' ? 'Re-enabling...' : 'Sending Request...');
+                if (statusEl) statusEl.className = 'hidden';
+
+                try {
+                    const res = await fetch('/api/account/deletion-action', {
+                        method: 'POST',
+                        credentials: 'omit',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'x-csrf-token': 'nodal-deletion-request'
+                        },
+                        body: JSON.stringify({ action, token: activeToken })
+                    });
+                    const payload = await res.json().catch(() => ({}));
+                    if (!res.ok) {
+                        if (res.status === 410 || payload?.code === 'LINK_INVALID_OR_EXPIRED') {
+                            showExpiredOrUsedState(payload?.error || payload?.message || 'This link has expired or has already been used.');
+                            return;
+                        }
+                        throw new Error(payload?.message || payload?.error || 'Unable to process this deletion action. Please try again.');
+                    }
+
+                    inMemoryDeletionActionState.completed = true;
+                    inMemoryDeletionActionState.token = '';
+                    submitBtn.classList.add('hidden');
+
+                    if (action === 'cancel') {
+                        if (statusEl) {
+                            statusEl.textContent = payload?.message || 'Your account deletion has been cancelled and your account has been re-enabled. You can now sign in.';
+                            statusEl.className = 'rounded-xl px-4 py-3 text-xs sm:text-sm leading-relaxed border bg-emerald-500/10 border-emerald-500/30 text-emerald-200';
+                        }
+                        if (signInBtn) signInBtn.classList.remove('hidden');
+                    } else {
+                        showExpediteSentState(payload?.message, Boolean(payload?.alreadyExpedited));
+                    }
+                } catch (err) {
+                    if (statusEl) {
+                        statusEl.textContent = err?.message || 'Unable to process this deletion action. Please check your link or try again.';
+                        statusEl.className = 'rounded-xl px-4 py-3 text-xs sm:text-sm leading-relaxed border bg-rose-500/10 border-rose-500/30 text-rose-200';
+                    }
+                } finally {
+                    isDeletionActionInFlight = false;
+                    setButtonLoading(submitBtn, false);
+                }
+            };
+        }
+    })();
 }
 
 export async function updateAuthUI() {

@@ -25,10 +25,12 @@ service cloud.firestore {
         && request.resource.data.status == 'active'
         && request.resource.data.subscription.plan == 'free'
         && request.resource.data.subscription.status == 'none'
-        && !('quotaOverrides' in request.resource.data);
+        && !('quotaOverrides' in request.resource.data)
+        && !('accountStatus' in request.resource.data)
+        && !('scheduledDeleteAt' in request.resource.data);
 
       allow update: if isOwner(uid)
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'status', 'subscription', 'quotaOverrides']);
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'status', 'subscription', 'quotaOverrides', 'accountStatus', 'scheduledDeleteAt']);
 
       allow delete: if false; // Enforced server-side via /api/cloud-sync deleteAccountData
 
@@ -109,6 +111,11 @@ service cloud.firestore {
     match /systemAuditLogs/{logId} {
       allow read: if isAdmin();
       allow write: if false;
+    }
+
+    // Server-only 30-day scheduled account deletion queue (hashed tokens & countdown)
+    match /pendingAccountDeletions/{uid} {
+      allow read, write: if false;
     }
 
     // Default deny fallback

@@ -15,6 +15,7 @@ import {
 } from '../_firebaseServer.js';
 import { normalizeQuotaOverrides } from '../_quotas.js';
 import { deleteByPrefix as defaultDeleteR2ByPrefix } from '../_r2Storage.js';
+import { permanentlyDeleteUserAccount as defaultPermanentlyDeleteUserAccount } from '../_accountDeletion.js';
 
 const SUPPORTED_ACTIONS = new Set([
     'disable_user',
@@ -219,22 +220,23 @@ export async function handleAdminUserActions(req, res, deps = {}) {
             await deleteFirestoreDocFn(`users/${targetUid}/meta/cooldown`);
             auditDetails.cooldownReset = true;
         } else if (action === 'delete_user') {
-            const treeRes = await deleteUserFirestoreTreeFn(targetUid);
-            await Promise.all([
-                deleteR2ByPrefixFn(`users/${encodeURIComponent(targetUid)}/`, r2Context).catch(() => null),
-                deleteR2ByPrefixFn(`stats/quiz/${encodeURIComponent(targetUid)}/`, r2Context).catch(() => null)
-            ]);
-            try {
-                await deleteAuthUserFn(targetUid);
-            } catch (delAuthErr) {
-                const msg = String(delAuthErr?.message || '');
-                if (!msg.includes('USER_NOT_FOUND') && !msg.includes('404')) {
-                    throw delAuthErr;
+            const purgeFn = deps.permanentlyDeleteUserAccount || defaultPermanentlyDeleteUserAccount;
+            const purgeRes = await purgeFn(req.env || null, targetUid, {
+                reason: 'admin_expedited',
+                actorUid: admin.uid,
+                actorEmail: admin.email || null,
+                skipAuditLog: true,
+                r2Bucket: r2Context,
+                deps: {
+                    ...deps,
+                    deleteUserFirestoreTree: deleteUserFirestoreTreeFn,
+                    deleteR2ByPrefix: deleteR2ByPrefixFn,
+                    deleteAuthUser: deleteAuthUserFn
                 }
-            }
-            auditDetails.deletedSubdocs = Number(treeRes?.deletedSubdocs) || 0;
-            if (treeRes?.deletedUsername) {
-                auditDetails.releasedUsername = treeRes.deletedUsername;
+            });
+            auditDetails.deletedSubdocs = Number(purgeRes?.deletedSubdocs) || 0;
+            if (purgeRes?.releasedUsername) {
+                auditDetails.releasedUsername = purgeRes.releasedUsername;
             }
         }
 

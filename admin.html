@@ -186,7 +186,7 @@
             </div>
 
             <!-- Tab Switcher -->
-            <div class="inline-grid grid-cols-2 sm:grid-cols-4 gap-1 bg-gray-800/90 p-1 rounded-xl border border-gray-700/60" role="tablist">
+            <div class="inline-grid grid-cols-2 sm:grid-cols-5 gap-1 bg-gray-800/90 p-1 rounded-xl border border-gray-700/60" role="tablist">
                 <button id="admin-tab-users" type="button" role="tab" aria-selected="true" class="py-2 px-3 sm:px-4 rounded-lg text-xs sm:text-sm font-bold text-white bg-purple-600 transition cursor-pointer">Users</button>
                 <button id="admin-tab-live" type="button" role="tab" aria-selected="false" class="py-2 px-3 sm:px-4 rounded-lg text-xs sm:text-sm font-semibold text-gray-300 hover:text-white transition cursor-pointer inline-flex items-center justify-center gap-1.5">
                     <span>Live Quizzes</span>
@@ -195,6 +195,10 @@
                 <button id="admin-tab-deletions" type="button" role="tab" aria-selected="false" class="py-2 px-3 sm:px-4 rounded-lg text-xs sm:text-sm font-semibold text-gray-300 hover:text-white transition cursor-pointer inline-flex items-center justify-center gap-1.5">
                     <span>Deletion Requests</span>
                     <span id="admin-deletions-count-badge" class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/30">0</span>
+                </button>
+                <button id="admin-tab-pending-deletions" type="button" role="tab" aria-selected="false" class="py-2 px-3 sm:px-4 rounded-lg text-xs sm:text-sm font-semibold text-gray-300 hover:text-white transition cursor-pointer inline-flex items-center justify-center gap-1.5">
+                    <span>Pending Deletions</span>
+                    <span id="admin-pending-deletions-count-badge" class="hidden px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">0</span>
                 </button>
                 <button id="admin-tab-audit" type="button" role="tab" aria-selected="false" class="py-2 px-3 sm:px-4 rounded-lg text-xs sm:text-sm font-semibold text-gray-300 hover:text-white transition cursor-pointer">Audit Log</button>
             </div>
@@ -291,6 +295,20 @@
                 </div>
                 <div id="admin-deletions-list" class="space-y-3"></div>
                 <div id="admin-deletions-empty" class="hidden text-center py-8 text-xs sm:text-sm text-gray-400 bg-gray-800/50 border border-gray-700/50 rounded-2xl">No data deletion requests submitted yet.</div>
+            </section>
+
+            <!-- Pending 30-Day Account Deletions Panel -->
+            <section id="admin-pending-deletions-panel" class="hidden space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2.5">
+                    <p class="text-xs text-gray-400">Accounts disabled and counting down to automatic 30-day permanent erasure. Expedited requests appear first.</p>
+                    <button id="admin-pending-deletions-refresh-btn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-800 hover:bg-gray-700 text-gray-100 border border-gray-700 transition cursor-pointer">Refresh</button>
+                </div>
+                <div id="admin-pending-deletions-skeleton" class="hidden space-y-3" aria-hidden="true">
+                    <div class="h-24 rounded-2xl bg-gray-800/60 border border-gray-700/50 animate-pulse"></div>
+                    <div class="h-24 rounded-2xl bg-gray-800/60 border border-gray-700/50 animate-pulse"></div>
+                </div>
+                <div id="admin-pending-deletions-list" class="space-y-3"></div>
+                <div id="admin-pending-deletions-empty" class="hidden text-center py-8 text-xs sm:text-sm text-gray-400 bg-gray-800/50 border border-gray-700/50 rounded-2xl">No accounts currently scheduled for deletion.</div>
             </section>
 
             <!-- Audit Log Panel -->

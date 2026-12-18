@@ -18,11 +18,14 @@ import {
     patchFirestoreDoc as defaultPatchFirestoreDoc,
     deleteFirestoreDoc as defaultDeleteFirestoreDoc,
     listFirestoreCollection as defaultListFirestoreCollection,
-    deleteUserFirestoreTree as defaultDeleteUserFirestoreTree,
+    getAuthUser as defaultGetAuthUser,
+    updateAuthUser as defaultUpdateAuthUser,
+    revokeAuthUserSessions as defaultRevokeAuthUserSessions,
     getRtdbJson as defaultGetRtdbJson,
     deleteRtdbNode as defaultDeleteRtdbNode,
     writeSystemAuditLog as defaultWriteSystemAuditLog
 } from './_firebaseServer.js';
+import { requestAccountDeletion as defaultRequestAccountDeletion } from './_accountDeletion.js';
 import {
     isValidShareId,
     verifyCronSecret as defaultVerifyCronSecret,
@@ -563,7 +566,10 @@ export async function handleCloudSync(req, res, deps = {}) {
     const patchFirestoreDocFn = deps.patchFirestoreDoc || defaultPatchFirestoreDoc;
     const deleteFirestoreDocFn = deps.deleteFirestoreDoc || defaultDeleteFirestoreDoc;
     const listFirestoreCollectionFn = deps.listFirestoreCollection || defaultListFirestoreCollection;
-    const deleteUserFirestoreTreeFn = deps.deleteUserFirestoreTree || defaultDeleteUserFirestoreTree;
+    const getAuthUserFn = deps.getAuthUser || defaultGetAuthUser;
+    const updateAuthUserFn = deps.updateAuthUser || defaultUpdateAuthUser;
+    const revokeAuthUserSessionsFn = deps.revokeAuthUserSessions || defaultRevokeAuthUserSessions;
+    const requestAccountDeletionFn = deps.requestAccountDeletion || defaultRequestAccountDeletion;
     const getRtdbJsonFn = deps.getRtdbJson || defaultGetRtdbJson;
     const deleteRtdbNodeFn = deps.deleteRtdbNode || defaultDeleteRtdbNode;
     const writeSystemAuditLogFn = deps.writeSystemAuditLog || defaultWriteSystemAuditLog;
@@ -1068,26 +1074,40 @@ export async function handleCloudSync(req, res, deps = {}) {
     const tierInfo = caller.tierInfo;
 
     if (action === 'deleteAccountData') {
-        await Promise.all([
-            deleteUserFirestoreTreeFn(uid, null),
-            deleteR2ByPrefixFn(`users/${encodeURIComponent(uid)}/`, r2Context).catch(() => null),
-            deleteR2ByPrefixFn(`stats/quiz/${encodeURIComponent(uid)}/`, r2Context).catch(() => null)
-        ]);
-        logSecurityEvent('SERVER_ACCOUNT_TREE_DELETED', { uid });
-        await writeSystemAuditLogFn({
-            category: 'account',
-            action: 'account_deleted_self',
-            severity: 'warning',
-            actorType: 'user',
-            actorUid: uid,
-            actorEmail,
-            targetUid: uid,
-            summary: `User deleted cloud account data (${actorEmail || uid})`,
-            details: { uid },
-            source: 'server',
-            ipHash: shortIpHash
-        }).catch(() => {});
-        return res.status(200).json({ ok: true });
+        try {
+            const deletionResult = await requestAccountDeletionFn(
+                req.env || null,
+                uid,
+                {
+                    email: actorEmail,
+                    displayName: decoded.name || null,
+                    ipHash: shortIpHash,
+                    appOrigin: req.headers?.origin || null,
+                    deps: {
+                        getAuthUser: getAuthUserFn,
+                        updateAuthUser: updateAuthUserFn,
+                        revokeAuthUserSessions: revokeAuthUserSessionsFn,
+                        getFirestoreDoc: getFirestoreDocFn,
+                        setFirestoreDoc: setFirestoreDocFn,
+                        patchFirestoreDoc: patchFirestoreDocFn,
+                        deleteFirestoreDoc: deleteFirestoreDocFn,
+                        writeSystemAuditLog: writeSystemAuditLogFn,
+                        ...(deps.sendResendEmail ? { sendResendEmail: deps.sendResendEmail } : {})
+                    }
+                }
+            );
+            logSecurityEvent('ACCOUNT_DELETION_SCHEDULED', {
+                uid,
+                scheduledDeleteAt: deletionResult.scheduledDeleteAt
+            });
+            return res.status(200).json(deletionResult);
+        } catch (delErr) {
+            const status = Number(delErr?.status) || 500;
+            console.error('[api/cloud-sync] deleteAccountData scheduling error:', delErr);
+            return res.status(status).json({
+                error: status < 500 ? delErr.message : 'Failed to schedule account deletion.'
+            });
+        }
     }
 
     const ledger = await getOrReconcileUserStorageLedger(uid, quotaDeps);

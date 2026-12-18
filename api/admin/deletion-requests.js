@@ -13,6 +13,7 @@ import {
     writeAdminAuditLog as defaultWriteAdminAuditLog
 } from '../_firebaseServer.js';
 import { deleteByPrefix as defaultDeleteR2ByPrefix } from '../_r2Storage.js';
+import { permanentlyDeleteUserAccount as defaultPermanentlyDeleteUserAccount } from '../_accountDeletion.js';
 
 function parseBody(rawBody) {
     if (!rawBody) return {};
@@ -123,19 +124,21 @@ export async function handleAdminDeletionRequests(req, res, deps = {}) {
                         error: 'Admin accounts cannot be purged via the deletion request queue. Demote the admin first.'
                     });
                 }
-                await deleteUserFirestoreTreeFn(resolvedUid, reqDoc.username || null);
-                await Promise.all([
-                    deleteR2ByPrefixFn(`users/${encodeURIComponent(resolvedUid)}/`, r2Context).catch(() => null),
-                    deleteR2ByPrefixFn(`stats/quiz/${encodeURIComponent(resolvedUid)}/`, r2Context).catch(() => null)
-                ]);
-                try {
-                    await deleteAuthUserFn(resolvedUid);
-                } catch (delAuthErr) {
-                    const msg = String(delAuthErr?.message || '');
-                    if (!msg.includes('USER_NOT_FOUND') && !msg.includes('404')) {
-                        throw delAuthErr;
+                const purgeFn = deps.permanentlyDeleteUserAccount || defaultPermanentlyDeleteUserAccount;
+                await purgeFn(req.env || null, resolvedUid, {
+                    reason: 'admin_expedited',
+                    actorUid: admin.uid,
+                    actorEmail: admin.email || null,
+                    knownUsername: reqDoc.username || null,
+                    skipAuditLog: true,
+                    r2Bucket: r2Context,
+                    deps: {
+                        ...deps,
+                        deleteUserFirestoreTree: deleteUserFirestoreTreeFn,
+                        deleteR2ByPrefix: deleteR2ByPrefixFn,
+                        deleteAuthUser: deleteAuthUserFn
                     }
-                }
+                });
                 deletedAccount = true;
             }
             await patchFirestoreDocFn(`dataDeletionRequests/${requestId}`, {

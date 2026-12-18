@@ -505,7 +505,7 @@ export function formatFirebaseAuthError(err) {
         case 'auth/network-request-failed':
             return 'Network error while reaching authentication servers. Please check your connection.';
         case 'auth/user-disabled':
-            return 'This account has been disabled by an administrator.';
+            return 'This account is currently disabled (or scheduled for deletion). If you requested deletion, check your email for the link to cancel the 30-day countdown.';
         case 'auth/requires-recent-login':
             return 'For security, please verify your identity or sign in again before completing this change.';
         case 'auth/provider-already-linked':

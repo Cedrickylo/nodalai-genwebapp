@@ -616,6 +616,79 @@ export async function listFirestoreCollectionGroup(collectionId, limit = 100, en
     return docs;
 }
 
+export async function queryFirestoreCollection(
+    colPath,
+    { where = [], orderBy = [], limit = 100 } = {},
+    env = null
+) {
+    const [base, token] = await Promise.all([firestoreBaseUrl(env), getServiceAccountAccessToken(env)]);
+    const cleanPath = String(colPath || '').replace(/^\/+|\/+$/g, '');
+    const segments = cleanPath.split('/').filter(Boolean);
+    const collectionId = segments[segments.length - 1] || '';
+    const parentSegments = segments.slice(0, -1);
+    const queryBase = parentSegments.length
+        ? `${base}/${encodeFirestoreRestPath(parentSegments)}:runQuery`
+        : `${base}:runQuery`;
+
+    const structuredQuery = {
+        from: [{ collectionId }],
+        limit: Math.max(1, Math.min(300, Number(limit) || 100))
+    };
+
+    const filters = (Array.isArray(where) ? where : [])
+        .filter((f) => f && f.field)
+        .map((f) => ({
+            fieldFilter: {
+                field: { fieldPath: String(f.field) },
+                op: String(f.op || 'EQUAL'),
+                value: toFirestoreValue(f.value)
+            }
+        }));
+
+    if (filters.length === 1) {
+        structuredQuery.where = filters[0];
+    } else if (filters.length > 1) {
+        structuredQuery.where = {
+            compositeFilter: {
+                op: 'AND',
+                filters
+            }
+        };
+    }
+
+    const orders = (Array.isArray(orderBy) ? orderBy : [])
+        .filter((o) => o && o.field)
+        .map((o) => ({
+            field: { fieldPath: String(o.field) },
+            direction: String(o.direction || 'ASCENDING').toUpperCase() === 'DESCENDING' ? 'DESCENDING' : 'ASCENDING'
+        }));
+    if (orders.length > 0) {
+        structuredQuery.orderBy = orders;
+    }
+
+    const res = await fetch(queryBase, {
+        method: 'POST',
+        headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ structuredQuery })
+    });
+    if (!res.ok) {
+        const text = await res.text().catch(() => '');
+        throw new Error(`Firestore query ${colPath} failed (${res.status}): ${text}`);
+    }
+    const rows = await res.json().catch(() => []);
+    if (!Array.isArray(rows)) return [];
+    const docs = [];
+    for (const row of rows) {
+        if (!row?.document) continue;
+        const unwrapped = unwrapFirestoreDoc(row.document);
+        if (unwrapped) docs.push(unwrapped);
+    }
+    return docs;
+}
+
 export async function createFirestoreDoc(colPath, dataObj, docId = null, env = null) {
     const [base, token] = await Promise.all([firestoreBaseUrl(env), getServiceAccountAccessToken(env)]);
     const fields = {};

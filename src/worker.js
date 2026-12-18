@@ -4,12 +4,18 @@ import cloudSyncHandler from "../api/cloud-sync.js";
 import dataDeletionHandler from "../api/data-deletion-request.js";
 import otpHandler from "../api/otp.js";
 
+import accountRequestDeletionHandler from "../api/account/request-deletion.js";
+import accountDeletionActionHandler from "../api/account/deletion-action.js";
+import { processExpiredAccountDeletions } from "../api/_accountDeletion.js";
+
 import adminAuditLogsHandler from "../api/admin/audit-logs.js";
 import adminDeletionRequestsHandler from "../api/admin/deletion-requests.js";
+import adminExecuteDeletionHandler from "../api/admin/execute-deletion.js";
 import adminLiveActionsHandler from "../api/admin/live-actions.js";
 import adminLiveSessionsHandler from "../api/admin/live-sessions.js";
 import adminLogoutHandler from "../api/admin/logout.js";
 import adminMetricsHandler from "../api/admin/metrics.js";
+import adminPendingDeletionsHandler from "../api/admin/pending-deletions.js";
 import adminSessionHandler from "../api/admin/session.js";
 import adminUserActionsHandler from "../api/admin/user-actions.js";
 import adminUsersHandler from "../api/admin/users.js";
@@ -19,14 +25,18 @@ const ROUTES = {
   "/api/firebase-config": firebaseConfigHandler,
   "/api/cloud-sync": cloudSyncHandler,
   "/api/data-deletion-request": dataDeletionHandler,
+  "/api/account/request-deletion": accountRequestDeletionHandler,
+  "/api/account/deletion-action": accountDeletionActionHandler,
   "/api/otp": otpHandler,
   "/api/auth-otp": otpHandler,
   "/api/admin/audit-logs": adminAuditLogsHandler,
   "/api/admin/deletion-requests": adminDeletionRequestsHandler,
+  "/api/admin/execute-deletion": adminExecuteDeletionHandler,
   "/api/admin/live-actions": adminLiveActionsHandler,
   "/api/admin/live-sessions": adminLiveSessionsHandler,
   "/api/admin/logout": adminLogoutHandler,
   "/api/admin/metrics": adminMetricsHandler,
+  "/api/admin/pending-deletions": adminPendingDeletionsHandler,
   "/api/admin/session": adminSessionHandler,
   "/api/admin/user-actions": adminUserActionsHandler,
   "/api/admin/users": adminUsersHandler,
@@ -43,6 +53,11 @@ const EXPLICIT_STRING_ENV_KEYS = [
   "RESEND_API_KEY",
   "OTP_FROM_EMAIL",
   "OTP_SECRET",
+  "CRON_SECRET",
+  "APP_ORIGIN",
+  "ADMIN_EMAIL",
+  "SUPPORT_EMAIL",
+  "ADMIN_NOTIFICATION_EMAIL",
 ];
 
 function syncEnvToProcess(env, requestOrigin = null) {
@@ -320,24 +335,54 @@ export default {
     return env.ASSETS.fetch(request);
   },
 
-  // 5. Daily cron job: "0 3 * * *" -> /api/cloud-sync?cron=cleanup-expired-shares
-  async scheduled(controller, env) {
+  // 5. Cron jobs:
+  //    - "0 3 * * *": daily expired-shares / R2 / live room cleanup
+  //    - "0 */6 * * *": 6-hour sweep for expired 30-day pending account deletions
+  async scheduled(event, env, ctx) {
     syncEnvToProcess(env);
-    const headers = new Headers();
-    const cronSecret =
-      env?.CRON_SECRET ||
-      (typeof process !== "undefined" && process.env ? process.env.CRON_SECRET : "");
-    if (cronSecret) {
-      headers.set("Authorization", `Bearer ${cronSecret}`);
+    const cronExpr = event?.cron || "";
+    const runDailyCleanup = !cronExpr || cronExpr === "0 3 * * *";
+    const runDeletionSweep = !cronExpr || cronExpr === "0 */6 * * *";
+
+    const tasks = [];
+
+    if (runDailyCleanup) {
+      tasks.push(
+        (async () => {
+          const headers = new Headers();
+          const cronSecret =
+            env?.CRON_SECRET ||
+            (typeof process !== "undefined" && process.env ? process.env.CRON_SECRET : "");
+          if (cronSecret) {
+            headers.set("Authorization", `Bearer ${cronSecret}`);
+          }
+          const cronRequest = new Request(
+            "https://nodal.cedrickylo.cc/api/cloud-sync?cron=cleanup-expired-shares",
+            { method: "GET", headers }
+          );
+          const response = await runApiHandler(cloudSyncHandler, cronRequest, env);
+          if (!response.ok) {
+            const errBody = await response.text().catch(() => "");
+            console.error(`Scheduled cleanup failed (${response.status}): ${errBody}`);
+          }
+        })()
+      );
     }
-    const cronRequest = new Request(
-      "https://nodal.cedrickylo.cc/api/cloud-sync?cron=cleanup-expired-shares",
-      { method: "GET", headers }
-    );
-    const response = await runApiHandler(cloudSyncHandler, cronRequest, env);
-    if (!response.ok) {
-      const errBody = await response.text().catch(() => "");
-      console.error(`Scheduled cleanup failed (${response.status}): ${errBody}`);
+
+    if (runDeletionSweep) {
+      tasks.push(
+        processExpiredAccountDeletions(env, {
+          r2Bucket: env?.QUIZ_R2_BUCKET || null,
+        }).catch((err) => {
+          console.error("Scheduled 30-day account deletion sweep failed:", err);
+        })
+      );
     }
+
+    const work = Promise.all(tasks);
+    if (ctx && typeof ctx.waitUntil === "function") {
+      ctx.waitUntil(work);
+    }
+    await work;
   },
 };

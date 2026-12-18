@@ -16,11 +16,14 @@ let nextPageToken = null;
 let loadedUsers = [];
 let loadedLiveSessions = [];
 let loadedDeletionRequests = [];
+let loadedPendingDeletions = [];
 let loadedLogs = [];
 let busyUserUids = new Set();
 let busyRoomCodes = new Set();
 let busyDeletionIds = new Set();
+let busyPendingDeletionUids = new Set();
 let livePollInterval = null;
+let pendingDeletionsCountdownTimer = null;
 let activeLiveFilter = 'all'; // 'all' | 'running' | 'finished'
 let activeDeletionFilter = 'all'; // 'all' | 'pending' | 'completed' | 'rejected'
 let liveSearchQuery = '';
@@ -330,8 +333,11 @@ function clearAdminClientState() {
     loadedUsers = [];
     loadedLiveSessions = [];
     loadedDeletionRequests = [];
+    loadedPendingDeletions = [];
     loadedLogs = [];
+    busyPendingDeletionUids.clear();
     updateLivePollingTimer();
+    updatePendingDeletionsCountdownTimer();
 }
 
 async function clearAdminOtpSessionCookie() {
@@ -999,6 +1005,152 @@ async function loadAdminDeletionRequests({ silent = false } = {}) {
     }
 }
 
+function formatDeletionCountdown(scheduledDeleteAt) {
+    const targetMs = Number(scheduledDeleteAt || 0);
+    if (!targetMs || !Number.isFinite(targetMs)) {
+        return { text: 'Scheduled date unavailable', isOverdue: false };
+    }
+    const diffMs = targetMs - Date.now();
+    if (diffMs <= 0) {
+        return { text: 'Overdue — awaiting purge', isOverdue: true };
+    }
+    const totalMinutes = Math.floor(diffMs / 60000);
+    const days = Math.floor(totalMinutes / (60 * 24));
+    const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+    const minutes = totalMinutes % 60;
+    return {
+        text: `${days}d ${hours}h ${minutes}m remaining`,
+        isOverdue: false
+    };
+}
+
+function updatePendingDeletionsCountdownsInPlace() {
+    const listEl = document.getElementById('admin-pending-deletions-list');
+    if (!listEl) return;
+    listEl.querySelectorAll('[data-countdown-at]').forEach((el) => {
+        const ts = Number(el.getAttribute('data-countdown-at') || 0);
+        const { text, isOverdue } = formatDeletionCountdown(ts);
+        el.textContent = text;
+        el.classList.toggle('text-rose-300', isOverdue);
+        el.classList.toggle('text-amber-300', !isOverdue);
+    });
+}
+
+function updatePendingDeletionsCountdownTimer() {
+    if (pendingDeletionsCountdownTimer) {
+        clearInterval(pendingDeletionsCountdownTimer);
+        pendingDeletionsCountdownTimer = null;
+    }
+    if (activeAdminTab === 'pending-deletions' && currentAdminUser) {
+        pendingDeletionsCountdownTimer = setInterval(() => {
+            if (activeAdminTab === 'pending-deletions' && currentAdminUser) {
+                updatePendingDeletionsCountdownsInPlace();
+            }
+        }, 60000);
+    }
+}
+
+function renderPendingDeletionsList() {
+    const listEl = document.getElementById('admin-pending-deletions-list');
+    const emptyEl = document.getElementById('admin-pending-deletions-empty');
+    const badgeEl = document.getElementById('admin-pending-deletions-count-badge');
+    const count = loadedPendingDeletions.length;
+    if (badgeEl) {
+        badgeEl.textContent = String(count);
+        badgeEl.classList.toggle('hidden', count === 0);
+    }
+    if (!listEl) return;
+
+    if (!count) {
+        listEl.innerHTML = '';
+        if (emptyEl) emptyEl.classList.remove('hidden');
+        return;
+    }
+    if (emptyEl) emptyEl.classList.add('hidden');
+
+    listEl.innerHTML = loadedPendingDeletions.map((item) => {
+        const uid = String(item.uid || '');
+        const safeUid = escapeHtml(uid);
+        const emailText = escapeHtml(item.email || 'No email');
+        const displayNameText = escapeHtml(item.displayName || 'Unnamed User');
+        const isBusy = busyPendingDeletionUids.has(uid);
+        const isExpedited = item.expeditedRequested === true;
+        const scheduledMs = Number(item.scheduledDeleteAt || 0);
+        const countdown = formatDeletionCountdown(scheduledMs);
+        const scheduledStr = scheduledMs ? escapeHtml(formatDateTime(scheduledMs)) : 'Unknown';
+        const expeditedAtStr = item.expeditedRequestedAt ? escapeHtml(formatDateTime(item.expeditedRequestedAt)) : '';
+
+        return `
+            <div class="bg-gray-800/80 border ${isExpedited ? 'border-amber-500/50' : 'border-gray-700/70'} rounded-2xl p-4 space-y-2.5 ${isBusy ? 'opacity-70' : ''}">
+                <div class="flex flex-wrap items-start justify-between gap-2">
+                    <div class="min-w-0 space-y-1">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="text-xs sm:text-sm font-bold text-white truncate">${displayNameText}</span>
+                            ${isExpedited ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide bg-amber-500/20 text-amber-300 border border-amber-500/40">Expedited Requested${expeditedAtStr ? ` · ${expeditedAtStr}` : ''}</span>` : ''}
+                        </div>
+                        <p class="text-xs text-gray-300 break-all">${emailText}</p>
+                        <p class="text-[11px] text-gray-400 font-mono break-all">UID: ${safeUid}</p>
+                    </div>
+                    <div class="flex flex-col sm:items-end gap-1 shrink-0">
+                        <span class="text-xs font-bold ${countdown.isOverdue ? 'text-rose-300' : 'text-amber-300'}" data-countdown-at="${scheduledMs}">${escapeHtml(countdown.text)}</span>
+                        <span class="text-[11px] text-gray-400">Scheduled: ${scheduledStr}</span>
+                    </div>
+                </div>
+                <div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-gray-700/50">
+                    <button type="button" ${isBusy ? 'disabled' : ''} class="admin-pending-delete-now-btn px-3.5 py-1.5 rounded-lg text-xs font-bold bg-rose-600/25 hover:bg-rose-600/45 text-rose-200 border border-rose-500/45 transition cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed" data-uid="${safeUid}" data-email="${emailText}">
+                        ${isBusy ? '<span class="inline-block w-3.5 h-3.5 border-2 border-rose-200/40 border-t-rose-200 rounded-full animate-spin" aria-hidden="true"></span><span>Deleting...</span>' : '<span>Delete Now</span>'}
+                    </button>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+async function loadAdminPendingDeletions({ silent = false } = {}) {
+    const skel = document.getElementById('admin-pending-deletions-skeleton');
+    const listEl = document.getElementById('admin-pending-deletions-list');
+    if (!silent) {
+        if (skel) skel.classList.remove('hidden');
+        if (listEl) listEl.classList.add('hidden');
+    }
+    try {
+        const data = await fetchAdminJson('/api/admin/pending-deletions');
+        loadedPendingDeletions = Array.isArray(data?.pendingDeletions) ? data.pendingDeletions : [];
+        renderPendingDeletionsList();
+    } finally {
+        if (skel) skel.classList.add('hidden');
+        if (listEl) listEl.classList.remove('hidden');
+    }
+}
+
+async function executePendingDeletionNow(uid, email = '') {
+    if (!uid || busyPendingDeletionUids.has(uid)) return;
+    const label = email && email !== 'No email' ? `${email} (${uid})` : uid;
+    const ok = await showModal({
+        title: 'Delete Account Immediately',
+        messageHtml: `Account: <strong>${escapeHtml(label)}</strong><br><br>Permanently delete this account immediately without waiting for the 30-day countdown? This cannot be undone.`,
+        confirmText: 'Delete Now',
+        isDestructive: true
+    });
+    if (!ok) return;
+
+    busyPendingDeletionUids.add(uid);
+    renderPendingDeletionsList();
+    try {
+        await fetchAdminJson('/api/admin/execute-deletion', {
+            method: 'POST',
+            body: JSON.stringify({ uid })
+        });
+        loadedPendingDeletions = loadedPendingDeletions.filter((item) => item.uid !== uid);
+        showToast('Account permanently deleted.', 'success');
+    } catch (err) {
+        showToast(err?.message || 'Failed to execute permanent deletion.', 'error');
+    } finally {
+        busyPendingDeletionUids.delete(uid);
+        renderPendingDeletionsList();
+    }
+}
+
 async function executeDeletionRequestAction(action, requestId, email = '', isVerified = true) {
     if (!requestId || busyDeletionIds.has(requestId)) return;
     let note = '';
@@ -1264,17 +1416,18 @@ function updateLivePollingTimer() {
 }
 
 function setAdminTab(tabName) {
-    activeAdminTab = (tabName === 'audit' || tabName === 'live' || tabName === 'deletions') ? tabName : 'users';
+    activeAdminTab = (tabName === 'audit' || tabName === 'live' || tabName === 'deletions' || tabName === 'pending-deletions') ? tabName : 'users';
     const tabMap = {
         users: { tab: document.getElementById('admin-tab-users'), panel: document.getElementById('admin-users-panel') },
         live: { tab: document.getElementById('admin-tab-live'), panel: document.getElementById('admin-live-panel') },
         deletions: { tab: document.getElementById('admin-tab-deletions'), panel: document.getElementById('admin-deletions-panel') },
+        'pending-deletions': { tab: document.getElementById('admin-tab-pending-deletions'), panel: document.getElementById('admin-pending-deletions-panel') },
         audit: { tab: document.getElementById('admin-tab-audit'), panel: document.getElementById('admin-audit-panel') }
     };
 
     for (const [key, { tab, panel }] of Object.entries(tabMap)) {
         const isActive = key === activeAdminTab;
-        const badgeFlex = (key === 'live' || key === 'deletions') ? ' inline-flex items-center justify-center gap-1.5' : '';
+        const badgeFlex = (key === 'live' || key === 'deletions' || key === 'pending-deletions') ? ' inline-flex items-center justify-center gap-1.5' : '';
         if (tab) {
             tab.className = isActive
                 ? `py-2 px-3 sm:px-4 rounded-lg text-xs sm:text-sm font-bold text-white bg-purple-600 transition cursor-pointer${badgeFlex}`
@@ -1285,6 +1438,7 @@ function setAdminTab(tabName) {
     }
 
     updateLivePollingTimer();
+    updatePendingDeletionsCountdownTimer();
 
     if (activeAdminTab === 'live' && currentAdminUser) {
         loadAdminLiveSessions({ silent: false }).catch((err) => {
@@ -1293,6 +1447,10 @@ function setAdminTab(tabName) {
     } else if (activeAdminTab === 'deletions' && currentAdminUser) {
         loadAdminDeletionRequests({ silent: false }).catch((err) => {
             showStatusBanner(err?.message || 'Unable to load deletion requests.');
+        });
+    } else if (activeAdminTab === 'pending-deletions' && currentAdminUser) {
+        loadAdminPendingDeletions({ silent: false }).catch((err) => {
+            showStatusBanner(err?.message || 'Unable to load pending account deletions.');
         });
     } else if (activeAdminTab === 'audit' && currentAdminUser) {
         loadAdminAuditLogs().catch((err) => {
@@ -1313,6 +1471,7 @@ async function bootstrapAdminPage() {
     const tabUsers = document.getElementById('admin-tab-users');
     const tabLive = document.getElementById('admin-tab-live');
     const tabDeletions = document.getElementById('admin-tab-deletions');
+    const tabPendingDeletions = document.getElementById('admin-tab-pending-deletions');
     const tabAudit = document.getElementById('admin-tab-audit');
     const searchBtn = document.getElementById('admin-search-btn');
     const searchInput = document.getElementById('admin-user-search');
@@ -1330,6 +1489,8 @@ async function bootstrapAdminPage() {
     const deletionsSearchInput = document.getElementById('admin-deletions-search');
     const deletionsSearchClearBtn = document.getElementById('admin-deletions-search-clear');
     const deletionsList = document.getElementById('admin-deletions-list');
+    const pendingDeletionsRefreshBtn = document.getElementById('admin-pending-deletions-refresh-btn');
+    const pendingDeletionsList = document.getElementById('admin-pending-deletions-list');
     const auditRefreshBtn = document.getElementById('admin-audit-refresh-btn');
     const auditResetBtn = document.getElementById('admin-audit-reset-btn');
     const auditExportBtn = document.getElementById('admin-audit-export-btn');
@@ -1357,7 +1518,29 @@ async function bootstrapAdminPage() {
     if (tabUsers) tabUsers.onclick = () => setAdminTab('users');
     if (tabLive) tabLive.onclick = () => setAdminTab('live');
     if (tabDeletions) tabDeletions.onclick = () => setAdminTab('deletions');
+    if (tabPendingDeletions) tabPendingDeletions.onclick = () => setAdminTab('pending-deletions');
     if (tabAudit) tabAudit.onclick = () => setAdminTab('audit');
+
+    if (pendingDeletionsRefreshBtn) {
+        pendingDeletionsRefreshBtn.onclick = () => {
+            if (currentAdminUser) {
+                loadAdminPendingDeletions({ silent: false }).catch((err) => {
+                    showStatusBanner(err?.message || 'Unable to load pending account deletions.');
+                });
+            }
+        };
+    }
+    if (pendingDeletionsList) {
+        pendingDeletionsList.onclick = (e) => {
+            const btn = e.target.closest('.admin-pending-delete-now-btn');
+            if (!btn || btn.disabled) return;
+            const uid = btn.dataset.uid || '';
+            const email = btn.dataset.email || '';
+            if (uid) {
+                executePendingDeletionNow(uid, email);
+            }
+        };
+    }
 
     document.querySelectorAll('.admin-deletion-filter-btn').forEach((btn) => {
         btn.addEventListener('click', () => {

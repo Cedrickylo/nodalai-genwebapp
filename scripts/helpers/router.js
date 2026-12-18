@@ -200,7 +200,7 @@ export function viewToHash(viewId) {
 }
 
 export function hashToView(hash) {
-    const cleanHash = (hash || '').replace(/^#/, '').toLowerCase();
+    const cleanHash = (hash || '').replace(/^#/, '').split('?')[0].toLowerCase();
     switch (cleanHash) {
         case 'home':
         case '': return 'start';
@@ -224,6 +224,7 @@ export function hashToView(hash) {
         case 'review': return 'review';
         case 'whats-new': return 'whats-new';
         case 'storage-breakdown': return 'storage-breakdown';
+        case 'account-deletion': return getActiveViewId() || 'start';
         case 'live': return 'live';
         case 'history-actions': return 'history-fullscreen';
         case 'offline-modal': return (getActiveViewId() === 'downloads' ? 'downloads' : 'history-fullscreen');
@@ -555,6 +556,13 @@ export async function handlePopState(event) {
         if (elements.unansweredModal && !elements.unansweredModal.classList.contains('hidden')) {
             window.history.pushState(event.state || { view: currentViewId }, '', window.location.hash);
             closeModalWithAnimation(elements.unansweredModal);
+            return;
+        }
+        const deletionActionModal = document.getElementById('account-deletion-action-modal');
+        if (deletionActionModal && !deletionActionModal.classList.contains('hidden')) {
+            window.history.pushState(event.state || { view: currentViewId }, '', window.location.hash);
+            const { closeAccountDeletionActionModal } = await import('./accountUi.js');
+            closeAccountDeletionActionModal();
             return;
         }
 
@@ -1357,7 +1365,9 @@ export async function handlePopState(event) {
 }
 
 export async function restoreRouteFromHash(hash) {
-    const clean = (hash || '').replace(/^#/, '').toLowerCase();
+    const hashRaw = (hash || '').replace(/^#/, '');
+    const [hashPathRaw, hashQueryRaw = ''] = hashRaw.split('?');
+    const clean = hashPathRaw.toLowerCase();
 
     if (clean === 'history') {
         state.historyOrigin = 'nav';
@@ -1413,6 +1423,14 @@ export async function restoreRouteFromHash(hash) {
     } else if (clean === 'account') {
         await routerBridges.openAccountAsView(false);
         updateNavHighlights('account');
+    } else if (clean === 'account-deletion') {
+        const { captureAccountDeletionFromUrl, openAccountDeletionActionModal } = await import('./accountUi.js');
+        const captured = captureAccountDeletionFromUrl(hash);
+        if (!getActiveViewId()) {
+            showView('start', false);
+            updateNavHighlights('home');
+        }
+        openAccountDeletionActionModal(captured);
     } else if (clean === 'account-modal') {
         showView('start', false);
         await routerBridges.openAccountAsModal(false);
@@ -1594,6 +1612,16 @@ export async function initRouter() {
     } catch(e) {}
 
     window.addEventListener('popstate', handlePopState);
+    window.addEventListener('hashchange', async () => {
+        const rawHash = (window.location.hash || '').replace(/^#/, '').split('?')[0].toLowerCase();
+        if (rawHash === 'account-deletion') {
+            const { captureAccountDeletionFromUrl, openAccountDeletionActionModal } = await import('./accountUi.js');
+            const captured = captureAccountDeletionFromUrl();
+            if (captured) {
+                openAccountDeletionActionModal(captured);
+            }
+        }
+    });
 
     // If website was being updated, reset route to #home and clear flag
     if (isUpdating) {

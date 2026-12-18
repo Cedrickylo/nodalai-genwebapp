@@ -642,6 +642,32 @@ export function closeModalWithAnimation(modal, onClosed) {
     }, 180);
 }
 
+function setupConfirmModalSheet(useMobileSheet) {
+    const dragHandle = document.getElementById('confirm-sheet-drag-handle');
+    if (confirmModal) {
+        confirmModal.classList.toggle('responsive-bottom-sheet-modal', useMobileSheet);
+        if (useMobileSheet && !confirmModal._sheetGesturesAttached) {
+            confirmModal._sheetGesturesAttached = true;
+            attachBottomSheetGestures({
+                modalContainer: confirmModal,
+                contentEl: confirmModal.lastElementChild,
+                backdropEl: document.getElementById('custom-confirm-backdrop'),
+                onClose: () => {
+                    if (typeof confirmModal._onSheetDismiss === 'function') {
+                        confirmModal._onSheetDismiss();
+                    } else {
+                        cancelConfirmBtn?.click();
+                    }
+                }
+            });
+        }
+    }
+    if (dragHandle) {
+        dragHandle.classList.toggle('hidden', !useMobileSheet);
+    }
+    return dragHandle;
+}
+
 export function customConfirm(message, title = 'Confirm', acceptText = 'OK', cancelText = 'Cancel', isDestructive = false, options = {}) {
     return new Promise((resolve) => {
         const inputContainer = confirmInputContainer || document.getElementById('confirm-input-container');
@@ -650,28 +676,7 @@ export function customConfirm(message, title = 'Confirm', acceptText = 'OK', can
         acceptConfirmBtn.classList.remove('opacity-50', 'cursor-not-allowed');
 
         const useMobileSheet = Boolean(isDestructive || options?.mobileSheet);
-        const dragHandle = document.getElementById('confirm-sheet-drag-handle');
-        if (confirmModal) {
-            confirmModal.classList.toggle('responsive-bottom-sheet-modal', useMobileSheet);
-            if (!confirmModal._sheetGesturesAttached) {
-                confirmModal._sheetGesturesAttached = true;
-                attachBottomSheetGestures({
-                    modalContainer: confirmModal,
-                    contentEl: confirmModal.lastElementChild,
-                    backdropEl: document.getElementById('custom-confirm-backdrop'),
-                    onClose: () => {
-                        if (typeof confirmModal._onSheetDismiss === 'function') {
-                            confirmModal._onSheetDismiss();
-                        } else {
-                            cancelConfirmBtn?.click();
-                        }
-                    }
-                });
-            }
-        }
-        if (dragHandle) {
-            dragHandle.classList.toggle('hidden', !useMobileSheet);
-        }
+        const dragHandle = setupConfirmModalSheet(useMobileSheet);
 
         const backBtn = document.getElementById('confirm-modal-back-btn');
         const showBack = Boolean(options?.showBackButton || typeof options?.onBack === 'function');
@@ -763,6 +768,7 @@ export function customConfirm(message, title = 'Confirm', acceptText = 'OK', can
 
 export function customTypingConfirm(message, title = 'Confirm Action', expectedText = 'CONFIRM', acceptText = 'Proceed', cancelText = 'Cancel') {
     return new Promise((resolve) => {
+        const dragHandle = setupConfirmModalSheet(true);
         confirmTitle.textContent = title;
         // Safely allow basic emphasis and line breaks while encoding untrusted HTML
         confirmMessage.innerHTML = formatSafeDialogHtml(message);
@@ -832,8 +838,11 @@ export function customTypingConfirm(message, title = 'Confirm Action', expectedT
             if (confirmModal) {
                 confirmModal.removeEventListener('click', onBackdropClick);
                 confirmModal._onEscapeDismiss = null;
+                confirmModal._onSheetDismiss = null;
             }
             closeModalWithAnimation(confirmModal, () => {
+                if (confirmModal) confirmModal.classList.remove('responsive-bottom-sheet-modal');
+                if (dragHandle) dragHandle.classList.add('hidden');
                 if (inputField) {
                     inputField.removeEventListener('input', handleInput);
                     inputField.removeEventListener('keydown', handleKeydown);
@@ -860,6 +869,7 @@ export function customTypingConfirm(message, title = 'Confirm Action', expectedT
 
         if (confirmModal) {
             confirmModal._onEscapeDismiss = onCancel;
+            confirmModal._onSheetDismiss = onCancel;
             confirmModal.addEventListener('click', onBackdropClick);
         }
         acceptConfirmBtn.addEventListener('click', onAccept);
@@ -869,6 +879,7 @@ export function customTypingConfirm(message, title = 'Confirm Action', expectedT
 
 export function customAlert(message, title = 'Alert', acceptText = 'OK') {
     return new Promise((resolve) => {
+        const dragHandle = setupConfirmModalSheet(true);
         const inputContainer = confirmInputContainer || document.getElementById('confirm-input-container');
         if (inputContainer) inputContainer.classList.add('hidden');
         acceptConfirmBtn.disabled = false;
@@ -894,8 +905,11 @@ export function customAlert(message, title = 'Alert', acceptText = 'OK') {
             if (confirmModal) {
                 confirmModal.removeEventListener('click', onBackdropClick);
                 confirmModal._onEscapeDismiss = null;
+                confirmModal._onSheetDismiss = null;
             }
             closeModalWithAnimation(confirmModal, () => {
+                if (confirmModal) confirmModal.classList.remove('responsive-bottom-sheet-modal');
+                if (dragHandle) dragHandle.classList.add('hidden');
                 cancelConfirmBtn.classList.remove('hidden');
                 acceptConfirmBtn.removeEventListener('click', onAccept);
                 resolve(true);
@@ -910,6 +924,7 @@ export function customAlert(message, title = 'Alert', acceptText = 'OK') {
         };
         if (confirmModal) {
             confirmModal._onEscapeDismiss = onAccept;
+            confirmModal._onSheetDismiss = onAccept;
             confirmModal.addEventListener('click', onBackdropClick);
         }
         acceptConfirmBtn.addEventListener('click', onAccept);
