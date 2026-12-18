@@ -659,6 +659,8 @@ export const state = {
     shareOriginScrollY: null,
     editOriginView: 'start',
     editOriginScrollY: 0,
+    customizeOriginView: null,
+    customizeOriginScrollY: 0,
     statsViewMode: 'solo', // 'solo' | 'live-taken' | 'live-hosted'
     statsOriginView: 'history-fullscreen', // 'home' | 'history-fullscreen' | 'downloads' | 'live-hub' | 'live-hosted' | 'live-taken'
     statsOriginScrollY: 0,

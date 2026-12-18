@@ -195,6 +195,10 @@ function ensureStickyTitleCrossfade(header) {
 
 export function setupScrollReactiveHeader(viewId) {
     const configMap = {
+        'edit-quiz': {
+            headerSelector: '#edit-quiz-sticky-header',
+            sentinelId: 'edit-quiz-header-sentinel'
+        },
         'history-fullscreen': {
             headerSelector: '#history-fullscreen-view .scroll-reactive-header',
             sentinelId: 'history-header-sentinel'

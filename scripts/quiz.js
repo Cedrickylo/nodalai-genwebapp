@@ -1021,13 +1021,17 @@ export function attachQuizEventListeners() {
         if (state.isCustomizingHistory) {
             if (hasUnsavedChanges()) {
                 const wantsToSave = await customConfirm(
-                    'You have unsaved changes! Do you want to save them before exiting?\n\n• OK = Save changes\n• Cancel = Discard changes',
+                    'You have unsaved changes! Do you want to save them before exiting?',
                     'Unsaved Changes',
                     'Save Changes',
                     'Discard',
-                    false
+                    false,
+                    { mobileSheet: true, dismissValue: null }
                 );
                 
+                if (wantsToSave === null) {
+                    return;
+                }
                 if (wantsToSave) {
                     handleQuizGeneration(false, true);
                     return;
@@ -1100,6 +1104,7 @@ export function attachQuizEventListeners() {
     });
 
     document.getElementById('customize-toggle-btn').addEventListener('click', () => {
+        if (state.isCustomizingHistory) return;
         const content = document.getElementById('customize-content');
         content.classList.toggle('hidden');
         document.getElementById('customize-toggle-icon').classList.toggle('rotate-180');

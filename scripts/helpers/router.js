@@ -65,17 +65,39 @@ export function hashToSearchMode(hash) {
     return 'history';
 }
 
+export function resolveOriginNavKey(originView) {
+    if (!originView) return null;
+    if (originView === 'history-fullscreen' || originView === 'history') return 'history';
+    if (originView === 'history-search') {
+        return (state.searchMode === 'live-taken' || state.searchMode === 'live-hosted')
+            ? 'live-hub'
+            : 'history';
+    }
+    if (originView === 'downloads') return 'downloads';
+    if (originView === 'live-hub' || originView === 'live-taken' || originView === 'live-hosted') return 'live-hub';
+    if (originView === 'home' || originView === 'start') return 'home';
+    return null;
+}
+
 export function updateNavHighlights(activeKey) {
+    let resolvedKey = activeKey;
+    if (state.isCustomizingHistory && state.customizeOriginView) {
+        const originNavKey = resolveOriginNavKey(state.customizeOriginView);
+        if (originNavKey) {
+            resolvedKey = originNavKey;
+        }
+    }
+
     const searchNavKey = (state.searchMode === 'live-taken' || state.searchMode === 'live-hosted')
         ? 'live-hub'
         : 'history';
-    const effectiveKey = (activeKey === 'statistics' || activeKey === 'review')
+    const effectiveKey = (resolvedKey === 'statistics' || resolvedKey === 'review')
         ? (state.navRootOrigin || 'history')
-        : (activeKey === 'history-search'
+        : (resolvedKey === 'history-search'
             ? searchNavKey
-            : (activeKey === 'whats-new'
+            : (resolvedKey === 'whats-new'
                 ? 'help'
-                : (activeKey === 'storage-breakdown' ? 'account' : activeKey)));
+                : (resolvedKey === 'storage-breakdown' ? 'account' : resolvedKey)));
 
     // 1. Update Mobile Nav
     if (elements.mobileNavHomeBtn) {
@@ -435,6 +457,12 @@ export function showView(id, pushHash = true, options = {}) {
         }
     });
 
+    if (id !== 'start' || !state.isCustomizingHistory) {
+        if (state.customizeOriginView) {
+            state.customizeOriginView = null;
+        }
+    }
+
     // 4. Automatically highlight the correct nav button!
     let navKey = id;
     if (id === 'start') {
@@ -454,6 +482,9 @@ export function showView(id, pushHash = true, options = {}) {
     updateNavHighlights(navKey);
 
     setupScrollReactiveHeader(id);
+    if (id === 'start' && state.isCustomizingHistory) {
+        setupScrollReactiveHeader('edit-quiz');
+    }
 
     syncFloatingSearchTrigger(id);
 
@@ -826,20 +857,28 @@ export async function handlePopState(event) {
                 window.history.pushState({ view: 'start', subState: '#edit', fromApp: true }, '', '#edit');
                 if (routerBridges.hasUnsavedChanges()) {
                     const wantsToSave = await customConfirm(
-                        'You have unsaved changes! Do you want to save them before exiting?\n\n• OK = Save changes\n• Cancel = Discard changes',
+                        'You have unsaved changes! Do you want to save them before exiting?',
                         'Unsaved Changes',
                         'Save Changes',
                         'Discard',
-                        false
+                        false,
+                        { mobileSheet: true, dismissValue: null }
                     );
+                    if (wantsToSave === null) {
+                        return;
+                    }
                     if (wantsToSave) {
                         const { handleQuizGeneration } = await import('../quiz/quizGeneration.js');
                         handleQuizGeneration(false, true);
                         return;
                     }
                 }
-                const originView = state.editOriginView;
-                const originScrollY = typeof state.editOriginScrollY === 'number' ? state.editOriginScrollY : 0;
+                const originView = state.customizeOriginView || state.editOriginView;
+                const originScrollY = typeof state.customizeOriginScrollY === 'number'
+                    ? state.customizeOriginScrollY
+                    : (typeof state.editOriginScrollY === 'number' ? state.editOriginScrollY : 0);
+                state.customizeOriginView = null;
+                state.customizeOriginScrollY = 0;
                 clearSubState('#edit');
                 const { resetApp } = await import('../quiz/quizUtils.js');
                 resetApp(true, { skipShowStart: true });
@@ -847,19 +886,27 @@ export async function handlePopState(event) {
                     const { showAllHistoryFullScreen } = await import('../quiz/quizHistory.js');
                     window.history.replaceState({ view: 'history-fullscreen' }, '', '#history');
                     await showAllHistoryFullScreen(false, { resetPagination: false, restoreScrollY: originScrollY });
+                    updateNavHighlights('history');
                 } else if (originView === 'history-search') {
                     const { renderHistorySearchResults } = await import('../quiz/quizHistorySearch.js');
                     const searchHash = viewToHash('history-search');
                     window.history.replaceState({ view: 'history-search', mode: state.searchMode || 'history' }, '', searchHash);
                     showView('history-search', false, { restoreScrollY: originScrollY });
                     renderHistorySearchResults();
+                    updateNavHighlights((state.searchMode === 'live-taken' || state.searchMode === 'live-hosted') ? 'live-hub' : 'history');
                 } else if (originView === 'downloads') {
                     const { renderDownloadsView } = await import('../quiz/quizOffline.js');
                     window.history.replaceState({ view: 'downloads' }, '', '#downloads');
                     renderDownloadsView(false, { restoreScrollY: originScrollY });
+                    updateNavHighlights('downloads');
+                } else if (originView === 'live-hub' || originView === 'live-taken' || originView === 'live-hosted') {
+                    window.history.replaceState({ view: originView }, '', viewToHash(originView));
+                    showView(originView, false, { restoreScrollY: originScrollY });
+                    updateNavHighlights('live-hub');
                 } else {
                     window.history.replaceState({ view: 'start' }, '', '#home');
                     showView('start', false, { restoreScrollY: originScrollY });
+                    updateNavHighlights('home');
                 }
                 showToast('Customization closed.', 2000, 'info');
                 return;

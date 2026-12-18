@@ -384,7 +384,7 @@
 
     <main id="main-content" class="w-full min-w-0 flex items-center justify-center" style="flex: 1;">
         <div id="start-view" class="view w-full max-w-xl mx-auto">
-             <div class="bg-gray-800 p-6 sm:p-8 rounded-xl shadow-2xl relative pt-16 sm:pt-12 w-full max-w-full overflow-hidden">
+             <div id="start-view-card" class="bg-gray-800 p-6 sm:p-8 rounded-xl shadow-2xl relative pt-16 sm:pt-12 w-full max-w-full overflow-hidden">
                 <!-- Drag and Drop Overlay for Homepage Uploads -->
                 <div id="home-drag-overlay" class="hidden absolute inset-0 z-50 rounded-xl bg-gray-900/90 border-2 border-dashed border-blue-500 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center pointer-events-none transition-opacity duration-200">
                     <div class="p-4 bg-blue-500/20 text-blue-400 rounded-full mb-3 animate-bounce">
@@ -398,17 +398,34 @@
                     <p class="text-xs text-blue-300">Release to upload documents and customize your quiz</p>
                 </div>
 
-                <div class="absolute top-4 right-4 flex items-center gap-3">
+                <div id="start-auth-bar" class="absolute top-4 right-4 flex items-center gap-3">
                     <button id="auth-btn" class="hidden md:inline-flex bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-1.5 px-3 rounded-lg transition shadow-md flex items-center gap-1.5">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
                         <span id="auth-btn-text">Sign In</span>
                     </button>
                 </div>
 
-                
+                <div id="edit-quiz-header-sentinel" class="hidden h-px" aria-hidden="true"></div>
+                <div id="edit-quiz-sticky-header" class="hidden page-sticky-header scroll-reactive-header mb-4 sm:mb-5">
+                    <button id="edit-quiz-back-btn" type="button" class="inline-flex items-center gap-1.5 w-fit text-sm text-gray-300 bg-gray-700/30 hover:bg-gray-700 px-3 py-1.5 rounded-lg transition-colors duration-200 cursor-pointer" title="Back">
+                        <svg class="w-4 h-4 flex-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="15 18 9 12 15 6"></polyline>
+                        </svg>
+                        <span>Back</span>
+                    </button>
+                    <h2 id="edit-quiz-header-title" class="text-xl sm:text-2xl font-bold text-blue-400 text-center mt-0 break-words whitespace-normal px-2 min-w-0">Edit Quiz</h2>
+                    <span class="header-spacer" aria-hidden="true"></span>
+                </div>
 
-                <h1 class="text-3xl font-bold mb-2 text-center text-blue-400">Nodal AI Quiz Generator</h1>
-                <p id="start-subtitle" class="text-gray-400 mb-8 text-center">Transform your documents into tailored assessments instantly.</p>
+                <div id="edit-quiz-title-banner" class="hidden mb-4 p-3.5 sm:p-4 rounded-xl bg-gray-800/80 border border-gray-700/70 shadow-sm">
+                    <p class="text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-1">Editing Quiz</p>
+                    <h3 id="edit-quiz-display-title" class="text-base sm:text-lg font-bold leading-snug text-gray-100 break-words"></h3>
+                </div>
+
+                <div id="start-hero-header">
+                    <h1 class="text-3xl font-bold mb-2 text-center text-blue-400">Nodal AI Quiz Generator</h1>
+                    <p id="start-subtitle" class="text-gray-400 mb-8 text-center">Transform your documents into tailored assessments instantly.</p>
+                </div>
                 
                 <!-- Anti-Spam Bot Honeypot -->
                 <input type="text" name="website_url_hp" id="website_url_hp" class="hidden" tabindex="-1" autocomplete="off" aria-hidden="true">
@@ -479,7 +496,7 @@
                             <ul id="selected-files-list" class="space-y-1.5 text-xs text-gray-400 max-h-36 overflow-y-auto overflow-x-hidden pl-1 w-full min-w-0"></ul>
                         </div>
 
-                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div id="question-count-difficulty-row" class="grid grid-cols-1 md:grid-cols-2 gap-6">
                             <div id="question-count-group">
                                 <label for="question-count" class="block text-sm font-medium text-gray-300 mb-2">Number of Questions</label>
                                 <input type="number" id="question-count" class="w-full bg-gray-700 border border-gray-500 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-blue-500" value="10" min="5" max="100">
@@ -495,7 +512,7 @@
                         </div>
 
                         <!-- Quiz Type, Mode of Interaction, and Mixed Counts Grid -->
-                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div id="quiz-type-options-row" class="grid grid-cols-1 md:grid-cols-2 gap-6">
                             <div id="quiz-type-group" class="order-1 md:order-1 md:col-span-2 bg-gray-700/50 p-4 rounded-lg space-y-2">
                                 <label for="custom-question-type" class="block text-sm font-medium text-gray-300">Quiz Type</label>
                                 <select id="custom-question-type" class="w-full bg-gray-700 border border-gray-500 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
@@ -524,7 +541,7 @@
                         </div>
 
                         <!-- Collapsible Advanced Settings Accordion -->
-                        <details id="generation-advanced-settings-accordion" class="bg-gray-900/40 border border-gray-700/70 rounded-xl overflow-hidden mt-4">
+                        <details id="generation-advanced-settings-accordion" class="advanced-settings-details bg-gray-900/40 border border-gray-700/70 rounded-xl overflow-hidden mt-4">
                             <summary class="p-4 cursor-pointer font-semibold text-blue-400 hover:text-blue-300 transition flex items-center justify-between text-sm select-none">
                                 <span>Advanced settings</span>
                                 <svg class="w-4 h-4 transition-transform duration-200 details-chevron" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
@@ -4053,7 +4070,7 @@
             </div>
 
             <!-- Collapsible Advanced Options Menu -->
-            <details id="account-advanced-options" class="w-full advanced-options-disclosure bg-gray-900/40 border border-gray-700/70 rounded-xl overflow-hidden">
+            <details id="account-advanced-options" class="w-full advanced-options-disclosure advanced-settings-details bg-gray-900/40 border border-gray-700/70 rounded-xl overflow-hidden">
                 <summary class="advanced-options-summary px-4 py-3.5 text-sm font-semibold text-gray-200 hover:bg-gray-800/60 transition-colors select-none">
                     <span>Advanced Options</span>
                 </summary>
@@ -4267,7 +4284,7 @@
             <button id="account-login-btn" type="button" class="w-full bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/40 font-semibold py-2.5 px-4 rounded-xl transition text-xs sm:text-sm text-center cursor-pointer">Migrate from Legacy Puter Account</button>
         </div>
 
-        <details id="account-advanced-options-logged-out" class="advanced-options-disclosure bg-gray-900/40 border border-gray-700/70 rounded-xl overflow-hidden">
+        <details id="account-advanced-options-logged-out" class="advanced-options-disclosure advanced-settings-details bg-gray-900/40 border border-gray-700/70 rounded-xl overflow-hidden">
             <summary class="advanced-options-summary px-4 py-3.5 text-sm font-semibold text-gray-200 hover:bg-gray-800/60 transition-colors select-none">
                 <span>Advanced Options</span>
             </summary>
@@ -4868,13 +4885,13 @@
 <!-- Unified Data Migration Popup Modal -->
 <div id="migration-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[200] flex items-center justify-center p-4 transition-opacity duration-300 responsive-bottom-sheet-modal">
     <div id="migration-backdrop" data-modal-backdrop class="fixed inset-0 z-0 bg-black/75 backdrop-blur-sm"></div>
-    <div class="relative z-10 bg-gray-800 w-full max-w-lg rounded-2xl shadow-2xl border border-gray-700 overflow-hidden transform scale-100 transition-transform duration-300 flex flex-col max-h-[90vh]">
+    <div class="relative z-10 bg-gray-800 w-full max-w-lg rounded-2xl shadow-2xl border border-gray-700 overflow-hidden transform scale-100 transition-transform duration-300 flex flex-col max-h-[90vh] max-h-[90dvh] md:max-h-[85vh]">
         <div class="w-12 h-1.5 bg-gray-600 rounded-full mx-auto mt-3 mb-1 md:hidden cursor-grab sheet-drag-handle" aria-hidden="true"></div>
         
         <!-- Modal Header (Left-Aligned Icon & Heading) -->
         <div class="p-4 sm:p-5 border-b border-gray-700 bg-gray-800/95 flex items-center justify-between gap-3 min-h-[60px] sheet-header">
             <div class="flex items-center justify-start gap-2.5 text-left min-w-0" id="migration-header-text">
-                <button id="migration-modal-back-btn" type="button" class="hidden p-1.5 -ml-1.5 text-gray-400 hover:text-white transition-colors flex items-center gap-1 rounded-lg hover:bg-gray-700/50 cursor-pointer flex-shrink-0" title="Back" aria-label="Back">
+                <button id="migration-modal-back-btn" type="button" data-migration-back class="hidden min-w-[40px] min-h-[40px] p-2 -ml-2 relative z-20 text-gray-400 hover:text-white transition-colors flex items-center justify-center gap-1 rounded-lg hover:bg-gray-700/50 cursor-pointer flex-shrink-0" title="Back" aria-label="Back">
                     <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
                 </button>
                 <div class="p-2 rounded-xl bg-blue-500/20 text-blue-400 flex-shrink-0" id="migration-header-icon">
@@ -4892,7 +4909,7 @@
         </div>
 
         <!-- Scrollable Modal Body Container -->
-        <div class="p-5 sm:p-6 overflow-y-auto flex-1 min-h-0 flex flex-col space-y-4">
+        <div class="pt-3 px-5 pb-5 sm:px-6 sm:pb-6 overflow-y-auto flex-1 min-h-0 flex flex-col">
             
             <!-- STEP 1: CHOICE SCREEN -->
             <div id="migration-step-choice" class="space-y-3">
@@ -4931,7 +4948,7 @@
                 </div>
 
                 <div class="relative flex-1 min-h-0">
-                    <div id="export-checklist-scroll" class="overflow-y-auto min-h-0 max-h-[138px] space-y-2.5 pr-1 pb-2">
+                    <div id="export-checklist-scroll" class="overflow-y-auto min-h-0 max-h-[min(360px,50dvh)] space-y-2.5 pr-1 pb-2">
                         <!-- Quizzes -->
                         <label class="flex items-center justify-between p-3 bg-gray-900/60 hover:bg-gray-900/80 border border-gray-700/60 rounded-xl cursor-pointer transition">
                             <div class="flex items-center gap-3">
@@ -4953,6 +4970,18 @@
                             <div class="flex items-center">
                                 <span id="export-skeleton-takes" class="inline-block h-4 w-14 bg-gray-700/70 rounded animate-pulse"></span>
                                 <span id="export-count-takes" class="hidden text-xs font-medium px-2 py-0.5 rounded bg-purple-500/10 text-purple-400 border border-purple-500/20">0 takes</span>
+                            </div>
+                        </label>
+
+                        <!-- Live Quizzes & Statistics -->
+                        <label class="flex items-center justify-between p-3 bg-gray-900/60 hover:bg-gray-900/80 border border-gray-700/60 rounded-xl cursor-pointer transition">
+                            <div class="flex items-center gap-3">
+                                <input type="checkbox" id="export-cb-live" class="export-checkbox h-4 w-4 rounded bg-gray-800 border-gray-500 text-blue-600 focus:ring-blue-500 cursor-pointer" checked>
+                                <span class="text-sm font-semibold text-white">Live Quizzes &amp; Statistics</span>
+                            </div>
+                            <div class="flex items-center">
+                                <span id="export-skeleton-live" class="inline-block h-4 w-16 bg-gray-700/70 rounded animate-pulse"></span>
+                                <span id="export-count-live" class="hidden text-xs font-medium px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">Cloud</span>
                             </div>
                         </label>
 
@@ -5019,6 +5048,7 @@
                         <div class="h-10 bg-gray-800/80 rounded-lg"></div>
                         <div class="h-10 bg-gray-800/80 rounded-lg"></div>
                         <div class="h-10 bg-gray-800/80 rounded-lg"></div>
+                        <div class="h-10 bg-gray-800/80 rounded-lg"></div>
                     </div>
                     <p class="text-xs text-blue-400 text-center font-medium pt-1 flex items-center justify-center gap-2">
                         <svg class="animate-spin w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path></svg>
@@ -5059,6 +5089,14 @@
                                 <span class="text-xs font-medium text-white">Quiz Statistics & Takes</span>
                             </div>
                             <span id="import-summary-takes-count" class="text-xs font-semibold text-purple-400 bg-purple-500/10 px-2 py-0.5 rounded">0 takes</span>
+                        </label>
+                        <!-- Live Quizzes & Statistics -->
+                        <label class="flex items-center justify-between p-2.5 bg-gray-800/80 rounded-lg border border-gray-700/50 cursor-pointer">
+                            <div class="flex items-center gap-2.5">
+                                <input type="checkbox" id="import-cb-live" class="h-4 w-4 rounded bg-gray-700 border-gray-500 text-green-600 focus:ring-green-500 cursor-pointer" checked>
+                                <span class="text-xs font-medium text-white">Live Quizzes &amp; Statistics</span>
+                            </div>
+                            <span id="import-summary-live-count" class="text-xs font-semibold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded">0 taken • 0 hosted</span>
                         </label>
                         <!-- Offline -->
                         <label class="flex items-center justify-between p-2.5 bg-gray-800/80 rounded-lg border border-gray-700/50 cursor-pointer">
@@ -5468,7 +5506,7 @@
             </div>
 
             <!-- Collapsible Advanced Settings Accordion -->
-            <details id="remedial-advanced-settings-accordion" class="bg-gray-900/40 border border-gray-700/70 rounded-xl overflow-hidden mt-4">
+            <details id="remedial-advanced-settings-accordion" class="advanced-settings-details bg-gray-900/40 border border-gray-700/70 rounded-xl overflow-hidden mt-4">
                 <summary class="p-4 cursor-pointer font-semibold text-yellow-400 hover:text-yellow-300 transition flex items-center justify-between text-sm select-none">
                     <span>Advanced settings</span>
                     <svg class="w-4 h-4 transition-transform duration-200 details-chevron" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>

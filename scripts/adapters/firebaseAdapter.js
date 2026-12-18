@@ -337,6 +337,30 @@ export function sanitizeForFirestore(value) {
     }
 }
 
+const PROTO_POLLUTION_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const STRIPPED_IMPORT_META_KEYS = new Set(['id', 'role', 'plan', 'tier', 'isAdmin', 'admin', 'authToken', 'idToken', 'token', 'password', 'otp']);
+
+function sanitizeLiveImportValue(value, depth = 0) {
+    if (depth > 16 || value === undefined || value === null) return null;
+    const t = typeof value;
+    if (t === 'string' || t === 'boolean') return value;
+    if (t === 'number') return Number.isFinite(value) ? value : null;
+    if (Array.isArray(value)) {
+        return value.slice(0, 500).map((item) => sanitizeLiveImportValue(item, depth + 1));
+    }
+    if (t === 'object') {
+        const out = {};
+        for (const key of Object.keys(value)) {
+            if (PROTO_POLLUTION_KEYS.has(key)) continue;
+            const child = value[key];
+            if (child === undefined || typeof child === 'function' || typeof child === 'symbol') continue;
+            out[key] = sanitizeLiveImportValue(child, depth + 1);
+        }
+        return out;
+    }
+    return null;
+}
+
 export function chunkArray(arr, size = 400) {
     if (!Array.isArray(arr) || arr.length === 0) return [];
     const safeSize = Math.max(1, Number(size) || 400);
@@ -2042,8 +2066,167 @@ export const firebaseAdapter = {
             action: 'deleteActiveLiveRoom',
             roomCode: cleanCode
         });
+    },
+
+    async _importLiveCollectionRecords(uid, subcollectionName, records = [], { kind = 'taken', onProgress = null } = {}) {
+        const targetUid = uid || currentFirebaseUser?.uid || null;
+        if (!targetUid) {
+            throw Object.assign(new Error('Target Firebase user is not signed in.'), { code: 'unauthenticated' });
+        }
+        if (!Array.isArray(records) || records.length === 0) {
+            return { importedCount: 0, skippedCount: 0, totalCount: 0 };
+        }
+
+        const MAX_RECORDS = 2000;
+        const cappedRecords = records.slice(0, MAX_RECORDS);
+        const [db, { collection, doc, getDocs, writeBatch }] = await Promise.all([
+            getFirebaseFirestore(),
+            fsMod()
+        ]);
+
+        const colRef = collection(db, 'users', targetUid, subcollectionName);
+        const existingKeys = new Set();
+        try {
+            const existingSnap = await getDocs(colRef);
+            existingSnap.forEach((docSnap) => {
+                if (docSnap.id) existingKeys.add(docSnap.id);
+                const data = docSnap.data() || {};
+                if (data.sessionId) existingKeys.add(String(data.sessionId));
+                if (data.roomCode && data.createdAt) {
+                    existingKeys.add(`${String(data.roomCode).trim().toUpperCase()}_${Number(data.createdAt)}_${Number(data.rematchCount) || 0}`);
+                }
+            });
+        } catch (readErr) {
+            console.warn(`[FirebaseAdapter] Existing ${subcollectionName} dedup scan warning:`, readErr);
+        }
+
+        const seenBatchKeys = new Set();
+        const ops = [];
+        let skippedCount = 0;
+
+        for (let i = 0; i < cappedRecords.length; i++) {
+            const raw = cappedRecords[i];
+            if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+                skippedCount++;
+                continue;
+            }
+            const clean = sanitizeLiveImportValue(raw);
+            if (!clean || typeof clean !== 'object' || Array.isArray(clean)) {
+                skippedCount++;
+                continue;
+            }
+            if (!clean.roomCode && !clean.sessionId && !clean.id && !clean.quizTitle) {
+                skippedCount++;
+                continue;
+            }
+
+            const cleanRoomCode = String(clean.roomCode || 'LIVE').trim().toUpperCase().slice(0, 24) || 'LIVE';
+            const rematchCount = Math.max(0, Number(clean.rematchCount) || 0);
+            const endedAt = Number(clean.endedAt) || Number(clean.createdAt) || Date.now();
+            const createdAt = Number(clean.createdAt) || endedAt;
+            const rawSessionId = String(clean.sessionId || clean.id || '').trim()
+                || `${cleanRoomCode}_${createdAt}${rematchCount > 0 ? `_r${rematchCount}` : ''}`;
+            const docId = encodeFirestoreDocId(rawSessionId).slice(0, 180)
+                || encodeFirestoreDocId(`live_${createdAt}_${i}`);
+            const compositeKey = `${cleanRoomCode}_${createdAt}_${rematchCount}`;
+
+            if (
+                existingKeys.has(docId) ||
+                existingKeys.has(rawSessionId) ||
+                existingKeys.has(compositeKey) ||
+                seenBatchKeys.has(docId) ||
+                seenBatchKeys.has(rawSessionId) ||
+                seenBatchKeys.has(compositeKey)
+            ) {
+                skippedCount++;
+                continue;
+            }
+
+            seenBatchKeys.add(docId);
+            seenBatchKeys.add(rawSessionId);
+            seenBatchKeys.add(compositeKey);
+
+            for (const strippedKey of STRIPPED_IMPORT_META_KEYS) {
+                delete clean[strippedKey];
+            }
+
+            clean.sessionId = rawSessionId;
+            clean.roomCode = cleanRoomCode;
+            clean.rematchCount = rematchCount;
+            clean.createdAt = createdAt;
+            clean.endedAt = endedAt;
+            clean.importedAt = Date.now();
+
+            if (kind === 'hosted') {
+                clean.hostUid = String(targetUid);
+                clean.uid = String(targetUid);
+                if (clean.sourceQuizKey && (!clean.liveSeriesKey || String(clean.liveSeriesKey).startsWith('quiz:'))) {
+                    clean.liveSeriesKey = `quiz:${targetUid}:${String(clean.sourceQuizKey).trim()}`;
+                }
+                if (clean.hostPersonalStats && typeof clean.hostPersonalStats === 'object' && !Array.isArray(clean.hostPersonalStats)) {
+                    clean.hostPersonalStats.uid = String(targetUid);
+                    clean.hostPersonalStats.participantUid = String(targetUid);
+                }
+                if (Array.isArray(clean.topLeaderboard) && Array.isArray(clean.questionBreakdown)) {
+                    delete clean.r2Key;
+                    clean.archivedToR2 = false;
+                }
+            } else {
+                clean.uid = String(targetUid);
+                clean.participantUid = String(targetUid);
+                clean.didParticipate = clean.didParticipate !== false;
+            }
+
+            const finalPayload = sanitizeForFirestore(clean);
+            if (!finalPayload || typeof finalPayload !== 'object') {
+                skippedCount++;
+                continue;
+            }
+            ops.push({ docId, payload: finalPayload });
+        }
+
+        if (ops.length === 0) {
+            if (typeof onProgress === 'function') onProgress(0, 0);
+            return { importedCount: 0, skippedCount, totalCount: cappedRecords.length };
+        }
+
+        const chunks = chunkArray(ops, 400);
+        let writtenCount = 0;
+        for (const chunk of chunks) {
+            const batch = writeBatch(db);
+            for (const op of chunk) {
+                batch.set(doc(db, 'users', targetUid, subcollectionName, op.docId), op.payload, { merge: true });
+            }
+            await batch.commit();
+            writtenCount += chunk.length;
+            if (typeof onProgress === 'function') {
+                onProgress(writtenCount, ops.length);
+            }
+        }
+
+        return {
+            importedCount: writtenCount,
+            skippedCount,
+            totalCount: cappedRecords.length
+        };
+    },
+
+    async importLiveTakenRecords(uid, records = [], options = {}) {
+        return this._importLiveCollectionRecords(uid, 'liveJoinedHistory', records, {
+            ...options,
+            kind: 'taken'
+        });
+    },
+
+    async importLiveHostedReports(uid, records = [], options = {}) {
+        return this._importLiveCollectionRecords(uid, 'liveReports', records, {
+            ...options,
+            kind: 'hosted'
+        });
     }
 };
 
 export const fetchLiveTakenPage = (options = {}) => firebaseAdapter.fetchLiveTakenPage(options);
 export const fetchLiveHostedPage = (options = {}) => firebaseAdapter.fetchLiveHostedPage(options);
+export const importLiveTakenRecords = (uid, records = [], options = {}) => firebaseAdapter.importLiveTakenRecords(uid, records, options);
+export const importLiveHostedReports = (uid, records = [], options = {}) => firebaseAdapter.importLiveHostedReports(uid, records, options);

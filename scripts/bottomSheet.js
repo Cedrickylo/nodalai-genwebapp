@@ -125,7 +125,12 @@ export function attachBottomSheetGestures({ modalContainer, contentEl, backdropE
     let isTracking = false;
     let isDragging = false;
     let startedOnInteractive = false;
-    let suppressClick = false;
+    let suppressClickUntil = 0;
+    let gestureSeq = 0;
+    let cleanupTimer = null;
+    let activeTransitionHandler = null;
+    let cleanupRafId = null;
+    let didFadeBackdrop = false;
     let startX = 0;
     let startY = 0;
     let lastY = 0;
@@ -148,23 +153,79 @@ export function attachBottomSheetGestures({ modalContainer, contentEl, backdropE
             (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     }
 
-    // Intercept and swallow clicks if a swipe gesture was performed
+    function cancelPendingTransitions() {
+        gestureSeq += 1;
+        if (cleanupTimer) {
+            clearTimeout(cleanupTimer);
+            cleanupTimer = null;
+        }
+        if (cleanupRafId !== null) {
+            cancelAnimationFrame(cleanupRafId);
+            cleanupRafId = null;
+        }
+        if (activeTransitionHandler) {
+            contentEl.removeEventListener('transitionend', activeTransitionHandler);
+            activeTransitionHandler = null;
+        }
+    }
+
+    function clearPanelTransformSafely() {
+        modalContainer.classList.add('sheet-entrance-done');
+        contentEl.style.animation = '';
+        contentEl.style.transform = '';
+        const cs = window.getComputedStyle(contentEl);
+        const hasBoundAnim = cs.animationName && cs.animationName !== 'none';
+        const isAtRest = !hasBoundAnim && (cs.transform === 'none' || cs.transform === 'matrix(1, 0, 0, 1, 0, 0)');
+        if (!isAtRest) {
+            if (hasBoundAnim) contentEl.style.animation = 'none';
+            contentEl.style.transform = 'translateY(0px)';
+        }
+    }
+
+    modalContainer._resetBottomSheetGestures = () => {
+        cancelPendingTransitions();
+        isTracking = false;
+        isDragging = false;
+        isDismissing = false;
+        startedOnInteractive = false;
+        activePointerId = null;
+        didFadeBackdrop = false;
+        currentTranslateY = 0;
+        contentEl.style.transition = '';
+        contentEl.style.transform = '';
+        contentEl.style.animation = '';
+        contentEl.style.pointerEvents = '';
+        if (backdropEl) {
+            backdropEl.style.transition = '';
+            backdropEl.style.opacity = '';
+            backdropEl.style.animation = '';
+        }
+    };
+
+    contentEl.addEventListener('animationend', (ev) => {
+        if (ev.target === contentEl && !modalContainer.classList.contains('hidden') && !modalContainer.classList.contains('modal-closing')) {
+            modalContainer.classList.add('sheet-entrance-done');
+        }
+    });
+
+    // Intercept and swallow clicks briefly after a real drag gesture (never on explicit back navigation)
     function captureClick(e) {
-        if (suppressClick) {
+        if (e.target instanceof Element && e.target.closest('[data-migration-back], #migration-modal-back-btn')) {
+            return;
+        }
+        if (Date.now() < suppressClickUntil) {
             e.stopPropagation();
             e.preventDefault();
-            suppressClick = false;
+            suppressClickUntil = 0;
         }
     }
     contentEl.addEventListener('click', captureClick, { capture: true });
 
     function interruptActiveAnimations() {
+        cancelPendingTransitions();
+        modalContainer.classList.add('sheet-entrance-done');
         contentEl.style.transition = 'none';
         contentEl.style.animation = 'none';
-        if (backdropEl) {
-            backdropEl.style.transition = 'none';
-            backdropEl.style.animation = 'none';
-        }
     }
 
     function onPointerDown(e) {
@@ -177,6 +238,9 @@ export function attachBottomSheetGestures({ modalContainer, contentEl, backdropE
         const isHeader = Boolean(e.target.closest('.sheet-header'));
         const isInteractive = Boolean(e.target.closest(INTERACTIVE_SELECTOR));
 
+        // Never hijack pointerdown starting on interactive controls (buttons, links, inputs, etc.)
+        if (isInteractive && !isHandle) return;
+
         // If content or an inner scrollable container is scrolled down, let internal scroll handle it
         // (unless dragging from the drag handle or sheet header)
         if (!isHandle && !isHeader) {
@@ -185,10 +249,11 @@ export function attachBottomSheetGestures({ modalContainer, contentEl, backdropE
             if (scrollableParent && scrollableParent !== contentEl && scrollableParent.scrollTop > 5) return;
         }
 
+        cancelPendingTransitions();
         isTracking = true;
         isDragging = isHandle;
         startedOnInteractive = isInteractive;
-        suppressClick = isHandle;
+        didFadeBackdrop = false;
         activePointerId = e.pointerId;
         startX = e.clientX;
         startY = e.clientY;
@@ -217,7 +282,6 @@ export function attachBottomSheetGestures({ modalContainer, contentEl, backdropE
         if (!isDragging) {
             if (Math.abs(deltaY) > dragThreshold && Math.abs(deltaY) > Math.abs(deltaX)) {
                 isDragging = true;
-                suppressClick = true;
                 interruptActiveAnimations();
                 try {
                     contentEl.setPointerCapture(e.pointerId);
@@ -258,18 +322,117 @@ export function attachBottomSheetGestures({ modalContainer, contentEl, backdropE
         currentTranslateY = translateY;
         contentEl.style.transform = `translateY(${translateY}px)`;
 
-        // Continuous backdrop opacity feedback
+        // Continuous backdrop opacity feedback ONLY when dragging downward (deltaY > 0).
+        // Upward rubber-band pulls leave the backdrop completely untouched at resting opacity: 1.
         if (backdropEl) {
-            const sheetHeight = contentEl.offsetHeight || 320;
-            const progress = Math.max(0, 1 - (Math.max(0, translateY) / sheetHeight));
-            backdropEl.style.opacity = progress.toFixed(3);
+            if (translateY > 0) {
+                const sheetHeight = contentEl.offsetHeight || 320;
+                const progress = Math.max(0, 1 - (translateY / sheetHeight));
+                if (!didFadeBackdrop) {
+                    modalContainer.classList.add('sheet-entrance-done');
+                    backdropEl.style.transition = 'none';
+                    backdropEl.style.animation = 'none';
+                    didFadeBackdrop = true;
+                }
+                backdropEl.style.opacity = progress.toFixed(3);
+            } else if (didFadeBackdrop) {
+                backdropEl.style.transition = 'none';
+                backdropEl.style.opacity = '';
+                backdropEl.style.animation = '';
+                didFadeBackdrop = false;
+            }
         }
+    }
+
+    function snapBack() {
+        cancelPendingTransitions();
+        const seq = gestureSeq;
+
+        modalContainer.classList.add('sheet-entrance-done');
+        contentEl.style.animation = 'none';
+
+        if (isReducedMotion() || Math.abs(currentTranslateY) < 0.5) {
+            currentTranslateY = 0;
+            contentEl.style.transition = 'none';
+            clearPanelTransformSafely();
+            contentEl.style.pointerEvents = '';
+            if (didFadeBackdrop && backdropEl) {
+                backdropEl.style.transition = 'none';
+                backdropEl.style.opacity = '';
+                backdropEl.style.animation = '';
+            }
+            didFadeBackdrop = false;
+            cleanupRafId = requestAnimationFrame(() => {
+                cleanupRafId = null;
+                if (seq !== gestureSeq) return;
+                contentEl.style.transition = '';
+                if (backdropEl) {
+                    backdropEl.style.transition = '';
+                }
+            });
+            return;
+        }
+
+        const duration = 260;
+        contentEl.style.transition = `transform ${duration}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+        contentEl.style.transform = 'translateY(0)';
+
+        if (didFadeBackdrop && backdropEl) {
+            backdropEl.style.transition = `opacity ${duration}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+            backdropEl.style.opacity = '1';
+        }
+
+        const finishSnap = (ev) => {
+            if (seq !== gestureSeq) return;
+            if (ev && ev.type === 'transitionend') {
+                if (ev.target !== contentEl || ev.propertyName !== 'transform') return;
+            }
+            if (cleanupTimer) {
+                clearTimeout(cleanupTimer);
+                cleanupTimer = null;
+            }
+            if (activeTransitionHandler) {
+                contentEl.removeEventListener('transitionend', activeTransitionHandler);
+                activeTransitionHandler = null;
+            }
+
+            // 1. Disable transition first
+            contentEl.style.transition = 'none';
+            if (didFadeBackdrop && backdropEl) {
+                backdropEl.style.transition = 'none';
+            }
+
+            // 2. Confirm resting transform safely before clearing inline transform
+            clearPanelTransformSafely();
+            contentEl.style.pointerEvents = '';
+            if (didFadeBackdrop && backdropEl) {
+                backdropEl.style.opacity = '';
+                backdropEl.style.animation = '';
+            }
+            didFadeBackdrop = false;
+            currentTranslateY = 0;
+
+            // 3. Clear transition on the next frame so zero stray reverse-transition or jump occurs
+            cleanupRafId = requestAnimationFrame(() => {
+                cleanupRafId = null;
+                if (seq !== gestureSeq) return;
+                contentEl.style.transition = '';
+                if (backdropEl) {
+                    backdropEl.style.transition = '';
+                }
+            });
+        };
+
+        activeTransitionHandler = finishSnap;
+        contentEl.addEventListener('transitionend', finishSnap);
+        cleanupTimer = setTimeout(() => finishSnap(), duration + 80);
     }
 
     function onPointerUp(e) {
         if (!isTracking || e.pointerId !== activePointerId) return;
         isTracking = false;
         activePointerId = null;
+        startedOnInteractive = false;
 
         try {
             contentEl.releasePointerCapture(e.pointerId);
@@ -279,52 +442,56 @@ export function attachBottomSheetGestures({ modalContainer, contentEl, backdropE
         if (!isDragging) {
             contentEl.style.transition = '';
             contentEl.style.animation = '';
-            if (backdropEl) {
+            if (didFadeBackdrop && backdropEl) {
                 backdropEl.style.transition = '';
+                backdropEl.style.opacity = '';
                 backdropEl.style.animation = '';
             }
+            didFadeBackdrop = false;
             return;
         }
         isDragging = false;
 
-        // Delay clearing suppressClick slightly so the click event gets intercepted and cancelled
-        setTimeout(() => {
-            suppressClick = false;
-        }, 120);
+        // Auto-expiring timestamp check so a drag without a click never blocks future taps
+        if (Math.abs(currentTranslateY) > 6) {
+            suppressClickUntil = Date.now() + 150;
+        }
 
         const sheetHeight = contentEl.offsetHeight || 320;
         const projectedDisplacement = project(velocityY, 0.998);
         const projectedRestingY = currentTranslateY + projectedDisplacement;
 
-        // Dismissal decision: flick downward OR projected landing past 35% OR dragged down > 45%
+        // Dismissal decision: strictly requires downward displacement (currentTranslateY > 0)
         const isDownwardFlick = velocityY > 480 && currentTranslateY > 15;
         const isProjectedDismiss = projectedRestingY > sheetHeight * 0.35 && currentTranslateY > 20;
         const isDraggedFar = currentTranslateY > sheetHeight * 0.45;
-        const shouldDismiss = isDownwardFlick || isProjectedDismiss || isDraggedFar;
+        const shouldDismiss = currentTranslateY > 0 && (isDownwardFlick || isProjectedDismiss || isDraggedFar);
 
-        if (isReducedMotion()) {
-            // Immediate transition for reduced motion
-            currentTranslateY = 0;
-            contentEl.style.transform = '';
-            contentEl.style.transition = '';
-            contentEl.style.animation = '';
-            if (backdropEl) {
-                backdropEl.style.opacity = '';
-                backdropEl.style.transition = '';
-                backdropEl.style.animation = '';
-            }
-            if (shouldDismiss) {
+        if (shouldDismiss) {
+            cancelPendingTransitions();
+            const seq = gestureSeq;
+
+            if (isReducedMotion()) {
+                currentTranslateY = 0;
+                didFadeBackdrop = false;
+                contentEl.style.transition = '';
+                contentEl.style.transform = '';
+                contentEl.style.animation = '';
+                if (backdropEl) {
+                    backdropEl.style.opacity = '';
+                    backdropEl.style.transition = '';
+                    backdropEl.style.animation = '';
+                }
                 if (document.activeElement instanceof HTMLElement && modalContainer.contains(document.activeElement)) {
                     document.activeElement.blur();
                 }
                 modalContainer.classList.add('hidden');
+                modalContainer.classList.remove('sheet-entrance-done');
                 if (typeof onClose === 'function') onClose();
                 unlockBackgroundScroll(modalContainer);
+                return;
             }
-            return;
-        }
 
-        if (shouldDismiss) {
             // ==============================================================
             // FLUID EXIT ANIMATION & TRANSITION (Smooth glide off-screen)
             // ==============================================================
@@ -333,26 +500,32 @@ export function attachBottomSheetGestures({ modalContainer, contentEl, backdropE
             // Dynamic duration based on velocity, clamped between 220ms and 300ms
             const duration = Math.min(300, Math.max(220, Math.round(remainingDistance / (Math.max(velocityY, 500) / 350))));
 
+            modalContainer.classList.add('sheet-entrance-done');
+            contentEl.style.animation = 'none';
             contentEl.style.transition = `transform ${duration}ms cubic-bezier(0.16, 1, 0.3, 1)`;
             contentEl.style.transform = 'translateY(100%)';
 
             if (backdropEl) {
+                backdropEl.style.animation = 'none';
                 backdropEl.style.transition = `opacity ${duration}ms cubic-bezier(0.16, 1, 0.3, 1)`;
                 backdropEl.style.opacity = '0';
             }
 
-            let dismissed = false;
-            const finishDismiss = () => {
-                if (dismissed) return;
-                dismissed = true;
+            const finishDismiss = (ev) => {
+                if (seq !== gestureSeq) return;
+                if (ev && ev.type === 'transitionend' && (ev.target !== contentEl || ev.propertyName !== 'transform')) return;
+                cancelPendingTransitions();
                 isDismissing = false;
+                didFadeBackdrop = false;
                 if (document.activeElement instanceof HTMLElement && modalContainer.contains(document.activeElement)) {
                     document.activeElement.blur();
                 }
                 modalContainer.classList.add('hidden');
+                modalContainer.classList.remove('sheet-entrance-done');
                 contentEl.style.transition = '';
                 contentEl.style.transform = '';
                 contentEl.style.animation = '';
+                contentEl.style.pointerEvents = '';
                 if (backdropEl) {
                     backdropEl.style.transition = '';
                     backdropEl.style.opacity = '';
@@ -365,33 +538,14 @@ export function attachBottomSheetGestures({ modalContainer, contentEl, backdropE
                 unlockBackgroundScroll(modalContainer);
             };
 
-            contentEl.addEventListener('transitionend', finishDismiss, { once: true });
-            setTimeout(finishDismiss, duration + 60); // safety fallback timer
+            activeTransitionHandler = finishDismiss;
+            contentEl.addEventListener('transitionend', finishDismiss);
+            cleanupTimer = setTimeout(() => finishDismiss(), duration + 80); // safety fallback timer
         } else {
             // ==============================================================
             // FLUID ELASTIC SNAP-BACK (Smooth spring back to rest position)
             // ==============================================================
-            const duration = 280;
-            contentEl.style.transition = `transform ${duration}ms cubic-bezier(0.16, 1, 0.3, 1)`;
-            contentEl.style.transform = 'translateY(0)';
-
-            if (backdropEl) {
-                backdropEl.style.transition = `opacity ${duration}ms cubic-bezier(0.16, 1, 0.3, 1)`;
-                backdropEl.style.opacity = '1';
-            }
-
-            const finishSnap = () => {
-                contentEl.style.transition = '';
-                contentEl.style.transform = '';
-                if (backdropEl) {
-                    backdropEl.style.transition = '';
-                    backdropEl.style.opacity = '';
-                }
-                currentTranslateY = 0;
-            };
-
-            contentEl.addEventListener('transitionend', finishSnap, { once: true });
-            setTimeout(finishSnap, duration + 60); // safety fallback timer
+            snapBack();
         }
     }
 

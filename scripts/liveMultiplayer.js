@@ -4909,6 +4909,100 @@ export function restoreLiveHistoryRecordsLocally(kind = 'hosted', records = []) 
     rerenderLiveViewsFromCache();
 }
 
+export function getCachedLiveRecordsForMigration() {
+    const uid = ensureLivePaginationAccountScope();
+    const taken = filterValidLiveRecords(
+        'joined',
+        mergeLiveHistoryLists(
+            mergeLiveHistoryLists(state.liveTaken?.items || [], cachedHubJoinedRecords),
+            loadLocalLiveHistoryRecords(constants.LIVE_JOINED_HISTORY_KEY)
+        ),
+        uid
+    );
+    const hosted = filterValidLiveRecords(
+        'hosted',
+        mergeLiveHistoryLists(
+            mergeLiveHistoryLists(state.liveHosted?.items || [], cachedHubHostedRecords),
+            loadLocalLiveHistoryRecords(constants.LIVE_HOSTED_HISTORY_KEY)
+        ),
+        uid
+    );
+    return {
+        uid,
+        taken,
+        hosted,
+        takenLoadedMode: state.liveTaken?.loadedMode || 'none',
+        hostedLoadedMode: state.liveHosted?.loadedMode || 'none',
+        takenHasMore: Boolean(state.liveTaken?.hasMore),
+        hostedHasMore: Boolean(state.liveHosted?.hasMore)
+    };
+}
+
+export async function refreshLiveStateAfterImport({ takenRecords = [], hostedRecords = [], wroteToCloud = false } = {}) {
+    const currentUid = ensureLivePaginationAccountScope();
+    const activeView = getActiveViewId();
+
+    if (wroteToCloud) {
+        resetLivePaginationState({ clearSessionCache: true, uid: currentUid });
+        pendingLiveHubForceRefresh = true;
+        if (activeView === 'live-hub') {
+            await renderLiveHubView({ forceCloudRefresh: true }).catch(() => {});
+        } else if (activeView === 'live-taken') {
+            await renderLiveTakenView({ forceCloudRefresh: true }).catch(() => {});
+        } else if (activeView === 'live-hosted') {
+            await renderLiveHostedView({ forceCloudRefresh: true }).catch(() => {});
+        }
+        return;
+    }
+
+    const normalizedTaken = (Array.isArray(takenRecords) ? takenRecords : [])
+        .filter((r) => r && typeof r === 'object')
+        .map((r) => ({
+            ...r,
+            ...(currentUid ? { uid: currentUid, participantUid: currentUid } : {}),
+            didParticipate: r.didParticipate !== false
+        }));
+    const normalizedHosted = (Array.isArray(hostedRecords) ? hostedRecords : [])
+        .filter((r) => r && typeof r === 'object')
+        .map((r) => ({
+            ...r,
+            ...(currentUid ? { hostUid: currentUid, uid: currentUid } : {})
+        }));
+
+    if (normalizedTaken.length > 0) {
+        sessionLiveHistoryCache[constants.LIVE_JOINED_HISTORY_KEY] = mergeLiveHistoryLists(
+            sessionLiveHistoryCache[constants.LIVE_JOINED_HISTORY_KEY] || [],
+            normalizedTaken
+        );
+        restoreLiveHistoryRecordsLocally('joined', normalizedTaken);
+        if (state.liveTaken && state.liveTaken.loadedMode === 'none') {
+            state.liveTaken.loadedMode = 'paginated';
+            state.liveTaken.hasMore = false;
+        }
+        syncLegacyLiveListMirror('taken');
+    }
+
+    if (normalizedHosted.length > 0) {
+        sessionLiveHistoryCache[constants.LIVE_HOSTED_HISTORY_KEY] = mergeLiveHistoryLists(
+            sessionLiveHistoryCache[constants.LIVE_HOSTED_HISTORY_KEY] || [],
+            normalizedHosted
+        );
+        restoreLiveHistoryRecordsLocally('hosted', normalizedHosted);
+        if (state.liveHosted && state.liveHosted.loadedMode === 'none') {
+            state.liveHosted.loadedMode = 'paginated';
+            state.liveHosted.hasMore = false;
+        }
+        syncLegacyLiveListMirror('hosted');
+    }
+
+    rerenderLiveViewsFromCache();
+    if (activeView === 'live-taken') {
+        await renderLiveTakenView({ forceCloudRefresh: false }).catch(() => {});
+    } else if (activeView === 'live-hosted') {
+        await renderLiveHostedView({ forceCloudRefresh: false }).catch(() => {});
+    }
+}
+
 export async function optimisticDeleteHostedLiveReports(recordsToDelete = [], { onBeforeBackground = null, onAfterRollback = null } = {}) {
     const validRecords = (Array.isArray(recordsToDelete) ? recordsToDelete : [recordsToDelete])
         .filter((r) => r && typeof r === 'object' && (r.sessionId || r.id));

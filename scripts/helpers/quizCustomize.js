@@ -22,7 +22,7 @@ import {
     focusWithoutScroll,
     showToast
 } from './modals.js';
-import { initMetadataAutoScroll } from './stickyHeader.js';
+import { initMetadataAutoScroll, setupScrollReactiveHeader } from './stickyHeader.js';
 import {
     refreshCloudStorageQuotaUI,
     getGenerationCooldownWarning
@@ -32,7 +32,8 @@ import {
     pushSubState,
     replaceSubState,
     clearSubState,
-    getActiveViewId
+    getActiveViewId,
+    updateNavHighlights
 } from './router.js';
 
 let fullHistoryRefreshTimer = null;
@@ -166,6 +167,9 @@ export async function confirmLeaveCustomizeIfActive() {
         clearSubState('#customize');
         clearSubState('#edit');
         state.isCustomizingHistory = false;
+        state.customizeOriginView = null;
+        state.customizeOriginScrollY = 0;
+        syncEditQuizModeUI(false);
         const { resetApp } = await import('../quiz/quizUtils.js');
         resetApp(true);
         showToast('Quiz customization cancelled.', 2000, 'neutral');
@@ -530,13 +534,90 @@ export function hasUnsavedChanges() {
         current.allowChangeSelection !== initial.allowChangeSelection;
 }
 
+export function syncEditQuizModeUI(isEditMode) {
+    const startView = document.getElementById('start-view');
+    const heroHeader = document.getElementById('start-hero-header');
+    const authBar = document.getElementById('start-auth-bar');
+    const editSentinel = document.getElementById('edit-quiz-header-sentinel');
+    const editStickyHeader = document.getElementById('edit-quiz-sticky-header');
+    const editTitleBanner = document.getElementById('edit-quiz-title-banner');
+    const customizeToggleBtn = elements.customizeToggleBtn || document.getElementById('customize-toggle-btn');
+    const customizeContent = elements.customizeContent || document.getElementById('customize-content');
+    const advancedDetails = document.getElementById('generation-advanced-settings-accordion');
+    const countDiffRow = document.getElementById('question-count-difficulty-row');
+    const quizTypeRow = document.getElementById('quiz-type-options-row');
+    const countGroup = document.getElementById('question-count-group') || questionCountInput?.closest('.mb-4, .space-y-4, div');
+    const diffGroup = document.getElementById('difficulty-group') ||
+                      document.querySelector('.difficulty-section') ||
+                      difficultyRadios?.[0]?.closest('.mb-6, .mb-4, .space-y-4, div');
+    const quizTypeGroup = document.getElementById('quiz-type-group');
+    const customInstGroup = elements.customInstructionsGroup || document.getElementById('custom-instructions-group');
+
+    if (isEditMode) {
+        startView?.classList.add('is-editing-quiz');
+        heroHeader?.classList.add('hidden');
+        authBar?.classList.add('hidden');
+        editSentinel?.classList.remove('hidden');
+        editStickyHeader?.classList.remove('hidden');
+        editTitleBanner?.classList.remove('hidden');
+        customizeContent?.classList.remove('hidden');
+        if (customizeToggleBtn) {
+            customizeToggleBtn.classList.add('hidden');
+            customizeToggleBtn.setAttribute('aria-hidden', 'true');
+            customizeToggleBtn.setAttribute('tabindex', '-1');
+            customizeToggleBtn.disabled = true;
+        }
+        if (advancedDetails) {
+            advancedDetails.open = true;
+        }
+        countDiffRow?.classList.add('hidden');
+        quizTypeRow?.classList.add('hidden');
+        countGroup?.classList.add('hidden');
+        diffGroup?.classList.add('hidden');
+        quizTypeGroup?.classList.add('hidden');
+        customOptionsDiv?.classList.add('hidden');
+        customMixedCountsDiv?.classList.add('hidden');
+        customInstGroup?.classList.add('hidden');
+        setupScrollReactiveHeader('edit-quiz');
+    } else {
+        startView?.classList.remove('is-editing-quiz');
+        heroHeader?.classList.remove('hidden');
+        authBar?.classList.remove('hidden');
+        editSentinel?.classList.add('hidden');
+        editStickyHeader?.classList.add('hidden');
+        editStickyHeader?.classList.remove('is-stuck', 'is-scrolled');
+        editTitleBanner?.classList.add('hidden');
+        if (customizeToggleBtn) {
+            customizeToggleBtn.classList.remove('hidden');
+            customizeToggleBtn.removeAttribute('aria-hidden');
+            customizeToggleBtn.removeAttribute('tabindex');
+            customizeToggleBtn.disabled = false;
+        }
+        if (advancedDetails) {
+            advancedDetails.open = false;
+        }
+        countDiffRow?.classList.remove('hidden');
+        quizTypeRow?.classList.remove('hidden');
+        countGroup?.classList.remove('hidden');
+        diffGroup?.classList.remove('hidden');
+        quizTypeGroup?.classList.remove('hidden');
+        customInstGroup?.classList.remove('hidden');
+        if (startSubtitle && startSubtitle.textContent.startsWith('Customizing:')) {
+            startSubtitle.textContent = 'Transform your documents into tailored assessments instantly.';
+        }
+    }
+}
+
 export function setupCustomizeView(config, name) {
     state.isCustomizingHistory = true;
     renameContainer.classList.remove('hidden');
     const cleanName = (name || '').slice(0, 250);
     editQuizNameInput.value = cleanName;
+    const editDisplayTitle = document.getElementById('edit-quiz-display-title');
+    if (editDisplayTitle) {
+        editDisplayTitle.textContent = cleanName || 'Untitled Quiz';
+    }
 
-    startSubtitle.textContent = `Customizing: "${cleanName || 'quiz'}" (Options only)`;
     generateQuizBtn.textContent = 'Start Customized Quiz';
     elements.saveCustomizeBtn?.classList.add('hidden');
     cancelCustomizeBtn.classList.remove('hidden');
@@ -592,19 +673,8 @@ export function setupCustomizeView(config, name) {
     // CLEAN CUSTOMIZATION UI OVERHAUL (HIDES INACTIVE CONTROLS)
     // =====================================================================
     
-    // 1. Locate the top-most wrapper layout rows
-    const countGroup = document.getElementById('question-count-group') || questionCountInput.closest('.mb-4, .space-y-4, div');
-    const diffGroup = document.getElementById('difficulty-group') || 
-                      document.querySelector('.difficulty-section') || 
-                      difficultyRadios[0]?.closest('.mb-6, .mb-4, .space-y-4, div');
-    const quizTypeGroup = document.getElementById('quiz-type-group');
-    
-    // Hide all interactive configuration selectors from the form layout grid
-    if (countGroup) countGroup.classList.add('hidden');
-    if (diffGroup) diffGroup.classList.add('hidden');
-    if (quizTypeGroup) quizTypeGroup.classList.add('hidden');
-    const customInstGroup = elements.customInstructionsGroup || document.getElementById('custom-instructions-group');
-    if (customInstGroup) customInstGroup.classList.add('hidden');
+    // 1. Locate and hide generation-only layout rows & controls cleanly
+    syncEditQuizModeUI(true);
 
     // 2. Parse configuration attributes to build clean text summary labels
     const qCount = config.count || 10;
@@ -783,8 +853,8 @@ export function autoBalanceMixedCounts(totalCount) {
 export function handleCustomTypeChange() {
     const selected = customQuestionTypeSelect?.value || 'mixed';
     const showMixed = selected === 'mixed';
-    if (customOptionsDiv) customOptionsDiv.classList.toggle('hidden', !showMixed);
-    if (customMixedCountsDiv) customMixedCountsDiv.classList.toggle('hidden', !showMixed);
+    if (customOptionsDiv) customOptionsDiv.classList.toggle('hidden', state.isCustomizingHistory || !showMixed);
+    if (customMixedCountsDiv) customMixedCountsDiv.classList.toggle('hidden', state.isCustomizingHistory || !showMixed);
     if (showMixed) {
         const mcVal = document.getElementById('mc-count')?.value;
         const tfVal = document.getElementById('tf-count')?.value;
@@ -935,6 +1005,13 @@ export function getGenerateQuizUnavailableReason(overrides = null) {
 export function validateAllInputs() {
     const hasSource = typeof state.fileContent === 'string' && state.fileContent.trim().length > 0;
     const hasCustomize = !!state.customizingQuizData || state.isCustomizingHistory;
+    if (!state.isCustomizingHistory && customizeContent?.classList.contains('hidden')) {
+        const startViewEl = document.getElementById('start-view');
+        const advDetails = document.getElementById('generation-advanced-settings-accordion');
+        if (startViewEl?.classList.contains('is-editing-quiz') || advDetails?.open) {
+            syncEditQuizModeUI(false);
+        }
+    }
     const totalCount = parseInt(questionCountInput?.value, 10) || 0;
 
     // Check configuration parameters
@@ -1452,6 +1529,52 @@ export function attachCustomizeTooltipHandlers() {
         container.addEventListener('click', handleTooltipTrigger);
         container.addEventListener('keydown', handleTooltipTrigger);
     });
+
+    const editBackBtn = document.getElementById('edit-quiz-back-btn');
+    if (editBackBtn && editBackBtn.dataset.bound !== '1') {
+        editBackBtn.dataset.bound = '1';
+        editBackBtn.addEventListener('click', () => {
+            const cancelBtn = elements.cancelCustomizeBtn || document.getElementById('cancel-customize-btn');
+            if (cancelBtn) {
+                cancelBtn.click();
+            }
+        });
+    }
+
+    const customizeContentEl = elements.customizeContent || document.getElementById('customize-content');
+    const customizeSectionEl = elements.customizeSection || document.getElementById('customize-section');
+    if (customizeContentEl && customizeContentEl.dataset.editObserverBound !== '1' && typeof MutationObserver !== 'undefined') {
+        customizeContentEl.dataset.editObserverBound = '1';
+        const isCurrentlyVisible = () =>
+            !customizeContentEl.classList.contains('hidden') &&
+            (!customizeSectionEl || !customizeSectionEl.classList.contains('hidden'));
+        let wasVisible = isCurrentlyVisible();
+
+        const syncFromVisibility = () => {
+            const nowVisible = isCurrentlyVisible();
+            if (nowVisible === wasVisible) return;
+            wasVisible = nowVisible;
+
+            if (!nowVisible) {
+                syncEditQuizModeUI(false);
+                if (!state.isCustomizingHistory && state.customizeOriginView) {
+                    state.customizeOriginView = null;
+                    state.customizeOriginScrollY = 0;
+                    if (getActiveViewId() === 'start') {
+                        updateNavHighlights('home');
+                    }
+                }
+            } else if (!state.isCustomizingHistory && !state.isTutorialCustomizePreview) {
+                syncEditQuizModeUI(false);
+            }
+        };
+
+        const observer = new MutationObserver(syncFromVisibility);
+        observer.observe(customizeContentEl, { attributes: true, attributeFilter: ['class'] });
+        if (customizeSectionEl) {
+            observer.observe(customizeSectionEl, { attributes: true, attributeFilter: ['class'] });
+        }
+    }
 }
 
 if (typeof document !== 'undefined') {

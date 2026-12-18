@@ -269,10 +269,14 @@ export async function handleHistoryClick(e) {
     } else if (action === 'customize') {
         const pendingOrigin = state._pendingEditOrigin || null;
         state._pendingEditOrigin = null;
-        state.editOriginView = pendingOrigin?.view || getActiveViewId();
-        state.editOriginScrollY = typeof pendingOrigin?.scrollY === 'number'
+        const resolvedOriginView = pendingOrigin?.view || getActiveViewId();
+        const resolvedOriginScrollY = typeof pendingOrigin?.scrollY === 'number'
             ? pendingOrigin.scrollY
             : (window.scrollY || document.documentElement.scrollTop || 0);
+        state.editOriginView = resolvedOriginView;
+        state.editOriginScrollY = resolvedOriginScrollY;
+        state.customizeOriginView = resolvedOriginView === 'start' ? 'home' : resolvedOriginView;
+        state.customizeOriginScrollY = resolvedOriginScrollY;
         state.customizingQuizData = { ...quizData, key, config: { ...quizData.config } };
         if (state.customizingQuizData.config.manualReveal !== undefined) {
             if (state.customizingQuizData.config.showAnswersInSummaryOnly === undefined) {

@@ -402,13 +402,49 @@ export function openModalWithAnimation(modal, triggerSource = null) {
 
     lockBackgroundScroll(modalEl);
 
-    // Interrupt any active closing animation immediately
+    // Interrupt any active closing animation or stale sheet gesture immediately
     if (modalEl._closeTimer) {
         clearTimeout(modalEl._closeTimer);
         modalEl._closeTimer = null;
     }
-    modalEl.classList.remove('modal-closing');
+    if (modalEl._entranceTimer) {
+        clearTimeout(modalEl._entranceTimer);
+        modalEl._entranceTimer = null;
+    }
+    if (typeof modalEl._resetBottomSheetGestures === 'function') {
+        modalEl._resetBottomSheetGestures();
+    }
+    modalEl.classList.remove('modal-closing', 'sheet-entrance-done');
     modalEl.classList.remove('hidden');
+
+    // Mark entrance animation complete once it finishes so clearing drag styles never replays it
+    const panelForAnim = modalEl.lastElementChild;
+    const markEntranceDone = () => {
+        if (modalEl._entranceTimer) {
+            clearTimeout(modalEl._entranceTimer);
+            modalEl._entranceTimer = null;
+        }
+        if (panelForAnim && modalEl._entranceAnimHandler) {
+            panelForAnim.removeEventListener('animationend', modalEl._entranceAnimHandler);
+            modalEl._entranceAnimHandler = null;
+        }
+        if (!modalEl.classList.contains('hidden') && !modalEl.classList.contains('modal-closing')) {
+            modalEl.classList.add('sheet-entrance-done');
+        }
+    };
+    if (panelForAnim && modalEl._entranceAnimHandler) {
+        panelForAnim.removeEventListener('animationend', modalEl._entranceAnimHandler);
+        modalEl._entranceAnimHandler = null;
+    }
+    if (state.isReduceMotion) {
+        modalEl.classList.add('sheet-entrance-done');
+    } else if (panelForAnim) {
+        modalEl._entranceAnimHandler = (ev) => {
+            if (ev.target === panelForAnim) markEntranceDone();
+        };
+        panelForAnim.addEventListener('animationend', modalEl._entranceAnimHandler);
+        modalEl._entranceTimer = setTimeout(markEntranceDone, 260);
+    }
 
     // Move focus into modal
     requestAnimationFrame(() => {
@@ -470,11 +506,27 @@ export function closeModalWithAnimation(modal, onClosed) {
 
     if (!modalEl || modalEl.classList.contains('hidden')) {
         if (modalEl) {
+            if (modalEl._entranceTimer) {
+                clearTimeout(modalEl._entranceTimer);
+                modalEl._entranceTimer = null;
+            }
+            if (typeof modalEl._resetBottomSheetGestures === 'function') {
+                modalEl._resetBottomSheetGestures();
+            }
+            modalEl.classList.remove('sheet-entrance-done');
             unlockBackgroundScroll(modalEl);
             restoreTrigger();
         }
         if (typeof onClosed === 'function') onClosed();
         return;
+    }
+
+    if (modalEl._entranceTimer) {
+        clearTimeout(modalEl._entranceTimer);
+        modalEl._entranceTimer = null;
+    }
+    if (typeof modalEl._resetBottomSheetGestures === 'function') {
+        modalEl._resetBottomSheetGestures();
     }
 
     if (state.isReduceMotion) {
@@ -483,7 +535,7 @@ export function closeModalWithAnimation(modal, onClosed) {
             modalEl._closeTimer = null;
         }
         modalEl.classList.add('hidden');
-        modalEl.classList.remove('modal-closing');
+        modalEl.classList.remove('modal-closing', 'sheet-entrance-done');
         unlockBackgroundScroll(modalEl);
         restoreTrigger();
         if (typeof onClosed === 'function') onClosed();
@@ -499,7 +551,7 @@ export function closeModalWithAnimation(modal, onClosed) {
     modalEl.classList.add('modal-closing');
     modalEl._closeTimer = setTimeout(() => {
         modalEl.classList.add('hidden');
-        modalEl.classList.remove('modal-closing');
+        modalEl.classList.remove('modal-closing', 'sheet-entrance-done');
         modalEl._closeTimer = null;
         unlockBackgroundScroll(modalEl);
         restoreTrigger();
@@ -524,7 +576,13 @@ export function customConfirm(message, title = 'Confirm', acceptText = 'OK', can
                     modalContainer: confirmModal,
                     contentEl: confirmModal.lastElementChild,
                     backdropEl: document.getElementById('custom-confirm-backdrop'),
-                    onClose: () => cancelConfirmBtn?.click()
+                    onClose: () => {
+                        if (typeof confirmModal._onSheetDismiss === 'function') {
+                            confirmModal._onSheetDismiss();
+                        } else {
+                            cancelConfirmBtn?.click();
+                        }
+                    }
                 });
             }
         }
@@ -562,6 +620,9 @@ export function customConfirm(message, title = 'Confirm', acceptText = 'OK', can
         openModalWithAnimation(confirmModal);
 
         const backdropEl = document.getElementById('custom-confirm-backdrop');
+        const hasDismissValue = options && Object.prototype.hasOwnProperty.call(options, 'dismissValue');
+        const dismissResult = hasDismissValue ? options.dismissValue : false;
+
         let settled = false;
         const cleanup = (result) => {
             if (settled) return;
@@ -569,6 +630,7 @@ export function customConfirm(message, title = 'Confirm', acceptText = 'OK', can
             if (confirmModal) {
                 confirmModal.removeEventListener('click', onBackdropClick);
                 confirmModal._onEscapeDismiss = null;
+                confirmModal._onSheetDismiss = null;
             }
             if (backBtn) {
                 backBtn.removeEventListener('click', onBackClick);
@@ -585,9 +647,15 @@ export function customConfirm(message, title = 'Confirm', acceptText = 'OK', can
 
         const onAccept = () => { cleanup(true); };
         const onCancel = () => { cleanup(false); };
+        const onDismiss = () => {
+            if (typeof options?.onDismiss === 'function') {
+                options.onDismiss();
+            }
+            cleanup(dismissResult);
+        };
         const onBackdropClick = (e) => {
             if (isModalBackdropClick(e, confirmModal)) {
-                onCancel();
+                onDismiss();
             }
         };
         const onBackClick = () => {
@@ -598,7 +666,8 @@ export function customConfirm(message, title = 'Confirm', acceptText = 'OK', can
         };
 
         if (confirmModal) {
-            confirmModal._onEscapeDismiss = onCancel;
+            confirmModal._onEscapeDismiss = onDismiss;
+            confirmModal._onSheetDismiss = onDismiss;
             confirmModal.addEventListener('click', onBackdropClick);
         }
         acceptConfirmBtn.addEventListener('click', onAccept);
