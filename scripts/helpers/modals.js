@@ -16,7 +16,7 @@ const {
 } = elements;
 
 const lockedScrollOwners = new Set();
-let savedBodyPaddingRight = null;
+let savedRootPaddingRight = null;
 let isScrollGuardAttached = false;
 let scrollGuardTouchStartY = 0;
 
@@ -98,12 +98,37 @@ function handleScrollLockTouchMove(e) {
     }
 }
 
+const SCROLL_LOCK_KEYS = new Set([' ', 'Spacebar', 'PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown']);
+
+function handleScrollLockKeyDown(e) {
+    if (lockedScrollOwners.size === 0 || !document.documentElement.classList.contains('scroll-locked')) return;
+    if (!SCROLL_LOCK_KEYS.has(e.key) || e.ctrlKey || e.metaKey || e.altKey) return;
+
+    const target = e.target instanceof Element ? e.target : (document.activeElement instanceof Element ? document.activeElement : null);
+    if (target && target.closest('input, textarea, select, [contenteditable="true"]')) {
+        return;
+    }
+
+    const topDialog = getTopmostVisibleDialog();
+    if (target && topDialog && topDialog.contains(target)) {
+        if ((e.key === ' ' || e.key === 'Spacebar') && target.closest('button, [role="button"], summary, a[href]')) {
+            return;
+        }
+        if (getScrollableAncestorInsideDialog(target, topDialog)) {
+            return;
+        }
+    }
+
+    e.preventDefault();
+}
+
 function attachScrollLockGuards() {
     if (isScrollGuardAttached || typeof document === 'undefined') return;
     isScrollGuardAttached = true;
     document.addEventListener('wheel', handleScrollLockWheel, { passive: false });
     document.addEventListener('touchstart', handleScrollLockTouchStart, { passive: true });
     document.addEventListener('touchmove', handleScrollLockTouchMove, { passive: false });
+    document.addEventListener('keydown', handleScrollLockKeyDown);
 }
 
 function detachScrollLockGuards() {
@@ -112,6 +137,7 @@ function detachScrollLockGuards() {
     document.removeEventListener('wheel', handleScrollLockWheel, { passive: false });
     document.removeEventListener('touchstart', handleScrollLockTouchStart, { passive: true });
     document.removeEventListener('touchmove', handleScrollLockTouchMove, { passive: false });
+    document.removeEventListener('keydown', handleScrollLockKeyDown);
 }
 
 function hasVisibleModalOverlay() {
@@ -137,9 +163,11 @@ export function forceResetScrollLock() {
     document.body.style.top = '';
     document.body.style.overflow = '';
     document.documentElement.style.overflow = '';
-    if (savedBodyPaddingRight !== null) {
-        document.body.style.paddingRight = savedBodyPaddingRight;
-        savedBodyPaddingRight = null;
+    if (savedRootPaddingRight !== null) {
+        document.documentElement.style.paddingRight = savedRootPaddingRight;
+        savedRootPaddingRight = null;
+    } else {
+        document.documentElement.style.paddingRight = '';
     }
     resetMobileKeyboardViewportState();
 }
@@ -148,11 +176,11 @@ export function lockBackgroundScroll(owner = '__global__') {
     const key = owner || '__global__';
     if (lockedScrollOwners.has(key)) return;
     if (lockedScrollOwners.size === 0) {
-        const sbw = Math.max(0, window.innerWidth - document.documentElement.clientWidth);
-        savedBodyPaddingRight = document.body.style.paddingRight;
-        if (sbw > 0) {
-            const currentPadRight = parseFloat(window.getComputedStyle(document.body).paddingRight) || 0;
-            document.body.style.paddingRight = `${currentPadRight + sbw}px`;
+        const scrollbarWidth = Math.max(0, window.innerWidth - document.documentElement.clientWidth);
+        savedRootPaddingRight = document.documentElement.style.paddingRight;
+        if (scrollbarWidth > 0) {
+            const currentPadRight = parseFloat(window.getComputedStyle(document.documentElement).paddingRight) || 0;
+            document.documentElement.style.paddingRight = `${currentPadRight + scrollbarWidth}px`;
         }
         document.documentElement.classList.add('scroll-locked');
         document.body.classList.add('scroll-locked');

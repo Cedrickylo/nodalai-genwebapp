@@ -38,12 +38,9 @@
             width: 100%;
         }
 
-        html.scroll-locked,
-        body.scroll-locked {
+        html.scroll-locked {
             overflow: hidden !important;
             overscroll-behavior: none !important;
-            touch-action: none;
-            -webkit-overflow-scrolling: auto;
         }
 
         /* Account PRO plan badge */
@@ -2174,7 +2171,7 @@ html.reduce-motion .quiz-marquee-card:focus-within .quiz-metadata-scroll-wrapper
    ================================================================== */
 html.device-orientation-locked {
     max-width: 100vw;
-    overflow-x: hidden;
+    overflow-x: clip;
 }
 
 /* ==================================================================

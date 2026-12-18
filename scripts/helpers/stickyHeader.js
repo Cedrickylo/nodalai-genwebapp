@@ -303,6 +303,7 @@ export function setupScrollReactiveHeader(viewId) {
 
     // Lightweight backdrop toggle (>2px / <=1px): zero layout change, independent of .is-stuck hysteresis
     const evaluateScrolledState = () => {
+        if (document.documentElement.classList.contains('scroll-locked')) return;
         const scrollTop = getScrollTop();
         if (targetScrolled) {
             if (scrollTop <= SCROLL_BG_EXIT_Y) {
@@ -325,6 +326,7 @@ export function setupScrollReactiveHeader(viewId) {
 
     // Single deterministic hysteresis + cooldown check prevents layout-shrink oscillation and opposing state flips
     const evaluateStuckState = () => {
+        if (document.documentElement.classList.contains('scroll-locked')) return;
         const elapsed = performance.now() - lastToggleAt;
         if (lastToggleAt > 0 && elapsed < STICK_COOLDOWN_MS) {
             if (!cooldownTimer) {
@@ -356,9 +358,11 @@ export function setupScrollReactiveHeader(viewId) {
     // Single source of truth: passive rAF-throttled scroll listener drives the deterministic evaluator
     let rafId = null;
     const onScroll = () => {
+        if (document.documentElement.classList.contains('scroll-locked')) return;
         if (rafId) return;
         rafId = requestAnimationFrame(() => {
             rafId = null;
+            if (document.documentElement.classList.contains('scroll-locked')) return;
             evaluateScrolledState();
             evaluateStuckState();
         });
