@@ -1,5 +1,5 @@
 // Incremented to v137 to drop cached Puter SDK and adapter assets
-const CACHE_NAME = 'nodal-ai-cache-v158';
+const CACHE_NAME = 'nodal-ai-cache-v164';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode
@@ -49,6 +49,7 @@ const LOCAL_ASSETS_TO_CACHE = [
     '/scripts/quiz/quizExecution.js',
     '/scripts/quiz/quizGeneration.js',
     '/scripts/quiz/quizHistory.js',
+    '/scripts/quiz/quizHistorySearch.js',
     '/scripts/quiz/quizResults.js',
     '/scripts/quiz/quizUtils.js',
     '/scripts/quiz/quizStatistics.js',

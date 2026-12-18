@@ -2,6 +2,7 @@ import { elements, state } from '../state.js';
 import { onViewChanged } from '../tutorial.js';
 import { customConfirm, openModalWithAnimation, closeModalWithAnimation, unlockBackgroundScroll, showToast } from './modals.js';
 import { setupScrollReactiveHeader } from './stickyHeader.js';
+import { initMobileKeyboardViewportTracker, syncMobileKeyboardViewport } from '../bottomSheet.js';
 
 const routerBridges = {
     updateResumeButtonVisibility: () => {},
@@ -36,9 +37,11 @@ export function registerRouterBridges(bridges = {}) {
 export function updateNavHighlights(activeKey) {
     const effectiveKey = (activeKey === 'statistics' || activeKey === 'review')
         ? (state.navRootOrigin || 'history')
-        : (activeKey === 'whats-new'
-            ? 'help'
-            : (activeKey === 'storage-breakdown' ? 'account' : activeKey));
+        : (activeKey === 'history-search'
+            ? 'history'
+            : (activeKey === 'whats-new'
+                ? 'help'
+                : (activeKey === 'storage-breakdown' ? 'account' : activeKey)));
 
     // 1. Update Mobile Nav
     if (elements.mobileNavHomeBtn) {
@@ -117,6 +120,7 @@ export function viewToHash(viewId) {
     switch (viewId) {
         case 'start': return '#home';
         case 'history-fullscreen': return '#history';
+        case 'history-search': return '#history-search';
         case 'downloads': return '#downloads';
         case 'live-hub': return '#live-quizzes';
         case 'live-taken': return '#live-taken';
@@ -142,6 +146,7 @@ export function hashToView(hash) {
         case 'home':
         case '': return 'start';
         case 'history': return 'history-fullscreen';
+        case 'history-search': return 'history-search';
         case 'downloads': return 'downloads';
         case 'live-quizzes':
         case 'live-hub': return 'live-hub';
@@ -342,18 +347,32 @@ export function setLiveQuizNavLock(isLocked) {
 export function showView(id, pushHash = true, options = {}) {
     const { restoreScrollY = null } = options || {};
     const hasRestoreScroll = typeof restoreScrollY === 'number' && Number.isFinite(restoreScrollY) && restoreScrollY >= 0;
+    const previousViewId = getActiveViewId();
 
     // 1. Switch the visible page
     Object.values(elements.views).forEach(v => { if (v) v.classList.remove('active'); });
     if (elements.views[id]) elements.views[id].classList.add('active');
 
-    // 2. Hide navigation during active quiz / active live quiz session
+    if (previousViewId === 'history-search' && id !== 'history-search') {
+        import('../quiz/quizHistorySearch.js').then((m) => m.resetHistorySearchState?.()).catch(() => {});
+    }
+
+    // 2. Hide navigation during active Quiz / active live quiz session / mobile search view
     if (id === 'quiz' || id === 'results' || id === 'loading') {
         document.body.classList.add('quiz-active');
     } else {
         document.body.classList.remove('quiz-active');
         state.preQuizHash = viewToHash(id);
         try { sessionStorage.setItem('nodal_pre_quiz_hash', state.preQuizHash); } catch(e) {}
+    }
+    const isSearchView = id === 'history-search';
+    document.body.classList.toggle('search-view-active', isSearchView);
+    if (!isSearchView) {
+        const activeEl = document.activeElement;
+        if (activeEl instanceof HTMLElement && activeEl.closest('#history-search-view')) {
+            activeEl.blur();
+        }
+        syncMobileKeyboardViewport();
     }
     setLiveQuizNavLock(id === 'live');
 
@@ -381,7 +400,7 @@ export function showView(id, pushHash = true, options = {}) {
         navKey = 'home';
         routerBridges.updateResumeButtonVisibility();
     }
-    if (id === 'history-fullscreen') navKey = 'history';
+    if (id === 'history-fullscreen' || id === 'history-search') navKey = 'history';
     if (id === 'live-taken' || id === 'live-hosted') navKey = 'live-hub';
     if (id === 'whats-new') navKey = 'help';
     if (id === 'storage-breakdown') navKey = 'account';
@@ -391,6 +410,12 @@ export function showView(id, pushHash = true, options = {}) {
     updateNavHighlights(navKey);
 
     setupScrollReactiveHeader(id);
+
+    const floatingHistorySearchBtn = elements.historyFloatingSearchBtn || document.getElementById('history-floating-search-btn');
+    if (floatingHistorySearchBtn) {
+        const shouldShowFloatingHistorySearch = id === 'history-fullscreen' || id === 'history';
+        floatingHistorySearchBtn.classList.toggle('hidden', !shouldShowFloatingHistorySearch);
+    }
 
     // 4. Update URL hash if requested and differs
     if (pushHash) {
@@ -779,6 +804,11 @@ export async function handlePopState(event) {
                     const { showAllHistoryFullScreen } = await import('../quiz/quizHistory.js');
                     window.history.replaceState({ view: 'history-fullscreen' }, '', '#history');
                     await showAllHistoryFullScreen(false, { resetPagination: false, restoreScrollY: originScrollY });
+                } else if (originView === 'history-search') {
+                    const { renderHistorySearchResults } = await import('../quiz/quizHistorySearch.js');
+                    window.history.replaceState({ view: 'history-search' }, '', '#history-search');
+                    showView('history-search', false, { restoreScrollY: originScrollY });
+                    renderHistorySearchResults();
                 } else if (originView === 'downloads') {
                     const { renderDownloadsView } = await import('../quiz/quizOffline.js');
                     window.history.replaceState({ view: 'downloads' }, '', '#downloads');
@@ -808,6 +838,11 @@ export async function handlePopState(event) {
                 state.historyOrigin = 'nav';
                 const { showAllHistoryFullScreen } = await import('../quiz/quizHistory.js');
                 showAllHistoryFullScreen(false);
+                updateNavHighlights('history');
+            } else if (originView === 'history-search') {
+                const { renderHistorySearchResults } = await import('../quiz/quizHistorySearch.js');
+                showView('history-search', false, { restoreScrollY: state.preModalScrollY ?? null });
+                renderHistorySearchResults();
                 updateNavHighlights('history');
             } else if (originView === 'downloads') {
                 const { renderDownloadsView } = await import('../quiz/quizOffline.js');
@@ -929,14 +964,17 @@ export async function handlePopState(event) {
             state.historyOrigin = 'nav';
             const { showAllHistoryFullScreen } = await import('../quiz/quizHistory.js');
             const wasHistory = currentViewId === 'history-fullscreen';
+            const fromSearch = currentViewId === 'history-search';
             const fromStatsOrReview = currentViewId === 'statistics' || currentViewId === 'review';
             const isHistoryOrigin = state.statsOriginView === 'history-fullscreen' || state.statisticsOrigin === 'history';
             const savedOriginY = typeof state.statsOriginScrollY === 'number'
                 ? state.statsOriginScrollY
                 : state.statisticsOriginScrollY;
-            const returnScrollY = fromStatsOrReview && isHistoryOrigin && typeof savedOriginY === 'number'
-                ? savedOriginY
-                : (state.preModalScrollY ?? event.state?.preScrollY ?? null);
+            const returnScrollY = fromSearch && typeof state.historySearchOriginScrollY === 'number'
+                ? state.historySearchOriginScrollY
+                : (fromStatsOrReview && isHistoryOrigin && typeof savedOriginY === 'number'
+                    ? savedOriginY
+                    : (state.preModalScrollY ?? event.state?.preScrollY ?? null));
             if (!wasHistory) {
                 await showAllHistoryFullScreen(false, {
                     resetPagination: false,
@@ -949,6 +987,10 @@ export async function handlePopState(event) {
             } else if (typeof returnScrollY === 'number') {
                 window.scrollTo({ top: returnScrollY, behavior: 'instant' });
             }
+            updateNavHighlights('history');
+        } else if (targetViewId === 'history-search') {
+            const { openHistorySearchView } = await import('../quiz/quizHistorySearch.js');
+            openHistorySearchView({ pushHash: false, focusInput: false });
             updateNavHighlights('history');
         } else if (targetViewId === 'account') {
             const wasAccount = currentViewId === 'account';
@@ -1263,6 +1305,10 @@ export async function restoreRouteFromHash(hash) {
         showAllHistoryFullScreen(false);
         updateNavHighlights('history');
         window.history.replaceState({ view: 'history-fullscreen' }, '', '#history');
+    } else if (clean === 'history-search') {
+        const { openHistorySearchView } = await import('../quiz/quizHistorySearch.js');
+        openHistorySearchView({ pushHash: false, focusInput: false });
+        updateNavHighlights('history');
     } else if (clean === 'statistics') {
         let statsMeta = null;
         try {
@@ -1420,6 +1466,7 @@ export async function restoreRouteFromHash(hash) {
 }
 
 export async function initRouter() {
+    initMobileKeyboardViewportTracker();
     const initialHash = window.location.hash;
     const isMigrationImport = initialHash === '#migration-import' || initialHash === '#import';
     let isUpdating = false;

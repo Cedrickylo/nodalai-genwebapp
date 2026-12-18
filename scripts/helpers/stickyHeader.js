@@ -199,6 +199,10 @@ export function setupScrollReactiveHeader(viewId) {
             headerSelector: '#history-fullscreen-view .scroll-reactive-header',
             sentinelId: 'history-header-sentinel'
         },
+        'history-search': {
+            headerSelector: '#history-search-view .scroll-reactive-header',
+            sentinelId: 'history-search-header-sentinel'
+        },
         help: {
             headerSelector: '#help-view .scroll-reactive-header',
             sentinelId: 'help-header-sentinel'

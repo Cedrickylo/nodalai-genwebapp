@@ -288,6 +288,8 @@ export async function handleLogout() {
         localStorage.removeItem('nodal_deleted_quiz_keys');
         localStorage.removeItem('nodal_cached_username');
         localStorage.removeItem('nodal_cached_email');
+        localStorage.removeItem('nodal_local_recent_searches_v1');
+        import('../quiz/quizHistorySearch.js').then((m) => m.clearLocalSearchHistory?.()).catch(() => {});
         localStorage.removeItem('nodal_age_consent_v1');
 
         state.quizHistory = {};

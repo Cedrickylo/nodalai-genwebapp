@@ -846,6 +846,196 @@
             </div>
         </div>
 
+        <section id="history-search-view" class="view w-full min-w-0 max-w-5xl self-start pb-24 sm:pb-8" aria-label="Search Quiz History">
+            <div class="page-shell bg-gray-800/90 border border-gray-700/80 w-full p-3.5 sm:p-8 rounded-2xl shadow-2xl relative">
+                <div class="page-shell-glow page-shell-glow-left"></div>
+                <div class="page-shell-glow page-shell-glow-right"></div>
+
+                <div class="relative z-10 pt-0 sm:pt-0">
+                    <div id="history-search-header-sentinel" class="h-px" aria-hidden="true"></div>
+                    <div class="page-sticky-header scroll-reactive-header mb-4 sm:mb-5">
+                        <button id="history-search-back-btn" type="button" class="inline-flex items-center gap-1.5 w-fit text-sm text-gray-300 bg-gray-700/30 hover:bg-gray-700 px-3 py-1.5 rounded-lg transition-colors duration-200 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400" title="Back to Quiz History" aria-label="Back to Quiz History">
+                            <svg class="w-4 h-4 flex-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <polyline points="15 18 9 12 15 6"></polyline>
+                            </svg>
+                            <span>Back</span>
+                        </button>
+                        <h2 class="text-xl sm:text-2xl font-bold text-blue-400 text-center mt-0 break-words whitespace-normal px-2 min-w-0">Search Quiz History</h2>
+                        <div class="header-spacer justify-self-end" aria-hidden="true"></div>
+                    </div>
+
+                    <nav id="history-search-breadcrumbs" aria-label="Breadcrumb" class="breadcrumb-nav mb-5 pb-3 border-b border-gray-700/60 flex flex-wrap items-center gap-2 text-xs sm:text-sm text-gray-400">
+                        <button type="button" id="history-search-crumb-home" data-view="home" class="text-blue-400 hover:text-blue-300 hover:underline transition-colors flex items-center gap-1.5 font-medium bg-transparent border-0 p-0 cursor-pointer rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400">
+                            <svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
+                            <span>Home</span>
+                        </button>
+                        <span class="text-gray-500 font-semibold" aria-hidden="true">/</span>
+                        <button type="button" id="history-search-crumb-history" data-view="history-fullscreen" class="text-blue-400 hover:text-blue-300 hover:underline transition-colors flex items-center gap-1 font-medium bg-transparent border-0 p-0 cursor-pointer rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400">
+                            <span>History</span>
+                        </button>
+                        <span class="text-gray-500 font-semibold" aria-hidden="true">/</span>
+                        <span class="history-search-crumb-current text-gray-200 font-semibold" aria-current="page">Search</span>
+                    </nav>
+
+                    <div id="history-search-bar-dock" class="history-search-bar-dock">
+                        <div class="history-search-bar-row relative flex items-center gap-2">
+                            <div class="history-search-input-wrap relative flex-1 min-w-0">
+                                <svg class="history-search-leading-icon w-4 h-4 text-gray-400 pointer-events-none" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <circle cx="11" cy="11" r="8"></circle>
+                                    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                                </svg>
+                                <input id="history-search-input" type="search" autocomplete="off" spellcheck="false" maxlength="250" placeholder="Search quiz titles, types, or difficulty..." aria-label="Search quiz history" class="history-search-input w-full rounded-xl bg-gray-900/70 border border-gray-700/80 text-sm text-gray-100 placeholder-gray-400 pl-10 pr-10 py-2.5 transition-colors">
+                                <button id="history-search-clear-btn" type="button" class="history-search-clear-btn hidden" aria-label="Clear search" title="Clear search">
+                                    <svg class="w-4 h-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                                    </svg>
+                                </button>
+                            </div>
+
+                            <div class="history-search-filter-anchor relative shrink-0">
+                                <button id="history-search-filter-btn" type="button" class="history-search-filter-btn" aria-label="Filter Search Results" aria-expanded="false" aria-controls="history-search-filter-menu">
+                                    <svg class="w-4 h-4 shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <line x1="4" y1="21" x2="4" y2="14"></line>
+                                        <line x1="4" y1="10" x2="4" y2="3"></line>
+                                        <line x1="12" y1="21" x2="12" y2="12"></line>
+                                        <line x1="12" y1="8" x2="12" y2="3"></line>
+                                        <line x1="20" y1="21" x2="20" y2="16"></line>
+                                        <line x1="20" y1="12" x2="20" y2="3"></line>
+                                        <line x1="1" y1="14" x2="7" y2="14"></line>
+                                        <line x1="9" y1="8" x2="15" y2="8"></line>
+                                        <line x1="17" y1="16" x2="23" y2="16"></line>
+                                    </svg>
+                                    <span class="hidden sm:inline">Filters</span>
+                                    <span id="history-search-filter-badge" class="history-search-filter-badge hidden" aria-hidden="true">0</span>
+                                </button>
+
+                                <div id="history-search-filter-menu" class="history-search-filter-menu" role="region" aria-label="Search Filters" aria-hidden="true">
+                                    <div class="history-search-filter-menu-header">
+                                        <span class="text-xs font-bold uppercase tracking-wider text-gray-300">Filter &amp; Sort</span>
+                                    </div>
+                                    <div class="history-search-filter-grid">
+                                        <div class="history-search-filter-field">
+                                            <label for="history-filter-difficulty" class="history-search-filter-label">Difficulty</label>
+                                            <select id="history-filter-difficulty" class="history-search-filter-control">
+                                                <option value="any">Any</option>
+                                                <option value="easy">Easy</option>
+                                                <option value="medium">Medium</option>
+                                                <option value="hard">Hard</option>
+                                            </select>
+                                        </div>
+                                        <div class="history-search-filter-field">
+                                            <label for="history-filter-type" class="history-search-filter-label">Quiz Type</label>
+                                            <select id="history-filter-type" class="history-search-filter-control">
+                                                <option value="any">Any</option>
+                                                <option value="mc">Multiple Choice</option>
+                                                <option value="tf">True / False</option>
+                                                <option value="id">Identification</option>
+                                                <option value="enum">Enumeration</option>
+                                                <option value="mixed">Mixed</option>
+                                            </select>
+                                        </div>
+                                        <div class="history-search-filter-field">
+                                            <label for="history-filter-availability" class="history-search-filter-label">Availability</label>
+                                            <select id="history-filter-availability" class="history-search-filter-control">
+                                                <option value="any">Any</option>
+                                                <option value="offline">Offline Saved</option>
+                                                <option value="cloud">Cloud Synced</option>
+                                            </select>
+                                        </div>
+                                        <div class="history-search-filter-field">
+                                            <label for="history-filter-date" class="history-search-filter-label">Date Created</label>
+                                            <select id="history-filter-date" class="history-search-filter-control">
+                                                <option value="any">Any time</option>
+                                                <option value="today">Today</option>
+                                                <option value="7d">Last 7 days</option>
+                                                <option value="30d">Last 30 days</option>
+                                                <option value="older30d">Older than 30 days</option>
+                                            </select>
+                                        </div>
+                                        <div class="history-search-filter-field">
+                                            <label for="history-filter-last-played" class="history-search-filter-label">Last Played</label>
+                                            <select id="history-filter-last-played" class="history-search-filter-control">
+                                                <option value="any">Any</option>
+                                                <option value="7d">Played (Last 7 days)</option>
+                                                <option value="30d">Played (Last 30 days)</option>
+                                                <option value="anytime">Played (Any time)</option>
+                                                <option value="never">Never Played</option>
+                                            </select>
+                                        </div>
+                                        <div class="history-search-filter-field">
+                                            <label for="history-filter-sort" class="history-search-filter-label">Sort Order</label>
+                                            <select id="history-filter-sort" class="history-search-filter-control">
+                                                <option value="best">Best Match</option>
+                                                <option value="newest">Newest Created</option>
+                                                <option value="oldest">Oldest Created</option>
+                                                <option value="recently-played">Recently Played</option>
+                                                <option value="most-questions">Most Questions</option>
+                                                <option value="fewest-questions">Fewest Questions</option>
+                                            </select>
+                                        </div>
+                                        <div class="history-search-filter-field history-search-filter-field-full">
+                                            <span class="history-search-filter-label">Question Count</span>
+                                            <div class="grid grid-cols-2 gap-2">
+                                                <input id="history-filter-q-min" type="number" min="1" max="500" inputmode="numeric" placeholder="Min" aria-label="Minimum question count" class="history-search-filter-control">
+                                                <input id="history-filter-q-max" type="number" min="1" max="500" inputmode="numeric" placeholder="Max" aria-label="Maximum question count" class="history-search-filter-control">
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="history-search-filter-footer">
+                                        <button id="history-search-filter-reset-btn" type="button" class="history-search-filter-reset-btn">Reset</button>
+                                        <button id="history-search-filter-apply-btn" type="button" class="history-search-filter-apply-btn">Apply</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="history-search-meta-bar" class="hidden flex flex-wrap items-center justify-between gap-2 mt-3 mb-1 text-xs text-gray-400">
+                        <div id="history-search-summary" class="min-w-0 flex-1" aria-live="polite"></div>
+                        <div id="history-search-loading" class="hidden inline-flex items-center gap-1.5 text-blue-400 font-medium shrink-0" role="status" aria-live="polite">
+                            <svg class="w-3.5 h-3.5 animate-spin" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
+                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z"></path>
+                            </svg>
+                            <span>Searching...</span>
+                        </div>
+                    </div>
+
+                    <div id="history-search-idle-state" class="history-search-idle-state text-center py-12 px-4 bg-gray-900/35 border border-gray-700/50 rounded-2xl mt-4">
+                        <div class="history-search-idle-badge mx-auto mb-3.5">
+                            <svg class="w-6 h-6 text-blue-400" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <circle cx="11" cy="11" r="8"></circle>
+                                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                            </svg>
+                        </div>
+                        <p class="text-base sm:text-lg font-semibold text-gray-100 mb-1.5">Search your quiz history</p>
+                        <p class="text-xs sm:text-sm text-gray-400 max-w-md mx-auto leading-relaxed">Type a quiz title or open Filters to find quizzes by date, last played, difficulty, or question count.</p>
+                    </div>
+
+                    <section id="history-search-recent-section" class="history-search-recent-section hidden mt-4" aria-label="Recent Searches">
+                        <div class="history-search-recent-header">
+                            <h3 class="history-search-recent-title">Recent Searches</h3>
+                            <button id="history-search-clear-all-recent-btn" type="button" class="history-search-clear-all-recent-btn">Clear All</button>
+                        </div>
+                        <ul id="history-search-recent-list" class="history-search-recent-list" role="list"></ul>
+                    </section>
+
+                    <div id="history-search-results" class="hidden space-y-3 mt-4 pr-1 sm:pr-2"></div>
+
+                    <div id="history-search-empty" class="hidden text-center py-10 px-4 bg-gray-900/40 border border-gray-700/60 rounded-2xl mt-4">
+                        <svg class="w-10 h-10 mx-auto text-gray-500 mb-3" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <circle cx="11" cy="11" r="8"></circle>
+                            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                        </svg>
+                        <p id="history-search-empty-title" class="text-sm sm:text-base font-semibold text-gray-200 mb-1">No matching quizzes found</p>
+                        <p id="history-search-empty-subtitle" class="text-xs sm:text-sm text-gray-400 mb-4">Try a different keyword or adjust your filters.</p>
+                        <button id="history-search-empty-clear-btn" type="button" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-blue-600 hover:bg-blue-500 text-white transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400">Clear Search &amp; Filters</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
         <!-- Offline Downloads View -->
         <div id="downloads-view" class="view w-full max-w-5xl self-start">
             <div class="page-shell bg-gray-800/90 border border-gray-700/80 w-full p-3.5 sm:p-8 rounded-2xl shadow-2xl relative">
@@ -3331,6 +3521,15 @@
         </button>
     </div>
 
+    <button id="history-floating-search-btn" type="button" class="history-floating-search-btn hidden" aria-label="Search Quiz History" title="Search Quiz History">
+        <svg class="history-floating-search-icon w-5 h-5 shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <span class="history-floating-search-label hidden md:inline">Search quiz history...</span>
+        <kbd class="history-floating-search-kbd hidden md:inline-flex" aria-hidden="true">/</kbd>
+    </button>
+
     <!-- Synchronous 0ms Route Activator: Eliminates homepage flash / teleportation on refresh -->
     <script>
         (function() {
@@ -3349,6 +3548,10 @@
                 if (clean === 'history' || clean === 'history-actions') {
                     targetViewId = 'history-fullscreen-view';
                     targetNav = 'history';
+                } else if (clean === 'history-search') {
+                    targetViewId = 'history-search-view';
+                    targetNav = 'history';
+                    document.body.classList.add('search-view-active');
                 } else if (clean === 'downloads') {
                     targetViewId = 'downloads-view';
                     targetNav = 'downloads';

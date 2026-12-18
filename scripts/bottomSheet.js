@@ -8,6 +8,105 @@
 import { project } from './spring.js';
 import { unlockBackgroundScroll } from './helpers/modals.js';
 
+let isKeyboardTrackerInitialized = false;
+let blurResetTimer = null;
+
+function isEditableKeyboardTarget(el) {
+    if (!(el instanceof HTMLElement)) return false;
+    if (el.isContentEditable) return true;
+    if (el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') {
+        return !el.disabled && !el.readOnly;
+    }
+    if (el.tagName === 'INPUT') {
+        const type = String(el.type || 'text').toLowerCase();
+        const nonTextTypes = new Set([
+            'button', 'submit', 'reset', 'checkbox', 'radio',
+            'file', 'image', 'range', 'color', 'hidden'
+        ]);
+        return !nonTextTypes.has(type) && !el.disabled && !el.readOnly;
+    }
+    return false;
+}
+
+function isInsideTrackedKeyboardContext(el) {
+    if (!isEditableKeyboardTarget(el)) return false;
+    const dialog = el.closest('[role="dialog"], .responsive-bottom-sheet-modal');
+    if (dialog && !dialog.classList.contains('hidden')) return true;
+    const searchView = el.closest('#history-search-view');
+    if (searchView && searchView.classList.contains('active')) return true;
+    return false;
+}
+
+export function resetMobileKeyboardViewport() {
+    const root = document.documentElement;
+    if (!root) return;
+    root.style.removeProperty('--vkb-inset');
+    root.style.removeProperty('--vv-height');
+    root.classList.remove('vkb-open');
+}
+
+export function syncMobileKeyboardViewport() {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    if (window.innerWidth >= 768) {
+        resetMobileKeyboardViewport();
+        return;
+    }
+
+    const activeEl = document.activeElement;
+    if (!isInsideTrackedKeyboardContext(activeEl)) {
+        resetMobileKeyboardViewport();
+        return;
+    }
+
+    const vv = window.visualViewport;
+    const layoutHeight = window.innerHeight || document.documentElement.clientHeight || 0;
+    const vvHeight = vv ? vv.height : layoutHeight;
+    const vvOffsetTop = vv ? vv.offsetTop : 0;
+    const inset = Math.max(0, Math.round(layoutHeight - (vvHeight + vvOffsetTop)));
+    const isVkbOpen = inset > 60;
+
+    const root = document.documentElement;
+    root.style.setProperty('--vkb-inset', `${isVkbOpen ? inset : 0}px`);
+    root.style.setProperty('--vv-height', `${Math.round(vvHeight)}px`);
+    root.classList.toggle('vkb-open', isVkbOpen);
+}
+
+/**
+ * Tracks mobile virtual keyboard height via visualViewport for dialogs,
+ * responsive bottom sheets, and #history-search-view inputs.
+ */
+export function initMobileKeyboardViewportTracker() {
+    if (isKeyboardTrackerInitialized) return;
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    isKeyboardTrackerInitialized = true;
+
+    const clearBlurTimer = () => {
+        if (blurResetTimer) {
+            clearTimeout(blurResetTimer);
+            blurResetTimer = null;
+        }
+    };
+
+    const scheduleSync = () => {
+        clearBlurTimer();
+        syncMobileKeyboardViewport();
+    };
+
+    if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', syncMobileKeyboardViewport);
+        window.visualViewport.addEventListener('scroll', syncMobileKeyboardViewport);
+    }
+    window.addEventListener('resize', syncMobileKeyboardViewport);
+    document.addEventListener('focusin', scheduleSync);
+    document.addEventListener('focusout', () => {
+        clearBlurTimer();
+        blurResetTimer = setTimeout(() => {
+            blurResetTimer = null;
+            syncMobileKeyboardViewport();
+        }, 60);
+    });
+}
+
 /**
  * Attaches fluid Apple bottom sheet physics to a modal element
  * @param {Object} options
@@ -18,6 +117,7 @@ import { unlockBackgroundScroll } from './helpers/modals.js';
  * @param {Function} [options.canDismiss] Optional guard returning false to block drag/dismiss
  */
 export function attachBottomSheetGestures({ modalContainer, contentEl, backdropEl, onClose, canDismiss }) {
+    initMobileKeyboardViewportTracker();
     if (!modalContainer || !contentEl) return;
 
     const INTERACTIVE_SELECTOR = 'button, a, input, select, textarea, label, summary, [role="button"]';

@@ -375,7 +375,7 @@ function restoreHistoryScrollAnchor({ anchorCard, anchorTop, prevScrollY }) {
     window.scrollTo({ top: prevScrollY, behavior: 'instant' });
 }
 
-function buildHistoryQuizRow(key, data, { signedIn, online, cachedDownloads }) {
+export function buildHistoryQuizRow(key, data, { signedIn, online, cachedDownloads }) {
     const isAvailableOffline = signedIn && isQuizAvailableOffline(key, cachedDownloads).available;
     const isLockedOffline = !online && signedIn && !isAvailableOffline;
 

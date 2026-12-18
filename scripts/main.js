@@ -15,6 +15,7 @@ import { firebaseAdapter } from './adapters/firebaseAdapter.js';
 import { syncActiveProviderState, isAnyCloudAccountSignedIn } from './authProvider.js';
 import { initNetworkMonitor, onConnectivityChange, isAppOnline, checkServerReachability, withTimeout } from './networkStatus.js';
 import { cancelPendingNotification } from './deleteNotification.js';
+import { initHistorySearch, openHistorySearchView, clearLocalSearchHistory } from './quiz/quizHistorySearch.js';
 
 // ==================================================================
 // GLOBAL UNHANDLED REJECTION SAFETY NET
@@ -227,7 +228,13 @@ async function initApp() {
             try {
                 await withTimeout(firebaseAdapter.waitForAuthReady(), 5000, 'firebase', { reportFailure: false }).catch(() => null);
                 let initialAuthResolved = false;
+                let lastRecentSearchAuthUid = firebaseAdapter.getCurrentUserSync()?.uid || null;
                 await firebaseAdapter.onAuthStateChange(async (user) => {
+                    const nextAuthUid = user?.uid || null;
+                    if (lastRecentSearchAuthUid !== null && nextAuthUid !== lastRecentSearchAuthUid) {
+                        clearLocalSearchHistory();
+                    }
+                    lastRecentSearchAuthUid = nextAuthUid;
                     if (user?.role === 'admin') {
                         await firebaseAdapter.signOut().catch(() => {});
                         await syncActiveProviderState();
@@ -361,6 +368,21 @@ async function initApp() {
         }
 
         await initRouter();
+        initHistorySearch();
+        window.addEventListener('keydown', (e) => {
+            if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+            if (getActiveViewId() !== 'history-fullscreen') return;
+            if (document.body.classList.contains('scroll-locked')) return;
+            const activeEl = document.activeElement;
+            const tag = activeEl?.tagName?.toLowerCase();
+            if (tag === 'input' || tag === 'textarea' || tag === 'select' || activeEl?.isContentEditable) return;
+            e.preventDefault();
+            openHistorySearchView({
+                pushHash: true,
+                focusInput: true,
+                originScrollY: window.scrollY || document.documentElement.scrollTop || 0
+            });
+        });
         liveMultiplayerModule.initLiveMultiplayer?.();
 
         // Wait for early SW update check (online returning visitors only) BEFORE revealing homescreen

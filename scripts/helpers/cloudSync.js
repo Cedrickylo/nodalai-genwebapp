@@ -84,6 +84,10 @@ export async function clearHistory() {
                 import('../quiz/quizHistory.js')
                     .then(({ showAllHistoryFullScreen }) => showAllHistoryFullScreen(false, { resetPagination: false }))
                     .catch(() => {});
+            } else if (getActiveViewId() === 'history-search') {
+                import('../quiz/quizHistorySearch.js')
+                    .then(({ renderHistorySearchResults }) => renderHistorySearchResults())
+                    .catch(() => {});
             }
         },
         commit: async () => {
@@ -131,6 +135,10 @@ export async function clearHistory() {
             if (getActiveViewId() === 'history-fullscreen') {
                 import('../quiz/quizHistory.js')
                     .then(({ showAllHistoryFullScreen }) => showAllHistoryFullScreen(false, { resetPagination: false }))
+                    .catch(() => {});
+            } else if (getActiveViewId() === 'history-search') {
+                import('../quiz/quizHistorySearch.js')
+                    .then(({ renderHistorySearchResults }) => renderHistorySearchResults())
                     .catch(() => {});
             }
         }
@@ -585,6 +593,9 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
             if (activeViewAfterSync === 'history-fullscreen') {
                 const { showAllHistoryFullScreen } = await import('../quiz/quizHistory.js');
                 showAllHistoryFullScreen(false, { resetPagination: false });
+            } else if (activeViewAfterSync === 'history-search') {
+                const { renderHistorySearchResults } = await import('../quiz/quizHistorySearch.js');
+                renderHistorySearchResults();
             } else if (activeViewAfterSync === 'live-hub' || activeViewAfterSync === 'live-hosted') {
                 const { rerenderLiveViewsFromCache } = await import('../liveMultiplayer.js');
                 rerenderLiveViewsFromCache?.();
@@ -1020,6 +1031,10 @@ export async function deleteQuizOptimistically(key) {
                 import('../quiz/quizHistory.js')
                     .then(({ showAllHistoryFullScreen }) => showAllHistoryFullScreen(false, { resetPagination: false }))
                     .catch(() => {});
+            } else if (getActiveViewId() === 'history-search') {
+                import('../quiz/quizHistorySearch.js')
+                    .then(({ renderHistorySearchResults }) => renderHistorySearchResults())
+                    .catch(() => {});
             }
         },
         commit: async () => {
@@ -1150,6 +1165,10 @@ export async function deleteQuizOptimistically(key) {
             if (getActiveViewId() === 'history-fullscreen') {
                 import('../quiz/quizHistory.js')
                     .then(({ showAllHistoryFullScreen }) => showAllHistoryFullScreen(false, { resetPagination: false }))
+                    .catch(() => {});
+            } else if (getActiveViewId() === 'history-search') {
+                import('../quiz/quizHistorySearch.js')
+                    .then(({ renderHistorySearchResults }) => renderHistorySearchResults())
                     .catch(() => {});
             }
         }
