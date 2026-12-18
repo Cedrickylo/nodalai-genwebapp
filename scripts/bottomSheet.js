@@ -6,6 +6,7 @@
  */
 
 import { project } from './spring.js';
+import { unlockBackgroundScroll } from './helpers/modals.js';
 
 /**
  * Attaches fluid Apple bottom sheet physics to a modal element
@@ -157,6 +158,12 @@ export function attachBottomSheetGestures({ modalContainer, contentEl, backdropE
 
         // If we didn't drag past touch-slop threshold, treat as normal button tap
         if (!isDragging) {
+            contentEl.style.transition = '';
+            contentEl.style.animation = '';
+            if (backdropEl) {
+                backdropEl.style.transition = '';
+                backdropEl.style.animation = '';
+            }
             return;
         }
         isDragging = false;
@@ -190,6 +197,7 @@ export function attachBottomSheetGestures({ modalContainer, contentEl, backdropE
             if (shouldDismiss) {
                 modalContainer.classList.add('hidden');
                 if (typeof onClose === 'function') onClose();
+                unlockBackgroundScroll(modalContainer);
             }
             return;
         }
@@ -229,6 +237,7 @@ export function attachBottomSheetGestures({ modalContainer, contentEl, backdropE
                 if (typeof onClose === 'function') {
                     onClose();
                 }
+                unlockBackgroundScroll(modalContainer);
             };
 
             contentEl.addEventListener('transitionend', finishDismiss, { once: true });

@@ -1,4 +1,5 @@
 import { elements, state, constants } from '../state.js';
+import { attachBottomSheetGestures } from '../bottomSheet.js';
 import { getEncryptedStorageItem, setEncryptedStorageItem } from './quizCrypto.js';
 import {
     showToast,
@@ -44,6 +45,40 @@ let migrationPreScrollY = null;
 export function openMigrationModal(step = 'choice', pushHash = true) {
     const modal = document.getElementById('migration-modal');
     if (!modal) return;
+    modal._migrationOpen = true;
+    const isMigrationTransferring = () => {
+        const progressStep = document.getElementById('migration-step-progress');
+        const doneBtn = document.getElementById('migration-progress-done-btn');
+        return Boolean(progressStep && !progressStep.classList.contains('hidden') && (!doneBtn || doneBtn.classList.contains('hidden')));
+    };
+    if (!modal._sheetGesturesAttached) {
+        modal._sheetGesturesAttached = true;
+        attachBottomSheetGestures({
+            modalContainer: modal,
+            contentEl: modal.lastElementChild,
+            backdropEl: document.getElementById('migration-backdrop'),
+            canDismiss: () => !isMigrationTransferring(),
+            onClose: () => closeMigrationModal(false)
+        });
+        modal.addEventListener('click', (e) => {
+            const backdrop = document.getElementById('migration-backdrop');
+            if ((e.target === modal || (backdrop && e.target === backdrop)) && !isMigrationTransferring()) {
+                closeMigrationModal(false);
+            }
+        });
+    }
+    const exportScrollEl = document.getElementById('export-checklist-scroll');
+    const exportFadeEl = document.getElementById('export-checklist-fade');
+    if (exportScrollEl && exportFadeEl && !exportScrollEl._fadeBound) {
+        exportScrollEl._fadeBound = true;
+        const syncExportFade = () => {
+            const hasMoreBelow = exportScrollEl.scrollHeight > exportScrollEl.clientHeight + 2 &&
+                (exportScrollEl.scrollTop + exportScrollEl.clientHeight < exportScrollEl.scrollHeight - 2);
+            exportFadeEl.classList.toggle('opacity-0', !hasMoreBelow);
+        };
+        exportScrollEl.addEventListener('scroll', syncExportFade, { passive: true });
+        exportScrollEl._syncExportFade = syncExportFade;
+    }
     const currentScrollY = window.scrollY || document.documentElement.scrollTop || 0;
     migrationPreScrollY = currentScrollY;
     if (state.preModalScrollY === null || state.preModalScrollY === undefined) {
@@ -64,7 +99,8 @@ export function openMigrationModal(step = 'choice', pushHash = true) {
  */
 export function closeMigrationModal(fromPopState = false) {
     const modal = document.getElementById('migration-modal');
-    if (!modal || modal.classList.contains('hidden')) return;
+    if (!modal || (modal.classList.contains('hidden') && !modal._migrationOpen)) return;
+    modal._migrationOpen = false;
     clearSubState('#migration-modal');
 
     const targetScrollY = (state.preModalScrollY !== null && state.preModalScrollY !== undefined)
@@ -122,9 +158,8 @@ export function navigateToMigrationStep(step) {
     if (step === 'choice') {
         if (stepChoice) stepChoice.classList.remove('hidden');
         if (backBtn) backBtn.classList.add('hidden');
-        if (closeBtn) closeBtn.classList.remove('hidden');
+        if (closeBtn) closeBtn.style.display = '';
         if (titleEl) titleEl.textContent = 'Migrate Data';
-        if (subtitleEl) subtitleEl.textContent = 'Fast domain-to-domain migration';
         if (iconEl) {
             iconEl.className = 'p-2 rounded-xl bg-blue-500/20 text-blue-400 flex-shrink-0';
             iconEl.innerHTML = '<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16V4M7 4L3 8M7 4L11 8M17 8V20M17 20L21 16M17 20L13 16"/></svg>';
@@ -132,20 +167,27 @@ export function navigateToMigrationStep(step) {
     } else if (step === 'export') {
         if (stepExport) stepExport.classList.remove('hidden');
         if (backBtn) backBtn.classList.remove('hidden');
-        if (closeBtn) closeBtn.classList.remove('hidden');
+        if (closeBtn) closeBtn.style.display = '';
         if (titleEl) titleEl.textContent = 'Export Data';
-        if (subtitleEl) subtitleEl.textContent = 'Package data into encrypted .nodal file';
         if (iconEl) {
             iconEl.className = 'p-2 rounded-xl bg-blue-500/20 text-blue-400 flex-shrink-0';
             iconEl.innerHTML = '<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
         }
         populateExportItemCounts();
+        const exportScrollEl = document.getElementById('export-checklist-scroll');
+        if (exportScrollEl) {
+            exportScrollEl.scrollTop = 0;
+            requestAnimationFrame(() => {
+                if (typeof exportScrollEl._syncExportFade === 'function') {
+                    exportScrollEl._syncExportFade();
+                }
+            });
+        }
     } else if (step === 'import') {
         if (stepImport) stepImport.classList.remove('hidden');
         if (backBtn) backBtn.classList.remove('hidden');
-        if (closeBtn) closeBtn.classList.remove('hidden');
+        if (closeBtn) closeBtn.style.display = '';
         if (titleEl) titleEl.textContent = 'Import Data';
-        if (subtitleEl) subtitleEl.textContent = 'Restore from .nodal backup file';
         if (iconEl) {
             iconEl.className = 'p-2 rounded-xl bg-green-500/20 text-green-400 flex-shrink-0';
             iconEl.innerHTML = '<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>';
@@ -154,9 +196,8 @@ export function navigateToMigrationStep(step) {
     } else if (step === 'progress') {
         if (stepProgress) stepProgress.classList.remove('hidden');
         if (backBtn) backBtn.classList.add('hidden');
-        if (closeBtn) closeBtn.classList.add('hidden');
+        if (closeBtn) closeBtn.style.display = 'none';
         if (titleEl) titleEl.textContent = 'Data Migration';
-        if (subtitleEl) subtitleEl.textContent = 'Transferring data...';
         if (iconEl) {
             iconEl.className = 'p-2 rounded-xl bg-indigo-500/20 text-indigo-400 flex-shrink-0';
             iconEl.innerHTML = '<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>';
@@ -208,7 +249,7 @@ export function updateMigrationProgress(percent, statusText, isDone = false) {
     if (isDone) {
         if (spinner) spinner.classList.add('hidden');
         if (doneBtn) doneBtn.classList.remove('hidden');
-        if (closeBtn) closeBtn.classList.remove('hidden');
+        if (closeBtn) closeBtn.style.display = '';
     } else {
         if (spinner) spinner.classList.remove('hidden');
     }

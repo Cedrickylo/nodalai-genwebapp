@@ -2,6 +2,7 @@
 // Client-side OTP flow coordinator for security-sensitive actions.
 
 import { firebaseAdapter } from './adapters/firebaseAdapter.js';
+import { attachBottomSheetGestures } from './bottomSheet.js';
 import { closeModalWithAnimation, openModalWithAnimation } from './helpers.js';
 
 let activeOtpResolve = null;
@@ -54,6 +55,10 @@ export function promptOtpVerification({ email, securityAction = 'login', idToken
             if (closeBtn) closeBtn.onclick = null;
             if (form) form.onsubmit = null;
             if (resendBtn) resendBtn.onclick = null;
+            if (overlay) {
+                overlay._onSheetCancel = null;
+                overlay._onEscapeDismiss = null;
+            }
         };
 
         const finishResolve = (value) => {
@@ -149,6 +154,28 @@ export function promptOtpVerification({ email, securityAction = 'login', idToken
             cancelErr.cancelled = true;
             finishReject(cancelErr);
         };
+
+        overlay._onSheetCancel = cancelVerification;
+        overlay._onEscapeDismiss = cancelVerification;
+        if (!overlay._sheetGesturesAttached) {
+            overlay._sheetGesturesAttached = true;
+            attachBottomSheetGestures({
+                modalContainer: overlay,
+                contentEl: overlay.lastElementChild,
+                backdropEl: document.getElementById('otp-modal-backdrop'),
+                onClose: () => {
+                    if (typeof overlay._onSheetCancel === 'function') {
+                        overlay._onSheetCancel();
+                    }
+                }
+            });
+            overlay.addEventListener('click', (e) => {
+                const backdrop = document.getElementById('otp-modal-backdrop');
+                if ((e.target === overlay || (backdrop && e.target === backdrop)) && typeof overlay._onSheetCancel === 'function') {
+                    overlay._onSheetCancel();
+                }
+            });
+        }
 
         activeEscapeHandler = (e) => {
             if (e.key === 'Escape') {

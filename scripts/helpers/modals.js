@@ -119,7 +119,14 @@ function hasVisibleModalOverlay() {
     const dialogs = document.querySelectorAll(
         '[role="dialog"]:not(.hidden):not(.modal-closing), dialog[open]:not(.hidden):not(.modal-closing)'
     );
-    return dialogs.length > 0;
+    for (const el of dialogs) {
+        if (el.getAttribute('aria-hidden') === 'true') continue;
+        const style = window.getComputedStyle(el);
+        if (style.display !== 'none' && style.visibility !== 'hidden') {
+            return true;
+        }
+    }
+    return false;
 }
 
 export function forceResetScrollLock() {
@@ -156,6 +163,12 @@ export function lockBackgroundScroll(owner = '__global__') {
 export function unlockBackgroundScroll(owner = '__global__') {
     const key = owner || '__global__';
     lockedScrollOwners.delete(key);
+    if (typeof owner === 'string') {
+        const el = document.getElementById(owner);
+        if (el) lockedScrollOwners.delete(el);
+    } else if (owner && owner.id) {
+        lockedScrollOwners.delete(owner.id);
+    }
     if (lockedScrollOwners.size === 0 || !hasVisibleModalOverlay()) {
         forceResetScrollLock();
     }
@@ -192,10 +205,18 @@ function initModalKeyboardTrap() {
                 return;
             }
             e.preventDefault();
-            // Try standard close buttons or closeModalWithAnimation
-            const dismissBtn = topDialog.querySelector('[id*="close"], [id*="cancel"], [data-action="close"], button[aria-label="Close"]');
+            // Try visible standard close buttons, custom escape handler, or closeModalWithAnimation
+            const dismissBtn = Array.from(
+                topDialog.querySelectorAll('[id*="close"], [id*="cancel"], [data-action="close"], button[aria-label="Close"]')
+            ).find((el) => {
+                if (el.classList.contains('hidden') || el.hasAttribute('hidden')) return false;
+                const style = window.getComputedStyle(el);
+                return style.display !== 'none' && style.visibility !== 'hidden';
+            });
             if (dismissBtn) {
                 dismissBtn.click();
+            } else if (typeof topDialog._onEscapeDismiss === 'function') {
+                topDialog._onEscapeDismiss();
             } else {
                 closeModalWithAnimation(topDialog);
             }
@@ -308,7 +329,10 @@ export function closeModalWithAnimation(modal, onClosed) {
     }
     const modalEl = typeof modal === 'string' ? document.getElementById(modal) : modal;
     if (!modalEl || modalEl.classList.contains('hidden')) {
-        if (modalEl) unlockBackgroundScroll(modalEl);
+        if (modalEl) {
+            unlockBackgroundScroll(modalEl);
+            restoreTrigger();
+        }
         if (typeof onClosed === 'function') onClosed();
         return;
     }
@@ -405,7 +429,15 @@ export function customConfirm(message, title = 'Confirm', acceptText = 'OK', can
 
         openModalWithAnimation(confirmModal);
 
+        const backdropEl = document.getElementById('custom-confirm-backdrop');
+        let settled = false;
         const cleanup = (result) => {
+            if (settled) return;
+            settled = true;
+            if (confirmModal) {
+                confirmModal.removeEventListener('click', onBackdropClick);
+                confirmModal._onEscapeDismiss = null;
+            }
             if (backBtn) {
                 backBtn.removeEventListener('click', onBackClick);
             }
@@ -421,6 +453,11 @@ export function customConfirm(message, title = 'Confirm', acceptText = 'OK', can
 
         const onAccept = () => { cleanup(true); };
         const onCancel = () => { cleanup(false); };
+        const onBackdropClick = (e) => {
+            if (e.target === confirmModal || (backdropEl && e.target === backdropEl)) {
+                onCancel();
+            }
+        };
         const onBackClick = () => {
             if (typeof options?.onBack === 'function') {
                 options.onBack();
@@ -428,6 +465,10 @@ export function customConfirm(message, title = 'Confirm', acceptText = 'OK', can
             cleanup(false);
         };
 
+        if (confirmModal) {
+            confirmModal._onEscapeDismiss = onCancel;
+            confirmModal.addEventListener('click', onBackdropClick);
+        }
         acceptConfirmBtn.addEventListener('click', onAccept);
         cancelConfirmBtn.addEventListener('click', onCancel);
         if (backBtn && showBack) {
@@ -499,7 +540,15 @@ export function customTypingConfirm(message, title = 'Confirm Action', expectedT
             }, 60);
         }
 
+        const backdropEl = document.getElementById('custom-confirm-backdrop');
+        let settled = false;
         const cleanup = (result) => {
+            if (settled) return;
+            settled = true;
+            if (confirmModal) {
+                confirmModal.removeEventListener('click', onBackdropClick);
+                confirmModal._onEscapeDismiss = null;
+            }
             closeModalWithAnimation(confirmModal, () => {
                 if (inputField) {
                     inputField.removeEventListener('input', handleInput);
@@ -519,7 +568,16 @@ export function customTypingConfirm(message, title = 'Confirm Action', expectedT
 
         const onAccept = () => { cleanup(true); };
         const onCancel = () => { cleanup(false); };
+        const onBackdropClick = (e) => {
+            if (e.target === confirmModal || (backdropEl && e.target === backdropEl)) {
+                onCancel();
+            }
+        };
 
+        if (confirmModal) {
+            confirmModal._onEscapeDismiss = onCancel;
+            confirmModal.addEventListener('click', onBackdropClick);
+        }
         acceptConfirmBtn.addEventListener('click', onAccept);
         cancelConfirmBtn.addEventListener('click', onCancel);
     });
@@ -544,7 +602,15 @@ export function customAlert(message, title = 'Alert', acceptText = 'OK') {
 
         openModalWithAnimation(confirmModal);
 
+        const backdropEl = document.getElementById('custom-confirm-backdrop');
+        let settled = false;
         const cleanup = () => {
+            if (settled) return;
+            settled = true;
+            if (confirmModal) {
+                confirmModal.removeEventListener('click', onBackdropClick);
+                confirmModal._onEscapeDismiss = null;
+            }
             closeModalWithAnimation(confirmModal, () => {
                 cancelConfirmBtn.classList.remove('hidden');
                 acceptConfirmBtn.removeEventListener('click', onAccept);
@@ -553,6 +619,15 @@ export function customAlert(message, title = 'Alert', acceptText = 'OK') {
         };
 
         const onAccept = () => { cleanup(); };
+        const onBackdropClick = (e) => {
+            if (e.target === confirmModal || (backdropEl && e.target === backdropEl)) {
+                onAccept();
+            }
+        };
+        if (confirmModal) {
+            confirmModal._onEscapeDismiss = onAccept;
+            confirmModal.addEventListener('click', onBackdropClick);
+        }
         acceptConfirmBtn.addEventListener('click', onAccept);
     });
 }

@@ -1,4 +1,5 @@
 import { elements, state, constants } from '../state.js';
+import { attachBottomSheetGestures } from '../bottomSheet.js';
 import { isAnyCloudAccountSignedIn } from '../authProvider.js';
 import {
     isQuizAvailableOffline,
@@ -1355,6 +1356,22 @@ export function closeAiPromptModal(fromPopState = false) {
 export function openImportChoiceModal(fromPopState = false) {
     const modal = elements.importChoiceModal || document.getElementById('import-choice-modal');
     if (!modal) return;
+    modal._importChoiceOpen = true;
+    if (!modal._sheetGesturesAttached) {
+        modal._sheetGesturesAttached = true;
+        attachBottomSheetGestures({
+            modalContainer: modal,
+            contentEl: modal.lastElementChild,
+            backdropEl: document.getElementById('import-choice-backdrop'),
+            onClose: () => closeImportChoiceModal(false)
+        });
+        modal.addEventListener('click', (e) => {
+            const backdrop = document.getElementById('import-choice-backdrop');
+            if (e.target === modal || (backdrop && e.target === backdrop)) {
+                closeImportChoiceModal(false);
+            }
+        });
+    }
     openModalWithAnimation(modal);
     if (!fromPopState) {
         pushSubState('#import-choice');
@@ -1363,7 +1380,8 @@ export function openImportChoiceModal(fromPopState = false) {
 
 export function closeImportChoiceModal(fromPopState = false) {
     const modal = elements.importChoiceModal || document.getElementById('import-choice-modal');
-    if (!modal || modal.classList.contains('hidden')) return;
+    if (!modal || (modal.classList.contains('hidden') && !modal._importChoiceOpen)) return;
+    modal._importChoiceOpen = false;
     clearSubState('#import-choice');
     closeModalWithAnimation(modal, () => {
         if (!fromPopState && window.location.hash === '#import-choice') {
