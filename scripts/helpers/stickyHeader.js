@@ -41,14 +41,15 @@ function measureStickyTitleStack(header, options = {}) {
 
     let expandedSide = null;
     let expandedOverflowsCenter = false;
+    let compactHeight = 0;
     if (!options.skipSideMeasure && !isLiveHeader && headerRect.width >= 24) {
         const host = header.parentNode || document.body;
         let expandedMetrics;
-        if (!isStuck && !header.classList.contains('header-stacked-rows')) {
+        if (!isStuck && !header.classList.contains('header-stacked-rows') && !header.classList.contains('is-scrolled')) {
             expandedMetrics = computeSymmetricSide(header, 40, isMobile ? 110 : 120);
         } else {
             const sideProbe = header.cloneNode(true);
-            sideProbe.classList.remove('header-stacked-rows', 'is-stuck');
+            sideProbe.classList.remove('header-stacked-rows', 'is-stuck', 'is-scrolled');
             sideProbe.style.cssText = `position:fixed;left:-9999px;top:0;width:${headerRect.width}px;height:auto;visibility:hidden;pointer-events:none;transition:none !important;`;
             host.appendChild(sideProbe);
             expandedMetrics = computeSymmetricSide(sideProbe, 40, isMobile ? 110 : 120);
@@ -59,11 +60,12 @@ function measureStickyTitleStack(header, options = {}) {
         header.style.setProperty('--sticky-side-w', `${expandedSide}px`);
 
         const compactProbe = header.cloneNode(true);
-        compactProbe.classList.remove('header-stacked-rows');
+        compactProbe.classList.remove('header-stacked-rows', 'is-scrolled');
         compactProbe.classList.add('is-stuck');
         compactProbe.style.cssText = `position:fixed;left:-9999px;top:0;width:${headerRect.width}px;height:auto;visibility:hidden;pointer-events:none;transition:none !important;`;
         host.appendChild(compactProbe);
         const compactMetrics = computeSymmetricSide(compactProbe, 40, isMobile ? 64 : 120);
+        compactHeight = compactProbe.getBoundingClientRect().height || 0;
         compactProbe.remove();
         header.style.setProperty('--sticky-side-compact-w', `${compactMetrics.side}px`);
     }
@@ -75,7 +77,7 @@ function measureStickyTitleStack(header, options = {}) {
             let shouldStack = expandedOverflowsCenter;
             if (!shouldStack) {
                 const probe = header.cloneNode(true);
-                probe.classList.remove('header-stacked-rows', 'is-stuck');
+                probe.classList.remove('header-stacked-rows', 'is-stuck', 'is-scrolled');
                 probe.style.cssText = `position:fixed;left:-9999px;top:0;width:${headerRect.width}px;height:auto;visibility:hidden;pointer-events:none;transition:none !important;`;
                 if (expandedSide !== null) {
                     probe.style.setProperty('--sticky-side-w', `${expandedSide}px`);
@@ -100,8 +102,25 @@ function measureStickyTitleStack(header, options = {}) {
                 probe.remove();
             }
             header.classList.toggle('header-stacked-rows', shouldStack);
+            if (compactHeight > 0) {
+                let expandedHeight = 0;
+                if (!isStuck) {
+                    expandedHeight = header.getBoundingClientRect().height || 0;
+                } else {
+                    const heightProbe = header.cloneNode(true);
+                    heightProbe.classList.remove('is-stuck', 'is-scrolled');
+                    heightProbe.classList.toggle('header-stacked-rows', shouldStack);
+                    heightProbe.style.cssText = `position:fixed;left:-9999px;top:0;width:${headerRect.width}px;height:auto;visibility:hidden;pointer-events:none;transition:none !important;`;
+                    const host = header.parentNode || document.body;
+                    host.appendChild(heightProbe);
+                    expandedHeight = heightProbe.getBoundingClientRect().height || 0;
+                    heightProbe.remove();
+                }
+                header._stickyHeightDelta = Math.max(0, Math.round(expandedHeight - compactHeight));
+            }
         } else if (isLiveHeader) {
             header.classList.remove('header-stacked-rows');
+            header._stickyHeightDelta = 0;
         }
     }
 
@@ -163,44 +182,14 @@ function ensureStickyTitleCrossfade(header) {
     if (!header._sideResizeObserver && typeof ResizeObserver !== 'undefined') {
         const sideResizeObserver = new ResizeObserver((entries) => {
             const headerEntry = entries.find((e) => e.target === header);
-            const nextW = headerEntry
-                ? Math.round(headerEntry.contentRect?.width || header.getBoundingClientRect().width)
-                : Math.round(header.getBoundingClientRect().width);
-            const widthChanged = typeof header._lastMeasuredWidth !== 'number' || Math.abs(nextW - header._lastMeasuredWidth) >= 1;
-            if (!widthChanged && (header.classList.contains('is-stuck') || (headerEntry && entries.length === 1))) {
-                return;
-            }
-            measureStickyTitleStack(header, { skipStackMeasure: !widthChanged });
-        });
-        sideResizeObserver.observe(header);
-        const leftEl = header.querySelector(':scope > :first-child:not(h2):not(.sticky-title-stack)');
-        const rightEl = header.querySelector(':scope > :last-child:not(h2):not(.sticky-title-stack)');
-        [leftEl, rightEl].forEach((el) => {
-            if (el && !el.classList.contains('header-spacer') && el.getAttribute('aria-hidden') !== 'true') {
-                sideResizeObserver.observe(el);
-            }
-        });
-        header._sideResizeObserver = sideResizeObserver;
-    }
-
-    if (!header._sideMutationObserver) {
-        const leftEl = header.querySelector(':scope > :first-child:not(h2):not(.sticky-title-stack)');
-        const rightEl = header.querySelector(':scope > :last-child:not(h2):not(.sticky-title-stack)');
-        const sideMutationObserver = new MutationObserver(() => {
+            if (!headerEntry) return;
+            const nextW = Math.round(headerEntry.contentRect?.width || header.getBoundingClientRect().width);
+            const widthChanged = typeof header._lastMeasuredWidth !== 'number' || Math.abs(nextW - header._lastMeasuredWidth) > 2;
+            if (!widthChanged) return;
             measureStickyTitleStack(header);
         });
-        [leftEl, rightEl].forEach((el) => {
-            if (el && !el.classList.contains('header-spacer') && el.getAttribute('aria-hidden') !== 'true') {
-                sideMutationObserver.observe(el, {
-                    childList: true,
-                    characterData: true,
-                    subtree: true,
-                    attributes: true,
-                    attributeFilter: ['class', 'style', 'hidden']
-                });
-            }
-        });
-        header._sideMutationObserver = sideMutationObserver;
+        sideResizeObserver.observe(header);
+        header._sideResizeObserver = sideResizeObserver;
     }
 }
 
@@ -285,14 +274,14 @@ export function setupScrollReactiveHeader(viewId) {
     const getScrollTop = () => window.scrollY || document.documentElement.scrollTop || 0;
     const SCROLL_BG_ENTER_Y = 2;
     const SCROLL_BG_EXIT_Y = 1;
-    const STICK_ENTER_Y = 48;
     const STICK_EXIT_Y = 12;
     const STICK_COOLDOWN_MS = 220;
     const MIN_OVERFLOW_TO_STICK = 64;
+    const getStickEnterY = () => Math.max(64, (header._stickyHeightDelta || 0) + 24);
 
     // Set initial state cleanly based on current scroll position
     const initialScrollTop = getScrollTop();
-    if (initialScrollTop < STICK_EXIT_Y) {
+    if (initialScrollTop <= STICK_EXIT_Y) {
         header.classList.remove('is-stuck');
     }
 
@@ -341,16 +330,17 @@ export function setupScrollReactiveHeader(viewId) {
 
         const scrollTop = getScrollTop();
         if (targetStuck) {
-            if (scrollTop < STICK_EXIT_Y) {
+            if (scrollTop <= STICK_EXIT_Y) {
                 setStuck(false);
             }
             return;
         }
 
+        const stickEnterY = getStickEnterY();
         const scrollHeight = document.documentElement.scrollHeight || document.body.scrollHeight || 0;
         const clientHeight = window.innerHeight || document.documentElement.clientHeight || 0;
         const maxScroll = Math.max(0, scrollHeight - clientHeight);
-        if (scrollTop > STICK_ENTER_Y && maxScroll >= MIN_OVERFLOW_TO_STICK) {
+        if (scrollTop >= stickEnterY && maxScroll >= Math.max(MIN_OVERFLOW_TO_STICK, stickEnterY)) {
             setStuck(true);
         }
     };
@@ -372,7 +362,7 @@ export function setupScrollReactiveHeader(viewId) {
 
     const onResize = () => {
         const nextWidth = window.innerWidth;
-        if (nextWidth === lastViewportWidth) return;
+        if (Math.abs(nextWidth - lastViewportWidth) <= 2) return;
         lastViewportWidth = nextWidth;
         header.style.removeProperty('--sticky-side-w');
         header.style.removeProperty('--sticky-side-compact-w');

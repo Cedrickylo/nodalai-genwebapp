@@ -95,10 +95,16 @@ export function applyStatisticsViewMode(mode = 'solo') {
     const liveHostPanels = elements.statsLiveHostPanels || document.getElementById('stats-live-host-panels');
     const takesSection = elements.statisticsTakesSection || document.getElementById('statistics-takes-section');
     const takesHeading = elements.statisticsTakesHeading || document.getElementById('statistics-takes-heading');
+    const statsSummary = elements.statisticsSummary || document.getElementById('statistics-summary');
 
     const isSolo = normalized === 'solo';
     const isLiveTaken = normalized === 'live-taken';
     const isLiveHosted = normalized === 'live-hosted';
+
+    if (statsSummary) {
+        statsSummary.classList.toggle('gap-2.5', isLiveHosted);
+        statsSummary.classList.toggle('gap-3', !isLiveHosted);
+    }
 
     if (soloSections) soloSections.classList.toggle('hidden', !isSolo);
     if (offlineBar) offlineBar.classList.toggle('hidden', !isSolo);
@@ -1131,17 +1137,21 @@ export function renderLiveHostedStatistics(context) {
         || 0;
     const sourceQuizKey = currentRec.sourceQuizKey || takes.find((t) => t.sourceQuizKey)?.sourceQuizKey || null;
     const showHostAgain = canHostQuizAgain(sourceQuizKey);
+    const singleLb = normalizeRtdbArray(currentRec.topLeaderboard);
+    const singleSubmittedCount = singleLb.filter((p) => hasParticipantSubmittedAnswers(currentRec, p) || (Number(p?.answeredCount) || 0) > 0).length;
+    const totalParticipantsAcrossTakes = Number(bundle.summary.totalParticipantsAcrossTakes)
+        || takes.reduce((s, t) => s + (Number(t.playerCount) || normalizeRtdbArray(t.topLeaderboard).length), 0);
 
     if (liveHostSections) {
         const subLine = isAllTakes
-            ? `All ${takes.length} Hosted Sessions • ${totalQuestions} questions`
-            : `Take #${currentRec.takeNumber || 1} • Room ${currentRec.roomCode || '------'} • ${formatStatsDateTime(currentRec.endedAt || currentRec.createdAt, 'Recent')} • ${totalQuestions} questions`;
+            ? `${takes.length} ${takes.length === 1 ? 'take' : 'takes'} • ${totalParticipantsAcrossTakes} total ${totalParticipantsAcrossTakes === 1 ? 'participant' : 'participants'}`
+            : `${totalQuestions} ${totalQuestions === 1 ? 'question' : 'questions'} • ${singleSubmittedCount} ${singleSubmittedCount === 1 ? 'submission' : 'submissions'}`;
 
         const switcherHtml = hasMultiTakes
             ? `
-                <div class="flex items-center gap-2 min-w-0 w-full sm:w-auto">
+                <div class="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2 min-w-0 w-full lg:w-auto">
                     <label for="stats-host-session-select" class="text-xs font-semibold text-gray-300 shrink-0">Session:</label>
-                    <select id="stats-host-session-select" class="rounded-lg px-2.5 py-1.5 text-xs font-semibold cursor-pointer min-w-0 flex-1 sm:flex-initial sm:max-w-xs">
+                    <select id="stats-host-session-select" class="rounded-lg px-2.5 py-1.5 text-xs font-semibold cursor-pointer min-w-0 w-full sm:w-auto sm:max-w-xs">
                         <option value="all"${isAllTakes ? ' selected' : ''}>All Takes (${takes.length} sessions)</option>
                         ${[...takes].reverse().map((t, revIdx) => {
                             const origIdx = takes.length - 1 - revIdx;
@@ -1156,37 +1166,38 @@ export function renderLiveHostedStatistics(context) {
                 </div>
             `
             : `
-                <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-gray-800/80 border border-gray-700/70 text-xs text-gray-300 font-medium">
-                    <span class="font-mono font-bold text-purple-300">Room ${escapeHtml(currentRec.roomCode || '------')}</span>
-                    <span class="text-gray-600" aria-hidden="true">•</span>
-                    <span>${escapeHtml(formatStatsDateTime(currentRec.endedAt || currentRec.createdAt, 'Recent'))}</span>
+                <div class="w-full lg:w-auto inline-flex items-center justify-center sm:justify-start gap-1.5 px-3 py-1.5 rounded-lg bg-gray-800/80 border border-gray-700/70 text-xs text-gray-300 font-medium">
+                    <span class="font-mono font-bold text-purple-300 shrink-0">Room ${escapeHtml(currentRec.roomCode || '------')}</span>
+                    <span class="text-gray-600 shrink-0" aria-hidden="true">•</span>
+                    <span class="whitespace-nowrap">${escapeHtml(formatStatsDateTime(currentRec.endedAt || currentRec.createdAt, 'Recent'))}</span>
                 </div>
             `;
 
         liveHostSections.innerHTML = `
             <div class="stats-live-context-bar p-3.5 sm:p-4 rounded-xl bg-gray-900/45 border border-gray-700/65 space-y-3">
-                <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 lg:gap-3">
                     <div class="space-y-1.5 min-w-0">
-                        <div class="flex flex-wrap items-center gap-2">
-                            <span class="stats-live-chip inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/35">Hosted Live Quiz</span>
-                            <span class="text-xs text-gray-300 truncate">${escapeHtml(subLine)}</span>
+                        <div class="flex items-center justify-between sm:justify-start gap-2 flex-wrap">
+                            <span class="stats-live-chip inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/35 shrink-0">Hosted Live Quiz</span>
+                            ${!isAllTakes ? `<span class="text-xs font-semibold text-purple-200 bg-purple-500/10 border border-purple-500/25 px-2 py-0.5 rounded-full shrink-0">Take #${escapeHtml(currentRec.takeNumber || 1)}</span>` : ''}
                         </div>
+                        <p class="text-xs text-gray-300 leading-snug">${escapeHtml(subLine)}</p>
                     </div>
                     ${switcherHtml}
                 </div>
 
                 <div class="pt-2 border-t border-gray-700/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                     <span class="text-[11px] text-gray-400">Host Session Controls</span>
-                    <div class="stats-host-action-group flex flex-wrap items-center gap-2">
+                    <div class="stats-host-action-group grid grid-cols-2 gap-2.5 w-full sm:flex sm:flex-wrap sm:items-center sm:w-auto">
                         ${showHostAgain ? `
-                            <button type="button" id="stats-host-again-btn" class="stats-host-action-btn stats-host-action-again px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                            <button type="button" id="stats-host-again-btn" class="stats-host-action-btn stats-host-action-again col-span-2 w-full sm:w-auto min-h-[42px] sm:min-h-[36px] whitespace-nowrap px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer">
                                 <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                                     <polygon points="5 3 19 12 5 21 5 3"></polygon>
                                 </svg>
                                 <span>Host Again</span>
                             </button>
                         ` : ''}
-                        <button type="button" id="stats-host-export-csv-btn" class="stats-host-action-btn stats-host-action-export px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                        <button type="button" id="stats-host-export-csv-btn" class="stats-host-action-btn stats-host-action-export w-full sm:w-auto min-h-[42px] sm:min-h-[36px] whitespace-nowrap px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer">
                             <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                                 <polyline points="7 10 12 15 17 10"></polyline>
@@ -1194,7 +1205,7 @@ export function renderLiveHostedStatistics(context) {
                             </svg>
                             <span>Export CSV</span>
                         </button>
-                        <button type="button" id="stats-host-delete-session-btn" class="stats-host-action-btn stats-host-action-delete px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                        <button type="button" id="stats-host-delete-session-btn" class="stats-host-action-btn stats-host-action-delete w-full sm:w-auto min-h-[42px] sm:min-h-[36px] whitespace-nowrap px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer">
                             <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                                 <polyline points="3 6 5 6 21 6"></polyline>
                                 <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
@@ -1319,7 +1330,6 @@ export function renderLiveHostedStatistics(context) {
 
     // KPI Cards in Shared #statistics-summary
     if (elements.statisticsSummary) {
-        const singleLb = normalizeRtdbArray(currentRec.topLeaderboard);
         const singleBreakdown = normalizeRtdbArray(currentRec.questionBreakdown);
 
         const accVal = isAllTakes
@@ -1328,10 +1338,9 @@ export function renderLiveHostedStatistics(context) {
         const accColor = accVal >= 80 ? 'text-emerald-400' : accVal >= 60 ? 'text-amber-400' : 'text-rose-400';
 
         const participantTotal = isAllTakes
-            ? (Number(bundle.summary.totalParticipantsAcrossTakes) || takes.reduce((s, t) => s + (Number(t.playerCount) || normalizeRtdbArray(t.topLeaderboard).length), 0))
+            ? totalParticipantsAcrossTakes
             : (Number(currentRec.playerCount) || singleLb.length);
 
-        const singleSubmittedCount = singleLb.filter((p) => hasParticipantSubmittedAnswers(currentRec, p) || (Number(p?.answeredCount) || 0) > 0).length;
         const singleGradedResponses = singleBreakdown.reduce((sum, q) => sum + (Number(q?.totalCount) || 0), 0);
 
         const highScore = isAllTakes
@@ -1347,37 +1356,37 @@ export function renderLiveHostedStatistics(context) {
         const latestDate = formatStatsDateTime(currentRec.endedAt || currentRec.createdAt, 'Recent');
 
         elements.statisticsSummary.innerHTML = `
-            <div class="stat-metric-card">
-                <div class="flex items-center justify-between text-gray-400 text-xs mb-1">
-                    <span>${isAllTakes ? 'Average Accuracy' : 'Class Accuracy'}</span>
-                    <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
+            <div class="stat-metric-card stats-host-kpi-card min-w-0 flex flex-col justify-between">
+                <div class="flex items-center justify-between gap-1.5 text-gray-400 text-xs mb-1 min-w-0">
+                    <span class="truncate">${isAllTakes ? 'Average Accuracy' : 'Class Accuracy'}</span>
+                    <svg class="w-4 h-4 text-emerald-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
                 </div>
                 <div class="text-2xl font-bold ${accColor}">${accVal}%</div>
-                <div class="text-[11px] text-gray-400 mt-1">${escapeHtml(isAllTakes ? `Best session: ${bundle.summary.bestClassAccuracyPct}%` : (singleGradedResponses > 0 ? `${singleGradedResponses} graded answers` : `${totalQuestions} questions`))}</div>
+                <div class="text-[11px] text-gray-400 mt-1 truncate" title="${escapeHtml(isAllTakes ? `Best session: ${bundle.summary.bestClassAccuracyPct}%` : (singleGradedResponses > 0 ? `${singleGradedResponses} graded answers` : `${totalQuestions} questions`))}">${escapeHtml(isAllTakes ? `Best session: ${bundle.summary.bestClassAccuracyPct}%` : (singleGradedResponses > 0 ? `${singleGradedResponses} graded answers` : `${totalQuestions} questions`))}</div>
             </div>
 
-            <div class="stat-metric-card">
-                <div class="flex items-center justify-between text-gray-400 text-xs mb-1">
-                    <span>Participants</span>
-                    <svg class="w-4 h-4 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+            <div class="stat-metric-card stats-host-kpi-card min-w-0 flex flex-col justify-between">
+                <div class="flex items-center justify-between gap-1.5 text-gray-400 text-xs mb-1 min-w-0">
+                    <span class="truncate">Participants</span>
+                    <svg class="w-4 h-4 text-blue-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
                 </div>
                 <div class="text-2xl font-bold text-white">${participantTotal}</div>
-                <div class="text-[11px] text-gray-400 mt-1">${escapeHtml(isAllTakes ? `Across ${takes.length} hosted sessions` : `${singleSubmittedCount} submitted answers`)}</div>
+                <div class="text-[11px] text-gray-400 mt-1 truncate" title="${escapeHtml(isAllTakes ? `Across ${takes.length} hosted sessions` : `${singleSubmittedCount} submitted answers`)}">${escapeHtml(isAllTakes ? `Across ${takes.length} hosted sessions` : `${singleSubmittedCount} submitted answers`)}</div>
             </div>
 
-            <div class="stat-metric-card">
-                <div class="flex items-center justify-between text-gray-400 text-xs mb-1">
-                    <span>Highest Score</span>
-                    <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"></path></svg>
+            <div class="stat-metric-card stats-host-kpi-card min-w-0 flex flex-col justify-between">
+                <div class="flex items-center justify-between gap-1.5 text-gray-400 text-xs mb-1 min-w-0">
+                    <span class="truncate">Highest Score</span>
+                    <svg class="w-4 h-4 text-amber-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"></path></svg>
                 </div>
                 <div class="text-2xl font-bold text-amber-300">${highScore} pts</div>
                 <div class="text-[11px] text-gray-400 mt-1 truncate" title="${escapeHtml(topPlayerName)}">${escapeHtml(topPlayerName)}</div>
             </div>
 
-            <div class="stat-metric-card">
-                <div class="flex items-center justify-between text-gray-400 text-xs mb-1">
-                    <span>${isAllTakes ? 'Hosted Sessions' : 'Questions'}</span>
-                    <svg class="w-4 h-4 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+            <div class="stat-metric-card stats-host-kpi-card min-w-0 flex flex-col justify-between">
+                <div class="flex items-center justify-between gap-1.5 text-gray-400 text-xs mb-1 min-w-0">
+                    <span class="truncate">${isAllTakes ? 'Hosted Sessions' : 'Questions'}</span>
+                    <svg class="w-4 h-4 text-purple-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
                 </div>
                 <div class="text-2xl font-bold text-purple-300">${isAllTakes ? takes.length : totalQuestions}</div>
                 <div class="text-[11px] text-gray-400 mt-1 truncate" title="${escapeHtml(isAllTakes ? `${totalQuestions} questions per run` : latestDate)}">${escapeHtml(isAllTakes ? `${totalQuestions} questions per run` : latestDate)}</div>
@@ -1452,23 +1461,23 @@ export function renderLiveHostedStatistics(context) {
                         const canReview = hasParticipantSubmittedAnswers(sessionRec, p);
                         const sid = String(sessionRec.sessionId || sessionRec.id || '');
                         const takeTag = isAllTakes
-                            ? `<span class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-200 border border-purple-500/35">Take #${escapeHtml(sessionRec.takeNumber || 1)} • ${escapeHtml(sessionRec.roomCode || 'LIVE')}</span>`
+                            ? `<span class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-200 border border-purple-500/35 shrink-0">Take #${escapeHtml(sessionRec.takeNumber || 1)} • ${escapeHtml(sessionRec.roomCode || 'LIVE')}</span>`
                             : '';
 
                         return `
                             <button type="button"
-                                class="stats-host-participant-row p-3.5 sm:px-4 sm:py-3.5 flex items-center justify-between gap-3 cursor-pointer"
+                                class="stats-host-participant-row min-h-[52px] p-3.5 sm:px-4 sm:py-3.5 flex items-center justify-between gap-3 cursor-pointer"
                                 data-session-id="${escapeHtml(sid)}"
                                 data-participant-idx="${participantIdx}"
                                 data-rank="${rankInSession}"
                                 aria-label="Review ${escapeHtml(pName)}'s answers">
-                                <div class="flex items-center gap-3 min-w-0 flex-1">
+                                <div class="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
                                     <span class="w-8 h-8 rounded-lg border text-xs font-bold flex items-center justify-center shrink-0 ${rankBadgeCls}">#${rankDisplay}</span>
                                     <div class="min-w-0 flex-1">
-                                        <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                                            <span class="text-sm font-semibold text-white truncate">${escapeHtml(pName)}${p?.isHost ? ' (Host)' : ''}</span>
+                                        <div class="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                                            <span class="text-sm font-semibold text-white truncate min-w-0">${escapeHtml(pName)}${p?.isHost ? ' (Host)' : ''}</span>
                                             ${takeTag}
-                                            <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full border ${accBadgeCls}">${acc}%</span>
+                                            <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full border shrink-0 ${accBadgeCls}">${acc}%</span>
                                         </div>
                                         <p class="text-[11px] text-gray-400 mt-0.5 truncate">
                                             ${correctCnt}/${sessionTotalQ || answeredCnt} correct${streakCnt > 0 ? ` • ${streakCnt}x best streak` : ''}${answeredCnt === 0 ? ' • No answers submitted' : ''}
@@ -1507,13 +1516,12 @@ export function renderLiveHostedStatistics(context) {
                         const promptText = String(q?.prompt || `Question ${idx + 1}`);
                         return `
                             <div class="p-3.5 sm:px-4 sm:py-3.5 space-y-2">
-                                <div class="flex items-start justify-between gap-3">
-                                    <p class="text-xs sm:text-sm font-medium text-gray-200 break-words min-w-0 flex-1">
-                                        <span class="font-bold text-white mr-1">Q${idx + 1}.</span>${escapeHtml(promptText)}
-                                    </p>
-                                    <span class="text-xs font-mono font-bold ${tierTextCls} shrink-0">${correctCnt}/${totalCnt} (${pct}%)</span>
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="font-bold text-xs sm:text-sm text-white">Q${idx + 1}</span>
+                                    <span class="whitespace-nowrap font-mono font-semibold text-xs sm:text-sm ${tierTextCls} shrink-0">${correctCnt}/${totalCnt} (${pct}%)</span>
                                 </div>
-                                <div class="w-full h-2 rounded-full bg-gray-800/80 overflow-hidden">
+                                <p class="w-full text-sm leading-relaxed text-gray-200 break-words">${escapeHtml(promptText)}</p>
+                                <div class="stats-host-question-bar-track w-full h-2 rounded-full bg-gray-800/80 border border-gray-700/60 overflow-hidden">
                                     <div class="stats-host-question-bar-fill h-full rounded-full ${tierBarCls}" data-accuracy-pct="${pct}"></div>
                                 </div>
                             </div>
@@ -1524,11 +1532,11 @@ export function renderLiveHostedStatistics(context) {
 
         liveHostPanels.innerHTML = `
             <section aria-labelledby="stats-host-leaderboard-heading">
-                <div class="flex items-center justify-between mb-3 px-1 gap-2">
-                    <h3 id="stats-host-leaderboard-heading" class="text-base sm:text-lg font-semibold text-gray-200 flex items-center gap-2">
-                        <span>Participant Leaderboard</span>
-                        <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30">${leaderboardEntries.length} ${leaderboardEntries.length === 1 ? 'Participant' : 'Participants'}</span>
+                <div class="flex items-center justify-between gap-3 mb-3 px-1">
+                    <h3 id="stats-host-leaderboard-heading" class="text-base sm:text-lg font-bold leading-snug text-gray-200 min-w-0">
+                        Participant Leaderboard
                     </h3>
+                    <span class="whitespace-nowrap shrink-0 text-xs font-semibold px-2.5 py-1 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30">${leaderboardEntries.length} ${leaderboardEntries.length === 1 ? 'Participant' : 'Participants'}</span>
                 </div>
                 <div class="rounded-xl border border-gray-700/60 bg-gray-900/40 overflow-hidden shadow-inner">
                     ${leaderboardHtml}
@@ -1536,11 +1544,11 @@ export function renderLiveHostedStatistics(context) {
             </section>
 
             <section aria-labelledby="stats-host-breakdown-heading">
-                <div class="flex items-center justify-between mb-3 px-1 gap-2">
-                    <h3 id="stats-host-breakdown-heading" class="text-base sm:text-lg font-semibold text-gray-200 flex items-center gap-2">
-                        <span>Question Accuracy Breakdown</span>
-                        <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30">${breakdownRows.length} ${breakdownRows.length === 1 ? 'Question' : 'Questions'}</span>
+                <div class="flex items-center justify-between gap-3 mb-3 px-1">
+                    <h3 id="stats-host-breakdown-heading" class="text-base sm:text-lg font-bold leading-snug text-gray-200 min-w-0">
+                        Question Accuracy Breakdown
                     </h3>
+                    <span class="whitespace-nowrap shrink-0 text-xs font-semibold px-2.5 py-1 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30">${breakdownRows.length} ${breakdownRows.length === 1 ? 'Question' : 'Questions'}</span>
                 </div>
                 <div class="rounded-xl border border-gray-700/60 bg-gray-900/40 overflow-hidden shadow-inner">
                     ${breakdownHtml}
