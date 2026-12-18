@@ -270,6 +270,9 @@ export function openRemedialSetupModal(isNew = true, fromPopState = false) {
 
         if (elements.remedialShuffleQuestionsToggle) elements.remedialShuffleQuestionsToggle.checked = true;
         if (elements.remedialShuffleChoicesToggle) elements.remedialShuffleChoicesToggle.checked = true;
+
+        const remedialAccordion = document.getElementById('remedial-advanced-settings-accordion');
+        if (remedialAccordion) remedialAccordion.open = false;
     }
 
     // Refresh sub-container visibility
@@ -280,7 +283,7 @@ export function openRemedialSetupModal(isNew = true, fromPopState = false) {
     handleRemedialSecondChanceToggle();
     validateRemedialInputs();
 
-    elements.remedialSetupModal.classList.remove('hidden');
+    openModalWithAnimation(elements.remedialSetupModal);
 
     if (!fromPopState) {
         pushSubState('#remedial-setup', { view: 'results' });

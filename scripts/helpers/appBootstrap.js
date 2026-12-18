@@ -665,6 +665,21 @@ export function initComplianceAndGovernance() {
         };
     }
 
+    // Attach mobile bottom-sheet swipe-down gestures to all 4 compliance modals
+    [cookiePrefsModal, privacyModal, termsModal, dataDeletionModal].forEach((modal) => {
+        if (!modal) return;
+        const backdropEl = modal.querySelector('div:first-child');
+        const contentEl = modal.querySelector('div:last-child');
+        if (contentEl) {
+            attachBottomSheetGestures({
+                modalContainer: modal,
+                contentEl,
+                backdropEl,
+                onClose: () => closeModalWithAnimation(modal)
+            });
+        }
+    });
+
     // 5. Age Gate & COPPA / Minor Consent Handling
     const ageBracketSelect = document.getElementById('user-age-bracket');
     const coppaSection = document.getElementById('coppa-parental-section');

@@ -1641,11 +1641,11 @@
                             <h3>Privacy &amp; Data Transparency</h3>
                             <p class="text-xs text-gray-300 leading-relaxed">Uploaded documents are extracted in-browser and transmitted ephemerally over TLS to Google Gemini / Gemma AI via our Cloudflare Workers edge proxy without permanent document storage or AI model training. Cloud-synced quizzes and Live histories are protected by server-enforced private Nodal Cloud Storage (50 MB Free / 250 MB Pro, or admin-configured quotas; local-only with no cloud quota for Guests) with automated Cloudflare R2 archiving after 30 days. Disabling cache saving in Cookie Consent restricts saving quizzes and account sign-in until re-enabled, and you can export data, trigger instant profile erasure, or submit an Admin-tracked GDPR/CCPA Data Deletion Request anytime.</p>
                             <div class="flex flex-wrap gap-2 pt-2">
-                                <button type="button" class="open-privacy-btn px-3 py-1.5 bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 hover:text-white border border-blue-500/40 rounded-lg text-xs font-semibold transition cursor-pointer flex items-center gap-1.5">
+                                <button type="button" class="open-privacy-btn w-full sm:w-auto justify-center px-3 py-1.5 bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 hover:text-white border border-blue-500/40 rounded-lg text-xs font-semibold transition cursor-pointer flex items-center gap-1.5">
                                     <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
                                     <span>Read Full Privacy Policy</span>
                                 </button>
-                                <button type="button" id="about-open-cookies-btn" class="px-3 py-1.5 bg-gray-700/60 hover:bg-gray-700 text-gray-200 border border-gray-600 rounded-lg text-xs font-semibold transition cursor-pointer flex items-center gap-1.5">
+                                <button type="button" id="about-open-cookies-btn" class="w-full sm:w-auto justify-center px-3 py-1.5 bg-gray-700/60 hover:bg-gray-700 text-gray-200 border border-gray-600 rounded-lg text-xs font-semibold transition cursor-pointer flex items-center gap-1.5">
                                     <svg class="w-3.5 h-3.5 text-blue-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                         <path d="M12 2a10 10 0 1 0 10 10 4 4 0 0 1-5-5 4 4 0 0 1-5-5"></path>
                                         <path d="M8.5 8.5v.01"></path>
@@ -1656,7 +1656,7 @@
                                     </svg>
                                     <span>Manage Cookie Consent</span>
                                 </button>
-                                <button type="button" id="about-open-deletion-btn" class="px-3 py-1.5 bg-red-950/40 hover:bg-red-900/60 text-red-300 hover:text-white border border-red-800/40 rounded-lg text-xs font-semibold transition cursor-pointer flex items-center gap-1.5">
+                                <button type="button" id="about-open-deletion-btn" class="w-full sm:w-auto justify-center px-3 py-1.5 bg-red-950/40 hover:bg-red-900/60 text-red-300 hover:text-white border border-red-800/40 rounded-lg text-xs font-semibold transition cursor-pointer flex items-center gap-1.5">
                                     <svg class="w-3.5 h-3.5 text-red-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
                                     <span>Data Deletion Request</span>
                                 </button>
@@ -1666,8 +1666,8 @@
                         <section class="info-card lg:col-span-2">
                             <h3>Terms of Service &amp; Fair Use</h3>
                             <p class="text-xs text-gray-300 leading-relaxed">Generated quizzes and study cards are provided for educational practice. Use is governed by server-enforced generation and cloud storage quotas, Live Quiz classroom rules and 7-day room auto-expiry, and administrative fair-use controls. Prompt injection, automated API flooding, copyright abuse, or attempts to bypass server quotas or access controls are strictly prohibited.</p>
-                            <div class="pt-2">
-                                <button type="button" class="open-terms-btn px-3 py-1.5 bg-gray-700/60 hover:bg-gray-700 text-gray-200 border border-gray-600 rounded-lg text-xs font-semibold transition cursor-pointer flex items-center gap-1.5">
+                            <div class="flex flex-wrap gap-2 pt-2">
+                                <button type="button" class="open-terms-btn w-full sm:w-auto justify-center px-3 py-1.5 bg-gray-700/60 hover:bg-gray-700 text-gray-200 border border-gray-600 rounded-lg text-xs font-semibold transition cursor-pointer flex items-center gap-1.5">
                                     <svg class="w-3.5 h-3.5 text-blue-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
                                     <span>Read Terms &amp; Conditions</span>
                                 </button>
@@ -5118,11 +5118,11 @@
         </div>
 
         <!-- Modal Scrollable Body -->
-        <div class="p-5 sm:p-6 overflow-y-auto space-y-5">
+        <div class="p-5 sm:p-6 overflow-y-auto overscroll-contain flex-1 min-h-0 space-y-6">
             <!-- Quiz Name -->
             <div>
                 <label for="remedial-quiz-name" class="block text-sm font-medium text-gray-300 mb-2">Remedial Quiz Name</label>
-                <input type="text" id="remedial-quiz-name" maxlength="250" class="w-full bg-gray-700 border border-yellow-500 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-yellow-500" placeholder="Enter remedial quiz name (max 250 chars)...">
+                <input type="text" id="remedial-quiz-name" maxlength="250" autocomplete="off" data-1p-ignore data-bwignore class="w-full bg-gray-700 border border-yellow-500 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-yellow-500" placeholder="Enter remedial quiz name (max 250 chars)...">
             </div>
 
             <!-- Question Count & Difficulty -->
@@ -5141,9 +5141,9 @@
                 </div>
             </div>
 
-            <!-- Quiz Type & Mode of Interaction Grid -->
+            <!-- Quiz Type & Mixed Counts Grid -->
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div class="bg-gray-700/50 p-4 rounded-lg space-y-2">
+                <div class="md:col-span-2 bg-gray-700/50 p-4 rounded-lg space-y-2">
                     <label for="remedial-custom-question-type" class="block text-sm font-medium text-gray-300">Quiz Type</label>
                     <select id="remedial-custom-question-type" class="w-full bg-gray-700 border border-gray-500 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-yellow-500">
                         <option value="mixed" selected>Mixed Types</option>
@@ -5153,21 +5153,6 @@
                         <option value="enumeration">Enumeration Only</option>
                     </select>
                     <span class="text-[11px] text-gray-400 block">Choose specific question format or a mix of types.</span>
-                </div>
-
-                <div class="bg-gray-700/50 p-4 rounded-lg space-y-2">
-                    <label class="block text-sm font-medium text-gray-300">Mode of Interaction</label>
-                    <div class="grid grid-cols-2 gap-2">
-                        <div>
-                            <input type="radio" id="remedial-ui-mode-modern" name="remedial_ui_mode" value="modern" class="hidden peer" checked>
-                            <label for="remedial-ui-mode-modern" class="block w-full text-center cursor-pointer p-2 rounded-lg border border-gray-600 bg-gray-800 text-gray-300 hover:bg-gray-700 peer-checked:bg-yellow-600 peer-checked:border-yellow-700 peer-checked:text-gray-900 transition font-medium text-sm">Modern</label>
-                        </div>
-                        <div>
-                            <input type="radio" id="remedial-ui-mode-classic" name="remedial_ui_mode" value="classic" class="hidden peer">
-                            <label for="remedial-ui-mode-classic" class="block w-full text-center cursor-pointer p-2 rounded-lg border border-gray-600 bg-gray-800 text-gray-300 hover:bg-gray-700 peer-checked:bg-yellow-600 peer-checked:border-yellow-700 peer-checked:text-gray-900 transition font-medium text-sm">Classic</label>
-                        </div>
-                    </div>
-                    <span class="text-[11px] text-gray-400 block">Modern UI includes Back button, readable counters, and review tools.</span>
                 </div>
 
                 <!-- Mixed Counts Breakdown (automatically visible by default for Mixed type) -->
@@ -5183,123 +5168,151 @@
                 </div>
             </div>
 
-            <!-- Timed Quiz & Attempt Limits Grid -->
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <!-- Timed Quiz Configurations Block -->
-                <div class="bg-gray-700/50 p-4 rounded-lg space-y-3">
-                    <div class="flex items-center gap-2">
-                        <input type="checkbox" id="remedial-time-limit-toggle" class="h-5 w-5 rounded bg-gray-700 border-gray-500 text-yellow-500 focus:ring-yellow-600 cursor-pointer">
-                        <label for="remedial-time-limit-toggle" class="font-medium text-gray-300 cursor-pointer">Enable Timed Quiz</label>
+            <!-- Collapsible Advanced Settings Accordion -->
+            <details id="remedial-advanced-settings-accordion" class="bg-gray-900/40 border border-gray-700/70 rounded-xl overflow-hidden mt-4">
+                <summary class="p-4 cursor-pointer font-semibold text-yellow-400 hover:text-yellow-300 transition flex items-center justify-between text-sm select-none">
+                    <span>Advanced settings</span>
+                    <svg class="w-4 h-4 transition-transform duration-200 details-chevron" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+                </summary>
+                <div class="p-4 space-y-6 border-t border-gray-700/50">
+                    <!-- Mode of Interaction -->
+                    <div class="bg-gray-700/50 p-4 rounded-lg space-y-2">
+                        <label class="block text-sm font-medium text-gray-300">Mode of Interaction</label>
+                        <div class="grid grid-cols-2 gap-2">
+                            <div>
+                                <input type="radio" id="remedial-ui-mode-modern" name="remedial_ui_mode" value="modern" class="hidden peer" checked>
+                                <label for="remedial-ui-mode-modern" class="block w-full text-center cursor-pointer p-2 rounded-lg border border-gray-600 bg-gray-800 text-gray-300 hover:bg-gray-700 peer-checked:bg-yellow-600 peer-checked:border-yellow-700 peer-checked:text-gray-900 transition font-medium text-sm">Modern</label>
+                            </div>
+                            <div>
+                                <input type="radio" id="remedial-ui-mode-classic" name="remedial_ui_mode" value="classic" class="hidden peer">
+                                <label for="remedial-ui-mode-classic" class="block w-full text-center cursor-pointer p-2 rounded-lg border border-gray-600 bg-gray-800 text-gray-300 hover:bg-gray-700 peer-checked:bg-yellow-600 peer-checked:border-yellow-700 peer-checked:text-gray-900 transition font-medium text-sm">Classic</label>
+                            </div>
+                        </div>
+                        <span class="text-[11px] text-gray-400 block">Modern UI includes Back button, readable counters, and review tools.</span>
                     </div>
-                    <div id="remedial-time-limit-options" class="hidden space-y-4 pt-2 border-t border-gray-600/30">
-                        <div class="space-y-1">
-                            <label for="remedial-timer-mode-select" class="block text-xs font-semibold text-gray-400 uppercase tracking-wider">Timer Style</label>
-                            <select id="remedial-timer-mode-select" class="w-full bg-gray-800 border border-gray-500 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-yellow-500 cursor-pointer">
-                                <option value="quiz" selected>Quiz-Wide (Total Time Limit)</option>
-                                <option value="question">Per-Question (Individual Time Limit)</option>
-                            </select>
-                        </div>
 
-                        <!-- Quiz-Wide Selection Block -->
-                        <div id="remedial-quiz-time-presets-container" class="space-y-2">
-                            <label class="block text-xs font-semibold text-gray-400 uppercase tracking-wider">Select Total Duration</label>
-                            <div class="grid grid-cols-3 gap-2">
-                                <div><input type="radio" id="remedial-time-5m" name="remedial_time_preset" value="5" class="hidden peer"><label for="remedial-time-5m" class="block w-full text-center cursor-pointer p-2 rounded-lg border border-gray-600 bg-gray-800 text-gray-300 hover:bg-gray-700 peer-checked:bg-yellow-600 peer-checked:border-yellow-700 peer-checked:text-gray-900 transition text-sm font-medium">5m</label></div>
-                                <div><input type="radio" id="remedial-time-10m" name="remedial_time_preset" value="10" class="hidden peer" checked><label for="remedial-time-10m" class="block w-full text-center cursor-pointer p-2 rounded-lg border border-gray-600 bg-gray-800 text-gray-300 hover:bg-gray-700 peer-checked:bg-yellow-600 peer-checked:border-yellow-700 peer-checked:text-gray-900 transition text-sm font-medium">10m</label></div>
-                                <div><input type="radio" id="remedial-time-30m" name="remedial_time_preset" value="30" class="hidden peer"><label for="remedial-time-30m" class="block w-full text-center cursor-pointer p-2 rounded-lg border border-gray-600 bg-gray-800 text-gray-300 hover:bg-gray-700 peer-checked:bg-yellow-600 peer-checked:border-yellow-700 peer-checked:text-gray-900 transition text-sm font-medium">30m</label></div>
-                                <div><input type="radio" id="remedial-time-1h" name="remedial_time_preset" value="60" class="hidden peer"><label for="remedial-time-1h" class="block w-full text-center cursor-pointer p-2 rounded-lg border border-gray-600 bg-gray-800 text-gray-300 hover:bg-gray-700 peer-checked:bg-yellow-600 peer-checked:border-yellow-700 peer-checked:text-gray-900 transition text-sm font-medium">1h</label></div>
-                                <div><input type="radio" id="remedial-time-2h" name="remedial_time_preset" value="120" class="hidden peer"><label for="remedial-time-2h" class="block w-full text-center cursor-pointer p-2 rounded-lg border border-gray-600 bg-gray-800 text-gray-300 hover:bg-gray-700 peer-checked:bg-yellow-600 peer-checked:border-yellow-700 peer-checked:text-gray-900 transition text-sm font-medium">2h</label></div>
-                                <div><input type="radio" id="remedial-time-custom" name="remedial_time_preset" value="custom" class="hidden peer"><label for="remedial-time-custom" class="block w-full text-center cursor-pointer p-2 rounded-lg border border-gray-600 bg-gray-800 text-gray-300 hover:bg-gray-700 peer-checked:bg-yellow-600 peer-checked:border-yellow-700 peer-checked:text-gray-900 transition text-sm font-medium">Custom</label></div>
-                            </div>
-                            <div id="remedial-custom-time-input-container" class="hidden flex items-center gap-2 pt-2">
-                                <input type="number" id="remedial-custom-time-limit-input" class="w-20 bg-gray-800 border border-gray-500 rounded-lg px-2 py-1 text-white text-sm" value="15" min="1">
-                                <label for="remedial-custom-time-limit-input" class="text-xs text-gray-400">minutes total</label>
-                            </div>
-                        </div>
-
-                        <!-- Per-Question Selection Block -->
-                        <div id="remedial-question-time-container" class="hidden space-y-1">
-                            <label for="remedial-question-time-input" class="block text-xs font-semibold text-gray-400 uppercase tracking-wider">Question Timeout Duration</label>
+                    <!-- Timed Quiz & Attempt Limits Grid -->
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <!-- Timed Quiz Configurations Block -->
+                        <div class="bg-gray-700/50 p-4 rounded-lg space-y-3">
                             <div class="flex items-center gap-2">
-                                <input type="number" id="remedial-question-time-input" class="w-20 bg-gray-800 border border-gray-500 rounded-lg px-2 py-1 text-white text-sm focus:outline-none" value="30" min="5">
-                                <span class="text-xs text-gray-400">seconds per question</span>
+                                <input type="checkbox" id="remedial-time-limit-toggle" class="h-5 w-5 rounded bg-gray-700 border-gray-500 text-yellow-500 focus:ring-yellow-600 cursor-pointer">
+                                <label for="remedial-time-limit-toggle" class="font-medium text-gray-300 cursor-pointer">Enable Timed Quiz</label>
+                                <span class="tooltip-container"><span class="tooltip-icon" tabindex="0">?</span><span class="tooltip-text">Sets an assessment timer limit. Choose between a running countdown for the entire quiz or a fresh localized timer for each separate question.</span></span>
+                            </div>
+                            <div id="remedial-time-limit-options" class="hidden space-y-4 pt-2 border-t border-gray-600/30 animate-fade-in">
+                                <div class="space-y-1">
+                                    <label for="remedial-timer-mode-select" class="block text-xs font-semibold text-gray-400 uppercase tracking-wider">Timer Style</label>
+                                    <select id="remedial-timer-mode-select" class="w-full bg-gray-800 border border-gray-500 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-yellow-500 cursor-pointer">
+                                        <option value="quiz" selected>Quiz-Wide (Total Time Limit)</option>
+                                        <option value="question">Per-Question (Individual Time Limit)</option>
+                                    </select>
+                                </div>
+
+                                <!-- Quiz-Wide Selection Block -->
+                                <div id="remedial-quiz-time-presets-container" class="space-y-2">
+                                    <label class="block text-xs font-semibold text-gray-400 uppercase tracking-wider">Select Total Duration</label>
+                                    <div class="grid grid-cols-3 gap-2">
+                                        <div><input type="radio" id="remedial-time-5m" name="remedial_time_preset" value="5" class="hidden peer"><label for="remedial-time-5m" class="block w-full text-center cursor-pointer p-2 rounded-lg border border-gray-600 bg-gray-800 text-gray-300 hover:bg-gray-700 peer-checked:bg-yellow-600 peer-checked:border-yellow-700 peer-checked:text-gray-900 transition text-sm font-medium">5m</label></div>
+                                        <div><input type="radio" id="remedial-time-10m" name="remedial_time_preset" value="10" class="hidden peer" checked><label for="remedial-time-10m" class="block w-full text-center cursor-pointer p-2 rounded-lg border border-gray-600 bg-gray-800 text-gray-300 hover:bg-gray-700 peer-checked:bg-yellow-600 peer-checked:border-yellow-700 peer-checked:text-gray-900 transition text-sm font-medium">10m</label></div>
+                                        <div><input type="radio" id="remedial-time-30m" name="remedial_time_preset" value="30" class="hidden peer"><label for="remedial-time-30m" class="block w-full text-center cursor-pointer p-2 rounded-lg border border-gray-600 bg-gray-800 text-gray-300 hover:bg-gray-700 peer-checked:bg-yellow-600 peer-checked:border-yellow-700 peer-checked:text-gray-900 transition text-sm font-medium">30m</label></div>
+                                        <div><input type="radio" id="remedial-time-1h" name="remedial_time_preset" value="60" class="hidden peer"><label for="remedial-time-1h" class="block w-full text-center cursor-pointer p-2 rounded-lg border border-gray-600 bg-gray-800 text-gray-300 hover:bg-gray-700 peer-checked:bg-yellow-600 peer-checked:border-yellow-700 peer-checked:text-gray-900 transition text-sm font-medium">1h</label></div>
+                                        <div><input type="radio" id="remedial-time-2h" name="remedial_time_preset" value="120" class="hidden peer"><label for="remedial-time-2h" class="block w-full text-center cursor-pointer p-2 rounded-lg border border-gray-600 bg-gray-800 text-gray-300 hover:bg-gray-700 peer-checked:bg-yellow-600 peer-checked:border-yellow-700 peer-checked:text-gray-900 transition text-sm font-medium">2h</label></div>
+                                        <div><input type="radio" id="remedial-time-custom" name="remedial_time_preset" value="custom" class="hidden peer"><label for="remedial-time-custom" class="block w-full text-center cursor-pointer p-2 rounded-lg border border-gray-600 bg-gray-800 text-gray-300 hover:bg-gray-700 peer-checked:bg-yellow-600 peer-checked:border-yellow-700 peer-checked:text-gray-900 transition text-sm font-medium">Custom</label></div>
+                                    </div>
+                                    <div id="remedial-custom-time-input-container" class="hidden flex items-center gap-2 pt-2 animate-fade-in">
+                                        <input type="number" id="remedial-custom-time-limit-input" class="w-20 bg-gray-800 border border-gray-500 rounded-lg px-2 py-1 text-white text-sm" value="15" min="1">
+                                        <label for="remedial-custom-time-limit-input" class="text-xs text-gray-400">minutes total</label>
+                                    </div>
+                                </div>
+
+                                <!-- Per-Question Selection Block -->
+                                <div id="remedial-question-time-container" class="hidden space-y-1 animate-fade-in">
+                                    <label for="remedial-question-time-input" class="block text-xs font-semibold text-gray-400 uppercase tracking-wider">Question Timeout Duration</label>
+                                    <div class="flex items-center gap-2">
+                                        <input type="number" id="remedial-question-time-input" class="w-20 bg-gray-800 border border-gray-500 rounded-lg px-2 py-1 text-white text-sm focus:outline-none" value="30" min="5">
+                                        <span class="text-xs text-gray-400">seconds per question</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Attempt Limit Block -->
+                        <div class="bg-gray-700/50 p-4 rounded-lg space-y-3">
+                            <div class="flex items-center gap-2">
+                                <input type="checkbox" id="remedial-attempt-limit-toggle" class="h-5 w-5 rounded bg-gray-700 border-gray-500 text-yellow-500 focus:ring-yellow-600 cursor-pointer">
+                                <label for="remedial-attempt-limit-toggle" class="font-medium text-gray-300 cursor-pointer">Enable Attempt Limit</label>
+                                <span class="tooltip-container"><span class="tooltip-icon" tabindex="0">?</span><span class="tooltip-text">Sets a maximum number of incorrect answers allowed. The quiz will end if you exceed this limit.</span></span>
+                            </div>
+                            <div id="remedial-attempt-limit-options" class="hidden">
+                                <div class="flex items-center gap-2 pt-2">
+                                    <label for="remedial-attempt-limit-input" class="text-sm font-medium text-gray-300">Max Attempts:</label>
+                                    <input type="number" id="remedial-attempt-limit-input" class="w-20 bg-gray-700 border border-gray-500 rounded-lg px-2 py-1 text-white" value="3" min="1">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Summary & Auto-Validation Toggle -->
+                    <div class="bg-gray-700/50 p-4 rounded-lg space-y-2">
+                        <div class="flex items-center gap-2">
+                            <input type="checkbox" id="remedial-summary-only-toggle" class="h-5 w-5 rounded bg-gray-700 border-gray-500 text-yellow-500 focus:ring-yellow-600 cursor-pointer">
+                            <label for="remedial-summary-only-toggle" class="font-medium text-gray-300 cursor-pointer">Don't auto-validate answers (Show in Summary Only)</label>
+                            <span class="tooltip-container"><span class="tooltip-icon" tabindex="0">?</span><span class="tooltip-text">If checked, immediate correctness and audio feedback are hidden during the quiz. All answers and explanations appear only on the final results summary.</span></span>
+                        </div>
+                    </div>
+
+                    <!-- Advanced & Randomization Options Grid -->
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4 border-t border-gray-700/50">
+                        <!-- Advanced Features -->
+                        <div class="bg-gray-700/50 p-4 rounded-lg space-y-4">
+                            <h4 class="text-sm font-semibold text-yellow-400 uppercase tracking-wider mb-2">Advanced Options</h4>
+                            <div id="remedial-second-chance-container" class="space-y-2 pt-2 border-t border-gray-800/60 transition-all duration-200">
+                                <div class="flex items-center gap-2">
+                                    <input type="checkbox" id="remedial-second-chance-toggle" class="h-4 w-4 rounded bg-gray-800 border-gray-500 text-yellow-500 focus:ring-yellow-600 cursor-pointer">
+                                    <label for="remedial-second-chance-toggle" class="text-sm font-medium text-gray-300 cursor-pointer">Enable Second Chance</label>
+                                </div>
+                                <div id="remedial-second-chance-options" class="hidden flex items-center gap-2 pl-6 animate-fade-in">
+                                    <label for="remedial-max-chances-input" class="text-xs text-gray-400">Max extra chances:</label>
+                                    <select id="remedial-max-chances-input" class="bg-gray-800 border border-gray-500 rounded-lg px-2 py-1 text-xs text-white">
+                                        <option value="1" selected>1 Chance</option>
+                                        <option value="2">2 Chances</option>
+                                        <option value="3">3 Chances</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div id="remedial-allow-change-container" class="space-y-2 pt-2 border-t border-gray-800/60 transition-all duration-200">
+                                <div class="flex items-center gap-2">
+                                    <input type="checkbox" id="remedial-allow-change-toggle" class="h-4 w-4 rounded bg-gray-800 border-gray-500 text-yellow-500 focus:ring-yellow-600 cursor-pointer">
+                                    <div class="flex flex-col">
+                                        <label for="remedial-allow-change-toggle" class="text-sm font-medium text-gray-300 cursor-pointer">Allow changing selections before advancing</label>
+                                        <span class="text-[11px] text-gray-400 leading-tight">Allows updating choices freely. Input locks only after hitting Next Question.</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Randomization Settings -->
+                        <div class="bg-gray-700/50 p-4 rounded-lg space-y-4">
+                            <h4 class="text-sm font-semibold text-yellow-400 uppercase tracking-wider mb-2">Randomization Settings</h4>
+                            <div class="flex items-center gap-3">
+                                <input type="checkbox" id="remedial-shuffle-questions-toggle" class="h-5 w-5 rounded bg-gray-800 border-gray-500 text-yellow-500 focus:ring-yellow-600 cursor-pointer" checked>
+                                <div class="flex flex-col">
+                                    <label for="remedial-shuffle-questions-toggle" class="text-sm font-medium text-gray-200 cursor-pointer">Shuffle Question Order</label>
+                                    <span class="text-xs text-gray-400">Randomizes the sequence of questions served.</span>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-3 pt-3 border-t border-gray-800/60">
+                                <input type="checkbox" id="remedial-shuffle-choices-toggle" class="h-5 w-5 rounded bg-gray-800 border-gray-500 text-yellow-500 focus:ring-yellow-600 cursor-pointer" checked>
+                                <div class="flex flex-col">
+                                    <label for="remedial-shuffle-choices-toggle" class="text-sm font-medium text-gray-200 cursor-pointer">Shuffle Multiple-Choice Options</label>
+                                    <span class="text-xs text-gray-400">Randomizes choice layout order on every load.</span>
+                                </div>
                             </div>
                         </div>
                     </div>
                 </div>
-
-                <!-- Attempt Limit Block -->
-                <div class="bg-gray-700/50 p-4 rounded-lg space-y-3">
-                    <div class="flex items-center gap-2">
-                        <input type="checkbox" id="remedial-attempt-limit-toggle" class="h-5 w-5 rounded bg-gray-700 border-gray-500 text-yellow-500 focus:ring-yellow-600 cursor-pointer">
-                        <label for="remedial-attempt-limit-toggle" class="font-medium text-gray-300 cursor-pointer">Enable Attempt Limit</label>
-                    </div>
-                    <div id="remedial-attempt-limit-options" class="hidden">
-                        <div class="flex items-center gap-2 pt-2">
-                            <label for="remedial-attempt-limit-input" class="text-sm font-medium text-gray-300">Max Attempts:</label>
-                            <input type="number" id="remedial-attempt-limit-input" class="w-20 bg-gray-700 border border-gray-500 rounded-lg px-2 py-1 text-white" value="3" min="1">
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Summary & Auto-Validation Toggle -->
-            <div class="bg-gray-700/50 p-4 rounded-lg space-y-2">
-                <div class="flex items-center gap-2">
-                    <input type="checkbox" id="remedial-summary-only-toggle" class="h-5 w-5 rounded bg-gray-700 border-gray-500 text-yellow-500 focus:ring-yellow-600 cursor-pointer">
-                    <label for="remedial-summary-only-toggle" class="font-medium text-gray-300 cursor-pointer">Don't auto-validate answers (Show in Summary Only)</label>
-                </div>
-            </div>
-
-            <!-- Advanced & Randomization Options Grid -->
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2 border-t border-gray-700/50">
-                <!-- Advanced Features -->
-                <div class="bg-gray-700/50 p-4 rounded-lg space-y-4">
-                    <h4 class="text-sm font-semibold text-yellow-400 uppercase tracking-wider mb-2">Advanced Options</h4>
-                    <div id="remedial-second-chance-container" class="space-y-2 pt-2 border-t border-gray-800/60 transition-all duration-200">
-                        <div class="flex items-center gap-2">
-                            <input type="checkbox" id="remedial-second-chance-toggle" class="h-4 w-4 rounded bg-gray-800 border-gray-500 text-yellow-500 focus:ring-yellow-600 cursor-pointer">
-                            <label for="remedial-second-chance-toggle" class="text-sm font-medium text-gray-300 cursor-pointer">Enable Second Chance</label>
-                        </div>
-                        <div id="remedial-second-chance-options" class="hidden flex items-center gap-2 pl-6">
-                            <label for="remedial-max-chances-input" class="text-xs text-gray-400">Max extra chances:</label>
-                            <select id="remedial-max-chances-input" class="bg-gray-800 border border-gray-500 rounded-lg px-2 py-1 text-xs text-white">
-                                <option value="1" selected>1 Chance</option>
-                                <option value="2">2 Chances</option>
-                                <option value="3">3 Chances</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div id="remedial-allow-change-container" class="space-y-2 pt-2 border-t border-gray-800/60 transition-all duration-200">
-                        <div class="flex items-center gap-2">
-                            <input type="checkbox" id="remedial-allow-change-toggle" class="h-4 w-4 rounded bg-gray-800 border-gray-500 text-yellow-500 focus:ring-yellow-600 cursor-pointer">
-                            <div class="flex flex-col">
-                                <label for="remedial-allow-change-toggle" class="text-sm font-medium text-gray-300 cursor-pointer">Allow changing selections before advancing</label>
-                                <span class="text-[11px] text-gray-400 leading-tight">Allows updating choices freely. Input locks only after hitting Next Question.</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Randomization Settings -->
-                <div class="bg-gray-700/50 p-4 rounded-lg space-y-4">
-                    <h4 class="text-sm font-semibold text-yellow-400 uppercase tracking-wider mb-2">Randomization Settings</h4>
-                    <div class="flex items-center gap-3">
-                        <input type="checkbox" id="remedial-shuffle-questions-toggle" class="h-5 w-5 rounded bg-gray-800 border-gray-500 text-yellow-500 focus:ring-yellow-600 cursor-pointer" checked>
-                        <div class="flex flex-col">
-                            <label for="remedial-shuffle-questions-toggle" class="text-sm font-medium text-gray-200 cursor-pointer">Shuffle Question Order</label>
-                            <span class="text-xs text-gray-400">Randomizes the sequence of questions served.</span>
-                        </div>
-                    </div>
-                    <div class="flex items-center gap-3 pt-3 border-t border-gray-800/60">
-                        <input type="checkbox" id="remedial-shuffle-choices-toggle" class="h-5 w-5 rounded bg-gray-800 border-gray-500 text-yellow-500 focus:ring-yellow-600 cursor-pointer" checked>
-                        <div class="flex flex-col">
-                            <label for="remedial-shuffle-choices-toggle" class="text-sm font-medium text-gray-200 cursor-pointer">Shuffle Multiple-Choice Options</label>
-                            <span class="text-xs text-gray-400">Randomizes choice layout order on every load.</span>
-                        </div>
-                    </div>
-                </div>
-            </div>
+            </details>
         </div>
 
         <!-- Modal Footer Buttons -->
@@ -5736,40 +5749,40 @@
     </div>
 
     <!-- 2. Granular Cookie Preferences Modal -->
-    <div id="cookie-preferences-modal" class="hidden fixed inset-0 z-[450] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4" role="dialog" aria-modal="true" aria-labelledby="cookie-prefs-title">
-        <div class="bg-gray-800/95 border border-gray-700/80 w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
-            <div class="p-4 sm:p-5 border-b border-gray-700 flex justify-between items-center bg-gray-800 shrink-0">
+    <div id="cookie-preferences-modal" class="responsive-bottom-sheet-modal hidden fixed inset-0 z-[450] flex flex-col justify-end md:justify-center md:items-center p-0 md:p-4" role="dialog" aria-modal="true" aria-labelledby="cookie-prefs-title">
+        <div id="cookie-preferences-backdrop" class="fixed inset-0 z-0 bg-black/70 backdrop-blur-sm"></div>
+        <div class="relative z-10 mt-auto md:mt-0 bg-gray-800/95 border-t md:border border-gray-700/80 w-full max-w-none md:max-w-lg rounded-t-2xl rounded-b-none md:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[88dvh] md:max-h-[85vh]">
+            <div class="w-12 h-1.5 bg-gray-600 rounded-full mx-auto mt-3 mb-1 md:hidden cursor-grab sheet-drag-handle shrink-0" aria-hidden="true"></div>
+            <div class="p-4 sm:p-5 border-b border-gray-700 flex justify-between items-center bg-gray-800 shrink-0 md:!mt-0">
                 <h3 id="cookie-prefs-title" class="text-lg font-bold text-white">Storage &amp; Cookie Preferences</h3>
-                <button id="close-cookie-prefs-btn" type="button" class="text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-700/50 cursor-pointer" aria-label="Close preferences modal">
+                <button id="close-cookie-prefs-btn" type="button" class="hidden md:inline-flex text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-700/50 cursor-pointer" aria-label="Close preferences modal">
                     <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                 </button>
             </div>
-            <div class="p-5 sm:p-6 overflow-y-auto space-y-4 text-xs flex-1">
+            <div class="p-5 sm:p-6 overflow-y-auto overscroll-contain space-y-4 text-xs flex-1 min-h-0">
                 <!-- Strictly Necessary -->
-                <div class="bg-gray-900/40 border border-gray-700/60 rounded-xl p-4 flex items-start justify-between gap-3">
-                    <div class="space-y-1">
-                        <div class="flex items-center gap-2">
-                            <span class="font-bold text-white text-sm">Strictly Necessary Storage</span>
-                            <span class="text-[10px] bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded-full font-bold uppercase">Always Active</span>
-                        </div>
-                        <p class="text-gray-300 leading-relaxed">
-                            Required for core app security, CSRF protection, service worker offline caching, active quiz state, age/guardian consent verification, and encryption keys. Cannot be disabled.
-                        </p>
+                <div class="bg-gray-900/40 border border-gray-700/60 rounded-xl p-4 space-y-1.5">
+                    <div class="flex items-center justify-between gap-3">
+                        <span class="font-bold text-white text-sm">Strictly Necessary Storage</span>
+                        <span class="text-xs text-gray-400 font-medium shrink-0">Always on</span>
                     </div>
+                    <p class="text-gray-300 leading-relaxed">
+                        Required for core app security, CSRF protection, service worker offline caching, active quiz state, age/guardian consent verification, and encryption keys. Cannot be disabled.
+                    </p>
                 </div>
 
                 <!-- Preferences & Local Cache -->
-                <div class="bg-gray-900/40 border border-gray-700/60 rounded-xl p-4 flex items-start justify-between gap-3">
-                    <div class="space-y-1 pr-2">
+                <div class="bg-gray-900/40 border border-gray-700/60 rounded-xl p-4 space-y-2">
+                    <div class="flex items-center justify-between gap-3">
                         <span class="font-bold text-white text-sm">Preferences &amp; Quiz Library Cache</span>
-                        <p class="text-gray-300 leading-relaxed">
-                            Required to save quizzes locally, store retake history and 1-week offline packs, remember display preferences, and sign in to Nodal, Google, GitHub, Microsoft, accounts with server-enforced Cloud Storage sync. Turning this off restricts saving data and signing into any account until re-enabled.
-                        </p>
+                        <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
+                            <input type="checkbox" id="pref-storage-toggle" class="sr-only peer" checked>
+                            <div class="w-11 h-6 bg-gray-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
+                        </label>
                     </div>
-                    <label class="relative inline-flex items-center cursor-pointer mt-1 flex-shrink-0">
-                        <input type="checkbox" id="pref-storage-toggle" class="sr-only peer" checked>
-                        <div class="w-11 h-6 bg-gray-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
-                    </label>
+                    <p class="text-gray-300 leading-relaxed">
+                        Required to save quizzes locally, store retake history and 1-week offline packs, remember display preferences, and sign in to Nodal, Google, GitHub, Microsoft, accounts with server-enforced Cloud Storage sync. Turning this off restricts saving data and signing into any account until re-enabled.
+                    </p>
                 </div>
 
                 <div class="p-3 bg-blue-950/20 border border-blue-900/30 rounded-xl text-blue-300 text-xs">
@@ -5785,18 +5798,20 @@
     </div>
 
     <!-- 3. Dedicated Privacy Policy Modal -->
-    <div id="privacy-modal" class="hidden fixed inset-0 z-[450] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4" role="dialog" aria-modal="true" aria-labelledby="privacy-modal-title">
-        <div class="bg-gray-800/95 border border-gray-700/80 w-full max-w-2xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-            <div class="p-4 sm:p-5 border-b border-gray-700 flex justify-between items-center bg-gray-800 shrink-0">
+    <div id="privacy-modal" class="responsive-bottom-sheet-modal hidden fixed inset-0 z-[450] flex flex-col justify-end md:justify-center md:items-center p-0 md:p-4" role="dialog" aria-modal="true" aria-labelledby="privacy-modal-title">
+        <div id="privacy-modal-backdrop" class="fixed inset-0 z-0 bg-black/70 backdrop-blur-sm"></div>
+        <div class="relative z-10 mt-auto md:mt-0 bg-gray-800/95 border-t md:border border-gray-700/80 w-full max-w-none md:max-w-2xl rounded-t-2xl rounded-b-none md:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[88dvh] md:max-h-[90vh]">
+            <div class="w-12 h-1.5 bg-gray-600 rounded-full mx-auto mt-3 mb-1 md:hidden cursor-grab sheet-drag-handle shrink-0" aria-hidden="true"></div>
+            <div class="p-4 sm:p-5 border-b border-gray-700 flex justify-between items-center bg-gray-800 shrink-0 md:!mt-0">
                 <div class="flex items-center gap-2">
                     <svg class="w-5 h-5 text-blue-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
                     <h3 id="privacy-modal-title" class="text-lg font-bold text-white">Nodal AI Privacy Policy</h3>
                 </div>
-                <button id="close-privacy-modal-btn" type="button" class="text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-700/50 cursor-pointer" aria-label="Close privacy modal">
+                <button id="close-privacy-modal-btn" type="button" class="hidden md:inline-flex text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-700/50 cursor-pointer" aria-label="Close privacy modal">
                     <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                 </button>
             </div>
-            <div class="p-5 sm:p-7 overflow-y-auto space-y-5 text-xs text-gray-300 leading-relaxed flex-1">
+            <div class="p-5 sm:p-7 overflow-y-auto overscroll-contain space-y-5 text-xs text-gray-300 leading-relaxed flex-1 min-h-0">
                 <div class="border-b border-gray-700/60 pb-3">
                     <p class="text-gray-400">Effective / Updated Date: December 11, 2026 &bull; Version 4.0</p>
                     <p class="mt-1">Nodal AI is built on <strong>Zero Unnecessary Data Collection</strong> and strong client-first, server-enforced protections across solo study, Live Multiplayer classrooms, and Nodal Cloud Accounts.</p>
@@ -5839,25 +5854,27 @@
                     <p>Project Repository: <a href="https://github.com/cedrickylo/nodalai-genwebapp" target="_blank" rel="noopener noreferrer" class="text-blue-400 hover:underline">github.com/cedrickylo/nodalai-genwebapp</a></p>
                 </section>
             </div>
-            <div class="p-4 border-t border-gray-700 bg-gray-800/90 flex justify-end shrink-0">
-                <button id="close-privacy-footer-btn" type="button" class="bg-gray-700 hover:bg-gray-600 text-gray-200 font-semibold py-2 px-4 rounded-xl text-xs transition cursor-pointer">Close</button>
+            <div class="hidden md:flex p-4 border-t border-gray-700 bg-gray-800/90 justify-end shrink-0">
+                <button id="close-privacy-footer-btn" type="button" class="hidden md:inline-flex bg-gray-700 hover:bg-gray-600 text-gray-200 font-semibold py-2 px-4 rounded-xl text-xs transition cursor-pointer">Close</button>
             </div>
         </div>
     </div>
 
     <!-- 4. Dedicated Terms of Service Modal -->
-    <div id="terms-modal" class="hidden fixed inset-0 z-[450] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4" role="dialog" aria-modal="true" aria-labelledby="terms-modal-title">
-        <div class="bg-gray-800/95 border border-gray-700/80 w-full max-w-2xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-            <div class="p-4 sm:p-5 border-b border-gray-700 flex justify-between items-center bg-gray-800 shrink-0">
+    <div id="terms-modal" class="responsive-bottom-sheet-modal hidden fixed inset-0 z-[450] flex flex-col justify-end md:justify-center md:items-center p-0 md:p-4" role="dialog" aria-modal="true" aria-labelledby="terms-modal-title">
+        <div id="terms-modal-backdrop" class="fixed inset-0 z-0 bg-black/70 backdrop-blur-sm"></div>
+        <div class="relative z-10 mt-auto md:mt-0 bg-gray-800/95 border-t md:border border-gray-700/80 w-full max-w-none md:max-w-2xl rounded-t-2xl rounded-b-none md:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[88dvh] md:max-h-[90vh]">
+            <div class="w-12 h-1.5 bg-gray-600 rounded-full mx-auto mt-3 mb-1 md:hidden cursor-grab sheet-drag-handle shrink-0" aria-hidden="true"></div>
+            <div class="p-4 sm:p-5 border-b border-gray-700 flex justify-between items-center bg-gray-800 shrink-0 md:!mt-0">
                 <div class="flex items-center gap-2">
                     <svg class="w-5 h-5 text-blue-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
                     <h3 id="terms-modal-title" class="text-lg font-bold text-white">Terms &amp; Conditions of Use</h3>
                 </div>
-                <button id="close-terms-modal-btn" type="button" class="text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-700/50 cursor-pointer" aria-label="Close terms modal">
+                <button id="close-terms-modal-btn" type="button" class="hidden md:inline-flex text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-700/50 cursor-pointer" aria-label="Close terms modal">
                     <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                 </button>
             </div>
-            <div class="p-5 sm:p-7 overflow-y-auto space-y-5 text-xs text-gray-300 leading-relaxed flex-1">
+            <div class="p-5 sm:p-7 overflow-y-auto overscroll-contain space-y-5 text-xs text-gray-300 leading-relaxed flex-1 min-h-0">
                 <div class="border-b border-gray-700/60 pb-3">
                     <p class="text-gray-400">Last Updated: December 11, 2026 &bull; Version 4.0</p>
                     <p class="mt-1">By using Nodal AI (hosted on Cloudflare Workers &amp; R2), you agree to these Terms &amp; Conditions governing solo study, Nodal Cloud Accounts, and Live Multiplayer quizzes.</p>
@@ -5895,25 +5912,27 @@
                     <p>Active Live Quiz rooms expire automatically after <strong>7 days of inactivity</strong>. Sensitive account actions may require 6-digit <strong>Email OTP</strong> step-up verification. Hosts and platform Administrators may moderate, pause, end, or remove abusive rooms, adjust per-account plans or quotas, suspend or revoke accounts and active tokens violating Acceptable Use, and process formal GDPR/CCPA/RA 10173 data deletion requests.</p>
                 </section>
             </div>
-            <div class="p-4 border-t border-gray-700 bg-gray-800/90 flex justify-end shrink-0">
-                <button id="close-terms-footer-btn" type="button" class="bg-gray-700 hover:bg-gray-600 text-gray-200 font-semibold py-2 px-4 rounded-xl text-xs transition cursor-pointer">Close</button>
+            <div class="hidden md:flex p-4 border-t border-gray-700 bg-gray-800/90 justify-end shrink-0">
+                <button id="close-terms-footer-btn" type="button" class="hidden md:inline-flex bg-gray-700 hover:bg-gray-600 text-gray-200 font-semibold py-2 px-4 rounded-xl text-xs transition cursor-pointer">Close</button>
             </div>
         </div>
     </div>
 
     <!-- 5. Formal Data Deletion Request Modal (GDPR Art. 17 / CCPA) -->
-    <div id="data-deletion-modal" class="hidden fixed inset-0 z-[450] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4" role="dialog" aria-modal="true" aria-labelledby="data-deletion-modal-title">
-        <div class="bg-gray-800/95 border border-gray-700/80 w-full max-w-md rounded-2xl shadow-2xl overflow-hidden flex flex-col">
-            <div class="p-4 sm:p-5 border-b border-gray-700 flex justify-between items-center bg-gray-800">
+    <div id="data-deletion-modal" class="responsive-bottom-sheet-modal hidden fixed inset-0 z-[450] flex flex-col justify-end md:justify-center md:items-center p-0 md:p-4" role="dialog" aria-modal="true" aria-labelledby="data-deletion-modal-title">
+        <div id="data-deletion-modal-backdrop" class="fixed inset-0 z-0 bg-black/70 backdrop-blur-sm"></div>
+        <div class="relative z-10 mt-auto md:mt-0 bg-gray-800/95 border-t md:border border-gray-700/80 w-full max-w-none md:max-w-md rounded-t-2xl rounded-b-none md:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[88dvh] md:max-h-[90vh]">
+            <div class="w-12 h-1.5 bg-gray-600 rounded-full mx-auto mt-3 mb-1 md:hidden cursor-grab sheet-drag-handle shrink-0" aria-hidden="true"></div>
+            <div class="p-4 sm:p-5 border-b border-gray-700 flex justify-between items-center bg-gray-800 shrink-0 md:!mt-0">
                 <div class="flex items-center gap-2">
                     <svg class="w-5 h-5 text-red-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
                     <h3 id="data-deletion-modal-title" class="text-lg font-bold text-white">Data Deletion Request</h3>
                 </div>
-                <button id="close-data-deletion-modal-btn" type="button" class="text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-700/50 cursor-pointer" aria-label="Close deletion request modal">
+                <button id="close-data-deletion-modal-btn" type="button" class="hidden md:inline-flex text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-700/50 cursor-pointer" aria-label="Close deletion request modal">
                     <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                 </button>
             </div>
-            <div class="p-5 sm:p-6 space-y-4 text-xs text-gray-300 leading-relaxed max-h-[75vh] overflow-y-auto">
+            <div class="p-5 sm:p-6 space-y-4 text-xs text-gray-300 leading-relaxed flex-1 min-h-0 overflow-y-auto overscroll-contain">
                 <p>
                     Under GDPR Article 17 and CCPA, you may submit a verified erasure request to the <strong>Nodal Admin Console</strong> or trigger an instant self-service wipe right now.
                 </p>
@@ -5948,8 +5967,8 @@
                     <p class="text-[10px] text-gray-400 text-center">Instantly wipes browser storage, Cache API, active session, and synced cloud records.</p>
                 </div>
             </div>
-            <div class="p-4 border-t border-gray-700 bg-gray-800/90 flex justify-end">
-                <button id="close-data-deletion-footer-btn" type="button" class="bg-gray-700 hover:bg-gray-600 text-gray-300 font-semibold py-2 px-4 rounded-xl text-xs transition cursor-pointer">Cancel</button>
+            <div class="hidden md:flex p-4 border-t border-gray-700 bg-gray-800/90 justify-end shrink-0">
+                <button id="close-data-deletion-footer-btn" type="button" class="hidden md:inline-flex bg-gray-700 hover:bg-gray-600 text-gray-300 font-semibold py-2 px-4 rounded-xl text-xs transition cursor-pointer">Cancel</button>
             </div>
         </div>
     </div>
