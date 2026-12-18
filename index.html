@@ -3441,17 +3441,24 @@
         <div class="space-y-5 w-full">
             <div class="h-6 w-28 nodal-skeleton rounded-full"></div>
             <div class="space-y-2">
-                <div class="h-3 w-20 nodal-skeleton rounded"></div>
+                <div class="h-3 w-24 nodal-skeleton rounded"></div>
                 <div class="h-7 w-44 nodal-skeleton rounded-lg"></div>
             </div>
             <div class="space-y-2">
-                <div class="h-3 w-28 nodal-skeleton rounded"></div>
+                <div class="h-3 w-20 nodal-skeleton rounded"></div>
+                <div class="h-7 w-40 nodal-skeleton rounded-lg"></div>
+            </div>
+            <div class="space-y-2">
+                <div class="h-3 w-20 nodal-skeleton rounded"></div>
                 <div class="h-10 w-full nodal-skeleton rounded-lg"></div>
             </div>
             <div class="space-y-2">
                 <div class="h-3 w-24 nodal-skeleton rounded"></div>
                 <div class="h-10 w-full nodal-skeleton rounded-lg"></div>
             </div>
+            <div class="bg-gray-900/50 p-4 rounded-xl border border-gray-700 space-y-2"><div class="h-3 w-36 nodal-skeleton rounded"></div><div class="h-4 w-32 nodal-skeleton rounded"></div><div class="h-3 w-52 nodal-skeleton rounded"></div></div>
+        </div>
+        <div class="space-y-4 w-full">
             <div class="space-y-2">
                 <div class="h-3 w-40 nodal-skeleton rounded"></div>
                 <div class="bg-gray-900/20 rounded-xl border border-gray-700/40 divide-y divide-gray-700/40 overflow-hidden">
@@ -3460,17 +3467,14 @@
                     <div class="p-3 flex items-center justify-between gap-2.5"><div class="h-5 w-32 nodal-skeleton rounded"></div><div class="h-7 w-16 nodal-skeleton rounded-lg"></div></div>
                 </div>
             </div>
-        </div>
-        <div class="space-y-4 w-full">
-            <div class="bg-gray-900/50 p-4 rounded-xl border border-gray-700 space-y-2"><div class="h-3 w-28 nodal-skeleton rounded"></div><div class="h-4 w-36 nodal-skeleton rounded"></div><div class="h-3 w-48 nodal-skeleton rounded"></div></div>
-            <div class="bg-gray-900/50 p-4 rounded-xl border border-gray-700 space-y-2"><div class="h-3 w-36 nodal-skeleton rounded"></div><div class="h-4 w-32 nodal-skeleton rounded"></div><div class="h-3 w-52 nodal-skeleton rounded"></div></div>
-            <div class="bg-gray-900/50 p-4 rounded-xl border border-gray-700 space-y-3"><div class="h-3 w-36 nodal-skeleton rounded"></div><div class="h-9 w-full nodal-skeleton rounded-lg"></div></div>
+            <div class="bg-gray-900/50 p-4 rounded-xl border border-gray-700 space-y-2"><div class="h-3 w-36 nodal-skeleton rounded"></div><div class="h-4 w-32 nodal-skeleton rounded"></div><div class="h-3 w-48 nodal-skeleton rounded"></div><div class="h-8 w-full nodal-skeleton rounded-lg"></div></div>
         </div>
     </div>
 
     <div id="account-logged-in-content" class="p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-2 gap-5 sm:gap-6 items-start overflow-y-auto flex-1">
         
-        <div class="space-y-5 w-full">
+        <div id="account-left-col" class="account-layout-col space-y-5 w-full">
+            <div id="account-identity-section" class="account-identity-block space-y-5 w-full">
             <div class="flex items-center justify-between gap-2">
                 <div class="flex items-center flex-wrap gap-2">
                     <span id="modal-provider-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-500/20 text-blue-300 border border-blue-500/30">Nodal Account</span>
@@ -3484,10 +3488,23 @@
                 </div>
             </div>
             <div class="space-y-1">
+                <label id="modal-display-name-label" class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Account Name</label>
+                <div class="flex items-center gap-2">
+                    <p id="modal-display-name" class="flex-1 min-w-0 text-lg font-medium text-white truncate">---</p>
+                    <button id="change-account-name-btn" type="button" class="account-field-action-btn shrink-0 font-semibold rounded-lg text-xs whitespace-nowrap cursor-pointer inline-flex items-center justify-center gap-1.5" aria-label="Change Account Name" title="Change Account Name">
+                        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
+                            <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+                        </svg>
+                        <span class="hidden sm:inline">Change</span>
+                    </button>
+                </div>
+            </div>
+            <div class="space-y-1">
                 <label id="modal-username-label" class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Username</label>
                 <div class="flex items-center gap-2">
                     <p id="modal-username" class="flex-1 min-w-0 text-lg font-medium text-white truncate">---</p>
-                    <button id="firebase-edit-username-btn" type="button" class="account-field-action-btn hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer inline-flex items-center justify-center gap-1.5" aria-label="Change Username" title="Change Username">
+                    <button id="firebase-edit-username-btn" type="button" class="account-field-action-btn hidden shrink-0 font-semibold rounded-lg text-xs whitespace-nowrap cursor-pointer inline-flex items-center justify-center gap-1.5" aria-label="Change Username" title="Change Username">
                         <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
                             <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
@@ -3501,10 +3518,10 @@
                 <p id="modal-account-id" class="text-sm text-gray-300 truncate font-mono bg-gray-900/20 p-2 rounded border border-gray-700/30">---</p>
             </div>
             <div class="space-y-1.5">
-                <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Email / Session</label>
+                <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Email</label>
                 <div class="flex items-center gap-2">
                     <p id="modal-email" class="flex-1 min-w-0 text-sm text-gray-300 truncate font-mono bg-gray-900/20 p-2 rounded border border-gray-700/30">---</p>
-                    <button id="change-email-btn" type="button" class="account-field-action-btn hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer inline-flex items-center justify-center gap-1.5" aria-label="Change Email" title="Change Email">
+                    <button id="change-email-btn" type="button" class="account-field-action-btn hidden shrink-0 font-semibold rounded-lg text-xs whitespace-nowrap cursor-pointer inline-flex items-center justify-center gap-1.5" aria-label="Change Email" title="Change Email">
                         <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path>
                             <polyline points="22,6 12,13 2,6"></polyline>
@@ -3525,14 +3542,14 @@
                 <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Password</label>
                 <div class="flex items-center gap-2">
                     <p id="account-password-status" class="flex-1 min-w-0 text-sm text-gray-300 truncate font-mono bg-gray-900/20 p-2 rounded border border-gray-700/30">••••••••••••</p>
-                    <button id="change-password-btn" type="button" hidden class="account-field-action-btn hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Change Password" title="Change Password">
+                    <button id="change-password-btn" type="button" hidden class="account-field-action-btn hidden shrink-0 font-semibold rounded-lg text-xs whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Change Password" title="Change Password">
                         <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
                             <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
                         </svg>
                         <span class="hidden sm:inline">Change</span>
                     </button>
-                    <button id="add-password-btn" type="button" hidden class="account-field-action-btn hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Add Password" title="Add Password">
+                    <button id="add-password-btn" type="button" hidden class="account-field-action-btn hidden shrink-0 font-semibold rounded-lg text-xs whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Add Password" title="Add Password">
                         <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
                             <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
@@ -3544,6 +3561,24 @@
                 </div>
                 <p id="account-password-hint" hidden class="hidden text-[11px] text-gray-400 leading-relaxed"></p>
             </div>
+            </div>
+
+            <div id="modal-cooldown-panel" class="hidden bg-gray-900/50 p-4 rounded-xl border border-gray-700 shadow-inner">
+                <div id="modal-cooldown-skeleton" class="hidden space-y-2 animate-pulse nodal-skeleton-group min-h-[44px]" aria-hidden="true">
+                    <div class="flex justify-between items-center"><div class="h-3 w-32 nodal-skeleton rounded"></div><div class="h-4 w-28 nodal-skeleton rounded"></div></div>
+                    <div class="h-3 w-52 nodal-skeleton rounded"></div>
+                </div>
+                <div id="modal-cooldown-body">
+                    <div class="flex flex-col items-start gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3 mb-2">
+                        <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Generation Cooldown</label>
+                        <span id="modal-cooldown-status" class="text-sm font-bold text-green-400 whitespace-nowrap tabular-nums">Loading...</span>
+                    </div>
+                    <p id="modal-cooldown-detail" class="text-[10px] text-gray-400 mt-2 italic leading-relaxed"></p>
+                </div>
+            </div>
+        </div>
+        
+        <div id="account-right-col" class="account-layout-col space-y-4 w-full">
             <div id="account-connected-providers-section" class="hidden space-y-2" hidden>
                 <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Connected Sign-In Accounts</label>
                 <div class="bg-gray-900/20 rounded-xl border border-gray-700/40 divide-y divide-gray-700/40 overflow-hidden">
@@ -3558,11 +3593,11 @@
                             <p class="text-xs font-semibold text-gray-200 leading-tight">Google</p>
                             <p id="account-google-status" class="text-[11px] text-gray-400 italic truncate">Not connected</p>
                         </div>
-                        <button id="link-google-btn" type="button" hidden class="account-provider-action-btn hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Link Google Account" title="Link Google Account">
+                        <button id="link-google-btn" type="button" hidden class="account-provider-action-btn account-provider-link-btn hidden shrink-0 font-semibold rounded-lg text-xs whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Link Google Account" title="Link Google Account">
                             <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
                             <span class="hidden sm:inline">Link</span>
                         </button>
-                        <button id="unlink-google-btn" type="button" hidden class="account-provider-action-btn hidden shrink-0 bg-red-600/15 hover:bg-red-600/30 text-red-300 hover:text-white border border-red-500/30 font-semibold rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Unlink Google Account" title="Unlink Google Account">
+                        <button id="unlink-google-btn" type="button" hidden class="account-provider-action-btn account-provider-unlink-btn hidden shrink-0 font-semibold rounded-lg text-xs whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Unlink Google Account" title="Unlink Google Account">
                             <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18.84 12.25 1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71"></path><path d="m5.17 11.75-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71"></path><line x1="8" y1="2" x2="8" y2="5"></line><line x1="2" y1="8" x2="5" y2="8"></line><line x1="16" y1="19" x2="16" y2="22"></line><line x1="19" y1="16" x2="22" y2="16"></line></svg>
                             <span class="hidden sm:inline">Unlink</span>
                         </button>
@@ -3576,11 +3611,11 @@
                             <p class="text-xs font-semibold text-gray-200 leading-tight">GitHub</p>
                             <p id="account-github-status" class="text-[11px] text-gray-400 italic truncate">Not connected</p>
                         </div>
-                        <button id="link-github-btn" type="button" hidden class="account-provider-action-btn hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Link GitHub Account" title="Link GitHub Account">
+                        <button id="link-github-btn" type="button" hidden class="account-provider-action-btn account-provider-link-btn hidden shrink-0 font-semibold rounded-lg text-xs whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Link GitHub Account" title="Link GitHub Account">
                             <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
                             <span class="hidden sm:inline">Link</span>
                         </button>
-                        <button id="unlink-github-btn" type="button" hidden class="account-provider-action-btn hidden shrink-0 bg-red-600/15 hover:bg-red-600/30 text-red-300 hover:text-white border border-red-500/30 font-semibold rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Unlink GitHub Account" title="Unlink GitHub Account">
+                        <button id="unlink-github-btn" type="button" hidden class="account-provider-action-btn account-provider-unlink-btn hidden shrink-0 font-semibold rounded-lg text-xs whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Unlink GitHub Account" title="Unlink GitHub Account">
                             <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18.84 12.25 1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71"></path><path d="m5.17 11.75-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71"></path><line x1="8" y1="2" x2="8" y2="5"></line><line x1="2" y1="8" x2="5" y2="8"></line><line x1="16" y1="19" x2="16" y2="22"></line><line x1="19" y1="16" x2="22" y2="16"></line></svg>
                             <span class="hidden sm:inline">Unlink</span>
                         </button>
@@ -3597,11 +3632,11 @@
                             <p class="text-xs font-semibold text-gray-200 leading-tight">Microsoft</p>
                             <p id="account-microsoft-status" class="text-[11px] text-gray-400 italic truncate">Not connected</p>
                         </div>
-                        <button id="link-microsoft-btn" type="button" hidden class="account-provider-action-btn hidden shrink-0 bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Link Microsoft Account" title="Link Microsoft Account">
+                        <button id="link-microsoft-btn" type="button" hidden class="account-provider-action-btn account-provider-link-btn hidden shrink-0 font-semibold rounded-lg text-xs whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Link Microsoft Account" title="Link Microsoft Account">
                             <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
                             <span class="hidden sm:inline">Link</span>
                         </button>
-                        <button id="unlink-microsoft-btn" type="button" hidden class="account-provider-action-btn hidden shrink-0 bg-red-600/15 hover:bg-red-600/30 text-red-300 hover:text-white border border-red-500/30 font-semibold rounded-lg text-xs transition-colors whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Unlink Microsoft Account" title="Unlink Microsoft Account">
+                        <button id="unlink-microsoft-btn" type="button" hidden class="account-provider-action-btn account-provider-unlink-btn hidden shrink-0 font-semibold rounded-lg text-xs whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Unlink Microsoft Account" title="Unlink Microsoft Account">
                             <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18.84 12.25 1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71"></path><path d="m5.17 11.75-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71"></path><line x1="8" y1="2" x2="8" y2="5"></line><line x1="2" y1="8" x2="5" y2="8"></line><line x1="16" y1="19" x2="16" y2="22"></line><line x1="19" y1="16" x2="22" y2="16"></line></svg>
                             <span class="hidden sm:inline">Unlink</span>
                         </button>
@@ -3609,9 +3644,6 @@
                 </div>
                 <p id="account-google-hint" hidden class="hidden text-[11px] text-gray-400 leading-relaxed"></p>
             </div>
-        </div>
-        
-        <div class="space-y-4 w-full">
             <div id="modal-credit-panel" class="bg-gray-900/50 p-4 rounded-xl border border-gray-700 shadow-inner">
                 <div id="modal-credit-skeleton" class="hidden space-y-2.5 animate-pulse" aria-hidden="true">
                     <div class="flex justify-between items-center"><div class="h-3 w-28 nodal-skeleton rounded"></div><div class="h-4 w-24 nodal-skeleton rounded"></div></div>
@@ -3651,33 +3683,9 @@
                     </button>
                 </div>
             </div>
-            
-            <div id="modal-cooldown-panel" class="hidden bg-gray-900/50 p-4 rounded-xl border border-gray-700 shadow-inner">
-                <div id="modal-cooldown-skeleton" class="hidden space-y-2 animate-pulse nodal-skeleton-group min-h-[44px]" aria-hidden="true">
-                    <div class="flex justify-between items-center"><div class="h-3 w-32 nodal-skeleton rounded"></div><div class="h-4 w-28 nodal-skeleton rounded"></div></div>
-                    <div class="h-3 w-52 nodal-skeleton rounded"></div>
-                </div>
-                <div id="modal-cooldown-body">
-                    <div class="flex flex-col items-start gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3 mb-2">
-                        <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Generation Cooldown</label>
-                        <span id="modal-cooldown-status" class="text-sm font-bold text-green-400 whitespace-nowrap tabular-nums">Loading...</span>
-                    </div>
-                    <p id="modal-cooldown-detail" class="text-[10px] text-gray-400 mt-2 italic leading-relaxed"></p>
-                </div>
-            </div>
-
-            <div id="custom-display-name-card" class="space-y-2.5 bg-gray-900/50 p-4 rounded-xl border border-gray-700 shadow-inner">
-                <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Custom Display Name</label>
-                
-                <div class="flex flex-col sm:flex-row gap-2">
-                    <input type="text" id="display-name-input" class="w-full bg-gray-700 border border-gray-500 rounded-lg px-3 py-2 text-white outline-none focus:border-blue-500 text-sm transition" placeholder="Enter preferred name">
-                    <button id="save-display-name-btn" class="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded-lg font-bold text-sm transition-colors text-center whitespace-nowrap">Save</button>
-                </div>
-                <p id="display-name-hint" class="text-[11px] text-gray-400 leading-relaxed">Shown to other users. Display names do not need to be unique.</p>
-            </div>
         </div>
 
-        <div class="lg:col-span-2 w-full pt-2 space-y-3">
+        <div id="account-footer-actions" class="account-footer-block lg:col-span-2 w-full pt-2 space-y-3">
             
             <!-- Primary Sign Out Action -->
             <button id="logout-btn" class="w-full bg-red-600/10 hover:bg-red-600/30 text-red-400 hover:text-white border border-red-500/20 hover:border-transparent font-bold py-3 px-4 rounded-xl transition-all flex items-center justify-center gap-2 text-sm cursor-pointer">
@@ -3745,10 +3753,10 @@
                 </summary>
                 <div class="advanced-options-body p-4 pt-3 space-y-3 border-t border-gray-700/60">
                     <!-- Accessibility / Reduce Motion Toggle -->
-                    <div class="bg-gray-900/50 p-4 rounded-xl border border-gray-700 shadow-inner flex items-center justify-between">
-                        <div class="space-y-0.5 pr-3">
+                    <div class="reduce-motion-card bg-gray-900/50 p-4 rounded-xl border border-gray-700 shadow-inner flex items-center justify-between">
+                        <div class="space-y-0.5 md:pr-3">
                             <label for="reduce-motion-toggle" class="text-sm font-semibold text-white flex items-center gap-2 cursor-pointer">
-                                <svg class="w-4 h-4 text-blue-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+                                <svg class="w-4 h-4 text-blue-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
                                 <span>Reduce Motion</span>
                             </label>
                             <p class="text-xs text-gray-400">Disable transitions and animations across the entire website for better performance.</p>
@@ -3961,10 +3969,10 @@
             </summary>
             <div class="advanced-options-body p-4 pt-3 space-y-3 border-t border-gray-700/60">
                 <!-- Accessibility / Reduce Motion Toggle -->
-                <div class="bg-gray-900/50 p-4 rounded-xl border border-gray-700 shadow-inner flex items-center justify-between text-left">
-                    <div class="space-y-0.5 pr-3">
+                <div class="reduce-motion-card bg-gray-900/50 p-4 rounded-xl border border-gray-700 shadow-inner flex items-center justify-between text-left">
+                    <div class="space-y-0.5 md:pr-3">
                         <label for="reduce-motion-toggle-logged-out" class="text-sm font-semibold text-white flex items-center gap-2 cursor-pointer">
-                            <svg class="w-4 h-4 text-blue-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+                            <svg class="w-4 h-4 text-blue-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
                             <span>Reduce Motion</span>
                         </label>
                         <p class="text-xs text-gray-400">Disable transitions and animations across the entire website for better performance.</p>
@@ -4402,6 +4410,39 @@
                 <div id="change-username-feedback" class="hidden text-xs rounded-xl px-3 py-2.5 border leading-relaxed" role="alert"></div>
 
                 <button id="change-username-submit-btn" type="submit" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl transition shadow-md text-sm cursor-pointer flex items-center justify-center gap-2">Save Username</button>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Change Account Name Modal (Firebase Accounts) -->
+<div id="change-account-name-modal" role="dialog" aria-modal="true" class="responsive-bottom-sheet-modal hidden fixed inset-0 z-[210] flex items-end md:items-center md:justify-center md:p-4">
+    <div class="fixed inset-0 z-0 bg-black/60 backdrop-blur-sm"></div>
+    <div class="relative z-10 bg-gray-800 w-full md:max-w-md rounded-t-2xl md:rounded-2xl shadow-2xl border border-gray-700 overflow-hidden flex flex-col max-h-[88dvh] md:max-h-[90vh]">
+        <div class="md:hidden flex justify-center pt-2.5 pb-1 shrink-0 sheet-drag-handle" aria-hidden="true">
+            <div class="w-10 h-1 bg-gray-500/70 rounded-full"></div>
+        </div>
+        <div class="p-4 pt-2 md:p-5 border-b border-gray-700 flex items-center justify-between gap-3 shrink-0 sheet-header">
+            <h3 class="text-base sm:text-lg font-bold text-white">Change Account Name</h3>
+            <button id="close-change-account-name-modal-btn" type="button" class="hidden md:inline-flex text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-700/60 transition cursor-pointer" aria-label="Close Change Account Name modal">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+            </button>
+        </div>
+
+        <div class="p-4 sm:p-5 space-y-4 overscroll-contain overflow-y-auto">
+            <form id="change-account-name-form" class="space-y-3" novalidate>
+                <div class="space-y-1">
+                    <label for="change-account-name-input" class="block text-xs font-semibold text-gray-300">Account Name</label>
+                    <input id="change-account-name-input" type="text" autocomplete="name" maxlength="60" required placeholder="Enter preferred name" class="w-full bg-gray-900/70 border border-gray-500/80 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-400 outline-none transition">
+                    <p class="text-[11px] text-gray-400 leading-relaxed">Shown to other users. Display names do not need to be unique.</p>
+                </div>
+
+                <div id="change-account-name-feedback" class="hidden text-xs rounded-xl px-3 py-2.5 border leading-relaxed" role="alert"></div>
+
+                <div class="flex items-center gap-2.5 pt-1">
+                    <button id="cancel-change-account-name-btn" type="button" class="hidden md:inline-flex flex-1 items-center justify-center bg-gray-700/80 hover:bg-gray-700 text-gray-200 font-semibold py-2.5 px-4 rounded-xl transition text-sm cursor-pointer">Cancel</button>
+                    <button id="change-account-name-submit-btn" type="submit" class="w-full md:flex-1 bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl transition shadow-md text-sm cursor-pointer flex items-center justify-center gap-2">Save</button>
+                </div>
             </form>
         </div>
     </div>

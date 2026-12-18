@@ -176,7 +176,9 @@ function setAllAuthActionButtonsDisabled(disabled) {
         'link-microsoft-btn',
         'unlink-microsoft-btn',
         'firebase-edit-username-btn',
-        'change-username-submit-btn'
+        'change-username-submit-btn',
+        'change-account-name-btn',
+        'change-account-name-submit-btn'
     ];
     for (const id of ids) {
         const el = document.getElementById(id);
@@ -838,12 +840,12 @@ function setAccountGoogleLinkUiState(provider, activeUser = null) {
         if (statusEl) {
             if (!showSection || !isLinked) {
                 statusEl.textContent = 'Not connected';
-                statusEl.classList.remove('text-emerald-300', 'font-mono');
+                statusEl.classList.remove('text-emerald-300', 'text-gray-300', 'font-mono');
                 statusEl.classList.add('text-gray-400', 'italic');
             } else {
                 statusEl.textContent = activeUser?.[meta.emailField] || activeUser?.email || 'Connected';
-                statusEl.classList.remove('text-gray-400', 'italic');
-                statusEl.classList.add('text-emerald-300', 'font-mono');
+                statusEl.classList.remove('text-gray-400', 'italic', 'text-emerald-300');
+                statusEl.classList.add('text-gray-300', 'font-mono');
             }
         }
         if (linkBtn) {
@@ -1034,6 +1036,11 @@ function applyFirebaseImmediateProfileUI(activeUser) {
         firebaseEditUsernameBtn.classList.remove('hidden');
         firebaseEditUsernameBtn.classList.toggle('opacity-60', !online);
     }
+    const changeAccountNameBtn = document.getElementById('change-account-name-btn');
+    if (changeAccountNameBtn) {
+        changeAccountNameBtn.classList.remove('hidden');
+        changeAccountNameBtn.classList.toggle('opacity-60', !online);
+    }
     if (storageTitle) storageTitle.textContent = 'Cloud Storage Quota';
 
     const displayName = activeUser?.displayName || localStorage.getItem('nodal_cached_username') || 'Nodal User';
@@ -1041,6 +1048,8 @@ function applyFirebaseImmediateProfileUI(activeUser) {
     const uid = activeUser?.uid || 'Unavailable';
     const email = activeUser?.email || 'Unavailable';
 
+    const modalDisplayNameEl = document.getElementById('modal-display-name');
+    if (modalDisplayNameEl) modalDisplayNameEl.textContent = displayName;
     if (elements.modalUsername) elements.modalUsername.textContent = usernameDisplay;
     if (document.getElementById('modal-account-id')) document.getElementById('modal-account-id').textContent = uid;
     const emailEl = document.getElementById('modal-email');
@@ -1296,9 +1305,12 @@ export async function populateAccountData({ progressive = false } = {}) {
 
 }
 
-export async function saveDisplayName() {
-    const newName = displayNameInput.value.trim();
-    if (!newName) return;
+export async function saveDisplayName(explicitName = null) {
+    const modalInput = document.getElementById('change-account-name-input');
+    const newName = (typeof explicitName === 'string'
+        ? explicitName
+        : (modalInput?.value || displayNameInput?.value || '')).trim();
+    if (!newName) return false;
     const provider = getActiveAuthProvider();
     if (provider === 'firebase') {
         try {
@@ -1310,13 +1322,14 @@ export async function saveDisplayName() {
             showToast(`Display name updated to: ${newName}`, 2500, 'success');
             logAuditEvent('display_name_changed', { displayName: newName, provider: 'firebase' }).catch(() => {});
             await updateAuthUI();
+            return true;
         } catch (err) {
             setSyncing('offline');
             showToast(formatFirebaseAuthError(err), 3500, 'warning');
+            return false;
         }
-        return;
     }
-
+    return false;
 }
 
 export function closeAccountHandler(fromPopState = false) {
@@ -2864,6 +2877,108 @@ export function attachAuthHandlers() {
             }
             if (pendingPopup) {
                 await setChangeUsernameFeedback(pendingPopup.msg, pendingPopup.type, pendingPopup.title);
+            }
+        };
+    }
+
+    // 5b. Change Account Name modal
+    const changeAccountNameBtn = document.getElementById('change-account-name-btn');
+    const changeAccountNameModal = document.getElementById('change-account-name-modal');
+    const closeChangeAccountNameBtn = document.getElementById('close-change-account-name-modal-btn');
+    const cancelChangeAccountNameBtn = document.getElementById('cancel-change-account-name-btn');
+    const changeAccountNameForm = document.getElementById('change-account-name-form');
+    const changeAccountNameInput = document.getElementById('change-account-name-input');
+    const changeAccountNameFeedback = document.getElementById('change-account-name-feedback');
+    const changeAccountNameSubmitBtn = document.getElementById('change-account-name-submit-btn');
+
+    const setChangeAccountNameFeedback = (msg, type = 'error', titleOverride = 'Change Account Name') => {
+        if (!msg) {
+            setPanelFeedback(changeAccountNameFeedback, '');
+            return Promise.resolve();
+        }
+        return showAuthPopup(msg, type, titleOverride);
+    };
+
+    const openChangeAccountNameModal = () => {
+        if (isAuthActionInFlight || !changeAccountNameModal) return;
+        if (!isAppOnline()) {
+            showAuthPopup('Changing your account name requires an internet connection. Please reconnect and try again.', 'error', 'Internet Connection Required');
+            return;
+        }
+        const user = firebaseAdapter.getCurrentUserSync() || state.currentUser;
+        if (!user) return;
+        const currentName = user.displayName || localStorage.getItem('nodal_cached_username') || '';
+        if (changeAccountNameInput) changeAccountNameInput.value = currentName;
+        setChangeAccountNameFeedback('');
+        openModalWithAnimation(changeAccountNameModal);
+        setTimeout(() => focusWithoutScroll(changeAccountNameInput), 60);
+    };
+
+    const resetChangeAccountNameModalState = () => {
+        if (changeAccountNameInput) changeAccountNameInput.value = '';
+        setChangeAccountNameFeedback('');
+    };
+
+    const closeChangeAccountNameModal = () => {
+        if (isAuthActionInFlight || !changeAccountNameModal) return;
+        closeModalWithAnimation(changeAccountNameModal, resetChangeAccountNameModalState);
+    };
+
+    if (changeAccountNameBtn) changeAccountNameBtn.onclick = openChangeAccountNameModal;
+    if (closeChangeAccountNameBtn) closeChangeAccountNameBtn.onclick = closeChangeAccountNameModal;
+    if (cancelChangeAccountNameBtn) cancelChangeAccountNameBtn.onclick = closeChangeAccountNameModal;
+    wireAccountBottomSheet(changeAccountNameModal, closeChangeAccountNameModal, resetChangeAccountNameModalState);
+
+    if (changeAccountNameForm) {
+        changeAccountNameForm.onsubmit = async (e) => {
+            e.preventDefault();
+            if (isAuthActionInFlight) return;
+            if (!isAppOnline()) {
+                await showAuthPopup('Changing your account name requires an internet connection. Please reconnect and try again.', 'error', 'Internet Connection Required');
+                return;
+            }
+            setChangeAccountNameFeedback('');
+            const newName = (changeAccountNameInput?.value || '').trim();
+            if (!newName) {
+                await setChangeAccountNameFeedback('Please enter an account name.', 'error', 'Account Name Required');
+                focusWithoutScroll(changeAccountNameInput);
+                return;
+            }
+            if (newName.length > 60) {
+                await setChangeAccountNameFeedback('Account name must be 60 characters or fewer.', 'error', 'Invalid Account Name');
+                focusWithoutScroll(changeAccountNameInput);
+                return;
+            }
+
+            isAuthActionInFlight = true;
+            setAllAuthActionButtonsDisabled(true);
+            setButtonLoading(changeAccountNameSubmitBtn, true, 'Saving...');
+            let pendingPopup = null;
+            try {
+                setSyncing('syncing');
+                const updated = await firebaseAdapter.updateDisplayName(newName);
+                localStorage.setItem('nodal_cached_username', newName);
+                if (updated) state.currentUser = updated;
+                setSyncing('synced');
+                logAuditEvent('display_name_changed', { displayName: newName, provider: 'firebase' }).catch(() => {});
+                await updateAuthUI();
+                isAuthActionInFlight = false;
+                closeChangeAccountNameModal();
+                showToast(`Account name updated to: ${newName}`, 2500, 'success');
+            } catch (err) {
+                setSyncing('offline');
+                pendingPopup = {
+                    msg: formatFirebaseAuthError(err),
+                    type: 'error',
+                    title: 'Change Account Name Failed'
+                };
+            } finally {
+                setButtonLoading(changeAccountNameSubmitBtn, false);
+                isAuthActionInFlight = false;
+                setAllAuthActionButtonsDisabled(false);
+            }
+            if (pendingPopup) {
+                await setChangeAccountNameFeedback(pendingPopup.msg, pendingPopup.type, pendingPopup.title);
             }
         };
     }

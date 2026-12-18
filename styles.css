@@ -1075,7 +1075,9 @@
 }
 
 #account-modal-overlay #account-logged-in-content {
-    grid-template-columns: repeat(1, minmax(0, 1fr)) !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 1.25rem;
 }
 
 #account-modal-overlay #account-logged-in-content,
@@ -1087,9 +1089,25 @@
 }
 
 #account-modal-overlay #account-logged-in-content > div {
-    grid-column: span 1 / span 1 !important;
     width: 100% !important;
 }
+
+/* Mobile (< 1024px) & Flyout Modal: preserve classic stacked order */
+#account-logged-in-content {
+    display: flex;
+    flex-direction: column;
+}
+
+#account-logged-in-content .account-layout-col {
+    display: contents;
+}
+
+#account-logged-in-content .account-identity-block { order: 1; }
+#account-logged-in-content #account-connected-providers-section { order: 2; }
+#account-logged-in-content #modal-credit-panel { order: 3; }
+#account-logged-in-content #modal-storage-panel { order: 4; }
+#account-logged-in-content #modal-cooldown-panel { order: 5; }
+#account-logged-in-content .account-footer-block { order: 6; }
 
 /* 2. FULL-PAGE DASHBOARD MODE: Responsive card sizing based on login state */
 #account-view-container #account-card {
@@ -1121,11 +1139,28 @@
     
     /* Segment details into matching double-column layout splits */
     #account-view-container #account-logged-in-content {
+        display: grid !important;
         grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        align-items: start;
+    }
+
+    #account-view-container #account-logged-in-content .account-layout-col {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+    }
+
+    #account-view-container #account-logged-in-content .account-identity-block,
+    #account-view-container #account-logged-in-content #account-connected-providers-section,
+    #account-view-container #account-logged-in-content #modal-credit-panel,
+    #account-view-container #account-logged-in-content #modal-storage-panel,
+    #account-view-container #account-logged-in-content #modal-cooldown-panel,
+    #account-view-container #account-logged-in-content .account-footer-block {
+        order: 0;
     }
     
     /* Ensure the full width sign out footer row bridges across both column tracks */
-    #account-view-container #account-logged-in-content > div:last-child {
+    #account-view-container #account-logged-in-content > .account-footer-block {
         grid-column: span 2 / span 2 !important;
     }
 }
@@ -2581,6 +2616,89 @@ html.reduce-motion input[type="checkbox"]:not(.sr-only):not(.peer)::after {
 
     .account-danger-action-btn {
         width: 13rem;
+    }
+}
+
+/* Account Field & Provider Action Buttons: Neutral Rest + Colored Icon/Text + Colored Hover */
+.account-field-action-btn,
+.account-provider-action-btn {
+    background-color: var(--surface-card, #1f2937);
+    border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.28));
+    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.account-field-action-btn,
+.account-provider-link-btn {
+    color: #60a5fa;
+}
+
+.account-field-action-btn:hover,
+.account-field-action-btn:focus-visible,
+.account-provider-link-btn:hover,
+.account-provider-link-btn:focus-visible {
+    background-color: #1d4ed8;
+    border-color: #3b82f6;
+    color: #ffffff;
+}
+
+.account-provider-unlink-btn {
+    color: #fb7185;
+}
+
+.account-provider-unlink-btn:hover,
+.account-provider-unlink-btn:focus-visible {
+    background-color: #be123c;
+    border-color: #f43f5e;
+    color: #ffffff;
+}
+
+.account-field-action-btn:focus-visible,
+.account-provider-action-btn:focus-visible {
+    outline: 2px solid var(--focus-ring, #60a5fa);
+    outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .account-field-action-btn,
+    .account-provider-action-btn {
+        transition: none;
+    }
+}
+
+html.reduce-motion .account-field-action-btn,
+html.reduce-motion .account-provider-action-btn {
+    transition: none;
+}
+
+/* Reduce Motion Card: 2-Row Layout on Mobile (< 768px), Horizontal on Desktop (>= 768px) */
+@media (max-width: 767px) {
+    .reduce-motion-card {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 0.375rem 0.75rem;
+        align-items: center;
+    }
+
+    .reduce-motion-card > div {
+        display: contents;
+    }
+
+    .reduce-motion-card > div > label {
+        grid-column: 1;
+        grid-row: 1;
+        min-width: 0;
+    }
+
+    .reduce-motion-card > input[type="checkbox"] {
+        grid-column: 2;
+        grid-row: 1;
+        justify-self: end;
+    }
+
+    .reduce-motion-card > div > p {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        width: 100%;
     }
 }
 
