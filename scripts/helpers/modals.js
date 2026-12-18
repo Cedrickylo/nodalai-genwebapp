@@ -250,17 +250,27 @@ let isMobileVkbTrackerInitialized = false;
 let mobileVkbRafId = null;
 let mobileVkbFocusOutTimer = null;
 
-function isEditableElementInsideVisibleModal(el) {
+function isEditableKeyboardElement(el) {
     if (!(el instanceof Element)) return false;
     if (!el.matches('input, textarea, select, [contenteditable="true"]')) return false;
     if (el.matches('input[type="hidden"], input[type="checkbox"], input[type="radio"], input[type="button"], input[type="submit"], input[type="reset"], input[type="file"], [disabled]')) {
         return false;
     }
+    return true;
+}
+
+function isEditableElementInsideVisibleModal(el) {
+    if (!isEditableKeyboardElement(el)) return false;
     const modal = el.closest('[role="dialog"], .responsive-bottom-sheet-modal');
     if (!modal || modal.classList.contains('hidden') || modal.classList.contains('modal-closing')) return false;
     if (modal.getAttribute('aria-hidden') === 'true') return false;
     const style = window.getComputedStyle(modal);
     return style.display !== 'none' && style.visibility !== 'hidden';
+}
+
+function isEditableElementInsideActiveSearchView(el) {
+    if (!isEditableKeyboardElement(el)) return false;
+    return Boolean(el.closest('#history-search-view.active'));
 }
 
 export function resetMobileKeyboardViewportState() {
@@ -307,40 +317,43 @@ function revealFocusedSheetInput(targetEl = document.activeElement) {
     }
 }
 
+export function syncMobileKeyboardViewportState() {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    mobileVkbRafId = null;
+    const root = document.documentElement;
+    if (window.innerWidth >= 768) {
+        root.style.setProperty('--vkb-inset', '0px');
+        root.classList.remove('vkb-open');
+        return;
+    }
+
+    const vv = window.visualViewport;
+    if (!vv) return;
+
+    const vvHeight = Math.max(160, Math.round(vv.height));
+    const rawInset = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+    const activeEl = document.activeElement;
+    const hasFocusedModalInput = isEditableElementInsideVisibleModal(activeEl);
+    const hasFocusedSearchInput = isEditableElementInsideActiveSearchView(activeEl);
+    const isKeyboardOpen = rawInset >= 100 && (hasFocusedModalInput || hasFocusedSearchInput);
+
+    root.style.setProperty('--vkb-inset', `${isKeyboardOpen ? rawInset : 0}px`);
+    root.style.setProperty('--vv-height', `${vvHeight}px`);
+    root.classList.toggle('vkb-open', isKeyboardOpen);
+
+    if (hasFocusedModalInput) {
+        revealFocusedSheetInput(activeEl);
+    }
+}
+
 export function initMobileKeyboardViewportTracker() {
     if (isMobileVkbTrackerInitialized || typeof window === 'undefined' || typeof document === 'undefined') return;
     if (!window.visualViewport) return;
     isMobileVkbTrackerInitialized = true;
 
-    const updateViewportMetrics = () => {
-        mobileVkbRafId = null;
-        const root = document.documentElement;
-        if (window.innerWidth >= 768) {
-            root.style.setProperty('--vkb-inset', '0px');
-            root.classList.remove('vkb-open');
-            return;
-        }
-
-        const vv = window.visualViewport;
-        if (!vv) return;
-
-        const vvHeight = Math.max(160, Math.round(vv.height));
-        const rawInset = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
-        const hasFocusedModalInput = isEditableElementInsideVisibleModal(document.activeElement);
-        const isKeyboardOpen = rawInset >= 100 && hasFocusedModalInput;
-
-        root.style.setProperty('--vkb-inset', `${isKeyboardOpen ? rawInset : 0}px`);
-        root.style.setProperty('--vv-height', `${vvHeight}px`);
-        root.classList.toggle('vkb-open', isKeyboardOpen);
-
-        if (hasFocusedModalInput) {
-            revealFocusedSheetInput(document.activeElement);
-        }
-    };
-
     const scheduleUpdate = () => {
         if (mobileVkbRafId !== null) return;
-        mobileVkbRafId = window.requestAnimationFrame(updateViewportMetrics);
+        mobileVkbRafId = window.requestAnimationFrame(syncMobileKeyboardViewportState);
     };
 
     window.visualViewport.addEventListener('resize', scheduleUpdate);
@@ -357,7 +370,8 @@ export function initMobileKeyboardViewportTracker() {
         if (mobileVkbFocusOutTimer) clearTimeout(mobileVkbFocusOutTimer);
         mobileVkbFocusOutTimer = setTimeout(() => {
             mobileVkbFocusOutTimer = null;
-            if (isEditableElementInsideVisibleModal(document.activeElement)) return;
+            const activeEl = document.activeElement;
+            if (isEditableElementInsideVisibleModal(activeEl) || isEditableElementInsideActiveSearchView(activeEl)) return;
             const vv = window.visualViewport;
             if (!vv || window.innerWidth >= 768 || vv.height >= window.innerHeight - 100) {
                 resetMobileKeyboardViewportState();

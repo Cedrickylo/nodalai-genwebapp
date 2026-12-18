@@ -3650,6 +3650,10 @@ html.reduce-motion .history-floating-search-btn:active {
         padding-bottom: calc(6rem + var(--vkb-inset, 0px) + env(safe-area-inset-bottom, 0px)) !important;
     }
 
+    html.vkb-open #history-search-view {
+        padding-bottom: calc(6rem + var(--vkb-inset, 0px)) !important;
+    }
+
     #history-search-view > .page-shell {
         margin-bottom: 0 !important;
     }
