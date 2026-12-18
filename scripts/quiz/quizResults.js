@@ -112,9 +112,39 @@ export async function showResults() {
 
     const totalQ = state.questions.length;
     const perc = totalQ > 0 ? Math.round((state.score / totalQ) * 100) : 0;
+    const incorrectCount = Math.max(0, totalQ - state.score);
     document.getElementById('final-percentage').textContent = `Score: ${state.score}/${totalQ} (${perc}%)`;
     const msg = perc >= 90 ? 'Excellent!' : perc >= 75 ? 'Great!' : perc >= 50 ? 'Good.' : 'Practice!';
     document.getElementById('final-message').textContent = msg;
+
+    const kpiCorrectEl = document.getElementById('results-kpi-correct');
+    const kpiIncorrectEl = document.getElementById('results-kpi-incorrect');
+    const kpiAccuracyEl = document.getElementById('results-kpi-accuracy');
+    if (kpiCorrectEl) kpiCorrectEl.textContent = String(state.score);
+    if (kpiIncorrectEl) kpiIncorrectEl.textContent = String(incorrectCount);
+    if (kpiAccuracyEl) kpiAccuracyEl.textContent = `${perc}%`;
+
+    const scoreBarEl = document.getElementById('results-score-bar');
+    const scoreProgressEl = document.getElementById('results-score-progressbar');
+    if (scoreBarEl) {
+        const tierClass = perc >= 90
+            ? 'bg-emerald-500'
+            : perc >= 75
+                ? 'bg-blue-500'
+                : perc >= 50
+                    ? 'bg-amber-500'
+                    : 'bg-rose-500';
+        scoreBarEl.className = `results-score-bar-fill h-full rounded-full transition-all duration-500 ${tierClass}`;
+        scoreBarEl.style.width = `${perc}%`;
+    }
+    if (scoreProgressEl) {
+        scoreProgressEl.setAttribute('aria-valuenow', String(perc));
+    }
+
+    const summaryCountEl = document.getElementById('results-summary-count');
+    if (summaryCountEl) {
+        summaryCountEl.textContent = `${totalQ} ${totalQ === 1 ? 'item' : 'items'}`;
+    }
 
     const summaryCont = document.getElementById('summary-container');
     summaryCont.innerHTML = '';
@@ -131,23 +161,46 @@ export async function showResults() {
 
         const userAnsObj = state.userAnswers.find(a => a.originalIndex === origIdx);
         const isCorrect = userAnsObj ? userAnsObj.isCorrect : false;
-        
+        const hasAnswer = Boolean(
+            userAnsObj &&
+            userAnsObj.userAnswer !== undefined &&
+            userAnsObj.userAnswer !== null &&
+            userAnsObj.userAnswer !== '' &&
+            (!Array.isArray(userAnsObj.userAnswer) || userAnsObj.userAnswer.length > 0)
+        );
+        const isSkipped = !isCorrect && !hasAnswer;
+
         const item = document.createElement('div');
-        item.className = `summary-item bg-gray-700/50 p-4 rounded-lg ${isCorrect ? 'summary-correct' : 'summary-incorrect'}`;
-        
+        const stateBorderClass = isCorrect
+            ? 'summary-correct'
+            : (isSkipped ? 'summary-skipped' : 'summary-incorrect');
+        item.className = `summary-item bg-gray-900/60 border border-gray-700/65 p-4 rounded-xl ${stateBorderClass}`;
+
+        const badgeClass = isCorrect
+            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+            : (isSkipped
+                ? 'bg-amber-500/15 text-amber-300 border-amber-500/35'
+                : 'bg-rose-500/15 text-rose-300 border-rose-500/35');
+        const badgeLabel = isCorrect ? 'Correct' : (isSkipped ? 'Skipped' : 'Incorrect');
+
         let userAnsTxt = 'No answer';
-        if (userAnsObj && userAnsObj.userAnswer !== undefined && userAnsObj.userAnswer !== null && userAnsObj.userAnswer !== '') {
+        if (hasAnswer) {
             userAnsTxt = Array.isArray(userAnsObj.userAnswer) ? userAnsObj.userAnswer.join(', ') : userAnsObj.userAnswer;
         }
-        
+
         const corrAnsTxt = Array.isArray(qData.answer) ? qData.answer.join(', ') : qData.answer;
-        
+
         item.innerHTML = `
-            <p class="font-semibold text-gray-300 break-words whitespace-normal leading-snug">Q${displayIdx + 1}: ${escapeHtml(qData.question)}</p>
-            <p class="text-sm mt-2 break-words whitespace-normal">You: <span class="font-mono text-gray-400 break-words">${escapeHtml(userAnsTxt)}</span></p>
-            ${!isCorrect ? `<p class="text-sm break-words whitespace-normal mt-1">Correct: <span class="font-mono text-green-400 break-words">${escapeHtml(corrAnsTxt || 'N/A')}</span></p>` : ''}
+            <div class="flex items-start justify-between gap-3">
+                <p class="font-semibold text-gray-100 break-words whitespace-normal leading-snug">Q${displayIdx + 1}: ${escapeHtml(qData.question)}</p>
+                <span class="shrink-0 inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${badgeClass}">${badgeLabel}</span>
+            </div>
+            <div class="mt-2.5 space-y-1 text-sm">
+                <p class="text-gray-400 break-words whitespace-normal">Your answer: <span class="font-mono ${isCorrect ? 'text-emerald-300' : 'text-gray-200'} break-words">${escapeHtml(userAnsTxt)}</span></p>
+                ${!isCorrect ? `<p class="text-gray-400 break-words whitespace-normal">Correct answer: <span class="font-mono text-emerald-300 break-words">${escapeHtml(corrAnsTxt || 'N/A')}</span></p>` : ''}
+            </div>
         `;
-        
+
         summaryCont.appendChild(item);
         if (!isCorrect) {
             state.incorrectQuestionsForRemedial.push(qData);

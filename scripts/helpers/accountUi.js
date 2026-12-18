@@ -1306,6 +1306,18 @@ export async function populateAccountData({ progressive = false } = {}) {
 
 }
 
+function applyLiveDisplayNameToDom(newName, updated = null) {
+    state.currentUser = { ...(state.currentUser || {}), ...(updated || {}), displayName: newName };
+    localStorage.setItem('nodal_cached_username', newName);
+    const modalDisplayNameEl = document.getElementById('modal-display-name');
+    if (modalDisplayNameEl) modalDisplayNameEl.textContent = newName;
+    const modalInput = document.getElementById('change-account-name-input');
+    if (modalInput) modalInput.value = newName;
+    const legacyDisplayNameInput = document.getElementById('display-name-input');
+    if (legacyDisplayNameInput) legacyDisplayNameInput.value = newName;
+    if (elements.authBtnText) elements.authBtnText.textContent = newName;
+}
+
 export async function saveDisplayName(explicitName = null) {
     const modalInput = document.getElementById('change-account-name-input');
     const newName = (typeof explicitName === 'string'
@@ -1317,12 +1329,12 @@ export async function saveDisplayName(explicitName = null) {
         try {
             setSyncing('syncing');
             const updated = await firebaseAdapter.updateDisplayName(newName);
-            localStorage.setItem('nodal_cached_username', newName);
-            if (updated) state.currentUser = updated;
+            applyLiveDisplayNameToDom(newName, updated);
             setSyncing('synced');
             showToast(`Display name updated to: ${newName}`, 2500, 'success');
             logAuditEvent('display_name_changed', { displayName: newName, provider: 'firebase' }).catch(() => {});
             await updateAuthUI();
+            applyLiveDisplayNameToDom(newName, updated);
             return true;
         } catch (err) {
             setSyncing('offline');
@@ -2958,11 +2970,11 @@ export function attachAuthHandlers() {
             try {
                 setSyncing('syncing');
                 const updated = await firebaseAdapter.updateDisplayName(newName);
-                localStorage.setItem('nodal_cached_username', newName);
-                if (updated) state.currentUser = updated;
+                applyLiveDisplayNameToDom(newName, updated);
                 setSyncing('synced');
                 logAuditEvent('display_name_changed', { displayName: newName, provider: 'firebase' }).catch(() => {});
                 await updateAuthUI();
+                applyLiveDisplayNameToDom(newName, updated);
                 isAuthActionInFlight = false;
                 closeChangeAccountNameModal();
                 showToast(`Account name updated to: ${newName}`, 2500, 'success');
