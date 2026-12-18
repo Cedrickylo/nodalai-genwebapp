@@ -12,6 +12,54 @@ const RANGE_WINDOWS_MS = Object.freeze({
     '30d': 30 * 24 * 60 * 60 * 1000
 });
 
+const ACTION_TYPE_GROUPS = Object.freeze({
+    deletions: new Set([
+        'delete_user',
+        'account_deleted',
+        'account_permanently_deleted',
+        'account_deletion_scheduled',
+        'account_deletion_cancelled',
+        'account_deletion_expedite_requested',
+        'admin_cancel_deletion',
+        'data_deletion_requested',
+        'approve_deletion_request',
+        'complete_deletion_request',
+        'reject_deletion_request',
+        'quiz_deleted',
+        'quiz_takes_deleted',
+        'live_report_deleted',
+        'live_joined_deleted',
+        'delete_room',
+        'history_cleared'
+    ]),
+    account_changes: new Set([
+        'disable_user',
+        'enable_user',
+        'revoke_sessions',
+        'set_role',
+        'cli_set_role',
+        'cli_create_admin',
+        'reset_cooldown',
+        'user_signup',
+        'username_changed',
+        'display_name_changed',
+        'email_change_requested',
+        'email_changed',
+        'password_changed',
+        'password_added',
+        'oauth_linked',
+        'oauth_unlinked',
+        'puter_migration_completed',
+        'consent_updated'
+    ]),
+    tier_changes: new Set([
+        'set_plan',
+        'set_quota',
+        'storage_quota_exceeded',
+        'gemini_quota_exceeded'
+    ])
+});
+
 export function normalizeAuditLogDoc(doc = {}, { legacyAdmin = false } = {}) {
     const rawMs = Number(doc?.createdAtMs) || Date.parse(doc?.timestamp || '') || 0;
     const action = String(doc?.action || '').trim();
@@ -46,6 +94,7 @@ export function filterAuditLogs(logs = [], filters = {}) {
     const actorType = String(filters.actorType || 'all').trim().toLowerCase();
     const severity = String(filters.severity || 'all').trim().toLowerCase();
     const actionFilter = String(filters.action || '').trim().toLowerCase();
+    const actionType = String(filters.actionType || 'all').trim().toLowerCase();
     const range = String(filters.range || 'all').trim().toLowerCase();
     const search = String(filters.search || '').trim().toLowerCase();
     const rawBeforeMs = Number(filters.beforeMs);
@@ -63,6 +112,16 @@ export function filterAuditLogs(logs = [], filters = {}) {
         if (actorType && actorType !== 'all' && String(entry.actorType || '').toLowerCase() !== actorType) return false;
         if (severity && severity !== 'all' && String(entry.severity || '').toLowerCase() !== severity) return false;
         if (actionFilter && actionFilter !== 'all' && String(entry.action || '').toLowerCase() !== actionFilter) return false;
+        if (actionType && actionType !== 'all') {
+            const act = String(entry.action || '').toLowerCase();
+            if (actionType === 'admin_actions') {
+                if (String(entry.actorType || '').toLowerCase() !== 'admin' && String(entry.category || '').toLowerCase() !== 'admin') {
+                    return false;
+                }
+            } else if (ACTION_TYPE_GROUPS[actionType]) {
+                if (!ACTION_TYPE_GROUPS[actionType].has(act)) return false;
+            }
+        }
 
         if (search) {
             let detailsStr = '';
@@ -161,6 +220,7 @@ export async function handleAdminAuditLogs(req, res, deps = {}) {
             actorType: query.actorType,
             severity: query.severity,
             action: query.action,
+            actionType: query.actionType,
             range: query.range,
             search: query.search,
             beforeMs: query.beforeMs,

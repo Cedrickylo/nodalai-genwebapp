@@ -44,19 +44,29 @@ export function mergeAndFilterAdminUsers(authUsers = [], firestoreDocs = [], fil
         if (uid) fsByUid.set(uid, doc);
     }
 
+    const pendingByUid = new Map();
+    for (const pDoc of filters.pendingDeletions || []) {
+        if (!pDoc || pDoc.status !== 'pending') continue;
+        const pUid = pDoc.uid || pDoc._id;
+        if (pUid) pendingByUid.set(pUid, pDoc);
+    }
+
     const search = String(filters.search || '').trim().toLowerCase();
     const planFilter = String(filters.plan || 'all').trim().toLowerCase();
     const migrationFilter = String(filters.migration || 'all').trim().toLowerCase();
     const statusFilter = String(filters.status || 'all').trim().toLowerCase();
+    const roleFilter = String(filters.role || 'all').trim().toLowerCase();
 
     const merged = [];
     for (const au of authUsers || []) {
         const uid = au?.localId || au?.uid;
         if (!uid) continue;
         const fs = fsByUid.get(uid) || {};
+        const pending = pendingByUid.get(uid) || null;
         const claims = parseClaimsJson(au.customAttributes);
-        const disabled = Boolean(au.disabled) || fs.status === 'disabled';
-        const status = disabled ? 'disabled' : 'active';
+        const pendingDeletion = Boolean(pending) || fs.accountStatus === 'pending_deletion';
+        const disabled = Boolean(au.disabled) || fs.status === 'disabled' || pendingDeletion;
+        const status = pendingDeletion ? 'pending_deletion' : (disabled ? 'disabled' : 'active');
         const plan = (claims.plan || fs.subscription?.plan || 'free').toLowerCase();
         const role = (claims.role || fs.role || 'user').toLowerCase();
         const migratedFromPuter = fs.migration?.from === 'puter';
@@ -76,6 +86,7 @@ export function mergeAndFilterAdminUsers(authUsers = [], firestoreDocs = [], fil
         };
 
         const lastOnlineAtMs = normalizeTimestampMs(fs.lastOnlineAtMs || fs.lastOnlineAt);
+        const scheduledDeleteAt = Number(pending?.scheduledDeleteAt || fs.scheduledDeleteAt || 0) || null;
         const record = {
             uid,
             email: au.email || fs.email || null,
@@ -84,6 +95,10 @@ export function mergeAndFilterAdminUsers(authUsers = [], firestoreDocs = [], fil
             role,
             status,
             disabled,
+            pendingDeletion,
+            scheduledDeleteAt,
+            expeditedDeletion: Boolean(pending?.expeditedRequested),
+            disabledReason: fs.disabledReason || null,
             emailVerified: Boolean(au.emailVerified),
             plan,
             subscriptionStatus: fs.subscription?.status || (plan === 'pro' ? 'active' : 'none'),
@@ -100,9 +115,12 @@ export function mergeAndFilterAdminUsers(authUsers = [], firestoreDocs = [], fil
         };
 
         if (planFilter !== 'all' && record.plan !== planFilter) continue;
+        if (roleFilter !== 'all' && record.role !== roleFilter) continue;
         if (migrationFilter === 'puter' && !record.migratedFromPuter) continue;
         if (migrationFilter === 'native' && record.migratedFromPuter) continue;
-        if (statusFilter !== 'all' && record.status !== statusFilter) continue;
+        if (statusFilter === 'active' && (record.disabled || record.pendingDeletion)) continue;
+        if (statusFilter === 'disabled' && !record.disabled) continue;
+        if (statusFilter === 'pending_deletion' && !record.pendingDeletion) continue;
 
         if (search) {
             const haystack = [
@@ -146,11 +164,13 @@ export async function handleAdminUsers(req, res, deps = {}) {
     const planFilter = String(query.plan || 'all').trim().toLowerCase();
     const migrationFilter = String(query.migration || 'all').trim().toLowerCase();
     const statusFilter = String(query.status || 'all').trim().toLowerCase();
+    const roleFilter = String(query.role || 'all').trim().toLowerCase();
     const hasActiveFilter = Boolean(
         searchStr ||
         (planFilter && planFilter !== 'all') ||
         (migrationFilter && migrationFilter !== 'all') ||
-        (statusFilter && statusFilter !== 'all')
+        (statusFilter && statusFilter !== 'all') ||
+        (roleFilter && roleFilter !== 'all')
     );
 
     try {
@@ -167,15 +187,23 @@ export async function handleAdminUsers(req, res, deps = {}) {
             return docs;
         };
 
+        const fetchPendingDeletions = async () => {
+            const page = await listFirestoreCollectionFn('pendingAccountDeletions', { pageSize: 250 }).catch(() => ({ docs: [] }));
+            return Array.isArray(page?.docs) ? page.docs : [];
+        };
+
         let authUsers = [];
         let lastNextPageToken = null;
         let fsDocs = [];
+        let pendingDocs = [];
 
         if (hasActiveFilter && !pageToken) {
-            const [, firstAuthPage] = await Promise.all([
+            const [, pDocs, firstAuthPage] = await Promise.all([
                 fetchUsersDocs().then((docs) => { fsDocs = docs; }),
+                fetchPendingDeletions(),
                 listAuthUsersFn({ maxResults: 100, nextPageToken: '' })
             ]);
+            pendingDocs = pDocs;
             authUsers = Array.isArray(firstAuthPage?.users) ? [...firstAuthPage.users] : [];
             lastNextPageToken = firstAuthPage?.nextPageToken || null;
 
@@ -191,13 +219,15 @@ export async function handleAdminUsers(req, res, deps = {}) {
                 pagesScanned += 1;
             }
         } else {
-            const [authPage, docs] = await Promise.all([
+            const [authPage, docs, pDocs] = await Promise.all([
                 listAuthUsersFn({ maxResults: pageSize, nextPageToken: pageToken }),
-                fetchUsersDocs()
+                fetchUsersDocs(),
+                fetchPendingDeletions()
             ]);
             authUsers = Array.isArray(authPage?.users) ? authPage.users : [];
             lastNextPageToken = authPage?.nextPageToken || null;
             fsDocs = docs;
+            pendingDocs = pDocs;
         }
 
         const knownIds = new Set(fsDocs.map((d) => d?._id || d?.uid).filter(Boolean));
@@ -219,7 +249,9 @@ export async function handleAdminUsers(req, res, deps = {}) {
             search: searchStr,
             plan: planFilter,
             migration: migrationFilter,
-            status: statusFilter
+            status: statusFilter,
+            role: roleFilter,
+            pendingDeletions: pendingDocs
         });
 
         res.status(200).json({

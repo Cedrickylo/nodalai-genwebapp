@@ -26,6 +26,10 @@ let livePollInterval = null;
 let pendingDeletionsCountdownTimer = null;
 let activeLiveFilter = 'all'; // 'all' | 'running' | 'finished'
 let activeDeletionFilter = 'all'; // 'all' | 'pending' | 'completed' | 'rejected'
+let activeUserChip = 'all'; // 'all' | 'active' | 'disabled' | 'pending_deletion' | 'pro' | 'free' | 'admin'
+let activePendingDeletionFilter = 'all'; // 'all' | 'expedited' | 'overdue'
+let activeAuditActionType = 'all'; // 'all' | 'deletions' | 'account_changes' | 'tier_changes' | 'admin_actions'
+let activeDetailUserUid = null;
 let liveSearchQuery = '';
 let deletionsSearchQuery = '';
 let auditNextBeforeMs = null;
@@ -33,6 +37,47 @@ let auditHasMore = false;
 let auditTotalMatched = 0;
 let userSearchDebounce = null;
 let auditSearchDebounce = null;
+
+function sanitizeCsvCell(raw) {
+    const str = raw === null || raw === undefined ? '' : String(raw);
+    const neutralized = /^[\t\r ]*[=+\-@]/.test(str) ? `'${str}` : str;
+    return `"${neutralized.replace(/"/g, '""')}"`;
+}
+
+function downloadCsv(filename, headers, rows) {
+    const lines = [
+        headers.map(sanitizeCsvCell).join(','),
+        ...rows.map((row) => row.map(sanitizeCsvCell).join(','))
+    ];
+    const csvContent = `\uFEFF${lines.join('\r\n')}`;
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+}
+
+function formatBytes(bytes) {
+    const n = Number(bytes) || 0;
+    if (n <= 0) return '0 B';
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function formatProviderLabel(providerId) {
+    switch (String(providerId || '').toLowerCase()) {
+        case 'password': return 'Email & Password';
+        case 'google.com': return 'Google';
+        case 'github.com': return 'GitHub';
+        case 'apple.com': return 'Apple';
+        default: return String(providerId || 'Unknown');
+    }
+}
 
 function escapeHtml(str) {
     return String(str ?? '')
@@ -56,94 +101,211 @@ export function buildAdminAuthHeaders(idToken, includeJson = false) {
     return headers;
 }
 
+function renderStatusPill(label, dotTone = 'neutral') {
+    const dotClass = dotTone && dotTone !== 'neutral' ? ` admin-status-dot-${dotTone}` : '';
+    return `<span class="admin-pill"><span class="admin-status-dot${dotClass}" aria-hidden="true"></span><span>${escapeHtml(label)}</span></span>`;
+}
+
+function lockAdminScroll(locked) {
+    document.documentElement.classList.toggle('scroll-locked', Boolean(locked));
+}
+
+let activeMenuCleanup = null;
+
+function closeRowActionMenu() {
+    if (typeof activeMenuCleanup === 'function') {
+        activeMenuCleanup();
+        activeMenuCleanup = null;
+    }
+    const popover = document.getElementById('admin-action-menu');
+    const sheet = document.getElementById('admin-actions-sheet');
+    if (popover) {
+        popover.classList.add('hidden');
+        popover.innerHTML = '';
+    }
+    if (sheet) {
+        sheet.classList.add('hidden');
+        const body = document.getElementById('admin-actions-sheet-body');
+        if (body) body.innerHTML = '';
+        lockAdminScroll(false);
+    }
+}
+
+function openRowActionMenu(triggerEl, { title = 'Actions', subtitle = '', items = [] }) {
+    closeRowActionMenu();
+    if (!items.length) return;
+
+    const isMobile = window.matchMedia('(max-width: 767px)').matches;
+    const renderButtons = (isSheet) => items.map((item, idx) => {
+        const cls = isSheet
+            ? `w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium text-left transition cursor-pointer ${item.danger ? 'admin-btn-danger' : 'admin-surface-elevated admin-text-primary hover:opacity-90'} ${item.disabled ? 'opacity-45 cursor-not-allowed' : ''}`
+            : `admin-action-menu-item${item.danger ? ' is-danger' : ''}`;
+        return `<button type="button" class="${cls}" data-menu-idx="${idx}" ${item.disabled ? 'disabled' : ''} role="menuitem">${escapeHtml(item.label)}</button>`;
+    }).join('');
+
+    const bindClicks = (container) => {
+        container.onclick = (e) => {
+            const btn = e.target.closest('[data-menu-idx]');
+            if (!btn || btn.disabled) return;
+            const item = items[Number(btn.dataset.menuIdx)];
+            closeRowActionMenu();
+            if (item && typeof item.onSelect === 'function') {
+                item.onSelect();
+            }
+        };
+    };
+
+    if (isMobile) {
+        const sheet = document.getElementById('admin-actions-sheet');
+        const titleEl = document.getElementById('admin-actions-sheet-title');
+        const subEl = document.getElementById('admin-actions-sheet-subtitle');
+        const bodyEl = document.getElementById('admin-actions-sheet-body');
+        const closeBtn = document.getElementById('admin-actions-sheet-close');
+        if (!sheet || !bodyEl) return;
+        if (titleEl) titleEl.textContent = title;
+        if (subEl) subEl.textContent = subtitle;
+        bodyEl.innerHTML = renderButtons(true);
+        bindClicks(bodyEl);
+        sheet.classList.remove('hidden');
+        lockAdminScroll(true);
+
+        const onBackdrop = (e) => {
+            if (e.target === sheet) closeRowActionMenu();
+        };
+        const onKey = (e) => {
+            if (e.key === 'Escape') closeRowActionMenu();
+        };
+        sheet.addEventListener('click', onBackdrop);
+        if (closeBtn) closeBtn.onclick = closeRowActionMenu;
+        document.addEventListener('keydown', onKey);
+        activeMenuCleanup = () => {
+            sheet.removeEventListener('click', onBackdrop);
+            document.removeEventListener('keydown', onKey);
+            if (closeBtn) closeBtn.onclick = null;
+        };
+        return;
+    }
+
+    const popover = document.getElementById('admin-action-menu');
+    if (!popover) return;
+    popover.innerHTML = renderButtons(false);
+    bindClicks(popover);
+    popover.classList.remove('hidden');
+
+    const rect = triggerEl.getBoundingClientRect();
+    const popRect = popover.getBoundingClientRect();
+    const left = Math.max(8, Math.min(window.innerWidth - popRect.width - 8, rect.right - popRect.width));
+    const top = rect.bottom + 6 + popRect.height <= window.innerHeight - 8
+        ? rect.bottom + 6
+        : Math.max(8, rect.top - popRect.height - 6);
+    popover.style.left = `${left}px`;
+    popover.style.top = `${top}px`;
+
+    const onDocClick = (e) => {
+        if (!popover.contains(e.target) && !triggerEl.contains(e.target)) {
+            closeRowActionMenu();
+        }
+    };
+    const onKey = (e) => {
+        if (e.key === 'Escape') closeRowActionMenu();
+    };
+    setTimeout(() => {
+        document.addEventListener('click', onDocClick);
+        document.addEventListener('keydown', onKey);
+    }, 0);
+    activeMenuCleanup = () => {
+        document.removeEventListener('click', onDocClick);
+        document.removeEventListener('keydown', onKey);
+    };
+}
+
 export function formatAdminActionMeta(action) {
     const map = {
-        // Admin governance
-        disable_user: { label: 'Account Disabled', badgeClass: 'bg-red-500/20 text-red-300 border-red-500/30' },
-        enable_user: { label: 'Account Enabled', badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' },
-        revoke_sessions: { label: 'Sessions Revoked', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
-        set_plan: { label: 'Plan Updated', badgeClass: 'bg-purple-500/20 text-purple-300 border-purple-500/30' },
-        set_quota: { label: 'Quota Updated', badgeClass: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30' },
-        set_role: { label: 'Role Updated', badgeClass: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30' },
-        cli_set_role: { label: 'CLI Role Update', badgeClass: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30' },
-        cli_create_admin: { label: 'CLI Admin Created', badgeClass: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30' },
-        reset_cooldown: { label: 'Cooldown Reset', badgeClass: 'bg-blue-500/20 text-blue-300 border-blue-500/30' },
-        delete_user: { label: 'Account Deleted', badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/30' },
-        lock_room: { label: 'Room Locked', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
-        unlock_room: { label: 'Room Unlocked', badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' },
-        pause_room: { label: 'Live Quiz Paused', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
-        resume_room: { label: 'Live Quiz Resumed', badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' },
-        advance_phase: { label: 'Phase Advanced', badgeClass: 'bg-purple-500/20 text-purple-300 border-purple-500/30' },
-        broadcast_notice: { label: 'Notice Broadcast', badgeClass: 'bg-blue-500/20 text-blue-300 border-blue-500/30' },
-        kick_player: { label: 'Player Removed', badgeClass: 'bg-orange-500/20 text-orange-300 border-orange-500/30' },
-        end_session: { label: 'Live Session Ended', badgeClass: 'bg-red-500/20 text-red-300 border-red-500/30' },
-        delete_room: { label: 'Room Deleted', badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/30' },
-        approve_deletion_request: { label: 'Deletion Approved', badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/30' },
-        complete_deletion_request: { label: 'Deletion Completed', badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' },
-        reject_deletion_request: { label: 'Deletion Rejected', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
-        admin_login: { label: 'Admin Signed In', badgeClass: 'bg-purple-500/20 text-purple-300 border-purple-500/30' },
-        admin_logout: { label: 'Admin Signed Out', badgeClass: 'bg-gray-700/70 text-gray-300 border-gray-600/60' },
-        admin_access_denied: { label: 'Admin Access Denied', badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/30' },
-        // Auth
-        user_signup: { label: 'User Signed Up', badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' },
-        user_login: { label: 'User Signed In', badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' },
-        user_login_failed: { label: 'Sign-In Failed', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
-        user_logout: { label: 'User Signed Out', badgeClass: 'bg-gray-700/70 text-gray-300 border-gray-600/60' },
-        password_reset_requested: { label: 'Password Reset Sent', badgeClass: 'bg-blue-500/20 text-blue-300 border-blue-500/30' },
-        email_verification_sent: { label: 'Verification Email Sent', badgeClass: 'bg-blue-500/20 text-blue-300 border-blue-500/30' },
-        email_verified: { label: 'Email Verified', badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' },
-        // Account changes
-        username_changed: { label: 'Username Changed', badgeClass: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30' },
-        display_name_changed: { label: 'Display Name Changed', badgeClass: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30' },
-        email_change_requested: { label: 'Email Change Requested', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
-        email_changed: { label: 'Email Changed', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
-        password_changed: { label: 'Password Changed', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
-        password_added: { label: 'Password Added', badgeClass: 'bg-blue-500/20 text-blue-300 border-blue-500/30' },
-        oauth_linked: { label: 'OAuth Linked', badgeClass: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30' },
-        oauth_unlinked: { label: 'OAuth Unlinked', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
-        puter_migration_completed: { label: 'Puter Migrated to Nodal', badgeClass: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30' },
-        consent_updated: { label: 'Privacy Consent Updated', badgeClass: 'bg-gray-700/70 text-gray-300 border-gray-600/60' },
-        // Quiz & Data
-        quiz_created: { label: 'Quiz Created', badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' },
-        quiz_modified: { label: 'Quiz Modified', badgeClass: 'bg-blue-500/20 text-blue-300 border-blue-500/30' },
-        quiz_deleted: { label: 'Quiz Deleted', badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/30' },
-        quiz_takes_deleted: { label: 'Retake History Deleted', badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/30' },
-        quiz_taken: { label: 'Quiz Completed', badgeClass: 'bg-purple-500/20 text-purple-300 border-purple-500/30' },
-        quiz_imported: { label: 'Quiz Imported', badgeClass: 'bg-blue-500/20 text-blue-300 border-blue-500/30' },
-        quiz_exported: { label: 'Quiz Exported', badgeClass: 'bg-gray-700/70 text-gray-300 border-gray-600/60' },
-        backup_exported: { label: 'Backup Exported', badgeClass: 'bg-gray-700/70 text-gray-300 border-gray-600/60' },
-        backup_imported: { label: 'Backup Imported', badgeClass: 'bg-blue-500/20 text-blue-300 border-blue-500/30' },
-        history_cleared: { label: 'History Cleared', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
-        cloud_sync_completed: { label: 'Cloud Sync Completed', badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' },
-        data_deletion_requested: { label: 'Data Deletion Requested', badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/30' },
-        account_deleted: { label: 'Account Data Deleted', badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/30' },
-        storage_quota_exceeded: { label: 'Storage Quota Reached', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
-        // AI
-        gemini_generate_success: { label: 'Gemini AI Generated', badgeClass: 'bg-purple-500/20 text-purple-300 border-purple-500/30' },
-        gemini_generate_failed: { label: 'Gemini AI Failed', badgeClass: 'bg-red-500/20 text-red-300 border-red-500/30' },
-        gemini_quota_exceeded: { label: 'Gemini Quota Exceeded', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
-        gemini_security_blocked: { label: 'Gemini Prompt Blocked', badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/30' },
-        ai_puter_generate: { label: 'Puter AI Triggered', badgeClass: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30' },
-        // Live & Sharing & Offline
-        live_room_created: { label: 'Live Room Created', badgeClass: 'bg-purple-500/20 text-purple-300 border-purple-500/30' },
-        live_room_started: { label: 'Live Quiz Started', badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' },
-        live_room_joined: { label: 'Live Room Joined', badgeClass: 'bg-blue-500/20 text-blue-300 border-blue-500/30' },
-        live_room_ended: { label: 'Live Session Ended', badgeClass: 'bg-gray-700/70 text-gray-300 border-gray-600/60' },
-        live_room_host_action: { label: 'Host Room Action', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
-        live_session_archived: { label: 'Live Report Archived', badgeClass: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30' },
-        live_report_deleted: { label: 'Hosted Live Report Deleted', badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/30' },
-        live_joined_deleted: { label: 'Joined Live Record Deleted', badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/30' },
-        share_link_created: { label: 'Share Link Created', badgeClass: 'bg-blue-500/20 text-blue-300 border-blue-500/30' },
-        share_link_disabled: { label: 'Share Link Disabled', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
-        share_link_opened: { label: 'Shared Quiz Opened', badgeClass: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30' },
-        share_link_shortened: { label: 'Share Link Shortened', badgeClass: 'bg-blue-500/20 text-blue-300 border-blue-500/30' },
-        offline_quiz_downloaded: { label: 'Offline Quiz Saved', badgeClass: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30' },
-        offline_quiz_renewed: { label: 'Offline Quiz Renewed', badgeClass: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30' },
-        offline_quiz_removed: { label: 'Offline Quiz Removed', badgeClass: 'bg-gray-700/70 text-gray-300 border-gray-600/60' }
+        disable_user: { label: 'Account Disabled', dotTone: 'danger' },
+        enable_user: { label: 'Account Enabled', dotTone: 'success' },
+        revoke_sessions: { label: 'Sessions Revoked', dotTone: 'warning' },
+        set_plan: { label: 'Plan Updated', dotTone: 'accent' },
+        set_quota: { label: 'Quota Updated', dotTone: 'info' },
+        set_role: { label: 'Role Updated', dotTone: 'accent' },
+        cli_set_role: { label: 'CLI Role Update', dotTone: 'accent' },
+        cli_create_admin: { label: 'CLI Admin Created', dotTone: 'accent' },
+        reset_cooldown: { label: 'Cooldown Reset', dotTone: 'info' },
+        delete_user: { label: 'Account Deleted', dotTone: 'danger' },
+        lock_room: { label: 'Room Locked', dotTone: 'warning' },
+        unlock_room: { label: 'Room Unlocked', dotTone: 'success' },
+        pause_room: { label: 'Live Quiz Paused', dotTone: 'warning' },
+        resume_room: { label: 'Live Quiz Resumed', dotTone: 'success' },
+        advance_phase: { label: 'Phase Advanced', dotTone: 'accent' },
+        broadcast_notice: { label: 'Notice Broadcast', dotTone: 'info' },
+        kick_player: { label: 'Player Removed', dotTone: 'danger' },
+        end_session: { label: 'Live Session Ended', dotTone: 'danger' },
+        delete_room: { label: 'Room Deleted', dotTone: 'danger' },
+        approve_deletion_request: { label: 'Deletion Approved', dotTone: 'danger' },
+        complete_deletion_request: { label: 'Deletion Completed', dotTone: 'success' },
+        reject_deletion_request: { label: 'Deletion Rejected', dotTone: 'warning' },
+        admin_cancel_deletion: { label: 'Deletion Cancelled', dotTone: 'success' },
+        account_deletion_scheduled: { label: 'Deletion Scheduled', dotTone: 'danger' },
+        account_deletion_cancelled: { label: 'Deletion Cancelled', dotTone: 'success' },
+        account_deletion_expedite_requested: { label: 'Expedite Requested', dotTone: 'warning' },
+        account_permanently_deleted: { label: 'Account Purged', dotTone: 'danger' },
+        admin_login: { label: 'Admin Signed In', dotTone: 'accent' },
+        admin_logout: { label: 'Admin Signed Out', dotTone: 'neutral' },
+        admin_access_denied: { label: 'Admin Access Denied', dotTone: 'danger' },
+        user_signup: { label: 'User Signed Up', dotTone: 'success' },
+        user_login: { label: 'User Signed In', dotTone: 'success' },
+        user_login_failed: { label: 'Sign-In Failed', dotTone: 'warning' },
+        user_logout: { label: 'User Signed Out', dotTone: 'neutral' },
+        password_reset_requested: { label: 'Password Reset Sent', dotTone: 'info' },
+        email_verification_sent: { label: 'Verification Email Sent', dotTone: 'info' },
+        email_verified: { label: 'Email Verified', dotTone: 'success' },
+        username_changed: { label: 'Username Changed', dotTone: 'info' },
+        display_name_changed: { label: 'Display Name Changed', dotTone: 'info' },
+        email_change_requested: { label: 'Email Change Requested', dotTone: 'warning' },
+        email_changed: { label: 'Email Changed', dotTone: 'warning' },
+        password_changed: { label: 'Password Changed', dotTone: 'warning' },
+        password_added: { label: 'Password Added', dotTone: 'info' },
+        oauth_linked: { label: 'OAuth Linked', dotTone: 'accent' },
+        oauth_unlinked: { label: 'OAuth Unlinked', dotTone: 'warning' },
+        puter_migration_completed: { label: 'Puter Migrated to Nodal', dotTone: 'info' },
+        consent_updated: { label: 'Privacy Consent Updated', dotTone: 'neutral' },
+        quiz_created: { label: 'Quiz Created', dotTone: 'success' },
+        quiz_modified: { label: 'Quiz Modified', dotTone: 'info' },
+        quiz_deleted: { label: 'Quiz Deleted', dotTone: 'danger' },
+        quiz_takes_deleted: { label: 'Retake History Deleted', dotTone: 'danger' },
+        quiz_taken: { label: 'Quiz Completed', dotTone: 'accent' },
+        quiz_imported: { label: 'Quiz Imported', dotTone: 'info' },
+        quiz_exported: { label: 'Quiz Exported', dotTone: 'neutral' },
+        backup_exported: { label: 'Backup Exported', dotTone: 'neutral' },
+        backup_imported: { label: 'Backup Imported', dotTone: 'info' },
+        history_cleared: { label: 'History Cleared', dotTone: 'warning' },
+        cloud_sync_completed: { label: 'Cloud Sync Completed', dotTone: 'success' },
+        data_deletion_requested: { label: 'Data Deletion Requested', dotTone: 'danger' },
+        account_deleted: { label: 'Account Data Deleted', dotTone: 'danger' },
+        storage_quota_exceeded: { label: 'Storage Quota Reached', dotTone: 'warning' },
+        gemini_generate_success: { label: 'Gemini AI Generated', dotTone: 'accent' },
+        gemini_generate_failed: { label: 'Gemini AI Failed', dotTone: 'danger' },
+        gemini_quota_exceeded: { label: 'Gemini Quota Exceeded', dotTone: 'warning' },
+        gemini_security_blocked: { label: 'Gemini Prompt Blocked', dotTone: 'danger' },
+        ai_puter_generate: { label: 'Puter AI Triggered', dotTone: 'info' },
+        live_room_created: { label: 'Live Room Created', dotTone: 'accent' },
+        live_room_started: { label: 'Live Quiz Started', dotTone: 'success' },
+        live_room_joined: { label: 'Live Room Joined', dotTone: 'info' },
+        live_room_ended: { label: 'Live Session Ended', dotTone: 'neutral' },
+        live_room_host_action: { label: 'Host Room Action', dotTone: 'warning' },
+        live_session_archived: { label: 'Live Report Archived', dotTone: 'accent' },
+        live_report_deleted: { label: 'Hosted Live Report Deleted', dotTone: 'danger' },
+        live_joined_deleted: { label: 'Joined Live Record Deleted', dotTone: 'danger' },
+        share_link_created: { label: 'Share Link Created', dotTone: 'info' },
+        share_link_disabled: { label: 'Share Link Disabled', dotTone: 'warning' },
+        share_link_opened: { label: 'Shared Quiz Opened', dotTone: 'info' },
+        share_link_shortened: { label: 'Share Link Shortened', dotTone: 'info' },
+        offline_quiz_downloaded: { label: 'Offline Quiz Saved', dotTone: 'info' },
+        offline_quiz_renewed: { label: 'Offline Quiz Renewed', dotTone: 'info' },
+        offline_quiz_removed: { label: 'Offline Quiz Removed', dotTone: 'neutral' }
     };
     return map[action] || {
         label: String(action || 'System Event').replace(/_/g, ' '),
-        badgeClass: 'bg-gray-700/70 text-gray-300 border-gray-600/60'
+        dotTone: 'neutral'
     };
 }
 
@@ -165,19 +327,18 @@ function formatDateTime(msOrIso) {
 }
 
 function formatLastOnline(isoOrMs, rawMs) {
-    if (!isoOrMs && !rawMs) return '<span class="text-gray-500">Never</span>';
+    if (!isoOrMs && !rawMs) return '<span class="admin-text-muted">Never</span>';
     const ts = typeof rawMs === 'number' && Number.isFinite(rawMs) ? rawMs : (typeof isoOrMs === 'string' ? Date.parse(isoOrMs) : 0);
-    if (!Number.isFinite(ts) || ts <= 0) return '<span class="text-gray-500">Never</span>';
-    const now = Date.now();
-    const diff = now - ts;
+    if (!Number.isFinite(ts) || ts <= 0) return '<span class="admin-text-muted">Never</span>';
+    const diff = Date.now() - ts;
     const relative = diff < 0 ? 'just now'
         : diff < 60000 ? 'just now'
-        : diff < 3600000 ? `${Math.floor(diff / 60000)} min ago`
-        : diff < 86400000 ? `${Math.floor(diff / 3600000)} hr ago`
-        : diff < 604800000 ? `${Math.floor(diff / 86400000)} day ago`
-        : `${Math.floor(diff / 604800000)} wk ago`;
-    const exact = new Date(ts).toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
-    return `<span class="text-cyan-300 font-medium" title="${exact}">${relative}</span>`;
+        : diff < 3600000 ? `${Math.floor(diff / 60000)}m ago`
+        : diff < 86400000 ? `${Math.floor(diff / 3600000)}h ago`
+        : diff < 604800000 ? `${Math.floor(diff / 86400000)}d ago`
+        : `${Math.floor(diff / 604800000)}w ago`;
+    const exact = escapeHtml(formatDateTime(ts));
+    return `<span class="admin-text-secondary admin-tabular font-medium" title="${exact}">${relative}</span>`;
 }
 
 function formatAdminLoginError(err) {
@@ -239,11 +400,12 @@ function showModal({ title, messageHtml, confirmText = 'Confirm', cancelText = '
         cancelBtn.textContent = cancelText;
         cancelBtn.classList.toggle('hidden', !showCancel);
         confirmBtn.className = isDestructive
-            ? 'px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-red-600 hover:bg-red-500 text-white transition cursor-pointer'
-            : 'px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-purple-600 hover:bg-purple-500 text-white transition cursor-pointer';
+            ? 'admin-btn admin-btn-danger px-4 py-2 text-xs sm:text-sm'
+            : 'admin-btn admin-btn-primary px-4 py-2 text-xs sm:text-sm';
 
         const cleanup = (result) => {
             modal.classList.add('hidden');
+            lockAdminScroll(false);
             confirmBtn.onclick = null;
             cancelBtn.onclick = null;
             modal.onclick = null;
@@ -268,6 +430,7 @@ function showModal({ title, messageHtml, confirmText = 'Confirm', cancelText = '
             if (e.target === modal && showCancel) cleanup(hasPromptInput ? null : false);
         };
         modal.classList.remove('hidden');
+        lockAdminScroll(true);
         if (hasPromptInput && inputEl) {
             setTimeout(() => inputEl.focus(), 40);
         }
@@ -400,6 +563,12 @@ async function fetchAdminJson(url, options = {}, forceTokenRefresh = false) {
     return payload;
 }
 
+function setHealthDot(dotId, tone) {
+    const dot = document.getElementById(dotId);
+    if (!dot) return;
+    dot.className = `admin-status-dot${tone ? ` admin-status-dot-${tone}` : ''}`;
+}
+
 function renderMetrics(data) {
     const map = {
         'admin-metric-total': data?.totalUsers ?? '—',
@@ -409,15 +578,30 @@ function renderMetrics(data) {
         'admin-metric-active': data?.activeUsers ?? '—',
         'admin-metric-disabled': data?.disabledUsers ?? '—',
         'admin-metric-verified': data?.verifiedUsers ?? '—',
-        'admin-metric-admins': data?.adminCount ?? '—'
+        'admin-metric-admins': data?.adminCount ?? '—',
+        'admin-health-pending': data?.pendingAccountDeletionsCount ?? '—',
+        'admin-health-overdue': data?.overdueDeletionsCount ?? '—',
+        'admin-health-errors': data?.recentErrorEventsCount ?? '—'
     };
     for (const [id, val] of Object.entries(map)) {
         const el = document.getElementById(id);
         if (el) el.textContent = String(val);
     }
+    const pendingCount = Number(data?.pendingAccountDeletionsCount) || 0;
+    const overdueCount = Number(data?.overdueDeletionsCount) || 0;
+    const errorCount = Number(data?.recentErrorEventsCount) || 0;
+    setHealthDot('admin-health-pending-dot', pendingCount > 0 ? 'warning' : 'success');
+    setHealthDot('admin-health-overdue-dot', overdueCount > 0 ? 'danger' : 'success');
+    setHealthDot('admin-health-errors-dot', errorCount > 0 ? 'danger' : 'success');
+
     const delBadge = document.getElementById('admin-deletions-count-badge');
     if (delBadge && typeof data?.pendingDeletionRequests === 'number') {
         delBadge.textContent = String(data.pendingDeletionRequests);
+    }
+    const pendingBadge = document.getElementById('admin-pending-deletions-count-badge');
+    if (pendingBadge && typeof data?.pendingAccountDeletionsCount === 'number') {
+        pendingBadge.textContent = String(data.pendingAccountDeletionsCount);
+        pendingBadge.classList.toggle('hidden', data.pendingAccountDeletionsCount === 0);
     }
 }
 
@@ -437,143 +621,148 @@ function renderUsersList() {
     if (emptyEl) emptyEl.classList.add('hidden');
     if (loadMoreBtn) loadMoreBtn.classList.toggle('hidden', !nextPageToken);
 
-    const selfUid = currentAdminUser?.uid || '';
-
-    listEl.innerHTML = loadedUsers.map((user) => {
-        const isSelf = user.uid === selfUid;
+    const desktopRows = loadedUsers.map((user) => {
         const isBusy = busyUserUids.has(user.uid);
         const primaryName = escapeHtml(user.displayName || user.email || user.username || 'Nodal User');
         const usernameText = user.username ? `@${escapeHtml(user.username)}` : 'No username';
         const emailText = escapeHtml(user.email || 'No email');
         const uidSafe = escapeHtml(user.uid);
-
-        const roleBadge = user.role === 'admin'
-            ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-purple-500/20 text-purple-300 border border-purple-500/30">Admin</span>'
-            : '';
-        const statusBadge = user.disabled
-            ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-500/20 text-red-300 border border-red-500/30">Disabled</span>'
-            : '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Active</span>';
-        const planBadge = user.plan === 'pro'
-            ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30">Pro</span>'
-            : '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-gray-700/70 text-gray-300 border border-gray-600/60">Free</span>';
-        const verifiedBadge = user.emailVerified
-            ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-blue-500/15 text-blue-300 border border-blue-500/25">Verified</span>'
-            : '<span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-gray-800 text-gray-400 border border-gray-700">Unverified</span>';
-        const migBadge = user.migratedFromPuter
-            ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-cyan-500/15 text-cyan-300 border border-cyan-500/25">Migrated (${Number(user.importedQuizCount) || 0})</span>`
-            : '';
         const effQuota = user.effectiveQuota || {
             maxStorageLabel: user.plan === 'pro' ? '250 MB' : '50 MB',
             maxGenerationsPerWindow: user.plan === 'pro' ? 25 : 5,
             shortTermMax: 1,
             isCustom: false
         };
-        const customQuotaBadge = effQuota.isCustom
-            ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/35">Custom Quota</span>'
-            : '';
-        const quotaSummaryText = `${escapeHtml(effQuota.maxStorageLabel)} Cloud • ${effQuota.maxGenerationsPerWindow}/3h • ${effQuota.shortTermMax}/3m`;
-
-        const disabledAttr = isBusy ? 'disabled' : '';
-        const busyOpacity = isBusy ? 'opacity-60 pointer-events-none' : '';
-        const toggleDisabledAction = user.disabled ? 'enable_user' : 'disable_user';
-        const toggleDisabledLabel = user.disabled ? 'Enable' : 'Disable';
-        const togglePlanTarget = user.plan === 'pro' ? 'free' : 'pro';
-        const togglePlanLabel = user.plan === 'pro' ? 'Set Free' : 'Grant Pro';
-        const toggleRoleTarget = user.role === 'admin' ? 'user' : 'admin';
-        const toggleRoleLabel = user.role === 'admin' ? 'Remove Admin' : 'Make Admin';
+        const quotaSummaryText = `${escapeHtml(effQuota.maxStorageLabel)} · ${effQuota.maxGenerationsPerWindow}/3h · ${effQuota.shortTermMax}/3m`;
+        const statusPill = user.pendingDeletion
+            ? renderStatusPill('Pending Deletion', 'danger')
+            : (user.disabled ? renderStatusPill('Disabled', 'danger') : renderStatusPill('Active', 'success'));
+        const rolePill = user.role === 'admin' ? renderStatusPill('Admin', 'accent') : '';
+        const planPill = user.plan === 'pro' ? renderStatusPill('Pro', 'warning') : renderStatusPill('Free', 'neutral');
+        const migPill = user.migratedFromPuter ? renderStatusPill(`Puter (${Number(user.importedQuizCount) || 0})`, 'info') : '';
 
         return `
-            <div class="bg-gray-800/80 border border-gray-700/70 rounded-2xl p-4 space-y-3 ${busyOpacity}" data-admin-uid="${uidSafe}">
-                <div class="min-w-0 space-y-1">
-                    <div class="flex items-center gap-2 flex-wrap">
-                        <span class="text-sm sm:text-base font-bold text-white break-words">${primaryName}</span>
-                        ${roleBadge}
-                        ${statusBadge}
-                        ${planBadge}
-                        ${verifiedBadge}
-                        ${migBadge}
-                        ${customQuotaBadge}
+            <tr class="admin-clickable-row ${isBusy ? 'opacity-50 pointer-events-none' : ''}" data-admin-uid="${uidSafe}">
+                <td>
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                            <span class="font-semibold admin-text-primary truncate max-w-[14rem]">${primaryName}</span>
+                            ${rolePill}
+                        </div>
+                        <div class="text-xs admin-text-muted truncate max-w-[16rem]" title="${emailText}">${emailText} · <span class="font-mono">${usernameText}</span></div>
                     </div>
-                    <p class="text-xs text-gray-300 break-all">${emailText} <span class="text-gray-500 mx-1">•</span> <span class="text-blue-300 font-mono">${usernameText}</span></p>
-                    <div class="flex items-center gap-2 flex-wrap text-[11px] text-gray-400">
-                        <span class="font-mono bg-gray-900/80 border border-gray-700/70 px-2 py-0.5 rounded">UID: ${uidSafe}</span>
-                        <button type="button" class="admin-copy-uid-btn text-purple-300 hover:text-purple-200 underline bg-transparent border-0 p-0 cursor-pointer" data-uid="${uidSafe}">Copy UID</button>
-                        <span class="px-2 py-0.5 rounded bg-gray-900/70 border border-gray-700/60 text-cyan-200 font-medium">Quota: ${quotaSummaryText}</span>
-                        <span>Joined: ${escapeHtml(formatDateTime(user.createdAt))}</span>
-                        <span>Last Sign-In: ${escapeHtml(formatDateTime(user.lastSignInAt))}</span>
-                        <span class="last-online-cell" title="${escapeHtml(formatDateTime(user.lastOnlineAt))}">Last Online: ${formatLastOnline(user.lastOnlineAt, user.lastOnlineAtMs)}</span>
+                </td>
+                <td>
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                        ${statusPill}
+                        ${user.emailVerified ? '' : renderStatusPill('Unverified', 'neutral')}
+                    </div>
+                </td>
+                <td>
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                        ${planPill}
+                        ${migPill}
+                    </div>
+                    <div class="text-[11px] admin-text-muted admin-tabular mt-0.5">${quotaSummaryText}${effQuota.isCustom ? ' · Custom' : ''}</div>
+                </td>
+                <td class="whitespace-nowrap">
+                    <div class="text-xs">${formatLastOnline(user.lastOnlineAt, user.lastOnlineAtMs)}</div>
+                    <div class="text-[11px] admin-text-muted" title="Joined ${escapeHtml(formatDateTime(user.createdAt))}">Joined ${escapeHtml(formatDateTime(user.createdAt))}</div>
+                </td>
+                <td class="text-right whitespace-nowrap">
+                    <div class="inline-flex items-center justify-end gap-1.5">
+                        <button type="button" ${isBusy ? 'disabled' : ''} class="admin-edit-quota-btn admin-btn" data-uid="${uidSafe}">Edit Quota</button>
+                        <button type="button" ${isBusy ? 'disabled' : ''} class="admin-user-more-btn admin-btn px-2" data-uid="${uidSafe}" aria-label="More actions for ${primaryName}" title="More actions">⋯</button>
+                    </div>
+                </td>
+            </tr>
+        `;
+    }).join('');
+
+    const mobileCards = loadedUsers.map((user) => {
+        const isBusy = busyUserUids.has(user.uid);
+        const primaryName = escapeHtml(user.displayName || user.email || user.username || 'Nodal User');
+        const usernameText = user.username ? `@${escapeHtml(user.username)}` : 'No username';
+        const emailText = escapeHtml(user.email || 'No email');
+        const uidSafe = escapeHtml(user.uid);
+        const effQuota = user.effectiveQuota || {
+            maxStorageLabel: user.plan === 'pro' ? '250 MB' : '50 MB',
+            maxGenerationsPerWindow: user.plan === 'pro' ? 25 : 5,
+            shortTermMax: 1,
+            isCustom: false
+        };
+        const statusPill = user.pendingDeletion
+            ? renderStatusPill('Pending Deletion', 'danger')
+            : (user.disabled ? renderStatusPill('Disabled', 'danger') : renderStatusPill('Active', 'success'));
+        const planPill = user.plan === 'pro' ? renderStatusPill('Pro', 'warning') : renderStatusPill('Free', 'neutral');
+        const rolePill = user.role === 'admin' ? renderStatusPill('Admin', 'accent') : '';
+
+        return `
+            <div class="admin-card admin-clickable-row space-y-2.5 ${isBusy ? 'opacity-50 pointer-events-none' : ''}" data-admin-uid="${uidSafe}">
+                <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                        <p class="text-sm font-semibold admin-text-primary truncate">${primaryName}</p>
+                        <p class="text-xs admin-text-muted truncate">${emailText} · <span class="font-mono">${usernameText}</span></p>
+                    </div>
+                    <div class="flex items-center gap-1 shrink-0">
+                        ${rolePill}
+                        ${planPill}
+                        ${statusPill}
                     </div>
                 </div>
-                <div class="flex flex-wrap gap-2 pt-2 border-t border-gray-700/50">
-                    <button type="button" ${isSelf ? 'disabled title="Cannot disable your active session"' : disabledAttr}
-                        class="admin-user-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${user.disabled ? 'bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-200 border-emerald-500/40' : 'bg-amber-600/20 hover:bg-amber-600/30 text-amber-200 border-amber-500/40'} ${isSelf ? 'opacity-40 cursor-not-allowed' : ''}"
-                        data-action="${toggleDisabledAction}" data-uid="${uidSafe}" data-email="${emailText}">
-                        ${toggleDisabledLabel}
-                    </button>
-                    <button type="button" ${disabledAttr}
-                        class="admin-user-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-purple-600/20 hover:bg-purple-600/30 text-purple-200 border border-purple-500/40 transition cursor-pointer"
-                        data-action="set_plan" data-plan="${togglePlanTarget}" data-uid="${uidSafe}" data-email="${emailText}">
-                        ${togglePlanLabel}
-                    </button>
-                    <button type="button" ${disabledAttr}
-                        class="admin-edit-quota-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-200 border border-cyan-500/40 transition cursor-pointer"
-                        data-uid="${uidSafe}">
-                        Edit Quota
-                    </button>
-                    <button type="button" ${disabledAttr}
-                        class="admin-user-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600/20 hover:bg-blue-600/30 text-blue-200 border border-blue-500/40 transition cursor-pointer"
-                        data-action="reset_cooldown" data-uid="${uidSafe}" data-email="${emailText}">
-                        Reset Cooldown
-                    </button>
-                    <button type="button" ${disabledAttr}
-                        class="admin-user-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-700/70 hover:bg-gray-600 text-gray-200 border border-gray-600 transition cursor-pointer"
-                        data-action="revoke_sessions" data-uid="${uidSafe}" data-email="${emailText}">
-                        Revoke Sessions
-                    </button>
-                    <button type="button" ${isSelf && user.role === 'admin' ? 'disabled title="Cannot demote your own admin role"' : disabledAttr}
-                        class="admin-user-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-200 border border-indigo-500/40 transition cursor-pointer ${isSelf && user.role === 'admin' ? 'opacity-40 cursor-not-allowed' : ''}"
-                        data-action="set_role" data-role="${toggleRoleTarget}" data-uid="${uidSafe}" data-email="${emailText}">
-                        ${toggleRoleLabel}
-                    </button>
-                    <button type="button"
-                        class="admin-view-logs-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-700/60 hover:bg-gray-700 text-purple-200 border border-purple-500/40 transition cursor-pointer"
-                        data-uid="${uidSafe}">
-                        View Logs
-                    </button>
-                    <button type="button" ${isSelf ? 'disabled title="Cannot delete your own admin account"' : disabledAttr}
-                        class="admin-user-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-600/20 hover:bg-red-600/30 text-red-200 border border-red-500/40 transition cursor-pointer ml-auto ${isSelf ? 'opacity-40 cursor-not-allowed' : ''}"
-                        data-action="delete_user" data-uid="${uidSafe}" data-email="${emailText}">
-                        Delete Account
-                    </button>
+                <div class="flex items-center justify-between gap-2 text-[11px] admin-text-muted admin-tabular">
+                    <span>${escapeHtml(effQuota.maxStorageLabel)} · ${effQuota.maxGenerationsPerWindow}/3h${effQuota.isCustom ? ' (Custom)' : ''}</span>
+                    <span>Active ${formatLastOnline(user.lastOnlineAt, user.lastOnlineAtMs)}</span>
+                </div>
+                <div class="flex items-center justify-end gap-2 pt-2 border-t border-[var(--admin-border)]">
+                    <button type="button" ${isBusy ? 'disabled' : ''} class="admin-edit-quota-btn admin-btn flex-1" data-uid="${uidSafe}">Edit Quota</button>
+                    <button type="button" ${isBusy ? 'disabled' : ''} class="admin-user-more-btn admin-btn" data-uid="${uidSafe}" aria-label="Actions for ${primaryName}">⋯ Actions</button>
                 </div>
             </div>
         `;
     }).join('');
+
+    listEl.innerHTML = `
+        <div class="hidden md:block admin-table-wrap">
+            <table class="admin-table">
+                <thead>
+                    <tr>
+                        <th>User</th>
+                        <th>Status</th>
+                        <th>Plan &amp; Quota</th>
+                        <th>Activity</th>
+                        <th class="text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>${desktopRows}</tbody>
+            </table>
+        </div>
+        <div class="md:hidden space-y-2.5">${mobileCards}</div>
+    `;
 }
 
-function getAuditSeverityBadgeClass(severity) {
+function getAuditSeverityDotTone(severity) {
     switch (String(severity || 'info').toLowerCase()) {
         case 'critical':
-            return 'bg-rose-500/20 text-rose-300 border-rose-500/40';
         case 'error':
-            return 'bg-red-500/20 text-red-300 border-red-500/30';
+            return 'danger';
         case 'warning':
-            return 'bg-amber-500/20 text-amber-300 border-amber-500/30';
+            return 'warning';
         default:
-            return 'bg-blue-500/15 text-blue-300 border-blue-500/30';
+            return 'info';
     }
 }
 
-function getAuditActorBadgeClass(actorType) {
+function getAuditActorDotTone(actorType) {
     switch (String(actorType || 'guest').toLowerCase()) {
         case 'admin':
-            return 'bg-purple-500/20 text-purple-200 border-purple-500/35';
+            return 'accent';
         case 'user':
-            return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
+            return 'success';
         case 'system':
-            return 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30';
+            return 'info';
         default:
-            return 'bg-gray-700/70 text-gray-300 border-gray-600/60';
+            return 'neutral';
     }
 }
 
@@ -600,7 +789,34 @@ function renderAuditLogs() {
     }
     if (emptyEl) emptyEl.classList.add('hidden');
 
-    listEl.innerHTML = loadedLogs.map((entry) => {
+    const buildChips = (entry, actorType) => {
+        const chips = [];
+        if (entry.actorEmail) {
+            const safe = escapeHtml(entry.actorEmail);
+            chips.push(`<button type="button" class="admin-audit-chip admin-btn px-2 py-0.5 text-[11px] font-mono" data-audit-filter-value="${safe}" title="Filter logs by ${safe}">${safe}</button>`);
+        }
+        if (entry.actorUsername) {
+            const safe = escapeHtml(entry.actorUsername);
+            chips.push(`<button type="button" class="admin-audit-chip admin-btn px-2 py-0.5 text-[11px] font-mono" data-audit-filter-value="${safe}" title="Filter logs by @${safe}">@${safe}</button>`);
+        }
+        if (entry.actorUid) {
+            const safe = escapeHtml(entry.actorUid);
+            chips.push(`<button type="button" class="admin-audit-chip admin-btn px-2 py-0.5 text-[11px] font-mono" data-audit-filter-value="${safe}" title="Filter logs by UID ${safe}">UID: ${safe}</button>`);
+        } else if (actorType === 'guest') {
+            chips.push('<span class="admin-pill text-[11px]">Guest</span>');
+        }
+        if (entry.targetUid && entry.targetUid !== entry.actorUid) {
+            const safe = escapeHtml(entry.targetUid);
+            chips.push(`<button type="button" class="admin-audit-chip admin-btn px-2 py-0.5 text-[11px] font-mono" data-audit-filter-value="${safe}" title="Filter logs by Target UID ${safe}">Target: ${safe}</button>`);
+        }
+        if (entry.targetId) {
+            const safe = escapeHtml(entry.targetId);
+            chips.push(`<button type="button" class="admin-audit-chip admin-btn px-2 py-0.5 text-[11px] font-mono" data-audit-filter-value="${safe}" title="Filter logs by Target ${safe}">${safe}</button>`);
+        }
+        return chips;
+    };
+
+    const desktopRows = loadedLogs.map((entry) => {
         const meta = formatAdminActionMeta(entry.action);
         const category = escapeHtml(String(entry.category || 'data').toUpperCase());
         const severity = String(entry.severity || 'info').toLowerCase();
@@ -608,57 +824,92 @@ function renderAuditLogs() {
         const actorTypeLabel = actorType.charAt(0).toUpperCase() + actorType.slice(1);
         const when = escapeHtml(formatDateTime(entry.createdAtMs || entry.timestamp));
         const summary = escapeHtml(entry.summary || meta.label);
-
-        const chips = [];
-        if (entry.actorEmail) {
-            const safe = escapeHtml(entry.actorEmail);
-            chips.push(`<button type="button" class="admin-audit-chip px-2 py-0.5 rounded bg-gray-900/80 hover:bg-gray-700 border border-gray-700 text-gray-200 font-mono text-[11px] cursor-pointer" data-audit-filter-value="${safe}" title="Filter logs by ${safe}">${safe}</button>`);
-        }
-        if (entry.actorUsername) {
-            const safe = escapeHtml(entry.actorUsername);
-            chips.push(`<button type="button" class="admin-audit-chip px-2 py-0.5 rounded bg-gray-900/80 hover:bg-gray-700 border border-gray-700 text-blue-300 font-mono text-[11px] cursor-pointer" data-audit-filter-value="${safe}" title="Filter logs by @${safe}">@${safe}</button>`);
-        }
-        if (entry.actorUid) {
-            const safe = escapeHtml(entry.actorUid);
-            chips.push(`<button type="button" class="admin-audit-chip px-2 py-0.5 rounded bg-gray-900/80 hover:bg-gray-700 border border-gray-700 text-purple-300 font-mono text-[11px] cursor-pointer" data-audit-filter-value="${safe}" title="Filter logs by UID ${safe}">Actor UID: ${safe}</button>`);
-        } else if (actorType === 'guest') {
-            chips.push('<span class="px-2 py-0.5 rounded bg-gray-900/60 border border-gray-700/60 text-gray-400 text-[11px]">Unauthenticated Guest</span>');
-        }
-        if (entry.targetUid && entry.targetUid !== entry.actorUid) {
-            const safe = escapeHtml(entry.targetUid);
-            chips.push(`<button type="button" class="admin-audit-chip px-2 py-0.5 rounded bg-gray-900/80 hover:bg-gray-700 border border-gray-700 text-cyan-300 font-mono text-[11px] cursor-pointer" data-audit-filter-value="${safe}" title="Filter logs by Target UID ${safe}">Target UID: ${safe}</button>`);
-        }
-        if (entry.targetId) {
-            const safe = escapeHtml(entry.targetId);
-            chips.push(`<button type="button" class="admin-audit-chip px-2 py-0.5 rounded bg-gray-900/80 hover:bg-gray-700 border border-gray-700 text-amber-300 font-mono text-[11px] cursor-pointer" data-audit-filter-value="${safe}" title="Filter logs by Target ${safe}">Target: ${safe}</button>`);
-        }
-
+        const chips = buildChips(entry, actorType);
         const hasDetails = entry.details && typeof entry.details === 'object' && Object.keys(entry.details).length > 0;
         const prettyDetails = hasDetails ? escapeHtml(JSON.stringify(entry.details, null, 2)) : '';
 
         return `
-            <div class="bg-gray-800/75 border border-gray-700/60 rounded-xl p-3.5 space-y-2">
+            <tr>
+                <td class="whitespace-nowrap">
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                        ${renderStatusPill(meta.label, meta.dotTone)}
+                    </div>
+                    <div class="flex items-center gap-1.5 mt-1 text-[10px] admin-text-muted">
+                        <span>${category}</span>
+                        <span>·</span>
+                        ${renderStatusPill(severity, getAuditSeverityDotTone(severity))}
+                    </div>
+                </td>
+                <td>
+                    <div class="space-y-1">
+                        <div>${renderStatusPill(actorTypeLabel, getAuditActorDotTone(actorType))}</div>
+                        ${chips.length ? `<div class="flex flex-wrap gap-1">${chips.join('')}</div>` : ''}
+                    </div>
+                </td>
+                <td>
+                    <p class="text-xs admin-text-primary font-medium break-words max-w-md">${summary}</p>
+                    ${hasDetails ? `
+                        <details class="text-[11px] mt-1">
+                            <summary class="admin-text-muted hover:admin-text-primary cursor-pointer select-none">View details</summary>
+                            <pre class="admin-surface-elevated mt-1.5 p-2 rounded-lg font-mono text-[11px] admin-text-secondary overflow-x-auto whitespace-pre-wrap break-all max-w-md">${prettyDetails}</pre>
+                        </details>
+                    ` : ''}
+                </td>
+                <td class="whitespace-nowrap text-xs admin-text-muted admin-tabular">${when}</td>
+            </tr>
+        `;
+    }).join('');
+
+    const mobileCards = loadedLogs.map((entry) => {
+        const meta = formatAdminActionMeta(entry.action);
+        const category = escapeHtml(String(entry.category || 'data').toUpperCase());
+        const severity = String(entry.severity || 'info').toLowerCase();
+        const actorType = String(entry.actorType || (entry.actorUid ? 'user' : 'guest')).toLowerCase();
+        const actorTypeLabel = actorType.charAt(0).toUpperCase() + actorType.slice(1);
+        const when = escapeHtml(formatDateTime(entry.createdAtMs || entry.timestamp));
+        const summary = escapeHtml(entry.summary || meta.label);
+        const chips = buildChips(entry, actorType);
+        const hasDetails = entry.details && typeof entry.details === 'object' && Object.keys(entry.details).length > 0;
+        const prettyDetails = hasDetails ? escapeHtml(JSON.stringify(entry.details, null, 2)) : '';
+
+        return `
+            <div class="admin-card space-y-2">
                 <div class="flex items-center justify-between gap-2 flex-wrap">
                     <div class="flex items-center gap-1.5 flex-wrap">
-                        <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${meta.badgeClass}">${escapeHtml(meta.label)}</span>
-                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wide border bg-gray-900/80 text-gray-300 border-gray-700">${category}</span>
-                        <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold border ${getAuditActorBadgeClass(actorType)}">${escapeHtml(actorTypeLabel)}</span>
-                        <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase border ${getAuditSeverityBadgeClass(severity)}">${escapeHtml(severity)}</span>
-                        ${entry.source === 'client' ? '<span class="px-1.5 py-0.5 rounded text-[10px] bg-gray-900/60 text-gray-400 border border-gray-700/50">Client</span>' : ''}
+                        ${renderStatusPill(meta.label, meta.dotTone)}
+                        ${renderStatusPill(actorTypeLabel, getAuditActorDotTone(actorType))}
+                        ${severity !== 'info' ? renderStatusPill(severity, getAuditSeverityDotTone(severity)) : ''}
                     </div>
-                    <span class="text-[11px] text-gray-400 shrink-0">${when}</span>
+                    <span class="text-[11px] admin-text-muted admin-tabular">${when}</span>
                 </div>
-                <p class="text-xs text-gray-100 font-medium break-words">${summary}</p>
-                ${chips.length ? `<div class="flex flex-wrap items-center gap-1.5">${chips.join('')}</div>` : ''}
+                <p class="text-xs admin-text-primary font-medium break-words">${summary} <span class="admin-text-muted">(${category})</span></p>
+                ${chips.length ? `<div class="flex flex-wrap items-center gap-1">${chips.join('')}</div>` : ''}
                 ${hasDetails ? `
                     <details class="text-[11px]">
-                        <summary class="text-gray-400 hover:text-gray-200 cursor-pointer select-none">View details</summary>
-                        <pre class="mt-1.5 p-2.5 rounded-lg bg-gray-950/70 border border-gray-800 font-mono text-[11px] text-gray-300 overflow-x-auto whitespace-pre-wrap break-all">${prettyDetails}</pre>
+                        <summary class="admin-text-muted hover:admin-text-primary cursor-pointer select-none">View details</summary>
+                        <pre class="admin-surface-elevated mt-1.5 p-2 rounded-lg font-mono text-[11px] admin-text-secondary overflow-x-auto whitespace-pre-wrap break-all">${prettyDetails}</pre>
                     </details>
                 ` : ''}
             </div>
         `;
     }).join('');
+
+    listEl.innerHTML = `
+        <div class="hidden md:block admin-table-wrap">
+            <table class="admin-table">
+                <thead>
+                    <tr>
+                        <th>Event</th>
+                        <th>Actor</th>
+                        <th>Summary</th>
+                        <th>When</th>
+                    </tr>
+                </thead>
+                <tbody>${desktopRows}</tbody>
+            </table>
+        </div>
+        <div class="md:hidden space-y-2.5">${mobileCards}</div>
+    `;
 }
 
 async function loadAdminUsers({ append = false } = {}) {
@@ -670,15 +921,19 @@ async function loadAdminUsers({ append = false } = {}) {
     }
 
     const search = (document.getElementById('admin-user-search')?.value || '').trim();
-    const plan = document.getElementById('admin-filter-plan')?.value || 'all';
     const migration = document.getElementById('admin-filter-migration')?.value || 'all';
-    const status = document.getElementById('admin-filter-status')?.value || 'all';
+    const plan = activeUserChip === 'pro' ? 'pro' : (activeUserChip === 'free' ? 'free' : 'all');
+    const role = activeUserChip === 'admin' ? 'admin' : 'all';
+    const status = (activeUserChip === 'active' || activeUserChip === 'disabled' || activeUserChip === 'pending_deletion')
+        ? activeUserChip
+        : 'all';
 
     const params = new URLSearchParams({
         pageSize: '50',
         plan,
         migration,
-        status
+        status,
+        role
     });
     if (search) params.set('search', search);
     if (append && nextPageToken) params.set('pageToken', nextPageToken);
@@ -744,31 +999,31 @@ function renderLiveSessionsList() {
 
     if (emptyEl) emptyEl.classList.add('hidden');
 
-    const statusBadgeClassMap = {
-        lobby: 'bg-blue-500/20 text-blue-300 border-blue-500/30',
-        active: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30',
-        question: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30',
-        reveal: 'bg-amber-500/20 text-amber-300 border-amber-500/30',
-        leaderboard: 'bg-purple-500/20 text-purple-300 border-purple-500/30',
-        finished: 'bg-gray-700/70 text-gray-300 border-gray-600/60'
+    const statusDotMap = {
+        lobby: 'info',
+        active: 'success',
+        question: 'success',
+        reveal: 'warning',
+        leaderboard: 'accent',
+        finished: 'neutral'
     };
 
     listEl.innerHTML = filteredSessions.map((room) => {
         const codeSafe = escapeHtml(room.roomCode);
         const titleSafe = escapeHtml(room.quizTitle || 'Untitled Live Quiz');
         const hostSafe = escapeHtml(room.hostName || room.hostUid || 'Host');
-        const statusCls = statusBadgeClassMap[room.status] || statusBadgeClassMap.lobby;
+        const statusDot = statusDotMap[room.status] || 'info';
         const isBusy = busyRoomCodes.has(room.roomCode);
         const isFinished = room.status === 'finished';
         const qLabel = room.totalQuestions > 0
-            ? `Q${Math.min(room.totalQuestions, room.currentQuestionIndex + 1)} / ${room.totalQuestions}`
-            : '0 questions';
+            ? `Q${Math.min(room.totalQuestions, room.currentQuestionIndex + 1)}/${room.totalQuestions}`
+            : '0 Qs';
         const modeChips = [
             room.pacingMode === 'self_paced' ? 'Self-Paced' : 'Wait-All',
-            room.questionOrderMode === 'per_player' ? 'Per-Player Random' : null,
+            room.questionOrderMode === 'per_player' ? 'Per-Player' : null,
             room.hostParticipating ? 'Host Playing' : null,
-            room.archivedOnly ? 'Archived Report' : null,
-            room.paused ? (room.pausedBy === 'admin' ? 'Paused by Admin' : 'Paused by Host') : null
+            room.archivedOnly ? 'Archived' : null,
+            room.paused ? (room.pausedBy === 'admin' ? 'Paused (Admin)' : 'Paused (Host)') : null
         ].filter(Boolean);
 
         const playersHtml = room.players.length > 0
@@ -776,53 +1031,40 @@ function renderLiveSessionsList() {
                 const pUid = escapeHtml(p.uid);
                 const pName = escapeHtml(p.nickname || 'Player');
                 return `
-                    <div class="flex items-center justify-between gap-2 bg-gray-900/60 border border-gray-700/60 rounded-lg px-2.5 py-1.5 text-xs">
+                    <div class="admin-surface-elevated flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs">
                         <div class="flex items-center gap-2 min-w-0">
-                            <span class="w-2 h-2 rounded-full shrink-0 ${p.connected ? 'bg-emerald-400' : 'bg-gray-500'}" title="${p.connected ? 'Connected' : 'Offline'}" aria-hidden="true"></span><span class="sr-only">${p.connected ? 'Connected' : 'Offline'}</span>
-                            <span class="font-medium text-white truncate">${pName}</span>
-                            ${p.isHost ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/25 text-purple-200 border border-purple-500/40 shrink-0">Host</span>' : ''}
-                            <span class="font-mono text-purple-300 shrink-0">${Number(p.score) || 0} pts</span>
+                            <span class="admin-status-dot ${p.connected ? 'admin-status-dot-success' : ''}" title="${p.connected ? 'Connected' : 'Offline'}" aria-hidden="true"></span><span class="sr-only">${p.connected ? 'Connected' : 'Offline'}</span>
+                            <span class="font-medium admin-text-primary truncate">${pName}</span>
+                            ${p.isHost ? '<span class="admin-pill text-[10px]">Host</span>' : ''}
+                            <span class="font-mono admin-text-muted admin-tabular shrink-0">${Number(p.score) || 0}</span>
                         </div>
-                        ${(p.isHost || isFinished) ? '' : `<button type="button" ${isBusy ? 'disabled' : ''} class="admin-kick-player-btn px-2 py-0.5 rounded bg-red-500/15 hover:bg-red-500/30 text-red-300 border border-red-500/30 text-[11px] font-semibold cursor-pointer shrink-0" data-room="${codeSafe}" data-player-uid="${pUid}" data-player-name="${pName}">Kick</button>`}
+                        ${(p.isHost || isFinished) ? '' : `<button type="button" ${isBusy ? 'disabled' : ''} class="admin-kick-player-btn admin-btn admin-btn-danger px-2 py-0.5 text-[11px] shrink-0" data-room="${codeSafe}" data-player-uid="${pUid}" data-player-name="${pName}">Kick</button>`}
                     </div>
                 `;
             }).join('')
-            : '<p class="text-[11px] text-gray-400 italic">No players in room yet.</p>';
+            : '<p class="text-[11px] admin-text-muted italic">No players in room yet.</p>';
 
         return `
-            <div class="bg-gray-800/80 border border-gray-700/70 rounded-2xl p-4 space-y-3 ${isBusy ? 'opacity-60 pointer-events-none' : ''}">
+            <div class="admin-card space-y-3 ${isBusy ? 'opacity-50 pointer-events-none' : ''}">
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div class="min-w-0 space-y-1">
                         <div class="flex items-center gap-2 flex-wrap">
-                            <span class="font-mono text-sm font-bold px-2.5 py-0.5 rounded-lg bg-purple-500/20 text-purple-200 border border-purple-500/40">${codeSafe}</span>
-                            <span class="text-sm sm:text-base font-bold text-white break-words">${titleSafe}</span>
-                            <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold uppercase border ${statusCls}">${escapeHtml(room.status)}</span>
-                            ${room.locked ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30">Locked</span>' : ''}
-                            ${modeChips.map((c) => `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-gray-700/70 text-gray-200 border border-gray-600/70">${escapeHtml(c)}</span>`).join('')}
+                            <span class="font-mono text-xs font-bold px-2 py-0.5 rounded-md admin-surface-elevated admin-text-primary">${codeSafe}</span>
+                            <span class="text-sm sm:text-base font-semibold admin-text-primary break-words">${titleSafe}</span>
+                            ${renderStatusPill(room.status, statusDot)}
+                            ${room.locked ? renderStatusPill('Locked', 'warning') : ''}
+                            ${modeChips.map((c) => `<span class="admin-pill text-[10px]">${escapeHtml(c)}</span>`).join('')}
                         </div>
-                        <p class="text-xs text-gray-300">Host: <span class="text-white font-medium">${hostSafe}</span> <span class="text-gray-500 mx-1">•</span> ${qLabel} (${room.questionDurationSec}s) <span class="text-gray-500 mx-1">•</span> Players: <strong>${room.connectedCount}</strong>/${room.playerCount} online <span class="text-gray-500 mx-1">•</span> Created ${escapeHtml(formatDateTime(room.createdAt))}</p>
-                        ${room.adminNotice?.message ? `<p class="text-[11px] text-blue-300 bg-blue-950/40 border border-blue-500/30 rounded-lg px-2.5 py-1">Active Notice: ${escapeHtml(room.adminNotice.message)}</p>` : ''}
+                        <p class="text-xs admin-text-muted admin-tabular">Host: <span class="admin-text-secondary font-medium">${hostSafe}</span> · ${qLabel} (${room.questionDurationSec}s) · <strong class="admin-text-primary">${room.connectedCount}</strong>/${room.playerCount} online · ${escapeHtml(formatDateTime(room.createdAt))}</p>
+                        ${room.adminNotice?.message ? `<p class="text-[11px] admin-text-secondary admin-surface-elevated rounded-lg px-2.5 py-1">Active Notice: ${escapeHtml(room.adminNotice.message)}</p>` : ''}
                     </div>
-                    <div class="flex items-center gap-2 self-start shrink-0">
-                        <button type="button" class="admin-room-logs-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-gray-800 hover:bg-gray-700 text-purple-200 border border-purple-500/40 transition cursor-pointer" data-room="${codeSafe}">Room Logs</button>
-                        <button type="button" class="admin-copy-room-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-gray-700 hover:bg-gray-600 text-gray-200 border border-gray-600 transition cursor-pointer" data-room="${codeSafe}">Copy Code</button>
+                    <div class="flex items-center gap-1.5 self-start shrink-0">
+                        <button type="button" class="admin-copy-room-btn admin-btn" data-room="${codeSafe}">Copy Code</button>
+                        <button type="button" ${isBusy ? 'disabled' : ''} class="admin-room-more-btn admin-btn px-2.5" data-room="${codeSafe}" aria-label="Room actions for ${codeSafe}">⋯ Actions</button>
                     </div>
                 </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">${playersHtml}</div>
-
-                ${(!isFinished || !room.archivedOnly) ? `
-                <div class="flex flex-wrap gap-2 pt-2 border-t border-gray-700/50">
-                    ${!isFinished ? `
-                        <button type="button" ${isBusy ? 'disabled' : ''} class="admin-live-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-purple-600/25 hover:bg-purple-600/40 text-purple-200 border border-purple-500/40 transition cursor-pointer" data-action="advance_phase" data-room="${codeSafe}">Advance Phase</button>
-                        <button type="button" ${isBusy ? 'disabled' : ''} class="admin-live-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-600/20 hover:bg-amber-600/35 text-amber-200 border border-amber-500/40 transition cursor-pointer" data-action="${room.paused ? 'resume_room' : 'pause_room'}" data-room="${codeSafe}">${room.paused ? 'Resume' : 'Pause'}</button>
-                        <button type="button" ${isBusy ? 'disabled' : ''} class="admin-live-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold ${room.locked ? 'bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-200 border-emerald-500/40' : 'bg-amber-600/20 hover:bg-amber-600/35 text-amber-200 border-amber-500/40'} border transition cursor-pointer" data-action="${room.locked ? 'unlock_room' : 'lock_room'}" data-room="${codeSafe}">${room.locked ? 'Unlock Join' : 'Lock Join'}</button>
-                        <button type="button" ${isBusy ? 'disabled' : ''} class="admin-live-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600/20 hover:bg-blue-600/35 text-blue-200 border border-blue-500/40 transition cursor-pointer" data-action="broadcast_notice" data-room="${codeSafe}">Send Notice</button>
-                        <button type="button" ${isBusy ? 'disabled' : ''} class="admin-live-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-600/20 hover:bg-red-600/35 text-red-200 border border-red-500/40 transition cursor-pointer" data-action="end_session" data-room="${codeSafe}">End Session</button>
-                    ` : ''}
-                    ${!room.archivedOnly ? `<button type="button" ${isBusy ? 'disabled' : ''} class="admin-live-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600/20 hover:bg-rose-600/35 text-rose-200 border border-rose-500/40 transition cursor-pointer ml-auto" data-action="delete_room" data-room="${codeSafe}">Delete Room</button>` : ''}
-                </div>
-                ` : ''}
             </div>
         `;
     }).join('');
@@ -942,50 +1184,91 @@ function renderDeletionRequestsList() {
     }
     if (emptyEl) emptyEl.classList.add('hidden');
 
-    listEl.innerHTML = filtered.map((reqItem) => {
+    const desktopRows = filtered.map((reqItem) => {
         const id = reqItem.requestId || reqItem._id || '';
         const safeId = escapeHtml(id);
         const status = String(reqItem.status || 'pending').toLowerCase();
         const isPending = status === 'pending';
         const isBusy = busyDeletionIds.has(id);
-        const statusCls = status === 'completed'
-            ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
-            : (status === 'rejected'
-                ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
-                : 'bg-rose-500/20 text-rose-300 border-rose-500/30');
+        const statusTone = status === 'completed' ? 'success' : (status === 'rejected' ? 'warning' : 'danger');
         const emailText = escapeHtml(reqItem.email || 'No email');
         const usernameText = reqItem.username ? `@${escapeHtml(reqItem.username)}` : 'Guest / Unlinked';
         const isIdentityVerified = Boolean(reqItem.uid || reqItem.identityVerified);
-        const uidText = reqItem.uid ? escapeHtml(reqItem.uid) : 'Unauthenticated lookup';
-        const verifiedBadge = isIdentityVerified
-            ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Signed-In Verified</span>'
-            : '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/35">Unverified Request</span>';
 
         return `
-            <div class="bg-gray-800/80 border border-gray-700/70 rounded-2xl p-4 space-y-2.5 ${isBusy ? 'opacity-60 pointer-events-none' : ''}">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                    <div class="flex flex-wrap items-center gap-2 min-w-0">
-                        <span class="font-mono text-xs font-bold px-2.5 py-0.5 rounded-lg bg-blue-500/15 text-blue-300 border border-blue-500/30">${safeId}</span>
-                        <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold uppercase border ${statusCls}">${escapeHtml(status)}</span>
-                        ${verifiedBadge}
-                        <span class="text-xs sm:text-sm font-bold text-white truncate">${emailText}</span>
-                        <span class="text-xs text-gray-400">${usernameText}</span>
+            <tr class="${isBusy ? 'opacity-50 pointer-events-none' : ''}">
+                <td>
+                    <div class="font-mono text-xs font-semibold admin-text-primary">${safeId}</div>
+                    <div class="text-[11px] admin-text-muted">${isIdentityVerified ? 'Signed-In Verified' : 'Unverified Request'}</div>
+                </td>
+                <td>
+                    <div class="text-xs font-medium admin-text-primary truncate max-w-[14rem]" title="${emailText}">${emailText}</div>
+                    <div class="text-[11px] admin-text-muted truncate max-w-[14rem]">${usernameText}${reqItem.uid ? ` · ${escapeHtml(reqItem.uid)}` : ''}</div>
+                    ${reqItem.reason ? `<div class="text-[11px] admin-text-secondary mt-0.5 line-clamp-1" title="${escapeHtml(reqItem.reason)}">${escapeHtml(reqItem.reason)}</div>` : ''}
+                </td>
+                <td>${renderStatusPill(status.charAt(0).toUpperCase() + status.slice(1), statusTone)}</td>
+                <td class="whitespace-nowrap text-xs admin-text-muted admin-tabular">${escapeHtml(formatDateTime(reqItem.createdAt))}</td>
+                <td class="text-right whitespace-nowrap">
+                    ${isPending ? `
+                        <button type="button" ${isBusy ? 'disabled' : ''} class="admin-del-more-btn admin-btn px-2.5" data-request-id="${safeId}" aria-label="Actions for request ${safeId}">⋯ Actions</button>
+                    ` : '<span class="text-xs admin-text-muted">—</span>'}
+                </td>
+            </tr>
+        `;
+    }).join('');
+
+    const mobileCards = filtered.map((reqItem) => {
+        const id = reqItem.requestId || reqItem._id || '';
+        const safeId = escapeHtml(id);
+        const status = String(reqItem.status || 'pending').toLowerCase();
+        const isPending = status === 'pending';
+        const isBusy = busyDeletionIds.has(id);
+        const statusTone = status === 'completed' ? 'success' : (status === 'rejected' ? 'warning' : 'danger');
+        const emailText = escapeHtml(reqItem.email || 'No email');
+        const usernameText = reqItem.username ? `@${escapeHtml(reqItem.username)}` : 'Guest / Unlinked';
+        const isIdentityVerified = Boolean(reqItem.uid || reqItem.identityVerified);
+
+        return `
+            <div class="admin-card space-y-2 ${isBusy ? 'opacity-50 pointer-events-none' : ''}">
+                <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                        <p class="text-sm font-semibold admin-text-primary truncate">${emailText}</p>
+                        <p class="text-[11px] admin-text-muted font-mono truncate">${safeId} · ${usernameText}</p>
                     </div>
-                    <span class="text-[11px] text-gray-400">${escapeHtml(formatDateTime(reqItem.createdAt))}</span>
+                    ${renderStatusPill(status.charAt(0).toUpperCase() + status.slice(1), statusTone)}
                 </div>
-                <p class="text-[11px] text-gray-400 font-mono">UID: ${uidText}</p>
-                ${reqItem.reason ? `<p class="text-xs text-gray-200 bg-gray-900/60 border border-gray-700/60 rounded-xl px-3 py-2">${escapeHtml(reqItem.reason)}</p>` : ''}
-                ${reqItem.resolutionNote ? `<p class="text-[11px] text-amber-200/90">Admin note: ${escapeHtml(reqItem.resolutionNote)}</p>` : ''}
+                <div class="flex items-center justify-between gap-2 text-[11px] admin-text-muted">
+                    <span>${isIdentityVerified ? 'Verified' : 'Unverified'}</span>
+                    <span class="admin-tabular">${escapeHtml(formatDateTime(reqItem.createdAt))}</span>
+                </div>
+                ${reqItem.reason ? `<p class="text-xs admin-text-secondary admin-surface-elevated rounded-lg px-2.5 py-1.5 break-words">${escapeHtml(reqItem.reason)}</p>` : ''}
+                ${reqItem.resolutionNote ? `<p class="text-[11px] admin-text-muted">Note: ${escapeHtml(reqItem.resolutionNote)}</p>` : ''}
                 ${isPending ? `
-                <div class="flex flex-wrap gap-2 pt-2 border-t border-gray-700/50">
-                    <button type="button" ${isBusy ? 'disabled' : ''} class="admin-del-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600/25 hover:bg-rose-600/40 text-rose-200 border border-rose-500/40 transition cursor-pointer" data-action="approve_and_delete" data-request-id="${safeId}" data-email="${emailText}" data-verified="${isIdentityVerified ? '1' : '0'}">Approve &amp; Purge Account</button>
-                    <button type="button" ${isBusy ? 'disabled' : ''} class="admin-del-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-200 border border-emerald-500/40 transition cursor-pointer" data-action="mark_completed" data-request-id="${safeId}" data-email="${emailText}">Mark Completed</button>
-                    <button type="button" ${isBusy ? 'disabled' : ''} class="admin-del-action-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-600/20 hover:bg-amber-600/35 text-amber-200 border border-amber-500/40 transition cursor-pointer" data-action="reject_request" data-request-id="${safeId}" data-email="${emailText}">Reject</button>
-                </div>
+                    <div class="flex items-center justify-end gap-2 pt-2 border-t border-[var(--admin-border)]">
+                        <button type="button" ${isBusy ? 'disabled' : ''} class="admin-del-more-btn admin-btn w-full" data-request-id="${safeId}">⋯ Actions</button>
+                    </div>
                 ` : ''}
             </div>
         `;
     }).join('');
+
+    listEl.innerHTML = `
+        <div class="hidden md:block admin-table-wrap">
+            <table class="admin-table">
+                <thead>
+                    <tr>
+                        <th>Request</th>
+                        <th>Account</th>
+                        <th>Status</th>
+                        <th>Submitted</th>
+                        <th class="text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>${desktopRows}</tbody>
+            </table>
+        </div>
+        <div class="md:hidden space-y-2.5">${mobileCards}</div>
+    `;
 }
 
 async function loadAdminDeletionRequests({ silent = false } = {}) {
@@ -1008,20 +1291,18 @@ async function loadAdminDeletionRequests({ silent = false } = {}) {
 function formatDeletionCountdown(scheduledDeleteAt) {
     const targetMs = Number(scheduledDeleteAt || 0);
     if (!targetMs || !Number.isFinite(targetMs)) {
-        return { text: 'Scheduled date unavailable', isOverdue: false };
+        return { text: 'Unavailable', isOverdue: false };
     }
     const diffMs = targetMs - Date.now();
     if (diffMs <= 0) {
-        return { text: 'Overdue — awaiting purge', isOverdue: true };
+        return { text: 'Overdue', isOverdue: true };
     }
     const totalMinutes = Math.floor(diffMs / 60000);
     const days = Math.floor(totalMinutes / (60 * 24));
     const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
     const minutes = totalMinutes % 60;
-    return {
-        text: `${days}d ${hours}h ${minutes}m remaining`,
-        isOverdue: false
-    };
+    const text = days > 0 ? `${days}d ${hours}h left` : `${hours}h ${minutes}m left`;
+    return { text, isOverdue: false };
 }
 
 function updatePendingDeletionsCountdownsInPlace() {
@@ -1031,8 +1312,7 @@ function updatePendingDeletionsCountdownsInPlace() {
         const ts = Number(el.getAttribute('data-countdown-at') || 0);
         const { text, isOverdue } = formatDeletionCountdown(ts);
         el.textContent = text;
-        el.classList.toggle('text-rose-300', isOverdue);
-        el.classList.toggle('text-amber-300', !isOverdue);
+        el.classList.toggle('font-bold', isOverdue);
     });
 }
 
@@ -1061,14 +1341,31 @@ function renderPendingDeletionsList() {
     }
     if (!listEl) return;
 
-    if (!count) {
+    const nowMs = Date.now();
+    const filtered = loadedPendingDeletions.filter((item) => {
+        if (activePendingDeletionFilter === 'expedited') return item.expeditedRequested === true;
+        if (activePendingDeletionFilter === 'overdue') {
+            const ts = Number(item.scheduledDeleteAt || 0);
+            return ts > 0 && ts <= nowMs;
+        }
+        return true;
+    });
+
+    if (!filtered.length) {
         listEl.innerHTML = '';
-        if (emptyEl) emptyEl.classList.remove('hidden');
+        if (emptyEl) {
+            emptyEl.textContent = activePendingDeletionFilter === 'expedited'
+                ? 'No expedited deletion requests right now.'
+                : (activePendingDeletionFilter === 'overdue'
+                    ? 'No overdue account deletions right now.'
+                    : 'No accounts currently scheduled for deletion.');
+            emptyEl.classList.remove('hidden');
+        }
         return;
     }
     if (emptyEl) emptyEl.classList.add('hidden');
 
-    listEl.innerHTML = loadedPendingDeletions.map((item) => {
+    const desktopRows = filtered.map((item) => {
         const uid = String(item.uid || '');
         const safeUid = escapeHtml(uid);
         const emailText = escapeHtml(item.email || 'No email');
@@ -1078,32 +1375,84 @@ function renderPendingDeletionsList() {
         const scheduledMs = Number(item.scheduledDeleteAt || 0);
         const countdown = formatDeletionCountdown(scheduledMs);
         const scheduledStr = scheduledMs ? escapeHtml(formatDateTime(scheduledMs)) : 'Unknown';
-        const expeditedAtStr = item.expeditedRequestedAt ? escapeHtml(formatDateTime(item.expeditedRequestedAt)) : '';
 
         return `
-            <div class="bg-gray-800/80 border ${isExpedited ? 'border-amber-500/50' : 'border-gray-700/70'} rounded-2xl p-4 space-y-2.5 ${isBusy ? 'opacity-70' : ''}">
-                <div class="flex flex-wrap items-start justify-between gap-2">
-                    <div class="min-w-0 space-y-1">
-                        <div class="flex flex-wrap items-center gap-2">
-                            <span class="text-xs sm:text-sm font-bold text-white truncate">${displayNameText}</span>
-                            ${isExpedited ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide bg-amber-500/20 text-amber-300 border border-amber-500/40">Expedited Requested${expeditedAtStr ? ` · ${expeditedAtStr}` : ''}</span>` : ''}
-                        </div>
-                        <p class="text-xs text-gray-300 break-all">${emailText}</p>
-                        <p class="text-[11px] text-gray-400 font-mono break-all">UID: ${safeUid}</p>
+            <tr class="${isBusy ? 'opacity-50 pointer-events-none' : ''}">
+                <td>
+                    <div class="font-semibold admin-text-primary truncate max-w-[14rem]">${displayNameText}</div>
+                    <div class="text-xs admin-text-muted truncate max-w-[16rem]" title="${emailText}">${emailText}</div>
+                    <div class="text-[11px] admin-text-muted font-mono truncate max-w-[16rem]">${safeUid}</div>
+                </td>
+                <td>
+                    ${isExpedited ? renderStatusPill('Expedited', 'warning') : renderStatusPill('Pending Deletion', 'danger')}
+                </td>
+                <td class="whitespace-nowrap">
+                    <span class="text-xs font-semibold admin-text-primary admin-tabular" data-countdown-at="${scheduledMs}" title="Scheduled: ${scheduledStr}">${escapeHtml(countdown.text)}</span>
+                </td>
+                <td class="whitespace-nowrap text-xs admin-text-muted admin-tabular">${scheduledStr}</td>
+                <td class="text-right whitespace-nowrap">
+                    <div class="inline-flex items-center justify-end gap-1.5">
+                        <button type="button" ${isBusy ? 'disabled' : ''} class="admin-pending-cancel-btn admin-btn" data-uid="${safeUid}" data-email="${emailText}">Cancel &amp; Restore</button>
+                        <button type="button" ${isBusy ? 'disabled' : ''} class="admin-pending-delete-now-btn admin-btn admin-btn-danger" data-uid="${safeUid}" data-email="${emailText}">
+                            ${isBusy ? 'Processing…' : 'Delete Now'}
+                        </button>
                     </div>
-                    <div class="flex flex-col sm:items-end gap-1 shrink-0">
-                        <span class="text-xs font-bold ${countdown.isOverdue ? 'text-rose-300' : 'text-amber-300'}" data-countdown-at="${scheduledMs}">${escapeHtml(countdown.text)}</span>
-                        <span class="text-[11px] text-gray-400">Scheduled: ${scheduledStr}</span>
+                </td>
+            </tr>
+        `;
+    }).join('');
+
+    const mobileCards = filtered.map((item) => {
+        const uid = String(item.uid || '');
+        const safeUid = escapeHtml(uid);
+        const emailText = escapeHtml(item.email || 'No email');
+        const displayNameText = escapeHtml(item.displayName || 'Unnamed User');
+        const isBusy = busyPendingDeletionUids.has(uid);
+        const isExpedited = item.expeditedRequested === true;
+        const scheduledMs = Number(item.scheduledDeleteAt || 0);
+        const countdown = formatDeletionCountdown(scheduledMs);
+        const scheduledStr = scheduledMs ? escapeHtml(formatDateTime(scheduledMs)) : 'Unknown';
+
+        return `
+            <div class="admin-card space-y-2.5 ${isBusy ? 'opacity-50 pointer-events-none' : ''}">
+                <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                        <p class="text-sm font-semibold admin-text-primary truncate">${displayNameText}</p>
+                        <p class="text-xs admin-text-muted truncate">${emailText}</p>
                     </div>
+                    ${isExpedited ? renderStatusPill('Expedited', 'warning') : renderStatusPill('Pending', 'danger')}
                 </div>
-                <div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-gray-700/50">
-                    <button type="button" ${isBusy ? 'disabled' : ''} class="admin-pending-delete-now-btn px-3.5 py-1.5 rounded-lg text-xs font-bold bg-rose-600/25 hover:bg-rose-600/45 text-rose-200 border border-rose-500/45 transition cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed" data-uid="${safeUid}" data-email="${emailText}">
-                        ${isBusy ? '<span class="inline-block w-3.5 h-3.5 border-2 border-rose-200/40 border-t-rose-200 rounded-full animate-spin" aria-hidden="true"></span><span>Deleting...</span>' : '<span>Delete Now</span>'}
+                <div class="flex items-center justify-between gap-2 text-xs admin-text-muted admin-tabular">
+                    <span class="font-semibold admin-text-primary" data-countdown-at="${scheduledMs}" title="Scheduled: ${scheduledStr}">${escapeHtml(countdown.text)}</span>
+                    <span class="text-[11px]">${scheduledStr}</span>
+                </div>
+                <div class="flex items-center gap-2 pt-2 border-t border-[var(--admin-border)]">
+                    <button type="button" ${isBusy ? 'disabled' : ''} class="admin-pending-cancel-btn admin-btn flex-1" data-uid="${safeUid}" data-email="${emailText}">Cancel &amp; Restore</button>
+                    <button type="button" ${isBusy ? 'disabled' : ''} class="admin-pending-delete-now-btn admin-btn admin-btn-danger flex-1" data-uid="${safeUid}" data-email="${emailText}">
+                        ${isBusy ? 'Processing…' : 'Delete Now'}
                     </button>
                 </div>
             </div>
         `;
     }).join('');
+
+    listEl.innerHTML = `
+        <div class="hidden md:block admin-table-wrap">
+            <table class="admin-table">
+                <thead>
+                    <tr>
+                        <th>Account</th>
+                        <th>Status</th>
+                        <th>Countdown</th>
+                        <th>Scheduled</th>
+                        <th class="text-right">Action</th>
+                    </tr>
+                </thead>
+                <tbody>${desktopRows}</tbody>
+            </table>
+        </div>
+        <div class="md:hidden space-y-2.5">${mobileCards}</div>
+    `;
 }
 
 async function loadAdminPendingDeletions({ silent = false } = {}) {
@@ -1143,8 +1492,44 @@ async function executePendingDeletionNow(uid, email = '') {
         });
         loadedPendingDeletions = loadedPendingDeletions.filter((item) => item.uid !== uid);
         showToast('Account permanently deleted.', 'success');
+        await loadAllDashboardData();
     } catch (err) {
         showToast(err?.message || 'Failed to execute permanent deletion.', 'error');
+    } finally {
+        busyPendingDeletionUids.delete(uid);
+        renderPendingDeletionsList();
+    }
+}
+
+async function executeCancelPendingDeletion(uid, email = '') {
+    if (!uid || busyPendingDeletionUids.has(uid)) return;
+    const label = email && email !== 'No email' ? `${email} (${uid})` : uid;
+    const reason = await showModal({
+        title: 'Cancel Scheduled Deletion & Restore',
+        messageHtml: `Cancel the 30-day deletion for <strong>${escapeHtml(label)}</strong>, re-enable Auth, and restore the account?`,
+        confirmText: 'Cancel & Restore',
+        inputPlaceholder: 'Reason note (optional, logged in audit)...'
+    });
+    if (reason === null || reason === false) return;
+
+    busyPendingDeletionUids.add(uid);
+    renderPendingDeletionsList();
+    try {
+        await fetchAdminJson('/api/admin/cancel-deletion', {
+            method: 'POST',
+            body: JSON.stringify({
+                uid,
+                ...(typeof reason === 'string' && reason.trim() ? { reason: reason.trim() } : {})
+            })
+        });
+        loadedPendingDeletions = loadedPendingDeletions.filter((item) => item.uid !== uid);
+        showToast('Scheduled deletion cancelled and account restored.', 'success');
+        await loadAllDashboardData();
+        if (activeDetailUserUid === uid) {
+            openUserDetailDialog(uid);
+        }
+    } catch (err) {
+        showToast(err?.message || 'Failed to cancel scheduled deletion.', 'error');
     } finally {
         busyPendingDeletionUids.delete(uid);
         renderPendingDeletionsList();
@@ -1226,6 +1611,7 @@ async function loadAdminAuditLogs({ append = false } = {}) {
         category,
         actorType,
         severity,
+        actionType: activeAuditActionType,
         range
     });
     if (search) params.set('search', search);
@@ -1282,6 +1668,12 @@ function openAuditLogsWithSearch(query = '') {
     if (actorEl) actorEl.value = 'all';
     if (sevEl) sevEl.value = 'all';
     if (rangeEl) rangeEl.value = 'all';
+    activeAuditActionType = 'all';
+    document.querySelectorAll('.admin-audit-type-btn').forEach((b) => {
+        const active = (b.dataset.auditActionType || 'all') === 'all';
+        b.classList.toggle('admin-btn-primary', active);
+        b.classList.toggle('admin-text-muted', !active);
+    });
     if (searchEl) searchEl.value = String(query || '').trim();
     setAdminTab('audit');
 }
@@ -1315,14 +1707,21 @@ async function executeAdminAction(action, uid, email, extra = {}) {
             isDestructive: true
         });
         if (!ok) return;
-    } else if (action === 'disable_user') {
-        const ok = await showModal({
-            title: 'Disable Account',
-            messageHtml: `Disable account <strong>${escapeHtml(label)}</strong> and revoke all active sessions?`,
-            confirmText: 'Disable',
-            isDestructive: true
+    } else if (action === 'disable_user' || action === 'enable_user') {
+        const isDisable = action === 'disable_user';
+        const reason = await showModal({
+            title: isDisable ? 'Disable Account' : 'Re-enable Account',
+            messageHtml: isDisable
+                ? `Disable account <strong>${escapeHtml(label)}</strong> and revoke all active sessions?`
+                : `Re-enable account <strong>${escapeHtml(label)}</strong> so the user can sign in again?`,
+            confirmText: isDisable ? 'Disable Account' : 'Re-enable Account',
+            isDestructive: isDisable,
+            inputPlaceholder: 'Reason note (optional, logged in audit)...'
         });
-        if (!ok) return;
+        if (reason === null || reason === false) return;
+        if (typeof reason === 'string' && reason.trim()) {
+            extra = { ...extra, reason: reason.trim() };
+        }
     } else if (action === 'set_role') {
         const ok = await showModal({
             title: 'Update Account Role',
@@ -1347,6 +1746,11 @@ async function executeAdminAction(action, uid, email, extra = {}) {
         });
         showToast(`${formatAdminActionMeta(action).label} succeeded.`, 'success');
         await loadAllDashboardData();
+        if (activeDetailUserUid === uid && action !== 'delete_user') {
+            openUserDetailDialog(uid);
+        } else if (activeDetailUserUid === uid && action === 'delete_user') {
+            closeUserDetailDialog();
+        }
     } catch (err) {
         await showModal({
             title: 'Action Failed',
@@ -1360,11 +1764,182 @@ async function executeAdminAction(action, uid, email, extra = {}) {
     }
 }
 
+function closeUserDetailDialog() {
+    const dialog = document.getElementById('admin-user-detail-dialog');
+    activeDetailUserUid = null;
+    if (dialog && dialog.open) {
+        dialog.close();
+    }
+}
+
+async function openUserDetailDialog(uid) {
+    if (!uid) return;
+    const dialog = document.getElementById('admin-user-detail-dialog');
+    const titleEl = document.getElementById('admin-user-detail-title');
+    const subtitleEl = document.getElementById('admin-user-detail-subtitle');
+    const bodyEl = document.getElementById('admin-user-detail-body');
+    const footerEl = document.getElementById('admin-user-detail-footer');
+    if (!dialog || !bodyEl || !footerEl) return;
+
+    activeDetailUserUid = uid;
+    const cached = loadedUsers.find((u) => u.uid === uid);
+    if (titleEl) titleEl.textContent = cached?.displayName || cached?.email || 'User Snapshot';
+    if (subtitleEl) subtitleEl.textContent = uid;
+    bodyEl.innerHTML = `
+        <div class="space-y-2.5" aria-hidden="true">
+            <div class="admin-skeleton-row"></div>
+            <div class="admin-skeleton-row"></div>
+            <div class="admin-skeleton-row"></div>
+        </div>
+    `;
+    footerEl.innerHTML = '';
+
+    if (!dialog.open) {
+        dialog.showModal();
+    }
+
+    try {
+        const data = await fetchAdminJson(`/api/admin/user-detail?uid=${encodeURIComponent(uid)}`);
+        if (activeDetailUserUid !== uid) return;
+        const user = data?.user || cached || { uid };
+        const storage = data?.storage || {};
+        const pending = data?.pendingDeletion || null;
+        const logs = Array.isArray(data?.recentAuditLogs) ? data.recentAuditLogs : [];
+
+        if (titleEl) titleEl.textContent = user.displayName || user.email || user.username || 'User Snapshot';
+        if (subtitleEl) subtitleEl.textContent = `${user.email || 'No email'} · ${uid}`;
+
+        const statusPill = user.pendingDeletion
+            ? renderStatusPill('Pending Deletion', 'danger')
+            : (user.disabled ? renderStatusPill('Disabled', 'danger') : renderStatusPill('Active', 'success'));
+        const planPill = user.plan === 'pro' ? renderStatusPill('Pro', 'warning') : renderStatusPill('Free', 'neutral');
+        const rolePill = user.role === 'admin' ? renderStatusPill('Admin', 'accent') : renderStatusPill('User', 'neutral');
+        const verifiedPill = user.emailVerified ? renderStatusPill('Verified', 'info') : renderStatusPill('Unverified', 'neutral');
+
+        const providersHtml = Array.isArray(user.providerIds) && user.providerIds.length
+            ? user.providerIds.map((p) => `<span class="admin-pill">${escapeHtml(formatProviderLabel(p))}</span>`).join('')
+            : '<span class="text-xs admin-text-muted">None recorded</span>';
+
+        const r2Text = storage.r2Configured
+            ? `${formatBytes(storage.r2Bytes)} (${Number(storage.r2ObjectCount) || 0} objects)`
+            : 'R2 unbound';
+        const effQuota = user.effectiveQuota || { maxStorageLabel: user.plan === 'pro' ? '250 MB' : '50 MB', maxGenerationsPerWindow: user.plan === 'pro' ? 25 : 5, shortTermMax: 1 };
+
+        const pendingHtml = pending ? (() => {
+            const countdown = formatDeletionCountdown(pending.scheduledDeleteAt);
+            return `
+                <div class="rounded-xl border border-[var(--admin-danger-border)] bg-[var(--admin-danger-soft)] p-3 space-y-1 text-xs">
+                    <div class="flex items-center justify-between gap-2 font-semibold admin-text-primary">
+                        <span>Scheduled 30-Day Deletion${pending.expeditedRequested ? ' (Expedited)' : ''}</span>
+                        <span class="admin-tabular">${escapeHtml(countdown.text)}</span>
+                    </div>
+                    <p class="admin-text-secondary">Scheduled purge: ${escapeHtml(formatDateTime(pending.scheduledDeleteAt))}</p>
+                </div>
+            `;
+        })() : '';
+
+        const disabledReasonHtml = user.disabledReason
+            ? `<div class="admin-surface-elevated rounded-xl p-3 text-xs"><span class="font-semibold admin-text-secondary">Disable Note:</span> <span class="admin-text-primary">${escapeHtml(user.disabledReason)}</span></div>`
+            : '';
+
+        const logsHtml = logs.length
+            ? logs.map((entry) => {
+                const meta = formatAdminActionMeta(entry.action);
+                return `
+                    <div class="admin-surface-elevated rounded-lg px-3 py-2 space-y-1">
+                        <div class="flex items-center justify-between gap-2">
+                            ${renderStatusPill(meta.label, meta.dotTone)}
+                            <span class="text-[11px] admin-text-muted admin-tabular">${escapeHtml(formatDateTime(entry.createdAtMs || entry.timestamp))}</span>
+                        </div>
+                        <p class="text-xs admin-text-secondary break-words">${escapeHtml(entry.summary || meta.label)}</p>
+                    </div>
+                `;
+            }).join('')
+            : '<p class="text-xs admin-text-muted italic">No recent audit entries recorded for this account.</p>';
+
+        bodyEl.innerHTML = `
+            <div class="flex flex-wrap items-center gap-1.5">
+                ${statusPill}
+                ${planPill}
+                ${rolePill}
+                ${verifiedPill}
+            </div>
+            ${pendingHtml}
+            ${disabledReasonHtml}
+            <div class="grid grid-cols-2 gap-2.5 text-xs">
+                <div class="admin-surface-elevated rounded-xl p-3">
+                    <p class="text-[10px] uppercase tracking-wider admin-text-muted font-semibold">Last Online</p>
+                    <p class="mt-1 font-medium">${formatLastOnline(user.lastOnlineAt, user.lastOnlineAtMs)}</p>
+                </div>
+                <div class="admin-surface-elevated rounded-xl p-3">
+                    <p class="text-[10px] uppercase tracking-wider admin-text-muted font-semibold">Last Sign-In</p>
+                    <p class="mt-1 admin-text-primary admin-tabular">${escapeHtml(formatDateTime(user.lastSignInAt))}</p>
+                </div>
+                <div class="admin-surface-elevated rounded-xl p-3">
+                    <p class="text-[10px] uppercase tracking-wider admin-text-muted font-semibold">Synced Quizzes</p>
+                    <p class="mt-1 font-bold text-sm admin-text-primary admin-tabular">${Number(storage.firestoreQuizCount) || 0}</p>
+                </div>
+                <div class="admin-surface-elevated rounded-xl p-3">
+                    <p class="text-[10px] uppercase tracking-wider admin-text-muted font-semibold">R2 Cloud Storage</p>
+                    <p class="mt-1 font-medium admin-text-primary admin-tabular">${escapeHtml(r2Text)}</p>
+                </div>
+                <div class="admin-surface-elevated rounded-xl p-3">
+                    <p class="text-[10px] uppercase tracking-wider admin-text-muted font-semibold">Effective Quota</p>
+                    <p class="mt-1 admin-text-primary admin-tabular">${escapeHtml(effQuota.maxStorageLabel)} · ${effQuota.maxGenerationsPerWindow}/3h</p>
+                </div>
+                <div class="admin-surface-elevated rounded-xl p-3">
+                    <p class="text-[10px] uppercase tracking-wider admin-text-muted font-semibold">Joined</p>
+                    <p class="mt-1 admin-text-primary admin-tabular">${escapeHtml(formatDateTime(user.createdAt))}</p>
+                </div>
+            </div>
+            <div class="space-y-1.5">
+                <p class="text-[11px] uppercase tracking-wider admin-text-muted font-semibold">Linked Sign-In Providers</p>
+                <div class="flex flex-wrap gap-1.5">${providersHtml}</div>
+            </div>
+            <div class="space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                    <p class="text-[11px] uppercase tracking-wider admin-text-muted font-semibold">Recent Audit Entries</p>
+                    <button type="button" id="admin-detail-view-logs-btn" class="admin-btn px-2 py-1 text-[11px]">View All Logs</button>
+                </div>
+                <div class="space-y-1.5">${logsHtml}</div>
+            </div>
+        `;
+
+        const isSelf = uid === (currentAdminUser?.uid || '');
+        const toggleDisabledAction = user.disabled ? 'enable_user' : 'disable_user';
+        const toggleDisabledLabel = user.disabled ? 'Re-enable Account' : 'Disable Account';
+        footerEl.innerHTML = `
+            ${pending ? `<button type="button" id="admin-detail-cancel-del-btn" class="admin-btn">Cancel Pending Deletion</button>` : ''}
+            <button type="button" id="admin-detail-quota-btn" class="admin-btn">Edit Quota</button>
+            ${!pending ? `<button type="button" id="admin-detail-toggle-disable-btn" ${isSelf ? 'disabled' : ''} class="admin-btn ${user.disabled ? '' : 'admin-btn-danger'}">${escapeHtml(toggleDisabledLabel)}</button>` : ''}
+        `;
+
+        document.getElementById('admin-detail-view-logs-btn')?.addEventListener('click', () => {
+            closeUserDetailDialog();
+            openAuditLogsWithSearch(uid);
+        });
+        document.getElementById('admin-detail-quota-btn')?.addEventListener('click', () => {
+            closeUserDetailDialog();
+            openQuotaModal(user);
+        });
+        document.getElementById('admin-detail-toggle-disable-btn')?.addEventListener('click', () => {
+            executeAdminAction(toggleDisabledAction, uid, user.email || '');
+        });
+        document.getElementById('admin-detail-cancel-del-btn')?.addEventListener('click', () => {
+            executeCancelPendingDeletion(uid, user.email || '');
+        });
+    } catch (err) {
+        if (activeDetailUserUid !== uid) return;
+        bodyEl.innerHTML = `<div class="admin-empty">${escapeHtml(err?.message || 'Unable to load user details.')}</div>`;
+    }
+}
+
 let activeQuotaTargetUser = null;
 
 function closeQuotaModal() {
     const modal = document.getElementById('admin-quota-modal');
     if (modal) modal.classList.add('hidden');
+    lockAdminScroll(false);
     activeQuotaTargetUser = null;
 }
 
@@ -1397,6 +1972,7 @@ function openQuotaModal(user) {
     shortTermInput.value = overrides.shortTermMax != null ? String(overrides.shortTermMax) : '';
 
     modal.classList.remove('hidden');
+    lockAdminScroll(true);
     storageInput.focus();
 }
 
@@ -1416,6 +1992,7 @@ function updateLivePollingTimer() {
 }
 
 function setAdminTab(tabName) {
+    closeRowActionMenu();
     activeAdminTab = (tabName === 'audit' || tabName === 'live' || tabName === 'deletions' || tabName === 'pending-deletions') ? tabName : 'users';
     const tabMap = {
         users: { tab: document.getElementById('admin-tab-users'), panel: document.getElementById('admin-users-panel') },
@@ -1427,11 +2004,8 @@ function setAdminTab(tabName) {
 
     for (const [key, { tab, panel }] of Object.entries(tabMap)) {
         const isActive = key === activeAdminTab;
-        const badgeFlex = (key === 'live' || key === 'deletions' || key === 'pending-deletions') ? ' inline-flex items-center justify-center gap-1.5' : '';
         if (tab) {
-            tab.className = isActive
-                ? `py-2 px-3 sm:px-4 rounded-lg text-xs sm:text-sm font-bold text-white bg-purple-600 transition cursor-pointer${badgeFlex}`
-                : `py-2 px-3 sm:px-4 rounded-lg text-xs sm:text-sm font-semibold text-gray-300 hover:text-white transition cursor-pointer${badgeFlex}`;
+            tab.className = 'admin-tab-btn';
             tab.setAttribute('aria-selected', String(isActive));
         }
         if (panel) panel.classList.toggle('hidden', !isActive);
@@ -1460,6 +2034,15 @@ function setAdminTab(tabName) {
 }
 
 async function bootstrapAdminPage() {
+    try {
+        const savedTheme = localStorage.getItem('nodal-theme') || localStorage.getItem('theme');
+        if (savedTheme && ['editorial', 'studio', 'paper', 'classic'].includes(savedTheme)) {
+            document.documentElement.dataset.theme = savedTheme;
+        }
+        if (localStorage.getItem('nodal-reduce-motion') === 'true' || localStorage.getItem('reduceMotion') === 'true') {
+            document.documentElement.classList.add('reduce-motion');
+        }
+    } catch {}
     const loginForm = document.getElementById('admin-login-form');
     const emailInput = document.getElementById('admin-email-input');
     const passwordInput = document.getElementById('admin-password-input');
@@ -1476,9 +2059,8 @@ async function bootstrapAdminPage() {
     const searchBtn = document.getElementById('admin-search-btn');
     const searchInput = document.getElementById('admin-user-search');
     const searchClearBtn = document.getElementById('admin-user-search-clear');
-    const filterPlan = document.getElementById('admin-filter-plan');
     const filterMigration = document.getElementById('admin-filter-migration');
-    const filterStatus = document.getElementById('admin-filter-status');
+    const usersExportCsvBtn = document.getElementById('admin-users-export-csv-btn');
     const loadMoreBtn = document.getElementById('admin-load-more-btn');
     const liveRefreshBtn = document.getElementById('admin-live-refresh-btn');
     const liveAutoRefresh = document.getElementById('admin-live-autorefresh');
@@ -1494,6 +2076,7 @@ async function bootstrapAdminPage() {
     const auditRefreshBtn = document.getElementById('admin-audit-refresh-btn');
     const auditResetBtn = document.getElementById('admin-audit-reset-btn');
     const auditExportBtn = document.getElementById('admin-audit-export-btn');
+    const auditExportCsvBtn = document.getElementById('admin-audit-export-csv-btn');
     const auditSearchInput = document.getElementById('admin-audit-search');
     const auditSearchClearBtn = document.getElementById('admin-audit-search-clear');
     const auditCategorySelect = document.getElementById('admin-audit-category');
@@ -1530,8 +2113,31 @@ async function bootstrapAdminPage() {
             }
         };
     }
+    const syncPendingFilterPills = () => {
+        document.querySelectorAll('.admin-pending-filter-btn').forEach((b) => {
+            const active = (b.dataset.pendingFilter || 'all') === activePendingDeletionFilter;
+            b.classList.toggle('admin-btn-primary', active);
+            b.classList.toggle('admin-text-muted', !active);
+        });
+    };
+    syncPendingFilterPills();
+    document.querySelectorAll('.admin-pending-filter-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            activePendingDeletionFilter = btn.dataset.pendingFilter || 'all';
+            syncPendingFilterPills();
+            renderPendingDeletionsList();
+        });
+    });
+
     if (pendingDeletionsList) {
         pendingDeletionsList.onclick = (e) => {
+            const cancelBtn = e.target.closest('.admin-pending-cancel-btn');
+            if (cancelBtn && !cancelBtn.disabled) {
+                const uid = cancelBtn.dataset.uid || '';
+                const email = cancelBtn.dataset.email || '';
+                if (uid) executeCancelPendingDeletion(uid, email);
+                return;
+            }
             const btn = e.target.closest('.admin-pending-delete-now-btn');
             if (!btn || btn.disabled) return;
             const uid = btn.dataset.uid || '';
@@ -1542,15 +2148,18 @@ async function bootstrapAdminPage() {
         };
     }
 
+    const syncDeletionFilterPills = () => {
+        document.querySelectorAll('.admin-deletion-filter-btn').forEach((b) => {
+            const active = (b.dataset.delFilter || 'all') === activeDeletionFilter;
+            b.classList.toggle('admin-btn-primary', active);
+            b.classList.toggle('admin-text-muted', !active);
+        });
+    };
+    syncDeletionFilterPills();
     document.querySelectorAll('.admin-deletion-filter-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
             activeDeletionFilter = btn.dataset.delFilter || 'all';
-            document.querySelectorAll('.admin-deletion-filter-btn').forEach((b) => {
-                const active = (b.dataset.delFilter || 'all') === activeDeletionFilter;
-                b.classList.toggle('bg-purple-600', active);
-                b.classList.toggle('text-white', active);
-                b.classList.toggle('text-gray-300', !active);
-            });
+            syncDeletionFilterPills();
             renderDeletionRequestsList();
         });
     });
@@ -1581,6 +2190,34 @@ async function bootstrapAdminPage() {
 
     if (deletionsList) {
         deletionsList.onclick = async (e) => {
+            const moreBtn = e.target.closest('.admin-del-more-btn');
+            if (moreBtn && !moreBtn.disabled) {
+                const reqId = moreBtn.dataset.requestId || '';
+                const reqItem = loadedDeletionRequests.find((r) => (r.requestId || r._id || '') === reqId);
+                if (!reqItem) return;
+                const email = reqItem.email || '';
+                const isVerified = Boolean(reqItem.uid || reqItem.identityVerified);
+                openRowActionMenu(moreBtn, {
+                    title: email || reqId,
+                    subtitle: `Request ${reqId}`,
+                    items: [
+                        {
+                            label: 'Mark Completed',
+                            onSelect: () => executeDeletionRequestAction('mark_completed', reqId, email, isVerified)
+                        },
+                        {
+                            label: 'Reject Request',
+                            onSelect: () => executeDeletionRequestAction('reject_request', reqId, email, isVerified)
+                        },
+                        {
+                            label: 'Approve & Purge Account',
+                            danger: true,
+                            onSelect: () => executeDeletionRequestAction('approve_and_delete', reqId, email, isVerified)
+                        }
+                    ]
+                });
+                return;
+            }
             const btn = e.target.closest('.admin-del-action-btn');
             if (!btn || btn.disabled) return;
             await executeDeletionRequestAction(
@@ -1592,15 +2229,18 @@ async function bootstrapAdminPage() {
         };
     }
 
+    const syncLiveFilterPills = () => {
+        document.querySelectorAll('.admin-live-filter-btn').forEach((b) => {
+            const active = (b.dataset.liveFilter || 'all') === activeLiveFilter;
+            b.classList.toggle('admin-btn-primary', active);
+            b.classList.toggle('admin-text-muted', !active);
+        });
+    };
+    syncLiveFilterPills();
     document.querySelectorAll('.admin-live-filter-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
             activeLiveFilter = btn.dataset.liveFilter || 'all';
-            document.querySelectorAll('.admin-live-filter-btn').forEach((b) => {
-                const active = (b.dataset.liveFilter || 'all') === activeLiveFilter;
-                b.classList.toggle('bg-purple-600', active);
-                b.classList.toggle('text-white', active);
-                b.classList.toggle('text-gray-300', !active);
-            });
+            syncLiveFilterPills();
             renderLiveSessionsList();
         });
     });
@@ -1656,6 +2296,34 @@ async function bootstrapAdminPage() {
                 });
                 return;
             }
+            const moreBtn = e.target.closest('.admin-room-more-btn');
+            if (moreBtn && !moreBtn.disabled) {
+                const code = moreBtn.dataset.room || '';
+                const room = loadedLiveSessions.find((r) => r.roomCode === code);
+                if (!room) return;
+                const isFinished = room.status === 'finished';
+                const items = [
+                    { label: 'View Room Logs', onSelect: () => openAuditLogsWithSearch(code) }
+                ];
+                if (!isFinished) {
+                    items.push(
+                        { label: 'Advance Phase', onSelect: () => executeLiveRoomAction('advance_phase', code) },
+                        { label: room.paused ? 'Resume Quiz' : 'Pause Quiz', onSelect: () => executeLiveRoomAction(room.paused ? 'resume_room' : 'pause_room', code) },
+                        { label: room.locked ? 'Unlock Join' : 'Lock Join', onSelect: () => executeLiveRoomAction(room.locked ? 'unlock_room' : 'lock_room', code) },
+                        { label: 'Send Notice', onSelect: () => executeLiveRoomAction('broadcast_notice', code) },
+                        { label: 'End Session', danger: true, onSelect: () => executeLiveRoomAction('end_session', code) }
+                    );
+                }
+                if (!room.archivedOnly) {
+                    items.push({ label: 'Delete Room', danger: true, onSelect: () => executeLiveRoomAction('delete_room', code) });
+                }
+                openRowActionMenu(moreBtn, {
+                    title: room.quizTitle || `Room ${code}`,
+                    subtitle: `Code: ${code}`,
+                    items
+                });
+                return;
+            }
             const actionBtn = e.target.closest('.admin-live-action-btn');
             if (actionBtn && !actionBtn.disabled) {
                 await executeLiveRoomAction(actionBtn.dataset.action, actionBtn.dataset.room);
@@ -1692,9 +2360,42 @@ async function bootstrapAdminPage() {
             }
         };
     }
-    if (filterPlan) filterPlan.onchange = triggerFilterLoad;
     if (filterMigration) filterMigration.onchange = triggerFilterLoad;
-    if (filterStatus) filterStatus.onchange = triggerFilterLoad;
+    const syncUserFilterChips = () => {
+        document.querySelectorAll('.admin-user-chip-btn').forEach((b) => {
+            const active = (b.dataset.userChip || 'all') === activeUserChip;
+            b.classList.toggle('admin-btn-primary', active);
+            b.classList.toggle('admin-text-muted', !active);
+        });
+    };
+    syncUserFilterChips();
+    document.querySelectorAll('.admin-user-chip-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            activeUserChip = btn.dataset.userChip || 'all';
+            syncUserFilterChips();
+            triggerFilterLoad();
+        });
+    });
+    if (usersExportCsvBtn) {
+        usersExportCsvBtn.onclick = () => {
+            const headers = ['UID', 'Email', 'Display Name', 'Username', 'Status', 'Role', 'Plan', 'Email Verified', 'Last Online', 'Joined'];
+            const rows = (loadedUsers || []).map((u) => [
+                u.uid || '',
+                u.email || '',
+                u.displayName || '',
+                u.username ? `@${u.username}` : '',
+                u.pendingDeletion ? 'pending_deletion' : (u.disabled ? 'disabled' : 'active'),
+                u.role || 'user',
+                u.plan || 'free',
+                u.emailVerified ? 'yes' : 'no',
+                u.lastOnlineAt || '',
+                u.createdAt ? new Date(u.createdAt).toISOString() : ''
+            ]);
+            const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+            downloadCsv(`nodal-users-${stamp}.csv`, headers, rows);
+            showToast(`Exported ${rows.length} user rows as CSV.`, 'success');
+        };
+    }
     if (loadMoreBtn) {
         loadMoreBtn.onclick = () => {
             if (currentAdminUser && nextPageToken) {
@@ -1737,6 +2438,21 @@ async function bootstrapAdminPage() {
             auditSearchInput.focus();
         };
     }
+    const syncAuditTypeChips = () => {
+        document.querySelectorAll('.admin-audit-type-btn').forEach((b) => {
+            const active = (b.dataset.auditActionType || 'all') === activeAuditActionType;
+            b.classList.toggle('admin-btn-primary', active);
+            b.classList.toggle('admin-text-muted', !active);
+        });
+    };
+    syncAuditTypeChips();
+    document.querySelectorAll('.admin-audit-type-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            activeAuditActionType = btn.dataset.auditActionType || 'all';
+            syncAuditTypeChips();
+            triggerAuditFilterLoad();
+        });
+    });
     if (auditResetBtn) {
         auditResetBtn.onclick = () => {
             if (auditSearchInput) auditSearchInput.value = '';
@@ -1744,7 +2460,29 @@ async function bootstrapAdminPage() {
             if (auditActorSelect) auditActorSelect.value = 'all';
             if (auditSeveritySelect) auditSeveritySelect.value = 'all';
             if (auditRangeSelect) auditRangeSelect.value = 'all';
+            activeAuditActionType = 'all';
+            syncAuditTypeChips();
             triggerAuditFilterLoad();
+        };
+    }
+    if (auditExportCsvBtn) {
+        auditExportCsvBtn.onclick = () => {
+            const headers = ['Timestamp', 'Action', 'Category', 'Severity', 'Actor Type', 'Actor Email', 'Actor UID', 'Target UID', 'Target ID', 'Summary'];
+            const rows = (loadedLogs || []).map((entry) => [
+                entry.timestamp || (entry.createdAtMs ? new Date(entry.createdAtMs).toISOString() : ''),
+                entry.action || '',
+                entry.category || '',
+                entry.severity || 'info',
+                entry.actorType || '',
+                entry.actorEmail || '',
+                entry.actorUid || '',
+                entry.targetUid || '',
+                entry.targetId || '',
+                entry.summary || ''
+            ]);
+            const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+            downloadCsv(`nodal-audit-logs-${stamp}.csv`, headers, rows);
+            showToast(`Exported ${rows.length} audit rows as CSV.`, 'success');
         };
     }
     if (auditExportBtn) {
@@ -1805,16 +2543,113 @@ async function bootstrapAdminPage() {
                 if (targetUser) openQuotaModal(targetUser);
                 return;
             }
+            const moreBtn = e.target.closest('.admin-user-more-btn');
+            if (moreBtn && !moreBtn.disabled) {
+                const uid = moreBtn.dataset.uid || '';
+                const user = loadedUsers.find((u) => u.uid === uid);
+                if (!user) return;
+                const isSelf = user.uid === (currentAdminUser?.uid || '');
+                const email = user.email || '';
+                const toggleDisabledAction = user.disabled ? 'enable_user' : 'disable_user';
+                const toggleDisabledLabel = user.disabled ? 'Enable Account' : 'Disable Account';
+                const togglePlanTarget = user.plan === 'pro' ? 'free' : 'pro';
+                const togglePlanLabel = user.plan === 'pro' ? 'Set Free Plan' : 'Grant Pro Plan';
+                const toggleRoleTarget = user.role === 'admin' ? 'user' : 'admin';
+                const toggleRoleLabel = user.role === 'admin' ? 'Remove Admin' : 'Make Admin';
+
+                openRowActionMenu(moreBtn, {
+                    title: user.displayName || user.email || 'User Actions',
+                    subtitle: user.email || uid,
+                    items: [
+                        {
+                            label: togglePlanLabel,
+                            onSelect: () => executeAdminAction('set_plan', uid, email, { plan: togglePlanTarget })
+                        },
+                        {
+                            label: 'Reset Cooldown',
+                            onSelect: () => executeAdminAction('reset_cooldown', uid, email)
+                        },
+                        {
+                            label: 'Revoke Sessions',
+                            onSelect: () => executeAdminAction('revoke_sessions', uid, email)
+                        },
+                        {
+                            label: toggleRoleLabel,
+                            disabled: isSelf && user.role === 'admin',
+                            onSelect: () => executeAdminAction('set_role', uid, email, { role: toggleRoleTarget })
+                        },
+                        {
+                            label: 'View Audit Logs',
+                            onSelect: () => openAuditLogsWithSearch(uid)
+                        },
+                        {
+                            label: 'Copy UID',
+                            onSelect: async () => {
+                                if (navigator.clipboard?.writeText) {
+                                    await navigator.clipboard.writeText(uid).catch(() => {});
+                                    showToast('Copied UID', 'success');
+                                }
+                            }
+                        },
+                        {
+                            label: toggleDisabledLabel,
+                            danger: !user.disabled,
+                            disabled: isSelf,
+                            onSelect: () => executeAdminAction(toggleDisabledAction, uid, email)
+                        },
+                        {
+                            label: 'Delete Account',
+                            danger: true,
+                            disabled: isSelf,
+                            onSelect: () => executeAdminAction('delete_user', uid, email)
+                        }
+                    ]
+                });
+                return;
+            }
             const actionBtn = e.target.closest('.admin-user-action-btn');
-            if (!actionBtn || actionBtn.disabled) return;
-            const action = actionBtn.dataset.action;
-            const uid = actionBtn.dataset.uid;
-            const email = actionBtn.dataset.email || '';
-            const extra = {};
-            if (actionBtn.dataset.plan) extra.plan = actionBtn.dataset.plan;
-            if (actionBtn.dataset.role) extra.role = actionBtn.dataset.role;
-            await executeAdminAction(action, uid, email, extra);
+            if (actionBtn && !actionBtn.disabled) {
+                const action = actionBtn.dataset.action;
+                const uid = actionBtn.dataset.uid;
+                const email = actionBtn.dataset.email || '';
+                const extra = {};
+                if (actionBtn.dataset.plan) extra.plan = actionBtn.dataset.plan;
+                if (actionBtn.dataset.role) extra.role = actionBtn.dataset.role;
+                await executeAdminAction(action, uid, email, extra);
+                return;
+            }
+            if (e.target.closest('button, a, input, select')) return;
+            const rowOrCard = e.target.closest('[data-admin-uid]');
+            if (rowOrCard) {
+                const uid = rowOrCard.dataset.adminUid || '';
+                if (uid) openUserDetailDialog(uid);
+            }
         };
+    }
+
+    const detailDialog = document.getElementById('admin-user-detail-dialog');
+    const detailCloseBtn = document.getElementById('admin-user-detail-close-btn');
+    if (detailCloseBtn) {
+        detailCloseBtn.onclick = closeUserDetailDialog;
+    }
+    if (detailDialog) {
+        detailDialog.addEventListener('close', () => {
+            activeDetailUserUid = null;
+            detailDialog.returnValue = '';
+        });
+        if (!('closedBy' in HTMLDialogElement.prototype)) {
+            const outside = (e) => {
+                const r = detailDialog.getBoundingClientRect();
+                return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+            };
+            let pressedOutside = false;
+            detailDialog.addEventListener('pointerdown', (e) => {
+                pressedOutside = outside(e);
+            });
+            detailDialog.addEventListener('pointerup', (e) => {
+                if (pressedOutside && outside(e)) closeUserDetailDialog();
+            });
+        }
     }
 
     const quotaModal = document.getElementById('admin-quota-modal');

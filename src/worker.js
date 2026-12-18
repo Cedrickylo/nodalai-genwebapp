@@ -9,6 +9,7 @@ import accountDeletionActionHandler from "../api/account/deletion-action.js";
 import { processExpiredAccountDeletions } from "../api/_accountDeletion.js";
 
 import adminAuditLogsHandler from "../api/admin/audit-logs.js";
+import adminCancelDeletionHandler from "../api/admin/cancel-deletion.js";
 import adminDeletionRequestsHandler from "../api/admin/deletion-requests.js";
 import adminExecuteDeletionHandler from "../api/admin/execute-deletion.js";
 import adminLiveActionsHandler from "../api/admin/live-actions.js";
@@ -18,6 +19,7 @@ import adminMetricsHandler from "../api/admin/metrics.js";
 import adminPendingDeletionsHandler from "../api/admin/pending-deletions.js";
 import adminSessionHandler from "../api/admin/session.js";
 import adminUserActionsHandler from "../api/admin/user-actions.js";
+import adminUserDetailHandler from "../api/admin/user-detail.js";
 import adminUsersHandler from "../api/admin/users.js";
 
 const ROUTES = {
@@ -30,6 +32,7 @@ const ROUTES = {
   "/api/otp": otpHandler,
   "/api/auth-otp": otpHandler,
   "/api/admin/audit-logs": adminAuditLogsHandler,
+  "/api/admin/cancel-deletion": adminCancelDeletionHandler,
   "/api/admin/deletion-requests": adminDeletionRequestsHandler,
   "/api/admin/execute-deletion": adminExecuteDeletionHandler,
   "/api/admin/live-actions": adminLiveActionsHandler,
@@ -39,6 +42,7 @@ const ROUTES = {
   "/api/admin/pending-deletions": adminPendingDeletionsHandler,
   "/api/admin/session": adminSessionHandler,
   "/api/admin/user-actions": adminUserActionsHandler,
+  "/api/admin/user-detail": adminUserDetailHandler,
   "/api/admin/users": adminUsersHandler,
 };
 

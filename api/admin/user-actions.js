@@ -97,15 +97,34 @@ export async function handleAdminUserActions(req, res, deps = {}) {
     const auditDetails = {};
 
     try {
+        const cleanReason = String(body.reason || '')
+            .replace(/[\r\n\u0000-\u001F\u007F]+/g, ' ')
+            .trim()
+            .slice(0, 240);
+
         if (action === 'disable_user') {
             await updateAuthUserFn(targetUid, { disableUser: true });
             await revokeAuthUserSessionsFn(targetUid);
-            await patchFirestoreDocFn(`users/${targetUid}`, { status: 'disabled', updatedAt: nowIso }).catch(() => null);
+            await patchFirestoreDocFn(`users/${targetUid}`, {
+                status: 'disabled',
+                disabledReason: cleanReason || null,
+                disabledBy: admin.email || admin.uid,
+                disabledAt: nowIso,
+                updatedAt: nowIso
+            }).catch(() => null);
             auditDetails.status = 'disabled';
+            if (cleanReason) auditDetails.reason = cleanReason;
         } else if (action === 'enable_user') {
             await updateAuthUserFn(targetUid, { disableUser: false });
-            await patchFirestoreDocFn(`users/${targetUid}`, { status: 'active', updatedAt: nowIso }).catch(() => null);
+            await patchFirestoreDocFn(`users/${targetUid}`, {
+                status: 'active',
+                disabledReason: null,
+                reEnabledBy: admin.email || admin.uid,
+                reEnabledAt: nowIso,
+                updatedAt: nowIso
+            }).catch(() => null);
             auditDetails.status = 'active';
+            if (cleanReason) auditDetails.reason = cleanReason;
         } else if (action === 'revoke_sessions') {
             await revokeAuthUserSessionsFn(targetUid);
             auditDetails.revokedAt = nowIso;

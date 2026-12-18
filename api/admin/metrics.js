@@ -86,12 +86,37 @@ export async function handleAdminMetrics(req, res, deps = {}) {
             if (fs.migration?.from === 'puter') completedMigrations++;
         }
 
-        const [activeMultiplayerRooms, deletionPage] = await Promise.all([
+        const [activeMultiplayerRooms, deletionPage, pendingDelPage, recentSysLogsPage] = await Promise.all([
             countRtdbChildrenFn('liveSessions').catch(() => 0),
-            listFirestoreCollectionFn('dataDeletionRequests', { pageSize: 100 }).catch(() => ({ docs: [] }))
+            listFirestoreCollectionFn('dataDeletionRequests', { pageSize: 100 }).catch(() => ({ docs: [] })),
+            listFirestoreCollectionFn('pendingAccountDeletions', { pageSize: 250 }).catch(() => ({ docs: [] })),
+            listFirestoreCollectionFn('systemAuditLogs', { pageSize: 250, orderBy: 'createdAtMs desc' }).catch(() =>
+                listFirestoreCollectionFn('systemAuditLogs', { pageSize: 250 }).catch(() => ({ docs: [] }))
+            )
         ]);
         const pendingDeletionRequests = Array.isArray(deletionPage?.docs)
             ? deletionPage.docs.filter((d) => d?.status === 'pending').length
+            : 0;
+
+        const nowMs = Date.now();
+        const pendingAccountDeletions = Array.isArray(pendingDelPage?.docs)
+            ? pendingDelPage.docs.filter((d) => d?.status === 'pending')
+            : [];
+        const pendingAccountDeletionsCount = pendingAccountDeletions.length;
+        const overdueDeletionsCount = pendingAccountDeletions.filter((d) => {
+            const ts = Number(d?.scheduledDeleteAt || 0);
+            return Number.isFinite(ts) && ts > 0 && ts <= nowMs;
+        }).length;
+
+        const dayAgoMs = nowMs - (24 * 60 * 60 * 1000);
+        const recentErrorEventsCount = Array.isArray(recentSysLogsPage?.docs)
+            ? recentSysLogsPage.docs.filter((d) => {
+                const ts = Number(d?.createdAtMs) || Date.parse(d?.timestamp || '') || 0;
+                if (!ts || ts < dayAgoMs) return false;
+                const sev = String(d?.severity || '').toLowerCase();
+                const act = String(d?.action || '').toLowerCase();
+                return sev === 'error' || sev === 'critical' || act.endsWith('_failed') || act.endsWith('_denied') || act.endsWith('_blocked');
+            }).length
             : 0;
 
         res.status(200).json({
@@ -103,6 +128,9 @@ export async function handleAdminMetrics(req, res, deps = {}) {
             completedMigrations,
             activeMultiplayerRooms: Number(activeMultiplayerRooms) || 0,
             pendingDeletionRequests,
+            pendingAccountDeletionsCount,
+            overdueDeletionsCount,
+            recentErrorEventsCount,
             adminCount,
             generatedAt: new Date().toISOString()
         });

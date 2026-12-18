@@ -917,6 +917,95 @@ export async function listPendingAccountDeletions(env, opts = {}) {
 }
 
 /**
+ * Step 4a-bis: Admin override to cancel a scheduled 30-day account deletion,
+ * delete pendingAccountDeletions/{uid}, re-enable Auth, and log the admin action.
+ */
+export async function adminCancelPendingDeletion(env, uid, opts = {}) {
+    const cleanUid = String(uid || '').trim();
+    if (!VALID_UID_REGEX.test(cleanUid)) {
+        const err = new Error('Valid uid is required.');
+        err.status = 400;
+        throw err;
+    }
+
+    const deps = opts.deps || {};
+    const getFirestoreDocFn = deps.getFirestoreDoc || defaultGetFirestoreDoc;
+    const deleteFirestoreDocFn = deps.deleteFirestoreDoc || defaultDeleteFirestoreDoc;
+    const updateAuthUserFn = deps.updateAuthUser || defaultUpdateAuthUser;
+    const patchFirestoreDocFn = deps.patchFirestoreDoc || defaultPatchFirestoreDoc;
+    const sendEmailFn = deps.sendResendEmail || sendResendEmail;
+    const writeSystemAuditLogFn = deps.writeSystemAuditLog || defaultWriteSystemAuditLog;
+
+    const pendingDoc = await getFirestoreDocFn(`${DELETION_COLLECTION}/${cleanUid}`, env);
+    if (!pendingDoc) {
+        const err = new Error('Pending account deletion record not found.');
+        err.status = 404;
+        throw err;
+    }
+    if (pendingDoc.status && pendingDoc.status !== 'pending') {
+        const err = new Error('This pending deletion record is no longer active.');
+        err.status = 409;
+        throw err;
+    }
+
+    const now = Number.isFinite(Number(opts.now)) ? Number(opts.now) : Date.now();
+    const reason = sanitizePlainText(opts.reason || '', 240);
+
+    await deleteFirestoreDocFn(`${DELETION_COLLECTION}/${cleanUid}`, env);
+    await updateAuthUserFn(cleanUid, { disableUser: false }, env);
+    await patchFirestoreDocFn(
+        `users/${cleanUid}`,
+        {
+            accountStatus: null,
+            scheduledDeleteAt: null,
+            status: 'active',
+            disabledReason: null,
+            updatedAt: new Date(now).toISOString()
+        },
+        env
+    ).catch(() => null);
+
+    if (isValidEmail(pendingDoc.email)) {
+        const emailPayload = buildDeletionCancelledEmail({
+            displayName: pendingDoc.displayName,
+            email: pendingDoc.email
+        });
+        await sendEmailFn({ to: pendingDoc.email, ...emailPayload }, env).catch((err) => {
+            console.warn('[accountDeletion] Failed to send admin-cancel confirmation email:', err?.message || err);
+        });
+    }
+
+    await writeSystemAuditLogFn(
+        {
+            category: 'admin',
+            action: 'admin_cancel_deletion',
+            severity: 'warning',
+            actorType: 'admin',
+            actorUid: opts.actorUid || null,
+            actorEmail: opts.actorEmail || null,
+            targetUid: cleanUid,
+            targetId: cleanUid,
+            summary: `Admin cancelled pending 30-day deletion and restored ${pendingDoc.email || cleanUid}`,
+            details: {
+                uid: cleanUid,
+                email: pendingDoc.email || null,
+                ...(reason ? { reason } : {})
+            },
+            source: 'server',
+            ipHash: opts.ipHash || null
+        },
+        env
+    ).catch(() => null);
+
+    return {
+        ok: true,
+        uid: cleanUid,
+        email: pendingDoc.email || null,
+        displayName: pendingDoc.displayName || null
+    };
+}
+
+/**
  * Step 4b helper: Send final deletion notification email (best-effort).
  */
 export async function sendFinalDeletionEmail(env, { email, displayName }, opts = {}) {
