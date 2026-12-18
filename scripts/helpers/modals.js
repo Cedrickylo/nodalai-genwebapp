@@ -17,15 +17,30 @@ const {
 
 const lockedScrollOwners = new Set();
 let savedRootPaddingRight = null;
+let lockedScrollY = null;
+let didBrowserResetScrollOnLock = false;
 let isScrollGuardAttached = false;
 let scrollGuardTouchStartY = 0;
+
+function isElementVisibleInViewport(el) {
+    if (!(el instanceof Element)) return false;
+    if (el === document.body || el === document.documentElement) return false;
+    if (!el.isConnected || !document.body.contains(el)) return false;
+    const style = window.getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden') return false;
+    if (el.getClientRects().length === 0) return false;
+    const rect = el.getBoundingClientRect();
+    const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    return rect.bottom > 0 && rect.top < vh && rect.right > 0 && rect.left < vw;
+}
 
 export function focusWithoutScroll(el) {
     if (!el || typeof el.focus !== 'function') return;
     try {
         el.focus({ preventScroll: true });
     } catch (_) {
-        try { el.focus(); } catch (_) {}
+        // Never fall back to plain el.focus() because it scrolls the viewport
     }
 }
 
@@ -155,27 +170,53 @@ function hasVisibleModalOverlay() {
     return false;
 }
 
+export function getLockedScrollY() {
+    return lockedScrollY;
+}
+
+export function syncLockedScrollTarget(nextScrollY) {
+    if (lockedScrollOwners.size === 0 && lockedScrollY === null) return;
+    if (typeof nextScrollY === 'number' && Number.isFinite(nextScrollY) && nextScrollY >= 0) {
+        lockedScrollY = nextScrollY;
+        didBrowserResetScrollOnLock = false;
+    }
+}
+
 export function forceResetScrollLock() {
+    const expectedScrollY = lockedScrollY;
+    const scrollBeforeUnlock = window.scrollY || document.documentElement.scrollTop || 0;
+    const targetScrollY = expectedScrollY !== null ? expectedScrollY : scrollBeforeUnlock;
+
     lockedScrollOwners.clear();
+    lockedScrollY = null;
+    didBrowserResetScrollOnLock = false;
     detachScrollLockGuards();
-    document.documentElement.classList.remove('scroll-locked');
-    document.body.classList.remove('scroll-locked');
-    document.body.style.top = '';
-    document.body.style.overflow = '';
-    document.documentElement.style.overflow = '';
+
     if (savedRootPaddingRight !== null) {
         document.documentElement.style.paddingRight = savedRootPaddingRight;
         savedRootPaddingRight = null;
     } else {
         document.documentElement.style.paddingRight = '';
     }
+    document.documentElement.classList.remove('scroll-locked');
+    document.body.classList.remove('scroll-locked');
+    document.body.style.top = '';
+    document.body.style.overflow = '';
+    document.documentElement.style.overflow = '';
     resetMobileKeyboardViewportState();
+
+    const scrollAfterUnlock = window.scrollY || document.documentElement.scrollTop || 0;
+    if (Math.abs(scrollAfterUnlock - targetScrollY) > 1) {
+        window.scrollTo({ top: targetScrollY, left: window.scrollX || 0, behavior: 'instant' });
+    }
 }
 
 export function lockBackgroundScroll(owner = '__global__') {
     const key = owner || '__global__';
     if (lockedScrollOwners.has(key)) return;
     if (lockedScrollOwners.size === 0) {
+        const scrollBeforeLock = window.scrollY || document.documentElement.scrollTop || 0;
+        lockedScrollY = scrollBeforeLock;
         const scrollbarWidth = Math.max(0, window.innerWidth - document.documentElement.clientWidth);
         savedRootPaddingRight = document.documentElement.style.paddingRight;
         if (scrollbarWidth > 0) {
@@ -184,6 +225,8 @@ export function lockBackgroundScroll(owner = '__global__') {
         }
         document.documentElement.classList.add('scroll-locked');
         document.body.classList.add('scroll-locked');
+        const scrollAfterLock = window.scrollY || document.documentElement.scrollTop || 0;
+        didBrowserResetScrollOnLock = Math.abs(scrollAfterLock - scrollBeforeLock) > 1;
         attachScrollLockGuards();
     }
     lockedScrollOwners.add(key);
@@ -439,6 +482,8 @@ export function openModalWithAnimation(modal, triggerSource = null) {
         clearTimeout(modalEl._entranceTimer);
         modalEl._entranceTimer = null;
     }
+    modalEl._sheetDismissedPendingClose = false;
+    modalEl.style.pointerEvents = '';
     if (typeof modalEl._resetBottomSheetGestures === 'function') {
         modalEl._resetBottomSheetGestures();
     }
@@ -526,7 +571,7 @@ export function closeModalWithAnimation(modal, onClosed) {
     const restoreTrigger = () => {
         if (!modalEl) return;
         const prevEl = modalTriggerStack.get(modalEl);
-        if (prevEl && typeof prevEl.focus === 'function' && document.body.contains(prevEl)) {
+        if (prevEl && typeof prevEl.focus === 'function' && isElementVisibleInViewport(prevEl)) {
             focusWithoutScroll(prevEl);
         }
         modalTriggerStack.delete(modalEl);
@@ -534,6 +579,8 @@ export function closeModalWithAnimation(modal, onClosed) {
 
     if (!modalEl || modalEl.classList.contains('hidden')) {
         if (modalEl) {
+            modalEl._sheetDismissedPendingClose = false;
+            modalEl.style.pointerEvents = '';
             if (modalEl._entranceTimer) {
                 clearTimeout(modalEl._entranceTimer);
                 modalEl._entranceTimer = null;
@@ -549,25 +596,33 @@ export function closeModalWithAnimation(modal, onClosed) {
         return;
     }
 
+    const skipExitAnimation = Boolean(state.isReduceMotion || modalEl._sheetDismissedPendingClose);
+    modalEl._sheetDismissedPendingClose = false;
+    modalEl.style.pointerEvents = '';
+
     if (modalEl._entranceTimer) {
         clearTimeout(modalEl._entranceTimer);
         modalEl._entranceTimer = null;
     }
-    if (typeof modalEl._resetBottomSheetGestures === 'function') {
-        modalEl._resetBottomSheetGestures();
-    }
 
-    if (state.isReduceMotion) {
+    if (skipExitAnimation) {
         if (modalEl._closeTimer) {
             clearTimeout(modalEl._closeTimer);
             modalEl._closeTimer = null;
         }
         modalEl.classList.add('hidden');
         modalEl.classList.remove('modal-closing', 'sheet-entrance-done');
+        if (typeof modalEl._resetBottomSheetGestures === 'function') {
+            modalEl._resetBottomSheetGestures();
+        }
         unlockBackgroundScroll(modalEl);
         restoreTrigger();
         if (typeof onClosed === 'function') onClosed();
         return;
+    }
+
+    if (typeof modalEl._resetBottomSheetGestures === 'function') {
+        modalEl._resetBottomSheetGestures();
     }
 
     // Interruptibility: Cancel active closing timer if already running, smoothly re-target

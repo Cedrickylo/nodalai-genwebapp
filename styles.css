@@ -520,6 +520,8 @@
             -webkit-backdrop-filter: blur(12px);
         }
 
+        #history-fullscreen-view,
+        #history-fullscreen-view > .page-shell,
         #history-fullscreen-view #history-full-list,
         #history-search-view #history-search-results {
             overflow-anchor: none;
@@ -1124,8 +1126,8 @@
 
 /* 1. FLYOUT MODAL MODE: Force strictly a single vertical column on all screen dimensions with scroll containment */
 #account-modal-overlay #account-card {
-    max-height: 90vh;
-    max-height: 90dvh;
+    max-height: min(88vh, 820px);
+    max-height: min(88dvh, 820px);
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -1150,6 +1152,7 @@
 #account-modal-overlay #account-logged-out-content {
     overflow-y: auto;
     flex: 1 1 auto;
+    min-height: 0;
     -webkit-overflow-scrolling: touch;
     overscroll-behavior: contain;
 }
@@ -1158,6 +1161,79 @@
 #account-modal-overlay #account-logged-in-content .account-layout-col > * {
     width: 100% !important;
     margin-top: 0 !important;
+}
+
+/* Modal mode: always stack Advanced Options in a clean single column on all viewports */
+#account-modal-overlay #account-advanced-options,
+#account-modal-overlay #account-advanced-options-logged-out {
+    min-width: 0;
+}
+
+#account-modal-overlay #account-advanced-options .reduce-motion-card,
+#account-modal-overlay #account-advanced-options-logged-out .reduce-motion-card {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 0.5rem;
+}
+
+#account-modal-overlay #account-advanced-options .reduce-motion-card > label,
+#account-modal-overlay #account-advanced-options-logged-out .reduce-motion-card > label {
+    min-width: 0;
+}
+
+#account-modal-overlay #account-advanced-options .reduce-motion-card > input[type="checkbox"],
+#account-modal-overlay #account-advanced-options-logged-out .reduce-motion-card > input[type="checkbox"] {
+    grid-row: 1 / 2;
+    align-self: center;
+    flex-shrink: 0;
+}
+
+#account-modal-overlay #account-advanced-options .reduce-motion-card > p,
+#account-modal-overlay #account-advanced-options-logged-out .reduce-motion-card > p {
+    grid-column: 1 / -1;
+    grid-row: 2 / 3;
+    padding-right: 0;
+    min-width: 0;
+}
+
+#account-modal-overlay #account-advanced-options .advanced-options-body > .grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 0.75rem;
+}
+
+#account-modal-overlay #account-advanced-options .advanced-options-body > .grid > button,
+#account-modal-overlay #account-advanced-options-logged-out .advanced-options-body > button,
+#account-modal-overlay #account-advanced-options-logged-out .advanced-options-body > div:last-child > button {
+    width: 100%;
+    min-width: 0;
+    white-space: normal;
+    text-align: center;
+}
+
+#account-modal-overlay #account-advanced-options .advanced-options-body button svg,
+#account-modal-overlay #account-advanced-options-logged-out .advanced-options-body button svg {
+    flex-shrink: 0;
+}
+
+#account-modal-overlay #account-advanced-options .advanced-options-body > div:last-child {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+#account-modal-overlay #account-advanced-options .advanced-options-body > div:last-child > div {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 0.75rem;
+}
+
+#account-modal-overlay #account-advanced-options .advanced-options-body > div:last-child > div > div {
+    width: 100% !important;
+    min-width: 0;
+}
+
+#account-modal-overlay #account-advanced-options .account-danger-action-btn {
+    width: 100% !important;
+    min-width: 0;
 }
 
 /* Mobile (< 1024px) & Flyout Modal: preserve classic stacked order with consistent 1rem spacing */
@@ -3982,6 +4058,96 @@ html.reduce-motion .history-search-recent-remove-btn {
 
     #account-advanced-options-logged-out > .advanced-options-body > div:last-child {
         margin-top: 1rem;
+    }
+}
+
+/* Desktop/Tablet (>= 640px) inside #account-modal-overlay: match mobile full-bleed framing */
+@media (min-width: 640px) {
+    #account-modal-overlay #account-advanced-options {
+        margin-left: -1.5rem;
+        margin-right: -1.5rem;
+        margin-bottom: -1.5rem;
+        width: auto !important;
+        border-left-width: 0;
+        border-right-width: 0;
+        border-bottom-width: 0;
+        border-radius: 0;
+    }
+
+    #account-modal-overlay #account-advanced-options-logged-out {
+        margin-left: -2rem;
+        margin-right: -2rem;
+        margin-bottom: -2rem;
+        width: auto !important;
+        border-left-width: 0;
+        border-right-width: 0;
+        border-bottom-width: 0;
+        border-radius: 0;
+    }
+
+    #account-modal-overlay #account-advanced-options > summary {
+        padding: 0.9rem 1.5rem;
+    }
+
+    #account-modal-overlay #account-advanced-options-logged-out > summary {
+        padding: 0.9rem 2rem;
+    }
+
+    #account-modal-overlay #account-advanced-options > .advanced-options-body,
+    #account-modal-overlay #account-advanced-options-logged-out > .advanced-options-body {
+        padding: 0;
+    }
+
+    #account-modal-overlay #account-advanced-options > .advanced-options-body > :not([hidden]) ~ :not([hidden]),
+    #account-modal-overlay #account-advanced-options-logged-out > .advanced-options-body > :not([hidden]) ~ :not([hidden]) {
+        margin-top: 0;
+    }
+
+    #account-modal-overlay #account-advanced-options > .advanced-options-body > div:not(.grid) {
+        background-color: transparent;
+        border: 0;
+        border-top: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.22));
+        border-radius: 0;
+        padding: 1rem 1.5rem;
+        margin-left: 0;
+        margin-right: 0;
+    }
+
+    #account-modal-overlay #account-advanced-options-logged-out > .advanced-options-body > div {
+        background-color: transparent;
+        border: 0;
+        border-top: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.22));
+        border-radius: 0;
+        padding: 1rem 2rem;
+        margin-left: 0;
+        margin-right: 0;
+    }
+
+    #account-modal-overlay #account-advanced-options > .advanced-options-body > :first-child,
+    #account-modal-overlay #account-advanced-options-logged-out > .advanced-options-body > :first-child {
+        border-top: 0;
+    }
+
+    #account-modal-overlay #account-advanced-options > .advanced-options-body > .grid {
+        padding: 1rem 1.5rem;
+        gap: 0.75rem;
+        border-top: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.22));
+    }
+
+    #account-modal-overlay #account-advanced-options-logged-out > .advanced-options-body > button {
+        width: calc(100% - 4rem);
+        margin-left: 2rem;
+        margin-right: 2rem;
+        margin-top: 0.75rem;
+    }
+
+    #account-modal-overlay #account-advanced-options-logged-out > .advanced-options-body > .reduce-motion-card + button {
+        margin-top: 1rem;
+    }
+
+    #account-modal-overlay #account-advanced-options-logged-out > .advanced-options-body > div:last-child {
+        margin-top: 1rem;
+        padding-top: 1rem;
     }
 }
 

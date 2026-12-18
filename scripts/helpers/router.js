@@ -1,6 +1,6 @@
 import { elements, state } from '../state.js';
 import { onViewChanged } from '../tutorial.js';
-import { customConfirm, openModalWithAnimation, closeModalWithAnimation, unlockBackgroundScroll, showToast } from './modals.js';
+import { customConfirm, openModalWithAnimation, closeModalWithAnimation, unlockBackgroundScroll, getLockedScrollY, syncLockedScrollTarget, showToast } from './modals.js';
 import { setupScrollReactiveHeader } from './stickyHeader.js';
 import { initMobileKeyboardViewportTracker, syncMobileKeyboardViewport } from '../bottomSheet.js';
 
@@ -268,7 +268,8 @@ export function pushSubState(hash, extraState = {}) {
     state.authorizedSubStates = state.authorizedSubStates || new Set();
     state.authorizedSubStates.add(hash);
     if (state.preModalScrollY === null || state.preModalScrollY === undefined) {
-        state.preModalScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+        const lockedY = getLockedScrollY();
+        state.preModalScrollY = lockedY !== null ? lockedY : (window.scrollY || document.documentElement.scrollTop || 0);
     }
     if (window.location.hash !== hash) {
         window.history.pushState({
@@ -287,7 +288,8 @@ export function replaceSubState(hash, extraState = {}) {
     }
     state.authorizedSubStates.add(hash);
     if (state.preModalScrollY === null || state.preModalScrollY === undefined) {
-        state.preModalScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+        const lockedY = getLockedScrollY();
+        state.preModalScrollY = lockedY !== null ? lockedY : (window.scrollY || document.documentElement.scrollTop || 0);
     }
     window.history.replaceState({
         view: getActiveViewId(),
@@ -442,6 +444,7 @@ export function showView(id, pushHash = true, options = {}) {
     // 3. Reset scroll position to topmost of the page immediately upon navigation (or restore exact origin scroll)
     state.preModalScrollY = null;
     const targetTop = hasRestoreScroll ? restoreScrollY : 0;
+    syncLockedScrollTarget(targetTop);
     window.scrollTo({ top: targetTop, left: 0, behavior: 'instant' });
     document.documentElement.scrollTop = targetTop;
     document.body.scrollTop = targetTop;
@@ -706,25 +709,31 @@ export async function handlePopState(event) {
         }
 
         // 5a. History Actions Submenu Modal Dismiss
-        if (elements.historyActionsModal && !elements.historyActionsModal.classList.contains('hidden')) {
-            if (targetHash !== '#history-actions') {
+        const isHistoryActionsOpen = Boolean(
+            elements.historyActionsModal && !elements.historyActionsModal.classList.contains('hidden')
+        );
+        if ((isHistoryActionsOpen || state.activeSubState === '#history-actions') && targetHash !== '#history-actions') {
+            if (isHistoryActionsOpen) {
                 routerBridges.closeHistoryActionsModal(true, false);
-                const returnView = event.state?.view || state.historyMenuOriginView || hashToView(targetHash);
-                const switchedView = Boolean(returnView && currentViewId !== returnView);
-                if (switchedView) {
-                    showView(returnView, false);
-                    const scrollY = state.historyMenuPreScrollY ?? state.preModalScrollY ?? event.state?.preScrollY;
-                    if (scrollY !== null && scrollY !== undefined) {
-                        window.scrollTo({ top: scrollY, behavior: 'instant' });
-                        requestAnimationFrame(() => {
-                            window.scrollTo({ top: scrollY, behavior: 'instant' });
-                        });
-                    }
-                }
-                state.historyMenuPreScrollY = null;
-                state.preModalScrollY = null;
-                return;
+            } else {
+                clearSubState('#history-actions');
             }
+            const returnView = event.state?.view || state.historyMenuOriginView || hashToView(targetHash);
+            const switchedView = Boolean(returnView && currentViewId !== returnView);
+            if (switchedView) {
+                showView(returnView, false);
+                const scrollY = state.historyMenuPreScrollY ?? state.preModalScrollY ?? event.state?.preScrollY;
+                if (scrollY !== null && scrollY !== undefined) {
+                    syncLockedScrollTarget(scrollY);
+                    window.scrollTo({ top: scrollY, behavior: 'instant' });
+                    requestAnimationFrame(() => {
+                        window.scrollTo({ top: scrollY, behavior: 'instant' });
+                    });
+                }
+            }
+            state.historyMenuPreScrollY = null;
+            state.preModalScrollY = null;
+            return;
         }
 
         // 5b. Shared Quiz Action Modal Dismiss

@@ -45,6 +45,7 @@ import {
     handleAttemptToggle,
     validateAllInputs
 } from './quizCustomize.js';
+import { closeHistoryActionsModal } from './shareModal.js';
 
 const { customizeSection, customizeContent } = elements;
 const { DB_NAME, IN_PROGRESS_QUIZ_KEY, WELCOME_DISMISSED_KEY } = constants;
@@ -78,15 +79,7 @@ export function initAppleDesignInteractions() {
                 modalContainer: elements.historyActionsModal,
                 contentEl: content,
                 backdropEl: backdrop,
-                onClose: () => {
-                    clearSubState('#history-actions');
-                    if (window.location.hash === '#history-actions') {
-                        const originHash = state.historyMenuOriginHash || viewToHash(state.historyMenuOriginView) || '#home';
-                        const originView = state.historyMenuOriginView || hashToView(originHash) || 'start';
-                        window.history.replaceState({ view: originView }, '', originHash);
-                        showView(originView, false);
-                    }
-                }
+                onClose: () => closeHistoryActionsModal(false)
             });
         }
     }

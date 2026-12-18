@@ -839,6 +839,7 @@ export async function showAllHistoryFullScreen(pushHash = true, { resetPaginatio
                 if (!sentinelEl.isConnected || getActiveViewId() !== 'history-fullscreen') return;
                 disconnectHistoryLoadMoreObserver();
                 historyLoadMoreObserver = new IntersectionObserver((entries) => {
+                    if (document.documentElement.classList.contains('scroll-locked')) return;
                     if (entries.some((entry) => entry.isIntersecting)) {
                         triggerLoadMoreHistory({ fromAutoScroll: true });
                     }
@@ -850,6 +851,7 @@ export async function showAllHistoryFullScreen(pushHash = true, { resetPaginatio
                 historyLoadMoreObserver.observe(sentinelEl);
 
                 historyAutoLoadScrollHandler = () => {
+                    if (document.documentElement.classList.contains('scroll-locked')) return;
                     if (!sentinelEl.isConnected || getActiveViewId() !== 'history-fullscreen') {
                         disconnectHistoryLoadMoreObserver();
                         return;
