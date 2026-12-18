@@ -191,8 +191,6 @@ export const SUB_STATE_HASHES = [
     '#live-host-picker',
     '#live-host-setup',
     '#live-join',
-    '#live-host-stats',
-    '#live-my-stats',
     '#live-leaderboard',
     '#live-qr'
 ];
@@ -296,8 +294,6 @@ export function isSubStateAuthorized(hash, eventState = null) {
         hash === '#live-host-picker' ||
         hash === '#live-host-setup' ||
         hash === '#live-join' ||
-        hash === '#live-host-stats' ||
-        hash === '#live-my-stats' ||
         hash === '#live-leaderboard' ||
         hash === '#live-qr'
     ) {
@@ -465,7 +461,6 @@ export async function handlePopState(event) {
             'live-host-picker-modal',
             'live-host-setup-modal',
             'live-join-modal',
-            'live-stats-modal',
             'live-leaderboard-modal',
             'live-qr-modal'
         ];
@@ -478,8 +473,6 @@ export async function handlePopState(event) {
                 '#live-host-picker',
                 '#live-host-setup',
                 '#live-join',
-                '#live-host-stats',
-                '#live-my-stats',
                 '#live-leaderboard',
                 '#live-qr'
             ];
@@ -911,8 +904,13 @@ export async function handlePopState(event) {
         // 10. Standard View Navigation (#home, #history, #help, #about, #account, #results, #statistics, #review, #whats-new)
         if (targetViewId === 'start') {
             const wasStart = currentViewId === 'start';
-            const returnScrollY = (currentViewId === 'statistics' || currentViewId === 'review') && state.statisticsOrigin === 'home' && typeof state.statisticsOriginScrollY === 'number'
-                ? state.statisticsOriginScrollY
+            const fromStatsOrReview = currentViewId === 'statistics' || currentViewId === 'review';
+            const isHomeOrigin = state.statsOriginView === 'home' || state.statisticsOrigin === 'home';
+            const savedOriginY = typeof state.statsOriginScrollY === 'number'
+                ? state.statsOriginScrollY
+                : state.statisticsOriginScrollY;
+            const returnScrollY = fromStatsOrReview && isHomeOrigin && typeof savedOriginY === 'number'
+                ? savedOriginY
                 : (state.preModalScrollY ?? event.state?.preScrollY ?? null);
             if (!wasStart) {
                 showView('start', false, { restoreScrollY: returnScrollY });
@@ -931,8 +929,13 @@ export async function handlePopState(event) {
             state.historyOrigin = 'nav';
             const { showAllHistoryFullScreen } = await import('../quiz/quizHistory.js');
             const wasHistory = currentViewId === 'history-fullscreen';
-            const returnScrollY = (currentViewId === 'statistics' || currentViewId === 'review') && typeof state.statisticsOriginScrollY === 'number'
-                ? state.statisticsOriginScrollY
+            const fromStatsOrReview = currentViewId === 'statistics' || currentViewId === 'review';
+            const isHistoryOrigin = state.statsOriginView === 'history-fullscreen' || state.statisticsOrigin === 'history';
+            const savedOriginY = typeof state.statsOriginScrollY === 'number'
+                ? state.statsOriginScrollY
+                : state.statisticsOriginScrollY;
+            const returnScrollY = fromStatsOrReview && isHistoryOrigin && typeof savedOriginY === 'number'
+                ? savedOriginY
                 : (state.preModalScrollY ?? event.state?.preScrollY ?? null);
             if (!wasHistory) {
                 await showAllHistoryFullScreen(false, {
@@ -981,25 +984,111 @@ export async function handlePopState(event) {
             }
             state.preModalScrollY = null;
         } else if (targetViewId === 'statistics') {
-            const statsKey = event.state?.quizKey || state.currentStatsQuizKey || state.lastHistoryMenuKey || sessionStorage.getItem('nodal_last_stats_key');
-            if (statsKey && state.quizHistory && state.quizHistory[statsKey]) {
-                state.currentStatsQuizKey = statsKey;
-                try { sessionStorage.setItem('nodal_last_stats_key', statsKey); } catch {}
-                state.statisticsOrigin = event.state?.origin || state.statisticsOrigin || 'history';
-                const { renderQuizStatistics } = await import('../quiz/quizStatistics.js');
-                renderQuizStatistics(statsKey);
-                const returnScrollY = currentViewId === 'review' && typeof state.reviewOriginScrollY === 'number'
-                    ? state.reviewOriginScrollY
-                    : (state.preModalScrollY ?? event.state?.preScrollY ?? null);
-                showView('statistics', false, { restoreScrollY: returnScrollY });
+            const targetMode = event.state?.mode || state.statsViewMode || 'solo';
+            const returnScrollY = currentViewId === 'review' && typeof state.reviewOriginScrollY === 'number'
+                ? state.reviewOriginScrollY
+                : (state.preModalScrollY ?? event.state?.preScrollY ?? null);
+
+            if (targetMode === 'live-taken') {
+                const seriesKey = event.state?.seriesKey || state.currentLiveStatsContext?.seriesKey || null;
+                if (event.state?.originView) state.statsOriginView = event.state.originView;
+                if (typeof event.state?.originScrollY === 'number') state.statsOriginScrollY = event.state.originScrollY;
+                state.navRootOrigin = 'live-hub';
+
+                let ctx = state.currentLiveStatsContext;
+                if ((!ctx || (seriesKey && ctx.seriesKey !== seriesKey)) && seriesKey) {
+                    const { getJoinedLiveStatsBundleBySeriesKey } = await import('../liveMultiplayer.js');
+                    const bundle = getJoinedLiveStatsBundleBySeriesKey?.(seriesKey);
+                    if (bundle && Array.isArray(bundle.takes) && bundle.takes.length > 0) {
+                        ctx = {
+                            mode: 'live-taken',
+                            seriesKey: bundle.seriesKey,
+                            bundle,
+                            selectedRecord: bundle.takes[bundle.takes.length - 1]
+                        };
+                        state.currentLiveStatsContext = ctx;
+                    }
+                }
+
+                if (ctx && Array.isArray(ctx.bundle?.takes) && ctx.bundle.takes.length > 0) {
+                    const { renderLiveTakenStatistics } = await import('../quiz/quizStatistics.js');
+                    renderLiveTakenStatistics(ctx);
+                    showView('statistics', false, { restoreScrollY: returnScrollY });
+                    updateNavHighlights('live-hub');
+                } else {
+                    window.history.replaceState({ view: 'live-hub' }, '', '#live-quizzes');
+                    showView('live-hub', false);
+                    updateNavHighlights('live-hub');
+                }
+            } else if (targetMode === 'live-hosted') {
+                const seriesKey = event.state?.seriesKey || state.currentLiveStatsContext?.seriesKey || null;
+                if (event.state?.originView) state.statsOriginView = event.state.originView;
+                if (typeof event.state?.originScrollY === 'number') state.statsOriginScrollY = event.state.originScrollY;
+                state.navRootOrigin = 'live-hub';
+                state.statsViewMode = 'live-hosted';
+
+                let ctx = state.currentLiveStatsContext;
+                if ((!ctx || ctx.mode !== 'live-hosted' || (seriesKey && ctx.seriesKey !== seriesKey)) && seriesKey) {
+                    const { getHostedLiveStatsBundleBySeriesKey } = await import('../liveMultiplayer.js');
+                    const bundle = getHostedLiveStatsBundleBySeriesKey?.(seriesKey);
+                    if (bundle && Array.isArray(bundle.takes) && bundle.takes.length > 0) {
+                        ctx = {
+                            mode: 'live-hosted',
+                            seriesKey: bundle.seriesKey,
+                            bundle,
+                            selectedRecord: bundle.takes[bundle.takes.length - 1],
+                            selectedSelection: event.state?.selectedSelection || (bundle.takes.length > 1 ? 'all' : bundle.takes[0].sessionId)
+                        };
+                        state.currentLiveStatsContext = ctx;
+                    }
+                } else if (ctx && event.state?.selectedSelection) {
+                    ctx.selectedSelection = event.state.selectedSelection;
+                }
+
+                if (ctx && Array.isArray(ctx.bundle?.takes) && ctx.bundle.takes.length > 0) {
+                    const { renderLiveHostedStatistics, isVerifiedHostedReportOwner } = await import('../quiz/quizStatistics.js');
+                    const owned = ctx.bundle.takes.filter((t) => isVerifiedHostedReportOwner(t));
+                    if (owned.length > 0) {
+                        renderLiveHostedStatistics(ctx);
+                        showView('statistics', false, { restoreScrollY: returnScrollY });
+                        updateNavHighlights('live-hub');
+                    } else {
+                        window.history.replaceState({ view: 'live-hub' }, '', '#live-quizzes');
+                        showView('live-hub', false);
+                        updateNavHighlights('live-hub');
+                    }
+                } else {
+                    window.history.replaceState({ view: 'live-hub' }, '', '#live-quizzes');
+                    showView('live-hub', false);
+                    updateNavHighlights('live-hub');
+                }
             } else {
-                const { showAllHistoryFullScreen } = await import('../quiz/quizHistory.js');
-                showAllHistoryFullScreen(false);
-                updateNavHighlights('history');
+                const statsKey = event.state?.quizKey || state.currentStatsQuizKey || state.lastHistoryMenuKey || sessionStorage.getItem('nodal_last_stats_key');
+                if (statsKey && state.quizHistory && state.quizHistory[statsKey]) {
+                    state.currentStatsQuizKey = statsKey;
+                    state.statsViewMode = 'solo';
+                    try { sessionStorage.setItem('nodal_last_stats_key', statsKey); } catch {}
+                    state.statisticsOrigin = event.state?.origin || state.statisticsOrigin || 'history';
+                    if (event.state?.originView) state.statsOriginView = event.state.originView;
+                    if (typeof event.state?.originScrollY === 'number') state.statsOriginScrollY = event.state.originScrollY;
+                    state.navRootOrigin = state.statisticsOrigin === 'home' ? 'home' : (state.statisticsOrigin === 'downloads' ? 'downloads' : 'history');
+                    const { renderQuizStatistics } = await import('../quiz/quizStatistics.js');
+                    renderQuizStatistics(statsKey);
+                    showView('statistics', false, { restoreScrollY: returnScrollY });
+                } else {
+                    const { showAllHistoryFullScreen } = await import('../quiz/quizHistory.js');
+                    window.history.replaceState({ view: 'history-fullscreen' }, '', '#history');
+                    showAllHistoryFullScreen(false);
+                    updateNavHighlights('history');
+                }
             }
         } else if (targetViewId === 'downloads') {
-            const returnScrollY = (currentViewId === 'statistics' || currentViewId === 'review') && state.statisticsOrigin === 'downloads' && typeof state.statisticsOriginScrollY === 'number'
-                ? state.statisticsOriginScrollY
+            const isDownloadsOrigin = state.statsOriginView === 'downloads' || state.statisticsOrigin === 'downloads';
+            const savedOriginY = typeof state.statsOriginScrollY === 'number'
+                ? state.statsOriginScrollY
+                : state.statisticsOriginScrollY;
+            const returnScrollY = (currentViewId === 'statistics' || currentViewId === 'review') && isDownloadsOrigin && typeof savedOriginY === 'number'
+                ? savedOriginY
                 : (state.preModalScrollY ?? event.state?.preScrollY ?? null);
             showView('downloads', false, { restoreScrollY: returnScrollY });
             const skeleton = elements.downloadsSkeleton || document.getElementById('downloads-skeleton');
@@ -1012,18 +1101,43 @@ export async function handlePopState(event) {
         } else if (targetViewId === 'review') {
             const reviewTake = event.state?.takeData || state.currentReviewTake;
             const statsKey = event.state?.quizKey || state.currentStatsQuizKey || sessionStorage.getItem('nodal_last_stats_key');
-            if (reviewTake) {
+            const hasValidReview = Boolean(
+                reviewTake && (
+                    (Array.isArray(reviewTake.questions) && reviewTake.questions.length > 0) ||
+                    (Array.isArray(reviewTake.quizSnapshot?.questions) && reviewTake.quizSnapshot.questions.length > 0) ||
+                    (Array.isArray(reviewTake.takeData?.questions) && reviewTake.takeData.questions.length > 0)
+                )
+            );
+            if (hasValidReview) {
                 state.currentReviewTake = reviewTake;
                 if (statsKey) state.currentStatsQuizKey = statsKey;
-                state.reviewOrigin = event.state?.origin || state.reviewOrigin || 'statistics';
-                const { renderTestReview } = await import('../quiz/quizStatistics.js');
+                if (event.state?.mode) state.statsViewMode = event.state.mode;
+                if (typeof event.state?.reviewOriginScrollY === 'number') state.reviewOriginScrollY = event.state.reviewOriginScrollY;
+                const resolvedOrigin = event.state?.origin || state.reviewOriginView || state.reviewOrigin || 'statistics';
+                state.reviewOrigin = resolvedOrigin;
+                state.reviewOriginView = resolvedOrigin;
+                const { renderTestReview, renderReviewBreadcrumbs } = await import('../quiz/quizStatistics.js');
+                if (elements.reviewBreadcrumbs) {
+                    if (resolvedOrigin === 'results') {
+                        elements.reviewBreadcrumbs.classList.add('hidden');
+                    } else {
+                        renderReviewBreadcrumbs();
+                        elements.reviewBreadcrumbs.classList.remove('hidden');
+                    }
+                }
                 renderTestReview(reviewTake);
                 showView('review', false);
             } else if (statsKey && state.quizHistory && state.quizHistory[statsKey]) {
                 state.currentStatsQuizKey = statsKey;
                 const { openQuizStatistics } = await import('../quiz/quizStatistics.js');
                 openQuizStatistics(statsKey, false);
+                window.history.replaceState({ view: 'statistics', mode: 'solo', quizKey: statsKey }, '', '#statistics');
+            } else if ((event.state?.mode || state.statsViewMode) === 'live-taken' || (event.state?.mode || state.statsViewMode) === 'live-hosted') {
+                window.history.replaceState({ view: 'live-hub' }, '', '#live-quizzes');
+                showView('live-hub', false);
+                updateNavHighlights('live-hub');
             } else {
+                window.history.replaceState({ view: 'start' }, '', '#home');
                 showView('start', false);
                 updateNavHighlights('home');
             }
@@ -1040,14 +1154,20 @@ export async function handlePopState(event) {
                 updateNavHighlights('live-hub');
                 state.preModalScrollY = null;
             } else {
-                if (targetViewId === 'live-hub') {
-                    const returnScrollY = (currentViewId === 'live-taken' || currentViewId === 'live-hosted') && typeof state.liveHubScrollY === 'number'
-                        ? state.liveHubScrollY
-                        : null;
-                    showView('live-hub', false, { restoreScrollY: returnScrollY });
-                } else {
-                    showView(targetViewId, false);
+                const fromStatsOrReview = currentViewId === 'statistics' || currentViewId === 'review';
+                const savedOriginY = typeof state.statsOriginScrollY === 'number'
+                    ? state.statsOriginScrollY
+                    : state.statisticsOriginScrollY;
+                let returnScrollY = null;
+                if (fromStatsOrReview && state.statsOriginView === targetViewId && typeof savedOriginY === 'number') {
+                    returnScrollY = savedOriginY;
+                } else if (targetViewId === 'live-hub' && (currentViewId === 'live-taken' || currentViewId === 'live-hosted') && typeof state.liveHubScrollY === 'number') {
+                    returnScrollY = state.liveHubScrollY;
                 }
+                if (typeof returnScrollY === 'number' && Number.isFinite(returnScrollY)) {
+                    state._pendingLiveReturnScroll = { view: targetViewId, y: returnScrollY };
+                }
+                showView(targetViewId, false, { restoreScrollY: returnScrollY });
                 updateNavHighlights('live-hub');
             }
         } else if (targetViewId === 'live') {
@@ -1144,37 +1264,120 @@ export async function restoreRouteFromHash(hash) {
         updateNavHighlights('history');
         window.history.replaceState({ view: 'history-fullscreen' }, '', '#history');
     } else if (clean === 'statistics') {
-        const lastKey = state.currentStatsQuizKey || sessionStorage.getItem('nodal_last_stats_key');
-        if (lastKey && state.quizHistory && state.quizHistory[lastKey]) {
-            state.currentStatsQuizKey = lastKey;
-            const { openQuizStatistics } = await import('../quiz/quizStatistics.js');
-            openQuizStatistics(lastKey, false);
+        let statsMeta = null;
+        try {
+            const rawMeta = sessionStorage.getItem('nodal_last_stats_meta');
+            if (rawMeta) statsMeta = JSON.parse(rawMeta);
+        } catch {}
+
+        if (statsMeta?.mode === 'live-taken' || statsMeta?.mode === 'live-hosted') {
+            if (statsMeta.mode === 'live-hosted' && state.currentLiveStatsContext?.mode === 'live-hosted' && Array.isArray(state.currentLiveStatsContext.bundle?.takes) && state.currentLiveStatsContext.bundle.takes.length > 0) {
+                const { renderLiveHostedStatistics, isVerifiedHostedReportOwner } = await import('../quiz/quizStatistics.js');
+                const owned = state.currentLiveStatsContext.bundle.takes.filter((t) => isVerifiedHostedReportOwner(t));
+                if (owned.length > 0) {
+                    state.statsViewMode = 'live-hosted';
+                    if (statsMeta.originView) state.statsOriginView = statsMeta.originView;
+                    if (statsMeta.selectedSelection) state.currentLiveStatsContext.selectedSelection = statsMeta.selectedSelection;
+                    renderLiveHostedStatistics(state.currentLiveStatsContext);
+                    showView('statistics', false);
+                    updateNavHighlights('live-hub');
+                } else {
+                    const fallbackView = (statsMeta.originView === 'live-taken' || statsMeta.originView === 'live-hosted')
+                        ? statsMeta.originView
+                        : 'live-hub';
+                    showView(fallbackView, false);
+                    window.history.replaceState({ view: fallbackView }, '', viewToHash(fallbackView));
+                    updateNavHighlights('live-hub');
+                }
+            } else if (statsMeta.mode === 'live-taken' && state.currentLiveStatsContext && Array.isArray(state.currentLiveStatsContext.bundle?.takes) && state.currentLiveStatsContext.bundle.takes.length > 0) {
+                const { renderLiveTakenStatistics } = await import('../quiz/quizStatistics.js');
+                renderLiveTakenStatistics(state.currentLiveStatsContext);
+                showView('statistics', false);
+                updateNavHighlights('live-hub');
+            } else {
+                const fallbackView = (statsMeta.originView === 'live-taken' || statsMeta.originView === 'live-hosted')
+                    ? statsMeta.originView
+                    : 'live-hub';
+                const fallbackHash = viewToHash(fallbackView);
+                showView(fallbackView, false);
+                window.history.replaceState({ view: fallbackView }, '', fallbackHash);
+                updateNavHighlights('live-hub');
+            }
         } else {
-            const { showAllHistoryFullScreen } = await import('../quiz/quizHistory.js');
-            showAllHistoryFullScreen(false);
-            window.history.replaceState({ view: 'history-fullscreen' }, '', '#history');
-            updateNavHighlights('history');
+            const lastKey = state.currentStatsQuizKey || sessionStorage.getItem('nodal_last_stats_key');
+            if (lastKey && state.quizHistory && state.quizHistory[lastKey]) {
+                state.currentStatsQuizKey = lastKey;
+                const { openQuizStatistics } = await import('../quiz/quizStatistics.js');
+                openQuizStatistics(lastKey, false, null, statsMeta?.originView ? { originView: statsMeta.originView } : {});
+            } else if (statsMeta?.originView === 'home') {
+                showView('start', false);
+                window.history.replaceState({ view: 'start' }, '', '#home');
+                updateNavHighlights('home');
+            } else if (statsMeta?.originView === 'downloads') {
+                const { renderDownloadsView } = await import('../quiz/quizOffline.js');
+                renderDownloadsView(false);
+                window.history.replaceState({ view: 'downloads' }, '', '#downloads');
+                updateNavHighlights('downloads');
+            } else if (Object.keys(state.quizHistory || {}).length > 0) {
+                const { showAllHistoryFullScreen } = await import('../quiz/quizHistory.js');
+                showAllHistoryFullScreen(false);
+                window.history.replaceState({ view: 'history-fullscreen' }, '', '#history');
+                updateNavHighlights('history');
+            } else {
+                showView('start', false);
+                window.history.replaceState({ view: 'start' }, '', '#home');
+                updateNavHighlights('home');
+            }
         }
     } else if (clean === 'review') {
+        let statsMeta = null;
+        try {
+            const rawMeta = sessionStorage.getItem('nodal_last_stats_meta');
+            if (rawMeta) statsMeta = JSON.parse(rawMeta);
+        } catch {}
+
         const lastKey = state.currentStatsQuizKey || sessionStorage.getItem('nodal_last_stats_key');
         let reviewTake = state.currentReviewTake;
         if (!reviewTake) {
             try {
                 const rawTake = sessionStorage.getItem('nodal_last_review_take');
                 if (rawTake) reviewTake = JSON.parse(rawTake);
-            } catch(e) {}
+            } catch {}
         }
-        if (reviewTake) {
+        const hasValidReview = Boolean(
+            reviewTake && (
+                (Array.isArray(reviewTake.questions) && reviewTake.questions.length > 0) ||
+                (Array.isArray(reviewTake.quizSnapshot?.questions) && reviewTake.quizSnapshot.questions.length > 0) ||
+                (Array.isArray(reviewTake.takeData?.questions) && reviewTake.takeData.questions.length > 0)
+            )
+        );
+        if (hasValidReview) {
             state.currentReviewTake = reviewTake;
-            const { renderTestReview } = await import('../quiz/quizStatistics.js');
+            if (statsMeta?.mode) state.statsViewMode = statsMeta.mode;
+            if (statsMeta?.originView) state.statsOriginView = statsMeta.originView;
+            const navOrigin = (statsMeta?.mode === 'live-taken' || statsMeta?.mode === 'live-hosted') ? 'live-hub' : 'history';
+            state.navRootOrigin = navOrigin;
+            const { renderTestReview, renderReviewBreadcrumbs } = await import('../quiz/quizStatistics.js');
+            if (elements.reviewBreadcrumbs) {
+                if ((state.reviewOriginView || state.reviewOrigin) === 'results') {
+                    elements.reviewBreadcrumbs.classList.add('hidden');
+                } else {
+                    renderReviewBreadcrumbs();
+                    elements.reviewBreadcrumbs.classList.remove('hidden');
+                }
+            }
             renderTestReview(reviewTake);
             showView('review', false);
-            updateNavHighlights('history');
+            updateNavHighlights(navOrigin);
         } else if (lastKey && state.quizHistory && state.quizHistory[lastKey]) {
             const { openQuizStatistics } = await import('../quiz/quizStatistics.js');
             openQuizStatistics(lastKey, false);
-            window.history.replaceState({ view: 'statistics' }, '', '#statistics');
+            window.history.replaceState({ view: 'statistics', mode: 'solo', quizKey: lastKey }, '', '#statistics');
             updateNavHighlights('history');
+        } else if (statsMeta?.mode === 'live-taken' || statsMeta?.mode === 'live-hosted') {
+            showView('live-hub', false);
+            window.history.replaceState({ view: 'live-hub' }, '', '#live-quizzes');
+            updateNavHighlights('live-hub');
         } else {
             showView('start', false);
             window.history.replaceState({ view: 'start' }, '', '#home');

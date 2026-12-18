@@ -55,13 +55,10 @@ export const LIVE_MODAL_HASHES = {
     picker: '#live-host-picker',
     setup: '#live-host-setup',
     join: '#live-join',
-    hostStats: '#live-host-stats',
-    myStats: '#live-my-stats',
     leaderboard: '#live-leaderboard',
     qr: '#live-qr'
 };
 const ALL_LIVE_MODAL_HASH_LIST = Object.values(LIVE_MODAL_HASHES);
-let activeLiveStatsRecordContext = { kind: null, record: null, hostParentRecord: null };
 
 let cachedRtdbModule = null;
 let initialized = false;
@@ -935,7 +932,7 @@ export function evaluateLiveRoomAvailability(room, uid = null, roomCode = '', no
     };
 }
 
-function normalizeRtdbArray(val) {
+export function normalizeRtdbArray(val) {
     if (Array.isArray(val)) return val;
     if (val && typeof val === 'object') {
         return Object.keys(val)
@@ -952,9 +949,21 @@ export function buildHostedLiveReportRecord(room = {}, roomCode = '', leaderboar
         const ansList = Object.values(room?.answers?.[idx] || {}).filter((a) => typeof a?.isCorrect === 'boolean');
         const correctCnt = ansList.filter((a) => a.isCorrect).length;
         const accPct = ansList.length > 0 ? Math.round((correctCnt / ansList.length) * 100) : 0;
+        const rev = room?.revealedAnswer?.[idx] || null;
+        const keyRec = hostPrivateKeyMap?.[idx] || null;
+        const rawCorrect = rev?.correctAnswer !== undefined
+            ? rev.correctAnswer
+            : (keyRec?.correctAnswer !== undefined ? keyRec.correctAnswer : null);
+        const rawExpl = String(rev?.explanation || keyRec?.explanation || '');
         return {
             questionIndex: idx,
             prompt: String(q?.prompt || ''),
+            type: String(q?.type || keyRec?.type || ''),
+            options: Array.isArray(q?.options) ? q.options.map((o) => String(o)) : [],
+            correctAnswer: Array.isArray(rawCorrect)
+                ? rawCorrect.map((v) => String(v))
+                : (rawCorrect !== null && rawCorrect !== undefined ? String(rawCorrect) : null),
+            explanation: rawExpl,
             correctCount: correctCnt,
             totalCount: ansList.length,
             accuracyPct: accPct
@@ -973,6 +982,28 @@ export function buildHostedLiveReportRecord(room = {}, roomCode = '', leaderboar
         sourceQuizKey: effectiveSourceKey
     });
 
+    const topLeaderboard = (Array.isArray(leaderboard) ? leaderboard : []).slice(0, 50).map((p) => {
+        const pUid = p?.uid;
+        const submittedAnswers = [];
+        if (pUid && room?.answers) {
+            questions.forEach((_, qIdx) => {
+                const ans = room.answers?.[qIdx]?.[pUid];
+                if (ans && typeof ans === 'object' && ans.choice !== undefined && ans.choice !== null) {
+                    submittedAnswers.push({
+                        questionIndex: qIdx,
+                        userChoice: Array.isArray(ans.choice) ? ans.choice.map((c) => String(c)) : String(ans.choice),
+                        isCorrect: ans.isCorrect === true,
+                        pointsAwarded: Number(ans.pointsAwarded) || 0
+                    });
+                }
+            });
+        }
+        return {
+            ...p,
+            ...(submittedAnswers.length > 0 ? { answers: submittedAnswers } : {})
+        };
+    });
+
     return {
         sessionId: buildLiveTakeSessionId(roomCode, room?.createdAt, rematchNum),
         roomCode: String(roomCode || ''),
@@ -986,7 +1017,7 @@ export function buildHostedLiveReportRecord(room = {}, roomCode = '', leaderboar
         playerCount: leaderboard.length,
         classAccuracyPct,
         topScore: leaderboard[0]?.score || 0,
-        topLeaderboard: leaderboard.slice(0, 50),
+        topLeaderboard,
         questionBreakdown,
         ...(hostPersonalStats && typeof hostPersonalStats === 'object' ? { hostPersonalStats } : {}),
         endedAt: Number(room?.endedAt) || Date.now(),
@@ -2075,12 +2106,6 @@ export function closeLiveModalsOnPopState(targetHash = '', onClosed = null) {
             }
         });
     }
-    const statsModal = document.getElementById('live-stats-modal');
-    if (statsModal && !statsModal.classList.contains('hidden') && targetHash !== LIVE_MODAL_HASHES.hostStats && targetHash !== LIVE_MODAL_HASHES.myStats) {
-        clearSubState(LIVE_MODAL_HASHES.hostStats);
-        clearSubState(LIVE_MODAL_HASHES.myStats);
-        queueClose(statsModal);
-    }
     const lbModal = document.getElementById('live-leaderboard-modal');
     if (lbModal && !lbModal.classList.contains('hidden') && targetHash !== LIVE_MODAL_HASHES.leaderboard) {
         clearSubState(LIVE_MODAL_HASHES.leaderboard);
@@ -2097,15 +2122,7 @@ export function closeLiveModalsOnPopState(targetHash = '', onClosed = null) {
 }
 
 export function syncLiveModalForHash(targetHash) {
-    if (targetHash === LIVE_MODAL_HASHES.hostStats && activeLiveStatsRecordContext.hostParentRecord) {
-        openLiveStatsModal('hosted', activeLiveStatsRecordContext.hostParentRecord, { historyMode: 'none' });
-        return true;
-    }
-    if (targetHash === LIVE_MODAL_HASHES.myStats && activeLiveStatsRecordContext.hostParentRecord?.hostPersonalStats) {
-        openLiveStatsModal('joined', activeLiveStatsRecordContext.hostParentRecord.hostPersonalStats, { historyMode: 'none', hostParentRecord: activeLiveStatsRecordContext.hostParentRecord });
-        return true;
-    }
-    if (targetHash === LIVE_MODAL_HASHES.hostStats || targetHash === LIVE_MODAL_HASHES.myStats || targetHash === LIVE_MODAL_HASHES.picker || targetHash === LIVE_MODAL_HASHES.setup || targetHash === LIVE_MODAL_HASHES.join || targetHash === LIVE_MODAL_HASHES.leaderboard || targetHash === LIVE_MODAL_HASHES.qr) {
+    if (targetHash === LIVE_MODAL_HASHES.picker || targetHash === LIVE_MODAL_HASHES.setup || targetHash === LIVE_MODAL_HASHES.join || targetHash === LIVE_MODAL_HASHES.leaderboard || targetHash === LIVE_MODAL_HASHES.qr) {
         return true;
     }
     return false;
@@ -4190,18 +4207,56 @@ export async function openHostQuizPickerModal(initialTab = 'saved') {
     if (modal) openLiveModalWithSubState(modal, LIVE_MODAL_HASHES.picker);
 }
 
-function downloadLiveRecordCsv(record) {
-    if (!record) return;
-    const csv = buildLiveResultsCsv(
-        { quizTitle: record.quizTitle, totalQuestions: record.totalQuestions },
-        Array.isArray(record.topLeaderboard) ? record.topLeaderboard : []
-    );
+export function downloadLiveRecordCsv(recordOrTakes) {
+    if (!recordOrTakes) return;
+    const records = Array.isArray(recordOrTakes) ? recordOrTakes.filter(Boolean) : [recordOrTakes];
+    if (records.length === 0) return;
+
+    let csv = '';
+    let filename = '';
+    const safeTitle = String(records[0]?.quizTitle || 'live-quiz').replace(/[^a-z0-9_-]+/gi, '_');
+
+    if (records.length === 1) {
+        const record = records[0];
+        csv = buildLiveResultsCsv(
+            { quizTitle: record.quizTitle, totalQuestions: record.totalQuestions },
+            normalizeRtdbArray(record.topLeaderboard)
+        );
+        filename = `${safeTitle}_${record.roomCode || 'results'}.csv`;
+    } else {
+        const header = ['Take', 'Room Code', 'Ended At', 'Rank', 'Nickname', 'Role', 'Score', 'Correct', 'Answered', 'Accuracy (%)', 'Best Streak', 'Status'];
+        const rows = [header.map(neutralizeCsvCell).join(',')];
+        records.forEach((rec, recIdx) => {
+            const takeNum = rec.takeNumber || (recIdx + 1);
+            const totalQ = Number(rec.totalQuestions) || normalizeRtdbArray(rec.questionBreakdown).length || 0;
+            const endedStr = formatLiveSessionDate(rec.endedAt || rec.createdAt);
+            const lb = normalizeRtdbArray(rec.topLeaderboard);
+            lb.forEach((p, idx) => {
+                rows.push([
+                    `Take #${takeNum}`,
+                    rec.roomCode || 'LIVE',
+                    endedStr,
+                    idx + 1,
+                    p.nickname,
+                    p.isHost ? 'Host' : 'Player',
+                    p.score,
+                    p.correctCount,
+                    p.answeredCount,
+                    p.accuracyPct,
+                    p.bestStreak,
+                    p.finishedAt || p.currentStep >= totalQ ? 'Finished' : 'Active'
+                ].map(neutralizeCsvCell).join(','));
+            });
+        });
+        csv = rows.join('\r\n');
+        filename = `${safeTitle}_all_takes.csv`;
+    }
+
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    const safeTitle = String(record.quizTitle || 'live-quiz').replace(/[^a-z0-9_-]+/gi, '_');
     a.href = url;
-    a.download = `${safeTitle}_${record.roomCode || 'results'}.csv`;
+    a.download = filename;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -4209,442 +4264,66 @@ function downloadLiveRecordCsv(record) {
     showToast('Live results exported as CSV!', 2500, 'success');
 }
 
-export function openLiveStatsModal(kind, record, options = {}) {
-    const { historyMode = 'auto', hostParentRecord = null } = options;
-    const modal = document.getElementById('live-stats-modal');
-    const badgeEl = document.getElementById('live-stats-mode-badge');
-    const titleEl = document.getElementById('live-stats-modal-title');
-    const subEl = document.getElementById('live-stats-modal-subtitle');
-    const bodyEl = document.getElementById('live-stats-modal-body');
-    const footerEl = document.getElementById('live-stats-modal-footer');
-    if (!modal || !record || !bodyEl || !footerEl) return;
-
-    const isHostReport = kind === 'hosted';
-    const targetHash = isHostReport ? LIVE_MODAL_HASHES.hostStats : LIVE_MODAL_HASHES.myStats;
+export function getHostedLiveStatsBundle(record) {
+    if (!record || typeof record !== 'object') {
+        return { seriesKey: '', takes: [], summary: {}, selectedTakeIndex: -1 };
+    }
     const currentActorUid = state.currentUser?.uid || activeUid || null;
-    activeLiveStatsRecordContext = {
-        kind,
-        record,
-        hostParentRecord: isHostReport ? record : hostParentRecord
-    };
-
-    if (badgeEl) {
-        badgeEl.textContent = isHostReport ? 'Hosted Session Report' : 'My Live Quiz Statistics';
-        badgeEl.className = `inline-block text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded border mb-1 ${
-            isHostReport
-                ? 'bg-purple-500/20 text-purple-300 border-purple-500/35'
-                : 'bg-blue-500/20 text-blue-300 border-blue-500/35'
-        }`;
+    if (!currentActorUid || !record.hostUid || String(record.hostUid) !== String(currentActorUid)) {
+        return { seriesKey: '', takes: [], summary: {}, selectedTakeIndex: -1 };
     }
-    if (titleEl) titleEl.textContent = record.quizTitle || 'Live Quiz';
-
-    let poolRecords = [];
-    if (isHostReport) {
-        poolRecords = mergeLiveHistoryLists(
-            hostedListState.items,
-            cachedHubHostedRecords
-        );
-    } else {
-        const hostPersonalTakes = [];
-        const targetSeries = resolveLiveSeriesKey(record);
-        mergeLiveHistoryLists(hostedListState.items, cachedHubHostedRecords).forEach((hr) => {
-            if (hr?.hostPersonalStats && resolveLiveSeriesKey(hr) === targetSeries) {
-                if (!currentActorUid || !hr.hostPersonalStats.participantUid || hr.hostPersonalStats.participantUid === currentActorUid) {
-                    hostPersonalTakes.push(hr.hostPersonalStats);
-                }
-            }
-        });
-        poolRecords = mergeLiveHistoryLists(
-            mergeLiveHistoryLists(takenListState.items, cachedHubJoinedRecords),
-            hostPersonalTakes
-        );
-    }
-
-    const bundle = buildLiveSeriesStatsBundle(poolRecords, record, {
-        kind: isHostReport ? 'hosted' : 'joined',
+    const poolRecords = mergeLiveHistoryLists(hostedListState.items, cachedHubHostedRecords);
+    return buildLiveSeriesStatsBundle(poolRecords, record, {
+        kind: 'hosted',
         currentUid: currentActorUid
     });
-    if (bundle.takes.length === 0) {
-        showToast(
-            isHostReport
-                ? 'Host statistics are only available to the host of this session.'
-                : 'Statistics are only available for live quiz takes you joined.',
-            3500,
-            'warning'
-        );
-        return;
+}
+
+export function getHostedLiveStatsBundleBySeriesKey(seriesKey) {
+    if (!seriesKey) return null;
+    const currentActorUid = state.currentUser?.uid || activeUid || null;
+    if (!currentActorUid) return null;
+    const pool = mergeLiveHistoryLists(hostedListState.items, cachedHubHostedRecords);
+    const anchor = pool.find((r) => (
+        r
+        && resolveLiveSeriesKey(r) === seriesKey
+        && r.hostUid
+        && String(r.hostUid) === String(currentActorUid)
+    )) || null;
+    if (!anchor) return null;
+    return getHostedLiveStatsBundle(anchor);
+}
+
+export function getJoinedLiveStatsBundle(record) {
+    if (!record || typeof record !== 'object') {
+        return { seriesKey: '', takes: [], summary: {}, selectedTakeIndex: -1 };
     }
-    const takes = bundle.takes;
-    const hasMultiTakes = takes.length > 1;
-    let activeSelection = hasMultiTakes ? 'all' : 0; // number (0..N-1) | 'all'
-
-    const findMatchingHostReport = (refRec) => {
-        const refSeries = resolveLiveSeriesKey(refRec || record);
-        const hostedPool = mergeLiveHistoryLists(hostedListState.items, cachedHubHostedRecords);
-        if (hostParentRecord && (!currentActorUid || !hostParentRecord.hostUid || String(hostParentRecord.hostUid) === String(currentActorUid))) {
-            return hostParentRecord;
-        }
-        return hostedPool.find((hr) => (
-            hr
-            && hr.sessionId === refRec?.sessionId
-            && (!currentActorUid || !hr.hostUid || String(hr.hostUid) === String(currentActorUid))
-        )) || hostedPool.find((hr) => (
-            hr
-            && resolveLiveSeriesKey(hr) === refSeries
-            && (!currentActorUid || !hr.hostUid || String(hr.hostUid) === String(currentActorUid))
-        )) || null;
-    };
-
-    const findHostPersonalTarget = (preferredRec = null) => {
-        if (preferredRec?.hostPersonalStats && typeof preferredRec.hostPersonalStats === 'object') {
-            return { personal: preferredRec.hostPersonalStats, parent: preferredRec };
-        }
-        for (let i = takes.length - 1; i >= 0; i--) {
-            if (takes[i]?.hostPersonalStats && typeof takes[i].hostPersonalStats === 'object') {
-                return { personal: takes[i].hostPersonalStats, parent: takes[i] };
+    const currentActorUid = state.currentUser?.uid || activeUid || null;
+    const hostPersonalTakes = [];
+    const targetSeries = resolveLiveSeriesKey(record);
+    mergeLiveHistoryLists(hostedListState.items, cachedHubHostedRecords).forEach((hr) => {
+        if (hr?.hostPersonalStats && resolveLiveSeriesKey(hr) === targetSeries) {
+            if (!currentActorUid || !hr.hostPersonalStats.participantUid || hr.hostPersonalStats.participantUid === currentActorUid) {
+                hostPersonalTakes.push(hr.hostPersonalStats);
             }
         }
-        return null;
-    };
+    });
+    const poolRecords = mergeLiveHistoryLists(
+        mergeLiveHistoryLists(takenListState.items, cachedHubJoinedRecords),
+        hostPersonalTakes
+    );
+    return buildLiveSeriesStatsBundle(poolRecords, record, {
+        kind: 'joined',
+        currentUid: currentActorUid
+    });
+}
 
-    const buildLeaderboardListHtml = (lb) => (Array.isArray(lb) && lb.length > 0)
-        ? lb.map((p, idx) => `
-            <div class="flex items-center justify-between gap-2 bg-gray-900/70 border border-gray-700/70 rounded-xl px-3.5 py-2 text-xs sm:text-sm">
-                <div class="flex items-center gap-2 min-w-0">
-                    <span class="font-bold text-amber-300 w-6">#${idx + 1}</span>
-                    <span class="font-semibold text-white truncate">${escapeHtml(p.nickname || 'Player')}${p.isHost ? ' (Host)' : ''}</span>
-                </div>
-                <div class="flex items-center gap-3 shrink-0">
-                    <span class="text-[11px] text-gray-400">${Number(p.accuracyPct) || 0}% • ${Number(p.bestStreak) || 0}x</span>
-                    <span class="font-mono font-bold text-emerald-300">${Number(p.score) || 0} pts</span>
-                </div>
-            </div>
-        `).join('')
-        : '<p class="text-xs text-gray-400">No leaderboard entries recorded.</p>';
-
-    const buildMultiTakeBannerHtml = () => {
-        if (!hasMultiTakes) return '';
-        const summaryCardsHtml = isHostReport
-            ? `
-                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    <div class="bg-gray-950/65 border border-purple-500/25 rounded-xl p-2.5 text-center"><p class="text-[10px] uppercase text-gray-400">Total Takes</p><p class="text-base font-extrabold text-purple-300">${bundle.summary.totalTakes}</p></div>
-                    <div class="bg-gray-950/65 border border-purple-500/25 rounded-xl p-2.5 text-center"><p class="text-[10px] uppercase text-gray-400">Avg Accuracy</p><p class="text-base font-extrabold text-emerald-300">${bundle.summary.avgClassAccuracyPct}%</p></div>
-                    <div class="bg-gray-950/65 border border-purple-500/25 rounded-xl p-2.5 text-center"><p class="text-[10px] uppercase text-gray-400">Best Class</p><p class="text-base font-extrabold text-blue-300">${bundle.summary.bestClassAccuracyPct}%</p></div>
-                    <div class="bg-gray-950/65 border border-purple-500/25 rounded-xl p-2.5 text-center"><p class="text-[10px] uppercase text-gray-400">High Score</p><p class="text-base font-extrabold text-amber-300">${bundle.summary.highestTopScore}</p></div>
-                </div>
-            `
-            : `
-                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    <div class="bg-gray-950/65 border border-blue-500/25 rounded-xl p-2.5 text-center"><p class="text-[10px] uppercase text-gray-400">My Takes</p><p class="text-base font-extrabold text-blue-300">${bundle.summary.totalTakes}</p></div>
-                    <div class="bg-gray-950/65 border border-blue-500/25 rounded-xl p-2.5 text-center"><p class="text-[10px] uppercase text-gray-400">Best Rank</p><p class="text-base font-extrabold text-amber-300">${bundle.summary.bestRank > 0 ? `#${bundle.summary.bestRank}` : '—'}</p></div>
-                    <div class="bg-gray-950/65 border border-blue-500/25 rounded-xl p-2.5 text-center"><p class="text-[10px] uppercase text-gray-400">Best / Avg</p><p class="text-base font-extrabold text-emerald-300">${bundle.summary.bestAccuracyPct}% / ${bundle.summary.avgAccuracyPct}%</p></div>
-                    <div class="bg-gray-950/65 border border-blue-500/25 rounded-xl p-2.5 text-center"><p class="text-[10px] uppercase text-gray-400">Best Score</p><p class="text-base font-extrabold text-purple-300">${bundle.summary.bestScore} pts</p></div>
-                </div>
-            `;
-
-        const takePillsHtml = [
-            `<button type="button" class="live-stats-take-tab px-2.5 py-1 rounded-lg text-xs font-bold border transition cursor-pointer ${
-                activeSelection === 'all'
-                    ? (isHostReport ? 'bg-purple-600 text-white border-purple-400' : 'bg-blue-600 text-white border-blue-400')
-                    : 'bg-gray-900/70 hover:bg-gray-700/70 text-gray-300 border-gray-700'
-            }" data-take-idx="all">All Takes (${takes.length})</button>`,
-            ...takes.map((t, idx) => {
-                const isSel = activeSelection === idx;
-                const activeCls = isHostReport
-                    ? 'bg-purple-600 text-white border-purple-400'
-                    : 'bg-blue-600 text-white border-blue-400';
-                return `<button type="button" class="live-stats-take-tab px-2.5 py-1 rounded-lg text-xs font-bold border transition cursor-pointer ${
-                    isSel ? activeCls : 'bg-gray-900/70 hover:bg-gray-700/70 text-gray-300 border-gray-700'
-                }" data-take-idx="${idx}" title="${escapeHtml(`Room ${t.roomCode || 'LIVE'} • ${formatLiveSessionDate(t.endedAt)}`)}">Take ${t.takeNumber}</button>`;
-            })
-        ].join('');
-
-        return `
-            <div class="bg-gray-900/55 border border-gray-700/75 rounded-xl p-3 space-y-2.5">
-                <div class="flex items-center justify-between gap-2 flex-wrap">
-                    <span class="text-[11px] font-bold uppercase tracking-wider ${isHostReport ? 'text-purple-300' : 'text-blue-300'}">Multi-Take Overview (${takes.length} Takes)</span>
-                    <span class="text-[11px] text-gray-400">${activeSelection === 'all' ? 'Select a take below to inspect statistics' : (isHostReport ? 'Across hosted takes' : 'Your joined takes only')}</span>
-                </div>
-                ${summaryCardsHtml}
-                <div class="flex flex-wrap gap-1.5 pt-1">${takePillsHtml}</div>
-            </div>
-        `;
-    };
-
-    const renderStatsContent = () => {
-        const multiHeaderHtml = buildMultiTakeBannerHtml();
-
-        if (hasMultiTakes && activeSelection === 'all') {
-            if (subEl) subEl.textContent = `All ${takes.length} Takes • ${takes[0]?.totalQuestions || record.totalQuestions || 0} questions`;
-            const timelineHtml = [...takes].reverse().map((t, revIdx) => {
-                const realIdx = takes.length - 1 - revIdx;
-                if (isHostReport) {
-                    return `
-                        <div class="bg-gray-900/70 border border-gray-700/70 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                            <div class="min-w-0 space-y-0.5">
-                                <div class="flex flex-wrap items-center gap-2">
-                                    <span class="text-xs font-bold px-2 py-0.5 rounded bg-purple-500/20 text-purple-200 border border-purple-500/35">Take ${t.takeNumber}</span>
-                                    <span class="text-xs font-mono text-gray-300">Room ${escapeHtml(t.roomCode || '------')}</span>
-                                    <span class="text-[11px] text-gray-400">${formatLiveSessionDate(t.endedAt)}</span>
-                                </div>
-                                <p class="text-xs text-gray-300">${Number(t.playerCount) || 0} participant${Number(t.playerCount) === 1 ? '' : 's'} • Class Accuracy: <strong class="text-emerald-300">${Number(t.classAccuracyPct) || 0}%</strong> • Top Score: <strong class="text-amber-300">${Number(t.topScore) || 0}</strong></p>
-                            </div>
-                            <div class="flex items-center gap-2 shrink-0">
-                                <button type="button" class="live-stats-open-take-btn px-3 py-1.5 rounded-lg bg-purple-600/25 hover:bg-purple-600/40 text-purple-200 border border-purple-500/40 text-xs font-bold transition shrink-0 cursor-pointer" data-take-idx="${realIdx}">View Take ${t.takeNumber}</button>
-                                <button type="button" class="live-stats-delete-take-btn px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 hover:text-rose-200 border border-rose-500/35 text-xs font-bold transition shrink-0 cursor-pointer" data-take-idx="${realIdx}" title="Delete Take ${t.takeNumber}" aria-label="Delete Take ${t.takeNumber}">Delete</button>
-                            </div>
-                        </div>
-                    `;
-                }
-                return `
-                    <div class="bg-gray-900/70 border border-gray-700/70 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                        <div class="min-w-0 space-y-0.5">
-                            <div class="flex flex-wrap items-center gap-2">
-                                <span class="text-xs font-bold px-2 py-0.5 rounded bg-blue-500/20 text-blue-200 border border-blue-500/35">Take ${t.takeNumber}</span>
-                                <span class="text-xs font-mono text-gray-300">Room ${escapeHtml(t.roomCode || '------')}</span>
-                                <span class="text-xs font-bold text-amber-300">${t.rank > 0 ? `#${t.rank} of ${t.playerCount || t.rank}` : 'Completed'}</span>
-                                <span class="text-[11px] text-gray-400">${formatLiveSessionDate(t.endedAt)}</span>
-                            </div>
-                            <p class="text-xs text-gray-300">Score: <strong class="text-emerald-300">${Number(t.score) || 0} pts</strong> • Accuracy: <strong>${Number(t.accuracyPct) || 0}%</strong> • Best Streak: <strong>${Number(t.bestStreak) || 0}x</strong></p>
-                        </div>
-                        <button type="button" class="live-stats-open-take-btn px-3 py-1.5 rounded-lg bg-blue-600/25 hover:bg-blue-600/40 text-blue-200 border border-blue-500/40 text-xs font-bold transition shrink-0 cursor-pointer" data-take-idx="${realIdx}">Inspect Take ${t.takeNumber}</button>
-                    </div>
-                `;
-            }).join('');
-
-            bodyEl.innerHTML = `
-                ${multiHeaderHtml}
-                <div class="space-y-2">
-                    <h4 class="text-xs font-bold uppercase tracking-wider text-gray-300">Which take would you like to view?</h4>
-                    <div class="space-y-2">${timelineHtml}</div>
-                </div>
-            `;
-
-            const latestRec = takes[takes.length - 1] || record;
-            const canHostAgain = isHostReport && canHostQuizAgain(latestRec.sourceQuizKey);
-            const hostPersonalMatch = isHostReport ? findHostPersonalTarget(latestRec) : null;
-            const hostReportMatch = !isHostReport ? findMatchingHostReport(latestRec) : null;
-            const isExplicitOtherHost = Boolean(
-                currentActorUid
-                && latestRec.hostUid
-                && String(latestRec.hostUid) !== String(currentActorUid)
-            );
-            const isOwnerHost = !isHostReport && Boolean(
-                currentActorUid
-                && hostReportMatch
-                && !isExplicitOtherHost
-                && (
-                    !hostReportMatch.hostUid
-                    || String(hostReportMatch.hostUid) === String(currentActorUid)
-                )
-            );
-            footerEl.innerHTML = `
-                ${isHostReport ? `<button id="live-stats-delete-all-hosted-btn" type="button" class="px-3.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 hover:text-rose-200 border border-rose-500/35 text-xs font-bold transition cursor-pointer">Delete All Takes</button>` : ''}
-                ${canHostAgain ? `<button id="live-stats-host-again-btn" type="button" class="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition cursor-pointer">Host Again</button>` : ''}
-                ${(isHostReport && hostPersonalMatch) ? `<button id="live-stats-view-my-stats-btn" type="button" class="px-3.5 py-2 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-200 border border-emerald-500/40 text-xs font-bold transition cursor-pointer">My Statistics</button>` : ''}
-                ${(!isHostReport && isOwnerHost && hostReportMatch) ? `<button id="live-stats-view-host-stats-btn" type="button" class="px-3.5 py-2 rounded-xl bg-purple-600/25 hover:bg-purple-600/40 text-purple-200 border border-purple-500/40 text-xs font-bold transition cursor-pointer">Host Statistics</button>` : ''}
-                <button id="live-stats-done-btn" type="button" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition cursor-pointer">Close</button>
-            `;
-            footerEl.querySelector('#live-stats-delete-all-hosted-btn')?.addEventListener('click', async () => {
-                await optimisticDeleteHostedLiveReports(takes, {
-                    onBeforeBackground: () => {
-                        closeLiveModalWithSubState(modal, [LIVE_MODAL_HASHES.hostStats, LIVE_MODAL_HASHES.myStats]);
-                    }
-                });
-            });
-            bodyEl.querySelectorAll('.live-stats-delete-take-btn').forEach((delBtn) => {
-                delBtn.addEventListener('click', async () => {
-                    const idx = Math.max(0, Number(delBtn.dataset.takeIdx) || 0);
-                    const targetTake = takes[idx];
-                    if (!targetTake) return;
-                    const remaining = takes.filter((t) => t.sessionId !== targetTake.sessionId);
-                    await optimisticDeleteHostedLiveReports([targetTake], {
-                        onBeforeBackground: () => {
-                            if (remaining.length === 0) {
-                                closeLiveModalWithSubState(modal, [LIVE_MODAL_HASHES.hostStats, LIVE_MODAL_HASHES.myStats]);
-                            } else {
-                                openLiveStatsModal('hosted', remaining[remaining.length - 1], { historyMode: 'none' });
-                            }
-                        }
-                    });
-                });
-            });
-            footerEl.querySelector('#live-stats-view-my-stats-btn')?.addEventListener('click', () => {
-                if (hostPersonalMatch?.personal) {
-                    openLiveStatsModal('joined', hostPersonalMatch.personal, { historyMode: 'replace', hostParentRecord: hostPersonalMatch.parent });
-                }
-            });
-            footerEl.querySelector('#live-stats-view-host-stats-btn')?.addEventListener('click', () => {
-                if (hostReportMatch) {
-                    openLiveStatsModal('hosted', hostReportMatch, { historyMode: 'replace' });
-                }
-            });
-            footerEl.querySelector('#live-stats-host-again-btn')?.addEventListener('click', async () => {
-                closeLiveModalWithSubState(modal, [LIVE_MODAL_HASHES.hostStats, LIVE_MODAL_HASHES.myStats], { skipHistoryBack: true });
-                await openHostLiveSetup(latestRec.sourceQuizKey);
-            });
-            footerEl.querySelector('#live-stats-done-btn')?.addEventListener('click', () => closeLiveModalWithSubState(modal, [LIVE_MODAL_HASHES.hostStats, LIVE_MODAL_HASHES.myStats]));
-        } else {
-            const currentRec = takes[Math.max(0, Math.min(takes.length - 1, Number(activeSelection) || 0))] || record;
-            const takePrefix = hasMultiTakes ? `Take ${currentRec.takeNumber} of ${takes.length} • ` : '';
-            if (subEl) subEl.textContent = `${takePrefix}Room ${currentRec.roomCode || '------'} • ${formatLiveSessionDate(currentRec.endedAt)} • ${currentRec.totalQuestions || 0} questions`;
-
-            const lb = normalizeRtdbArray(currentRec.topLeaderboard);
-            const lbHtml = buildLeaderboardListHtml(lb);
-
-            if (isHostReport) {
-                const breakdown = normalizeRtdbArray(currentRec.questionBreakdown);
-                const breakdownHtml = breakdown.length > 0
-                    ? breakdown.map((q, idx) => `
-                        <div class="bg-gray-950/60 border border-gray-700/60 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs">
-                            <span class="text-gray-200 truncate">Q${idx + 1}. ${escapeHtml(q.prompt || '')}</span>
-                            <span class="font-mono font-bold ${(Number(q.accuracyPct) || 0) >= 60 ? 'text-emerald-300' : 'text-amber-300'} shrink-0">${Number(q.correctCount) || 0}/${Number(q.totalCount) || 0} (${Number(q.accuracyPct) || 0}%)</span>
-                        </div>
-                    `).join('')
-                    : '<p class="text-xs text-gray-400">Question breakdown unavailable for this older session.</p>';
-
-                bodyEl.innerHTML = `
-                    ${multiHeaderHtml}
-                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                        <div class="bg-gray-900/70 border border-gray-700 rounded-xl p-3 text-center"><p class="text-[10px] uppercase text-gray-400">Participants</p><p class="text-lg font-extrabold text-white">${Number(currentRec.playerCount) || lb.length}</p></div>
-                        <div class="bg-gray-900/70 border border-gray-700 rounded-xl p-3 text-center"><p class="text-[10px] uppercase text-gray-400">Class Accuracy</p><p class="text-lg font-extrabold text-emerald-300">${Number(currentRec.classAccuracyPct) || 0}%</p></div>
-                        <div class="bg-gray-900/70 border border-gray-700 rounded-xl p-3 text-center"><p class="text-[10px] uppercase text-gray-400">Top Score</p><p class="text-lg font-extrabold text-amber-300">${Number(currentRec.topScore || lb[0]?.score) || 0}</p></div>
-                        <div class="bg-gray-900/70 border border-gray-700 rounded-xl p-3 text-center"><p class="text-[10px] uppercase text-gray-400">Questions</p><p class="text-lg font-extrabold text-purple-300">${Number(currentRec.totalQuestions) || breakdown.length || 0}</p></div>
-                    </div>
-                    <div class="space-y-2">
-                        <h4 class="text-xs font-bold uppercase tracking-wider text-gray-300">Final Standings</h4>
-                        <div class="space-y-2">${lbHtml}</div>
-                    </div>
-                    <details class="live-collapsible bg-gray-900/55 border border-gray-700/70 rounded-xl overflow-hidden">
-                        <summary class="px-4 py-3 flex items-center justify-between gap-2 text-xs font-bold uppercase tracking-wider text-gray-200 cursor-pointer hover:bg-gray-800/60 transition">
-                            <span>Question Accuracy Breakdown</span>
-                            <svg class="live-collapsible-chevron w-4 h-4 text-gray-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                        </summary>
-                        <div class="p-3 pt-1 space-y-2 border-t border-gray-700/60">${breakdownHtml}</div>
-                    </details>
-                `;
-
-                const canHostAgain = canHostQuizAgain(currentRec.sourceQuizKey);
-                const hasHostPersonal = Boolean(currentRec.hostPersonalStats && typeof currentRec.hostPersonalStats === 'object');
-                footerEl.innerHTML = `
-                    <button id="live-stats-delete-hosted-btn" type="button" class="px-3.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 hover:text-rose-200 border border-rose-500/35 text-xs font-bold transition cursor-pointer">${hasMultiTakes ? 'Delete Take' : 'Delete Report'}</button>
-                    ${canHostAgain ? `<button id="live-stats-host-again-btn" type="button" class="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition cursor-pointer">Host Again</button>` : ''}
-                    <button id="live-stats-export-csv-btn" type="button" class="px-3.5 py-2 rounded-xl bg-gray-700 hover:bg-gray-600 text-white text-xs font-bold transition cursor-pointer">Export CSV</button>
-                    ${hasHostPersonal ? `<button id="live-stats-view-my-stats-btn" type="button" class="px-3.5 py-2 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-200 border border-emerald-500/40 text-xs font-bold transition cursor-pointer">My Statistics</button>` : ''}
-                    <button id="live-stats-done-btn" type="button" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition cursor-pointer">Close</button>
-                `;
-                footerEl.querySelector('#live-stats-delete-hosted-btn')?.addEventListener('click', async () => {
-                    const remaining = takes.filter((t) => t.sessionId !== currentRec.sessionId);
-                    await optimisticDeleteHostedLiveReports([currentRec], {
-                        onBeforeBackground: () => {
-                            if (remaining.length === 0) {
-                                closeLiveModalWithSubState(modal, [LIVE_MODAL_HASHES.hostStats, LIVE_MODAL_HASHES.myStats]);
-                            } else {
-                                openLiveStatsModal('hosted', remaining[remaining.length - 1], { historyMode: 'none' });
-                            }
-                        }
-                    });
-                });
-                footerEl.querySelector('#live-stats-export-csv-btn')?.addEventListener('click', () => downloadLiveRecordCsv(currentRec));
-                footerEl.querySelector('#live-stats-view-my-stats-btn')?.addEventListener('click', () => {
-                    openLiveStatsModal('joined', currentRec.hostPersonalStats, { historyMode: 'replace', hostParentRecord: currentRec });
-                });
-                footerEl.querySelector('#live-stats-host-again-btn')?.addEventListener('click', async () => {
-                    closeLiveModalWithSubState(modal, [LIVE_MODAL_HASHES.hostStats, LIVE_MODAL_HASHES.myStats], { skipHistoryBack: true });
-                    await openHostLiveSetup(currentRec.sourceQuizKey);
-                });
-                footerEl.querySelector('#live-stats-done-btn')?.addEventListener('click', () => closeLiveModalWithSubState(modal, [LIVE_MODAL_HASHES.hostStats, LIVE_MODAL_HASHES.myStats]));
-            } else {
-                const reviewList = Array.isArray(currentRec.answerReview) ? currentRec.answerReview : [];
-                const reviewHtml = reviewList.length > 0
-                    ? reviewList.map((item) => {
-                        const badge = item.isCorrect === true
-                            ? '<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/35">Correct</span>'
-                            : (item.isCorrect === false
-                                ? '<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/35">Incorrect</span>'
-                                : '<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-gray-700 text-gray-300">Skipped</span>');
-                        return `
-                            <div class="bg-gray-950/60 border border-gray-700/60 rounded-xl p-3 space-y-1 text-xs">
-                                <div class="flex items-start justify-between gap-2">
-                                    <p class="font-semibold text-white">Q${item.step}. ${escapeHtml(item.prompt || '')}</p>
-                                    ${badge}
-                                </div>
-                                <p class="text-gray-300">Your answer: <span class="text-white font-medium">${escapeHtml(item.userChoice || 'No answer')}</span></p>
-                                <p class="text-emerald-300">Official answer: <span class="font-semibold">${escapeHtml(item.correctAnswer || '—')}</span></p>
-                                ${item.explanation ? `<p class="text-gray-400 text-[11px]">${escapeHtml(item.explanation)}</p>` : ''}
-                            </div>
-                        `;
-                    }).join('')
-                    : '<p class="text-xs text-gray-400">Detailed question review unavailable for this session.</p>';
-
-                bodyEl.innerHTML = `
-                    ${multiHeaderHtml}
-                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                        <div class="bg-gray-900/70 border border-gray-700 rounded-xl p-3 text-center"><p class="text-[10px] uppercase text-gray-400">Final Rank</p><p class="text-lg font-extrabold text-amber-300">${currentRec.rank > 0 ? `#${currentRec.rank} / ${currentRec.playerCount || currentRec.rank}` : '—'}</p></div>
-                        <div class="bg-gray-900/70 border border-gray-700 rounded-xl p-3 text-center"><p class="text-[10px] uppercase text-gray-400">Score</p><p class="text-lg font-extrabold text-emerald-300">${Number(currentRec.score) || 0} pts</p></div>
-                        <div class="bg-gray-900/70 border border-gray-700 rounded-xl p-3 text-center"><p class="text-[10px] uppercase text-gray-400">Accuracy</p><p class="text-lg font-extrabold text-blue-300">${Number(currentRec.accuracyPct) || 0}%</p></div>
-                        <div class="bg-gray-900/70 border border-gray-700 rounded-xl p-3 text-center"><p class="text-[10px] uppercase text-gray-400">Best Streak</p><p class="text-lg font-extrabold text-purple-300">${Number(currentRec.bestStreak) || 0}x</p></div>
-                    </div>
-                    <div class="space-y-2">
-                        <h4 class="text-xs font-bold uppercase tracking-wider text-gray-300">Top Standings Snapshot</h4>
-                        <div class="space-y-2">${lbHtml}</div>
-                    </div>
-                    <details class="live-collapsible bg-gray-900/55 border border-gray-700/70 rounded-xl overflow-hidden">
-                        <summary class="px-4 py-3 flex items-center justify-between gap-2 text-xs font-bold uppercase tracking-wider text-gray-200 cursor-pointer hover:bg-gray-800/60 transition">
-                            <span>Review Your Answers</span>
-                            <svg class="live-collapsible-chevron w-4 h-4 text-gray-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                        </summary>
-                        <div class="p-3 pt-1 space-y-2 border-t border-gray-700/60">${reviewHtml}</div>
-                    </details>
-                `;
-
-                const matchingHostRec = findMatchingHostReport(currentRec);
-                const isExplicitOtherHost = Boolean(
-                    currentActorUid
-                    && currentRec.hostUid
-                    && String(currentRec.hostUid) !== String(currentActorUid)
-                );
-                const canShowHostStatsSwitch = Boolean(
-                    currentActorUid
-                    && matchingHostRec
-                    && !isExplicitOtherHost
-                    && (
-                        !matchingHostRec.hostUid
-                        || String(matchingHostRec.hostUid) === String(currentActorUid)
-                    )
-                );
-                footerEl.innerHTML = `
-                    ${canShowHostStatsSwitch ? `<button id="live-stats-view-host-stats-btn" type="button" class="px-3.5 py-2 rounded-xl bg-purple-600/25 hover:bg-purple-600/40 text-purple-200 border border-purple-500/40 text-xs font-bold transition cursor-pointer">Host Statistics</button>` : ''}
-                    <button id="live-stats-done-btn" type="button" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition cursor-pointer">Close</button>
-                `;
-                footerEl.querySelector('#live-stats-view-host-stats-btn')?.addEventListener('click', () => {
-                    if (matchingHostRec) {
-                        openLiveStatsModal('hosted', matchingHostRec, { historyMode: 'replace' });
-                    }
-                });
-                footerEl.querySelector('#live-stats-done-btn')?.addEventListener('click', () => closeLiveModalWithSubState(modal, [LIVE_MODAL_HASHES.myStats, LIVE_MODAL_HASHES.hostStats]));
-            }
-        }
-
-        bodyEl.querySelectorAll('.live-stats-take-tab, .live-stats-open-take-btn').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                const rawVal = btn.dataset.takeIdx;
-                activeSelection = rawVal === 'all' ? 'all' : Math.max(0, Number(rawVal) || 0);
-                renderStatsContent();
-            });
-        });
-    };
-
-    renderStatsContent();
-
-    if (historyMode === 'none') {
-        if (modal.classList.contains('hidden')) openModalWithAnimation(modal);
-    } else if (historyMode === 'push') {
-        openLiveModalWithSubState(modal, targetHash, { replace: false });
-    } else {
-        const alreadyInStats = window.location.hash === LIVE_MODAL_HASHES.hostStats || window.location.hash === LIVE_MODAL_HASHES.myStats;
-        openLiveModalWithSubState(modal, targetHash, { replace: alreadyInStats });
-    }
+export function getJoinedLiveStatsBundleBySeriesKey(seriesKey) {
+    if (!seriesKey) return null;
+    const pool = mergeLiveHistoryLists(takenListState.items, cachedHubJoinedRecords);
+    const anchor = pool.find((r) => resolveLiveSeriesKey(r) === seriesKey) || null;
+    if (!anchor) return null;
+    return getJoinedLiveStatsBundle(anchor);
 }
 
 export function buildTakenSessionCardHtml(rec, allTakenRecords = cachedHubJoinedRecords, currentUid = state.currentUser?.uid || activeUid || null) {
@@ -4693,7 +4372,7 @@ export function buildTakenSessionCardHtml(rec, allTakenRecords = cachedHubJoined
     `;
 }
 
-function canHostQuizAgain(sourceQuizKey, quizHistoryMap = state.quizHistory) {
+export function canHostQuizAgain(sourceQuizKey, quizHistoryMap = state.quizHistory) {
     if (typeof sourceQuizKey !== 'string' || !sourceQuizKey.trim()) return false;
     if (state.deletedQuizKeys && state.deletedQuizKeys[sourceQuizKey]) return false;
     const isSignedIn = Boolean(state.currentUser?.uid && getActiveAuthProvider() === 'firebase');
@@ -5064,7 +4743,7 @@ export function restoreLiveHistoryRecordsLocally(kind = 'hosted', records = []) 
     rerenderLiveViewsFromCache();
 }
 
-async function optimisticDeleteHostedLiveReports(recordsToDelete = [], { onBeforeBackground = null, onAfterRollback = null } = {}) {
+export async function optimisticDeleteHostedLiveReports(recordsToDelete = [], { onBeforeBackground = null, onAfterRollback = null } = {}) {
     const validRecords = (Array.isArray(recordsToDelete) ? recordsToDelete : [recordsToDelete])
         .filter((r) => r && typeof r === 'object' && (r.sessionId || r.id));
     if (validRecords.length === 0) return;
@@ -5519,6 +5198,15 @@ export async function renderLiveHubView({ forceCloudRefresh = false } = {}) {
     } finally {
         if (joinedSkeletonEl) joinedSkeletonEl.classList.add('hidden');
         if (hostedSkeletonEl) hostedSkeletonEl.classList.add('hidden');
+        if (state._pendingLiveReturnScroll?.view === 'live-hub') {
+            const targetY = state._pendingLiveReturnScroll.y;
+            state._pendingLiveReturnScroll = null;
+            if (typeof targetY === 'number' && Number.isFinite(targetY)) {
+                requestAnimationFrame(() => {
+                    window.scrollTo({ top: targetY, left: 0, behavior: 'instant' });
+                });
+            }
+        }
     }
 }
 
@@ -5589,6 +5277,15 @@ export async function renderLiveTakenView({ forceCloudRefresh = false } = {}) {
         listEl.innerHTML = initialItems.map((rec) => buildTakenSessionCardHtml(rec, takenListState.items, uid)).join('');
         initMetadataAutoScroll(listEl);
         syncTakenLoadMoreUi();
+    }
+    if (state._pendingLiveReturnScroll?.view === 'live-taken') {
+        const targetY = state._pendingLiveReturnScroll.y;
+        state._pendingLiveReturnScroll = null;
+        if (typeof targetY === 'number' && Number.isFinite(targetY)) {
+            requestAnimationFrame(() => {
+                window.scrollTo({ top: targetY, left: 0, behavior: 'instant' });
+            });
+        }
     }
 }
 
@@ -5979,9 +5676,6 @@ export function initLiveMultiplayer() {
     const pickerImportFileBtn = document.getElementById('live-picker-import-file-btn');
     const pickerPasteJsonBtn = document.getElementById('live-picker-paste-json-btn');
 
-    const liveStatsModal = document.getElementById('live-stats-modal');
-    const closeLiveStatsBtn = document.getElementById('close-live-stats-modal-btn');
-
     if (liveHubHostBtn) {
         liveHubHostBtn.onclick = () => openHostQuizPickerModal('saved');
     }
@@ -6099,12 +5793,26 @@ export function initLiveMultiplayer() {
         liveHostedLoadMoreBtn.onclick = () => loadMoreLiveHostedPage();
     }
 
-    const handleJoinedStatsClick = (e) => {
+    const handleJoinedStatsClick = async (e) => {
         const btn = e.target.closest('.live-hub-my-stats-btn');
         if (!btn) return;
         const pool = mergeLiveHistoryLists(takenListState.items, cachedHubJoinedRecords);
-        const rec = pool.find((r) => r.sessionId === btn.dataset.sessionId);
-        if (rec) openLiveStatsModal('joined', rec);
+        const rec = pool.find((r) => r.sessionId === btn.dataset.sessionId)
+            || (btn.dataset.seriesKey ? pool.find((r) => resolveLiveSeriesKey(r) === btn.dataset.seriesKey) : null);
+        if (!rec) return;
+
+        const originView = btn.closest('#live-taken-view') ? 'live-taken' : 'live-hub';
+        const originScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+        const bundle = getJoinedLiveStatsBundle(rec);
+        if (!bundle || !Array.isArray(bundle.takes) || bundle.takes.length === 0) {
+            showToast('Statistics are only available for live quiz takes you joined.', 3500, 'warning');
+            return;
+        }
+        const { openLiveTakenStatistics } = await import('./quiz/quizStatistics.js');
+        openLiveTakenStatistics(bundle, rec, {
+            originView,
+            originScrollY
+        });
     };
 
     const handleHostedActionsClick = async (e) => {
@@ -6128,7 +5836,20 @@ export function initLiveMultiplayer() {
             const seriesKey = statsBtn.dataset.seriesKey;
             const rec = pool.find((r) => r.sessionId === sid || r.id === sid)
                 || (seriesKey ? pool.find((r) => resolveLiveSeriesKey(r) === seriesKey) : null);
-            if (rec) openLiveStatsModal('hosted', rec);
+            if (!rec) return;
+
+            const originView = statsBtn.closest('#live-hosted-view') ? 'live-hosted' : 'live-hub';
+            const originScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+            const bundle = getHostedLiveStatsBundle(rec);
+            if (!bundle || !Array.isArray(bundle.takes) || bundle.takes.length === 0) {
+                showToast('Host statistics are only available to the authenticated host of this session.', 3500, 'warning');
+                return;
+            }
+            const { openLiveHostedStatistics } = await import('./quiz/quizStatistics.js');
+            openLiveHostedStatistics(bundle, rec, {
+                originView,
+                originScrollY
+            });
             return;
         }
         const againBtn = e.target.closest('.live-hub-host-again-btn');
@@ -6215,14 +5936,6 @@ export function initLiveMultiplayer() {
                     document.getElementById('open-paste-json-btn')?.click();
                 }
             });
-        };
-    }
-
-    if (closeLiveStatsBtn && liveStatsModal) {
-        const closeStats = () => closeLiveModalWithSubState(liveStatsModal, [LIVE_MODAL_HASHES.hostStats, LIVE_MODAL_HASHES.myStats]);
-        closeLiveStatsBtn.onclick = closeStats;
-        liveStatsModal.onclick = (e) => {
-            if (isModalBackdropClick(e, liveStatsModal)) closeStats();
         };
     }
 

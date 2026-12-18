@@ -1363,6 +1363,12 @@
     color: #a7f3d0;
 }
 
+.review-badge-skipped {
+    background-color: rgba(107, 114, 128, 0.25);
+    border: 1px solid rgba(156, 163, 175, 0.45);
+    color: #e5e7eb;
+}
+
 /* Offline Downloads & Expiry Badge Styles */
 .expiry-badge {
     display: inline-flex;
@@ -2934,6 +2940,123 @@ html.reduce-motion #storage-breakdown-sort-icon {
         box-sizing: border-box;
     }
 }
+
+/* ==================================================================
+   HOSTED LIVE STATISTICS VIEW CONTROLS & PANELS
+   ================================================================== */
+#stats-host-session-select {
+    background-color: var(--surface-card, #1f2937);
+    color: var(--text-primary, #f9fafb);
+    border: 1px solid var(--border-control, rgba(148, 163, 184, 0.35));
+    min-height: 2.25rem;
+    line-height: 1.25;
+}
+
+#stats-host-session-select:hover:not(:disabled) {
+    border-color: var(--text-secondary, #d1d5db);
+}
+
+#stats-host-session-select:focus-visible {
+    outline: 2px solid var(--focus-ring, #60a5fa);
+    outline-offset: 2px;
+}
+
+#stats-host-session-select option {
+    background-color: var(--surface-card, #1f2937);
+    color: var(--text-primary, #f9fafb);
+}
+
+.stats-host-action-btn {
+    background-color: var(--surface-card, #1f2937);
+    border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.28));
+    min-block-size: 2.25rem;
+    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.stats-host-action-again {
+    color: #c4b5fd;
+}
+
+.stats-host-action-again:hover,
+.stats-host-action-again:focus-visible {
+    background-color: #6d28d9;
+    border-color: #8b5cf6;
+    color: #ffffff;
+}
+
+.stats-host-action-export {
+    color: #6ee7b7;
+}
+
+.stats-host-action-export:hover,
+.stats-host-action-export:focus-visible {
+    background-color: #047857;
+    border-color: #10b981;
+    color: #ffffff;
+}
+
+.stats-host-action-delete {
+    color: #fda4af;
+}
+
+.stats-host-action-delete:hover,
+.stats-host-action-delete:focus-visible {
+    background-color: #be123c;
+    border-color: #f43f5e;
+    color: #ffffff;
+}
+
+.stats-host-action-btn:focus-visible,
+.stats-host-participant-row:focus-visible {
+    outline: 2px solid var(--focus-ring, #60a5fa);
+    outline-offset: 2px;
+}
+
+.stats-host-participant-row {
+    width: 100%;
+    text-align: left;
+    min-block-size: 2.75rem;
+    transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.stats-host-participant-row:hover,
+.stats-host-participant-row:focus-visible {
+    background-color: rgba(55, 65, 81, 0.55);
+}
+
+.stats-host-question-bar-fill {
+    transition: width 300ms ease;
+}
+
+@media (max-width: 639px) {
+    .stats-host-action-group {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        width: 100%;
+        gap: 0.5rem;
+    }
+
+    .stats-host-action-again {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .stats-host-action-btn,
+    .stats-host-participant-row,
+    .stats-host-question-bar-fill,
+    #stats-host-session-select {
+        transition: none;
+    }
+}
+
+html.reduce-motion .stats-host-action-btn,
+html.reduce-motion .stats-host-participant-row,
+html.reduce-motion .stats-host-question-bar-fill,
+html.reduce-motion #stats-host-session-select {
+    transition: none;
+}
+
 
 
 
