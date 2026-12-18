@@ -34,11 +34,45 @@ export function registerRouterBridges(bridges = {}) {
     }
 }
 
+const FLOATING_SEARCH_META = Object.freeze({
+    'history-fullscreen': { label: 'Search quiz history...', title: 'Search Quiz History' },
+    history: { label: 'Search quiz history...', title: 'Search Quiz History' },
+    'live-taken': { label: 'Search taken live quizzes...', title: 'Search Taken Live Quizzes' },
+    'live-hosted': { label: 'Search hosted live quizzes...', title: 'Search Hosted Live Quizzes' }
+});
+
+export function syncFloatingSearchTrigger(viewId = getActiveViewId()) {
+    const floatingBtn = elements.historyFloatingSearchBtn || document.getElementById('history-floating-search-btn');
+    if (!floatingBtn) return;
+    const meta = FLOATING_SEARCH_META[viewId] || null;
+    if (!meta) {
+        floatingBtn.classList.add('hidden');
+        return;
+    }
+    floatingBtn.classList.remove('hidden');
+    floatingBtn.setAttribute('aria-label', meta.title);
+    floatingBtn.setAttribute('title', meta.title);
+    const labelEl = floatingBtn.querySelector('.history-floating-search-label');
+    if (labelEl) {
+        labelEl.textContent = meta.label;
+    }
+}
+
+export function hashToSearchMode(hash) {
+    const cleanHash = (hash || '').replace(/^#/, '').toLowerCase();
+    if (cleanHash === 'live-taken-search') return 'live-taken';
+    if (cleanHash === 'live-hosted-search') return 'live-hosted';
+    return 'history';
+}
+
 export function updateNavHighlights(activeKey) {
+    const searchNavKey = (state.searchMode === 'live-taken' || state.searchMode === 'live-hosted')
+        ? 'live-hub'
+        : 'history';
     const effectiveKey = (activeKey === 'statistics' || activeKey === 'review')
         ? (state.navRootOrigin || 'history')
         : (activeKey === 'history-search'
-            ? 'history'
+            ? searchNavKey
             : (activeKey === 'whats-new'
                 ? 'help'
                 : (activeKey === 'storage-breakdown' ? 'account' : activeKey)));
@@ -120,7 +154,10 @@ export function viewToHash(viewId) {
     switch (viewId) {
         case 'start': return '#home';
         case 'history-fullscreen': return '#history';
-        case 'history-search': return '#history-search';
+        case 'history-search':
+            if (state.searchMode === 'live-taken') return '#live-taken-search';
+            if (state.searchMode === 'live-hosted') return '#live-hosted-search';
+            return '#history-search';
         case 'downloads': return '#downloads';
         case 'live-hub': return '#live-quizzes';
         case 'live-taken': return '#live-taken';
@@ -146,7 +183,10 @@ export function hashToView(hash) {
         case 'home':
         case '': return 'start';
         case 'history': return 'history-fullscreen';
-        case 'history-search': return 'history-search';
+        case 'history-search':
+        case 'live-taken-search':
+        case 'live-hosted-search':
+            return 'history-search';
         case 'downloads': return 'downloads';
         case 'live-quizzes':
         case 'live-hub': return 'live-hub';
@@ -353,7 +393,8 @@ export function showView(id, pushHash = true, options = {}) {
     Object.values(elements.views).forEach(v => { if (v) v.classList.remove('active'); });
     if (elements.views[id]) elements.views[id].classList.add('active');
 
-    if (previousViewId === 'history-search' && id !== 'history-search') {
+    const isSearchSubflowView = id === 'history-search' || id === 'statistics' || id === 'review' || (id === 'start' && state.isCustomizingHistory);
+    if (!isSearchSubflowView && (previousViewId === 'history-search' || previousViewId === 'statistics' || previousViewId === 'review')) {
         import('../quiz/quizHistorySearch.js').then((m) => m.resetHistorySearchState?.()).catch(() => {});
     }
 
@@ -400,7 +441,10 @@ export function showView(id, pushHash = true, options = {}) {
         navKey = 'home';
         routerBridges.updateResumeButtonVisibility();
     }
-    if (id === 'history-fullscreen' || id === 'history-search') navKey = 'history';
+    if (id === 'history-fullscreen') navKey = 'history';
+    if (id === 'history-search') {
+        navKey = (state.searchMode === 'live-taken' || state.searchMode === 'live-hosted') ? 'live-hub' : 'history';
+    }
     if (id === 'live-taken' || id === 'live-hosted') navKey = 'live-hub';
     if (id === 'whats-new') navKey = 'help';
     if (id === 'storage-breakdown') navKey = 'account';
@@ -411,17 +455,16 @@ export function showView(id, pushHash = true, options = {}) {
 
     setupScrollReactiveHeader(id);
 
-    const floatingHistorySearchBtn = elements.historyFloatingSearchBtn || document.getElementById('history-floating-search-btn');
-    if (floatingHistorySearchBtn) {
-        const shouldShowFloatingHistorySearch = id === 'history-fullscreen' || id === 'history';
-        floatingHistorySearchBtn.classList.toggle('hidden', !shouldShowFloatingHistorySearch);
-    }
+    syncFloatingSearchTrigger(id);
 
     // 4. Update URL hash if requested and differs
     if (pushHash) {
         const targetHash = viewToHash(id);
         if (window.location.hash !== targetHash) {
-            window.history.pushState({ view: id }, '', targetHash);
+            const historyState = id === 'history-search'
+                ? { view: id, mode: state.searchMode || 'history' }
+                : { view: id };
+            window.history.pushState(historyState, '', targetHash);
         }
     }
 
@@ -806,7 +849,8 @@ export async function handlePopState(event) {
                     await showAllHistoryFullScreen(false, { resetPagination: false, restoreScrollY: originScrollY });
                 } else if (originView === 'history-search') {
                     const { renderHistorySearchResults } = await import('../quiz/quizHistorySearch.js');
-                    window.history.replaceState({ view: 'history-search' }, '', '#history-search');
+                    const searchHash = viewToHash('history-search');
+                    window.history.replaceState({ view: 'history-search', mode: state.searchMode || 'history' }, '', searchHash);
                     showView('history-search', false, { restoreScrollY: originScrollY });
                     renderHistorySearchResults();
                 } else if (originView === 'downloads') {
@@ -832,7 +876,7 @@ export async function handlePopState(event) {
             clearSubState('#history-actions');
 
             const originView = event.state?.view || state.historyMenuOriginView || (state.historyMenuOriginHash === '#downloads' ? 'downloads' : (state.historyMenuOriginHash === '#home' ? 'start' : 'history-fullscreen'));
-            const originHash = state.historyMenuOriginHash || (originView === 'downloads' ? '#downloads' : (originView === 'start' ? '#home' : '#history'));
+            const originHash = state.historyMenuOriginHash || (originView === 'history-search' ? viewToHash('history-search') : (originView === 'downloads' ? '#downloads' : (originView === 'start' ? '#home' : '#history')));
 
             if (originView === 'history-fullscreen') {
                 state.historyOrigin = 'nav';
@@ -843,7 +887,7 @@ export async function handlePopState(event) {
                 const { renderHistorySearchResults } = await import('../quiz/quizHistorySearch.js');
                 showView('history-search', false, { restoreScrollY: state.preModalScrollY ?? null });
                 renderHistorySearchResults();
-                updateNavHighlights('history');
+                updateNavHighlights((state.searchMode === 'live-taken' || state.searchMode === 'live-hosted') ? 'live-hub' : 'history');
             } else if (originView === 'downloads') {
                 const { renderDownloadsView } = await import('../quiz/quizOffline.js');
                 renderDownloadsView(false);
@@ -970,8 +1014,11 @@ export async function handlePopState(event) {
             const savedOriginY = typeof state.statsOriginScrollY === 'number'
                 ? state.statsOriginScrollY
                 : state.statisticsOriginScrollY;
-            const returnScrollY = fromSearch && typeof state.historySearchOriginScrollY === 'number'
-                ? state.historySearchOriginScrollY
+            const savedSearchOriginY = typeof state.searchOriginScrollY === 'number'
+                ? state.searchOriginScrollY
+                : state.historySearchOriginScrollY;
+            const returnScrollY = fromSearch && typeof savedSearchOriginY === 'number'
+                ? savedSearchOriginY
                 : (fromStatsOrReview && isHistoryOrigin && typeof savedOriginY === 'number'
                     ? savedOriginY
                     : (state.preModalScrollY ?? event.state?.preScrollY ?? null));
@@ -989,9 +1036,20 @@ export async function handlePopState(event) {
             }
             updateNavHighlights('history');
         } else if (targetViewId === 'history-search') {
+            const targetMode = event.state?.mode || hashToSearchMode(targetHash);
+            const fromSubflow = currentViewId === 'statistics' || currentViewId === 'review';
+            const returnScrollY = fromSubflow && typeof state.searchResultsScrollY === 'number'
+                ? state.searchResultsScrollY
+                : (state.preModalScrollY ?? event.state?.preScrollY ?? null);
             const { openHistorySearchView } = await import('../quiz/quizHistorySearch.js');
-            openHistorySearchView({ pushHash: false, focusInput: false });
-            updateNavHighlights('history');
+            openHistorySearchView({
+                mode: targetMode,
+                pushHash: false,
+                focusInput: false,
+                preserveState: fromSubflow,
+                restoreScrollY: returnScrollY
+            });
+            updateNavHighlights(targetMode === 'history' ? 'history' : 'live-hub');
         } else if (targetViewId === 'account') {
             const wasAccount = currentViewId === 'account';
             if (!wasAccount) {
@@ -1196,12 +1254,15 @@ export async function handlePopState(event) {
                 updateNavHighlights('live-hub');
                 state.preModalScrollY = null;
             } else {
+                const fromSearch = currentViewId === 'history-search';
                 const fromStatsOrReview = currentViewId === 'statistics' || currentViewId === 'review';
                 const savedOriginY = typeof state.statsOriginScrollY === 'number'
                     ? state.statsOriginScrollY
                     : state.statisticsOriginScrollY;
                 let returnScrollY = null;
-                if (fromStatsOrReview && state.statsOriginView === targetViewId && typeof savedOriginY === 'number') {
+                if (fromSearch && state.searchOriginView === targetViewId && typeof state.searchOriginScrollY === 'number') {
+                    returnScrollY = state.searchOriginScrollY;
+                } else if (fromStatsOrReview && state.statsOriginView === targetViewId && typeof savedOriginY === 'number') {
                     returnScrollY = savedOriginY;
                 } else if (targetViewId === 'live-hub' && (currentViewId === 'live-taken' || currentViewId === 'live-hosted') && typeof state.liveHubScrollY === 'number') {
                     returnScrollY = state.liveHubScrollY;
@@ -1305,10 +1366,12 @@ export async function restoreRouteFromHash(hash) {
         showAllHistoryFullScreen(false);
         updateNavHighlights('history');
         window.history.replaceState({ view: 'history-fullscreen' }, '', '#history');
-    } else if (clean === 'history-search') {
+    } else if (clean === 'history-search' || clean === 'live-taken-search' || clean === 'live-hosted-search') {
+        const mode = hashToSearchMode(clean);
+        const originView = mode === 'live-taken' ? 'live-taken' : (mode === 'live-hosted' ? 'live-hosted' : 'history-fullscreen');
         const { openHistorySearchView } = await import('../quiz/quizHistorySearch.js');
-        openHistorySearchView({ pushHash: false, focusInput: false });
-        updateNavHighlights('history');
+        openHistorySearchView({ mode, originView, pushHash: false, focusInput: false });
+        updateNavHighlights(mode === 'history' ? 'history' : 'live-hub');
     } else if (clean === 'statistics') {
         let statsMeta = null;
         try {

@@ -2551,9 +2551,17 @@ html.reduce-motion .nodal-skeleton-group .nodal-skeleton-rm-overlay {
 #history-load-more-wrap,
 #live-taken-list,
 #live-taken-load-more-wrap,
+#live-taken-end-state,
+#live-taken-sentinel,
 #live-hosted-list,
-#live-hosted-load-more-wrap {
+#live-hosted-load-more-wrap,
+#live-hosted-end-state,
+#live-hosted-sentinel {
     overflow-anchor: none;
+}
+
+.live-pagination-end-state {
+    color: var(--text-muted, #9ca3af);
 }
 
 /* Stack Live Quiz card action buttons vertically on narrow desktop widths (sidebar visible) */
@@ -3416,6 +3424,12 @@ html.reduce-motion .history-floating-search-btn:active {
     flex-direction: column;
     gap: 0.3rem;
     min-width: 0;
+}
+
+.history-search-filter-field.hidden,
+#history-search-crumb-hub.hidden,
+#history-search-crumb-hub-sep.hidden {
+    display: none !important;
 }
 
 .history-search-filter-field-full {

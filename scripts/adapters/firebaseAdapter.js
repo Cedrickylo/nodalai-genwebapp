@@ -1821,47 +1821,79 @@ export const firebaseAdapter = {
         );
     },
 
-    async _loadPaginatedLiveCollectionPage(uid, subcollectionName, { pageSize = 10, cursor = null } = {}) {
+    async _loadPaginatedLiveCollectionPage(uid, subcollectionName, { pageSize = 10, cursor = null, hostUidFilter = null } = {}) {
         if (!uid || !subcollectionName) {
             return { items: [], nextCursor: null, hasMore: false };
         }
         const safePageSize = Math.max(1, Math.min(50, Number(pageSize) || 10));
-        const [db, { collection, getDocs, query, orderBy, limit, startAfter }] = await Promise.all([
+        const [db, { collection, getDocs, query, where, orderBy, limit, startAfter }] = await Promise.all([
             getFirebaseFirestore(),
             fsMod()
         ]);
         const colRef = collection(db, 'users', uid, subcollectionName);
-        if (typeof cursor !== 'number') {
-            try {
-                const constraints = [orderBy('endedAt', 'desc')];
-                if (cursor) constraints.push(startAfter(cursor));
-                constraints.push(limit(safePageSize + 1));
-                const snap = await getDocs(query(colRef, ...constraints));
-                const hasMore = snap.docs.length > safePageSize;
-                const pageDocs = snap.docs.slice(0, safePageSize);
-                return {
-                    items: pageDocs.map((d) => ({ id: d.id, ...d.data() })),
-                    nextCursor: hasMore ? pageDocs[pageDocs.length - 1] : null,
-                    hasMore
-                };
-            } catch {
-                // Fall back to client-sorted offset pagination if index/orderBy fails
+        const buildItemsAndCursor = (snap, filterHostUid = null) => {
+            const hasMore = snap.docs.length > safePageSize;
+            const pageDocs = snap.docs.slice(0, safePageSize);
+            const seenDocIds = new Set();
+            const items = [];
+            for (const d of pageDocs) {
+                if (!d?.id || seenDocIds.has(d.id)) continue;
+                const data = d.data() || {};
+                if (filterHostUid && data.hostUid && String(data.hostUid) !== String(filterHostUid)) {
+                    continue;
+                }
+                seenDocIds.add(d.id);
+                items.push({ id: d.id, ...data });
             }
-        }
-
-        const snap = await getDocs(colRef);
-        const allItems = snap.docs
-            .map((d) => ({ id: d.id, ...d.data() }))
-            .sort((a, b) => (Number(b.endedAt) || 0) - (Number(a.endedAt) || 0));
-        const offset = typeof cursor === 'number' && cursor >= 0 ? cursor : 0;
-        const pageItems = allItems.slice(offset, offset + safePageSize);
-        const nextOffset = offset + pageItems.length;
-        const hasMore = nextOffset < allItems.length;
-        return {
-            items: pageItems,
-            nextCursor: hasMore ? nextOffset : null,
-            hasMore
+            return {
+                items,
+                nextCursor: hasMore && pageDocs.length > 0 ? pageDocs[pageDocs.length - 1] : null,
+                hasMore
+            };
         };
+
+        try {
+            const constraints = [];
+            if (hostUidFilter) {
+                constraints.push(where('hostUid', '==', String(hostUidFilter)));
+            }
+            constraints.push(orderBy('endedAt', 'desc'));
+            if (cursor && typeof cursor !== 'number') {
+                constraints.push(startAfter(cursor));
+            }
+            constraints.push(limit(safePageSize + 1));
+            const snap = await getDocs(query(colRef, ...constraints));
+            return buildItemsAndCursor(snap);
+        } catch (err) {
+            const isMissingIndex = err?.code === 'failed-precondition'
+                || String(err?.message || '').toLowerCase().includes('index');
+            if (isMissingIndex) {
+                console.warn(
+                    `[FirebaseAdapter] Missing Firestore index for ${subcollectionName} (failed-precondition). ` +
+                    'Deploy firestore.indexes.json to enable indexed pagination.',
+                    err
+                );
+            } else {
+                console.warn(`[FirebaseAdapter] Paginated query failed for ${subcollectionName}:`, err);
+            }
+
+            // If composite index (hostUid + endedAt) is not yet deployed, fall back ONLY to a bounded
+            // single-field user-subcollection query (never a full-collection scan).
+            if (hostUidFilter && isMissingIndex) {
+                try {
+                    const fallbackConstraints = [orderBy('endedAt', 'desc')];
+                    if (cursor && typeof cursor !== 'number') {
+                        fallbackConstraints.push(startAfter(cursor));
+                    }
+                    fallbackConstraints.push(limit(safePageSize + 1));
+                    const fallbackSnap = await getDocs(query(colRef, ...fallbackConstraints));
+                    return buildItemsAndCursor(fallbackSnap, hostUidFilter);
+                } catch (fallbackErr) {
+                    console.warn(`[FirebaseAdapter] Bounded fallback query failed for ${subcollectionName}:`, fallbackErr);
+                }
+            }
+            return { items: [], nextCursor: null, hasMore: false };
+        }
     },
 
     async _hydrateR2LiveReports(items = []) {
@@ -1892,16 +1924,33 @@ export const firebaseAdapter = {
         }));
     },
 
-    async loadLiveReportsPage(uid, options = {}) {
-        const res = await this._loadPaginatedLiveCollectionPage(uid, 'liveReports', options);
+    async fetchLiveHostedPage({ uid = null, limitCount = 10, pageSize = null, cursor = null } = {}) {
+        const targetUid = uid || currentFirebaseUser?.uid || null;
+        if (!targetUid) {
+            return { items: [], nextCursor: null, hasMore: false };
+        }
+        const effectiveLimit = pageSize ?? limitCount ?? 10;
+        const res = await this._loadPaginatedLiveCollectionPage(targetUid, 'liveReports', {
+            pageSize: effectiveLimit,
+            cursor,
+            hostUidFilter: targetUid
+        });
         return {
             ...res,
             items: await this._hydrateR2LiveReports(res.items)
         };
     },
 
+    async loadLiveReportsPage(uid, options = {}) {
+        return this.fetchLiveHostedPage({
+            uid,
+            limitCount: options?.limitCount ?? options?.pageSize ?? 10,
+            cursor: options?.cursor ?? null
+        });
+    },
+
     async loadLiveReports(uid, limitCount = 10) {
-        const res = await this.loadLiveReportsPage(uid, { pageSize: limitCount, cursor: null });
+        const res = await this.fetchLiveHostedPage({ uid, limitCount, cursor: null });
         return res.items;
     },
 
@@ -1927,12 +1976,28 @@ export const firebaseAdapter = {
         );
     },
 
+    async fetchLiveTakenPage({ uid = null, limitCount = 10, pageSize = null, cursor = null } = {}) {
+        const targetUid = uid || currentFirebaseUser?.uid || null;
+        if (!targetUid) {
+            return { items: [], nextCursor: null, hasMore: false };
+        }
+        const effectiveLimit = pageSize ?? limitCount ?? 10;
+        return this._loadPaginatedLiveCollectionPage(targetUid, 'liveJoinedHistory', {
+            pageSize: effectiveLimit,
+            cursor
+        });
+    },
+
     async loadJoinedLiveRecordsPage(uid, options = {}) {
-        return this._loadPaginatedLiveCollectionPage(uid, 'liveJoinedHistory', options);
+        return this.fetchLiveTakenPage({
+            uid,
+            limitCount: options?.limitCount ?? options?.pageSize ?? 10,
+            cursor: options?.cursor ?? null
+        });
     },
 
     async loadJoinedLiveRecords(uid, limitCount = 10) {
-        const res = await this.loadJoinedLiveRecordsPage(uid, { pageSize: limitCount, cursor: null });
+        const res = await this.fetchLiveTakenPage({ uid, limitCount, cursor: null });
         return res.items;
     },
 
@@ -1979,3 +2044,6 @@ export const firebaseAdapter = {
         });
     }
 };
+
+export const fetchLiveTakenPage = (options = {}) => firebaseAdapter.fetchLiveTakenPage(options);
+export const fetchLiveHostedPage = (options = {}) => firebaseAdapter.fetchLiveHostedPage(options);

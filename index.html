@@ -860,7 +860,7 @@
                             </svg>
                             <span>Back</span>
                         </button>
-                        <h2 class="text-xl sm:text-2xl font-bold text-blue-400 text-center mt-0 break-words whitespace-normal px-2 min-w-0">Search Quiz History</h2>
+                        <h2 id="history-search-title" class="text-xl sm:text-2xl font-bold text-blue-400 text-center mt-0 break-words whitespace-normal px-2 min-w-0">Search Quiz History</h2>
                         <div class="header-spacer justify-self-end" aria-hidden="true"></div>
                     </div>
 
@@ -870,6 +870,10 @@
                             <span>Home</span>
                         </button>
                         <span class="text-gray-500 font-semibold" aria-hidden="true">/</span>
+                        <button type="button" id="history-search-crumb-hub" data-view="live-hub" class="hidden text-blue-400 hover:text-blue-300 hover:underline transition-colors flex items-center gap-1 font-medium bg-transparent border-0 p-0 cursor-pointer rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400">
+                            <span>Live Quizzes</span>
+                        </button>
+                        <span id="history-search-crumb-hub-sep" class="hidden text-gray-500 font-semibold" aria-hidden="true">/</span>
                         <button type="button" id="history-search-crumb-history" data-view="history-fullscreen" class="text-blue-400 hover:text-blue-300 hover:underline transition-colors flex items-center gap-1 font-medium bg-transparent border-0 p-0 cursor-pointer rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400">
                             <span>History</span>
                         </button>
@@ -915,7 +919,7 @@
                                         <span class="text-xs font-bold uppercase tracking-wider text-gray-300">Filter &amp; Sort</span>
                                     </div>
                                     <div class="history-search-filter-grid">
-                                        <div class="history-search-filter-field">
+                                        <div class="history-search-filter-field" data-filter-modes="history">
                                             <label for="history-filter-difficulty" class="history-search-filter-label">Difficulty</label>
                                             <select id="history-filter-difficulty" class="history-search-filter-control">
                                                 <option value="any">Any</option>
@@ -924,7 +928,7 @@
                                                 <option value="hard">Hard</option>
                                             </select>
                                         </div>
-                                        <div class="history-search-filter-field">
+                                        <div class="history-search-filter-field" data-filter-modes="history">
                                             <label for="history-filter-type" class="history-search-filter-label">Quiz Type</label>
                                             <select id="history-filter-type" class="history-search-filter-control">
                                                 <option value="any">Any</option>
@@ -935,7 +939,7 @@
                                                 <option value="mixed">Mixed</option>
                                             </select>
                                         </div>
-                                        <div class="history-search-filter-field">
+                                        <div class="history-search-filter-field" data-filter-modes="history">
                                             <label for="history-filter-availability" class="history-search-filter-label">Availability</label>
                                             <select id="history-filter-availability" class="history-search-filter-control">
                                                 <option value="any">Any</option>
@@ -943,7 +947,7 @@
                                                 <option value="cloud">Cloud Synced</option>
                                             </select>
                                         </div>
-                                        <div class="history-search-filter-field">
+                                        <div class="history-search-filter-field" data-filter-modes="history">
                                             <label for="history-filter-date" class="history-search-filter-label">Date Created</label>
                                             <select id="history-filter-date" class="history-search-filter-control">
                                                 <option value="any">Any time</option>
@@ -953,7 +957,7 @@
                                                 <option value="older30d">Older than 30 days</option>
                                             </select>
                                         </div>
-                                        <div class="history-search-filter-field">
+                                        <div class="history-search-filter-field" data-filter-modes="history">
                                             <label for="history-filter-last-played" class="history-search-filter-label">Last Played</label>
                                             <select id="history-filter-last-played" class="history-search-filter-control">
                                                 <option value="any">Any</option>
@@ -963,7 +967,44 @@
                                                 <option value="never">Never Played</option>
                                             </select>
                                         </div>
-                                        <div class="history-search-filter-field">
+                                        <div class="history-search-filter-field hidden" data-filter-modes="live-taken">
+                                            <label for="live-taken-filter-date" class="history-search-filter-label">Date Taken</label>
+                                            <select id="live-taken-filter-date" class="history-search-filter-control">
+                                                <option value="any">Any time</option>
+                                                <option value="today">Today</option>
+                                                <option value="7d">Last 7 days</option>
+                                                <option value="30d">Last 30 days</option>
+                                                <option value="older30d">Older than 30 days</option>
+                                            </select>
+                                        </div>
+                                        <div class="history-search-filter-field hidden" data-filter-modes="live-taken">
+                                            <label for="live-taken-filter-accuracy" class="history-search-filter-label">Score / Accuracy</label>
+                                            <select id="live-taken-filter-accuracy" class="history-search-filter-control">
+                                                <option value="any">All</option>
+                                                <option value="80plus">80%+</option>
+                                                <option value="50to79">50%–79%</option>
+                                                <option value="under50">&lt; 50%</option>
+                                            </select>
+                                        </div>
+                                        <div class="history-search-filter-field hidden" data-filter-modes="live-hosted">
+                                            <label for="live-hosted-filter-date" class="history-search-filter-label">Date Hosted</label>
+                                            <select id="live-hosted-filter-date" class="history-search-filter-control">
+                                                <option value="any">Any time</option>
+                                                <option value="today">Today</option>
+                                                <option value="7d">Last 7 days</option>
+                                                <option value="30d">Last 30 days</option>
+                                                <option value="older30d">Older than 30 days</option>
+                                            </select>
+                                        </div>
+                                        <div class="history-search-filter-field hidden" data-filter-modes="live-hosted">
+                                            <label for="live-hosted-filter-participants" class="history-search-filter-label">Participants</label>
+                                            <select id="live-hosted-filter-participants" class="history-search-filter-control">
+                                                <option value="any">Any</option>
+                                                <option value="has-participants">Has Participants</option>
+                                                <option value="no-participants">No Participants</option>
+                                            </select>
+                                        </div>
+                                        <div id="history-filter-sort-field" class="history-search-filter-field" data-filter-modes="all">
                                             <label for="history-filter-sort" class="history-search-filter-label">Sort Order</label>
                                             <select id="history-filter-sort" class="history-search-filter-control">
                                                 <option value="best">Best Match</option>
@@ -974,7 +1015,7 @@
                                                 <option value="fewest-questions">Fewest Questions</option>
                                             </select>
                                         </div>
-                                        <div class="history-search-filter-field history-search-filter-field-full">
+                                        <div class="history-search-filter-field history-search-filter-field-full" data-filter-modes="all">
                                             <span class="history-search-filter-label">Question Count</span>
                                             <div class="grid grid-cols-2 gap-2">
                                                 <input id="history-filter-q-min" type="number" min="1" max="500" inputmode="numeric" placeholder="Min" aria-label="Minimum question count" class="history-search-filter-control">
@@ -1009,8 +1050,8 @@
                                 <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                             </svg>
                         </div>
-                        <p class="text-base sm:text-lg font-semibold text-gray-100 mb-1.5">Search your quiz history</p>
-                        <p class="text-xs sm:text-sm text-gray-400 max-w-md mx-auto leading-relaxed">Type a quiz title or open Filters to find quizzes by date, last played, difficulty, or question count.</p>
+                        <p id="history-search-idle-title" class="text-base sm:text-lg font-semibold text-gray-100 mb-1.5">Search your quiz history</p>
+                        <p id="history-search-idle-subtitle" class="text-xs sm:text-sm text-gray-400 max-w-md mx-auto leading-relaxed">Type a quiz title or open Filters to find quizzes by date, last played, difficulty, or question count.</p>
                     </div>
 
                     <section id="history-search-recent-section" class="history-search-recent-section hidden mt-4" aria-label="Recent Searches">
@@ -1389,6 +1430,8 @@
                         <p id="live-taken-load-more-meta" class="text-xs text-gray-400"></p>
                         <button id="live-taken-load-more-btn" type="button" class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-gray-700/75 hover:bg-gray-600/80 text-blue-200 hover:text-white border border-blue-500/35 text-xs sm:text-sm font-bold transition cursor-pointer">Load More</button>
                     </div>
+                    <p id="live-taken-end-state" class="hidden live-pagination-end-state text-center text-xs text-gray-400 pt-2 pb-1" role="status">All live quizzes loaded</p>
+                    <div id="live-taken-sentinel" class="h-px w-full" aria-hidden="true"></div>
                     </div>
                 </div>
                 <div class="live-offline-overlay hidden absolute inset-0 z-30 rounded-2xl bg-gray-900/92 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center" role="region" aria-label="Offline notice">
@@ -1516,6 +1559,8 @@
                         <p id="live-hosted-load-more-meta" class="text-xs text-gray-400"></p>
                         <button id="live-hosted-load-more-btn" type="button" class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-gray-700/75 hover:bg-gray-600/80 text-purple-200 hover:text-white border border-purple-500/35 text-xs sm:text-sm font-bold transition cursor-pointer">Load More</button>
                     </div>
+                    <p id="live-hosted-end-state" class="hidden live-pagination-end-state text-center text-xs text-gray-400 pt-2 pb-1" role="status">All live quizzes loaded</p>
+                    <div id="live-hosted-sentinel" class="h-px w-full" aria-hidden="true"></div>
                     </div>
                 </div>
                 <div class="live-offline-overlay hidden absolute inset-0 z-30 rounded-2xl bg-gray-900/92 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center" role="region" aria-label="Offline notice">
@@ -3552,11 +3597,21 @@
                     targetViewId = 'history-search-view';
                     targetNav = 'history';
                     document.body.classList.add('search-view-active');
+                } else if (clean === 'live-taken-search' || clean === 'live-hosted-search') {
+                    targetViewId = 'history-search-view';
+                    targetNav = 'live-hub';
+                    document.body.classList.add('search-view-active');
                 } else if (clean === 'downloads') {
                     targetViewId = 'downloads-view';
                     targetNav = 'downloads';
                 } else if (clean === 'live-quizzes' || clean === 'live-hub') {
                     targetViewId = 'live-hub-view';
+                    targetNav = 'live-hub';
+                } else if (clean === 'live-taken') {
+                    targetViewId = 'live-taken-view';
+                    targetNav = 'live-hub';
+                } else if (clean === 'live-hosted') {
+                    targetViewId = 'live-hosted-view';
                     targetNav = 'live-hub';
                 } else if (clean === 'statistics') {
                     targetViewId = 'statistics-view';

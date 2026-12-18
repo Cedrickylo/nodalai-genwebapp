@@ -693,6 +693,10 @@ export const state = {
     currentCompletedTake: null,
     activeOfflineModalKey: null,
     historyOrigin: 'nav',
+    searchMode: 'history', // 'history' | 'live-taken' | 'live-hosted'
+    searchOriginView: 'history-fullscreen', // 'history-fullscreen' | 'live-taken' | 'live-hosted'
+    searchOriginScrollY: null,
+    searchResultsScrollY: null,
     historySearchOriginScrollY: null,
     historySearchQuery: '',
     historySearchFilter: 'all',
@@ -723,6 +727,22 @@ export const state = {
         loadedCount: 0,
         loadingMore: false,
         fullLoaded: false
+    },
+    liveTaken: {
+        items: [],
+        cursor: null,
+        hasMore: true,
+        isLoading: false,
+        loadedMode: 'none',
+        uid: null
+    },
+    liveHosted: {
+        items: [],
+        cursor: null,
+        hasMore: true,
+        isLoading: false,
+        loadedMode: 'none',
+        uid: null
     },
     isServerReachable: typeof navigator !== 'undefined' ? navigator.onLine : true,
     networkStatus: {
