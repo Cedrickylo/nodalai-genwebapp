@@ -186,14 +186,42 @@
             .responsive-bottom-sheet-modal {
                 justify-content: flex-end !important;
                 align-items: stretch !important;
-                padding: 0 !important;
+                padding: 0 0 var(--vkb-inset, 0px) 0 !important;
+                transition: padding-bottom 160ms ease-out;
+            }
+
+            html.reduce-motion .responsive-bottom-sheet-modal {
+                transition: none !important;
+            }
+
+            @media (prefers-reduced-motion: reduce) {
+                .responsive-bottom-sheet-modal {
+                    transition: none !important;
+                }
             }
 
             .responsive-bottom-sheet-modal > div:last-child {
+                display: flex;
+                flex-direction: column;
                 width: 100% !important;
                 max-width: none !important;
                 border-radius: 1rem 1rem 0 0 !important;
                 margin-top: auto !important;
+            }
+
+            .responsive-bottom-sheet-modal > div:last-child > form,
+            .responsive-bottom-sheet-modal > div:last-child > .overflow-y-auto,
+            #custom-confirm-modal.responsive-bottom-sheet-modal > div:last-child > div:last-child {
+                overflow-y: auto;
+                flex: 1 1 auto;
+                min-height: 0;
+                overscroll-behavior: contain;
+            }
+
+            html.vkb-open .responsive-bottom-sheet-modal > div:last-child {
+                max-height: calc(var(--vv-height, 100dvh) - 1rem + 140px) !important;
+                padding-bottom: calc(0.75rem + 140px);
+                margin-bottom: -140px;
             }
         }
 

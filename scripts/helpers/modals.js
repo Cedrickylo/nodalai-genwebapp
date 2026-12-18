@@ -141,6 +141,7 @@ export function forceResetScrollLock() {
         document.body.style.paddingRight = savedBodyPaddingRight;
         savedBodyPaddingRight = null;
     }
+    resetMobileKeyboardViewportState();
 }
 
 export function lockBackgroundScroll(owner = '__global__') {
@@ -173,6 +174,130 @@ export function unlockBackgroundScroll(owner = '__global__') {
         forceResetScrollLock();
     }
 }
+
+let isMobileVkbTrackerInitialized = false;
+let mobileVkbRafId = null;
+let mobileVkbFocusOutTimer = null;
+
+function isEditableElementInsideVisibleModal(el) {
+    if (!(el instanceof Element)) return false;
+    if (!el.matches('input, textarea, select, [contenteditable="true"]')) return false;
+    if (el.matches('input[type="hidden"], input[type="checkbox"], input[type="radio"], input[type="button"], input[type="submit"], input[type="reset"], input[type="file"], [disabled]')) {
+        return false;
+    }
+    const modal = el.closest('[role="dialog"], .responsive-bottom-sheet-modal');
+    if (!modal || modal.classList.contains('hidden') || modal.classList.contains('modal-closing')) return false;
+    if (modal.getAttribute('aria-hidden') === 'true') return false;
+    const style = window.getComputedStyle(modal);
+    return style.display !== 'none' && style.visibility !== 'hidden';
+}
+
+export function resetMobileKeyboardViewportState() {
+    if (typeof document === 'undefined') return;
+    const root = document.documentElement;
+    root.style.setProperty('--vkb-inset', '0px');
+    root.classList.remove('vkb-open');
+    if (typeof window !== 'undefined' && window.visualViewport) {
+        const vvHeight = Math.max(160, Math.round(window.visualViewport.height));
+        root.style.setProperty('--vv-height', `${vvHeight}px`);
+    }
+}
+
+function revealFocusedSheetInput(targetEl = document.activeElement) {
+    if (typeof window === 'undefined' || window.innerWidth >= 768) return;
+    if (!(targetEl instanceof Element) || !targetEl.matches('input, textarea')) return;
+    if (targetEl.matches('input[type="hidden"], input[type="checkbox"], input[type="radio"], input[type="button"], input[type="submit"], input[type="reset"], input[type="file"], [disabled]')) {
+        return;
+    }
+    const sheetModal = targetEl.closest('.responsive-bottom-sheet-modal');
+    if (!sheetModal || sheetModal.classList.contains('hidden') || sheetModal.classList.contains('modal-closing')) return;
+    const scrollable = getScrollableAncestorInsideDialog(targetEl, sheetModal);
+    if (!scrollable) return;
+
+    const containerRect = scrollable.getBoundingClientRect();
+    const targetRect = targetEl.getBoundingClientRect();
+    const topPad = 12;
+    const bottomPad = 16;
+
+    if (targetRect.bottom > containerRect.bottom - bottomPad) {
+        let delta = targetRect.bottom - (containerRect.bottom - bottomPad);
+        const form = targetEl.closest('form');
+        const submitBtn = form?.querySelector('button[type="submit"], input[type="submit"]');
+        if (submitBtn && scrollable.contains(submitBtn)) {
+            const btnRect = submitBtn.getBoundingClientRect();
+            if (btnRect.top - targetRect.bottom < 120 && btnRect.bottom > containerRect.bottom - 12) {
+                const maxDelta = Math.max(0, targetRect.top - (containerRect.top + topPad));
+                delta = Math.min(maxDelta, Math.max(delta, btnRect.bottom - (containerRect.bottom - 12)));
+            }
+        }
+        scrollable.scrollTop += delta;
+    } else if (targetRect.top < containerRect.top + topPad) {
+        scrollable.scrollTop -= (containerRect.top + topPad) - targetRect.top;
+    }
+}
+
+export function initMobileKeyboardViewportTracker() {
+    if (isMobileVkbTrackerInitialized || typeof window === 'undefined' || typeof document === 'undefined') return;
+    if (!window.visualViewport) return;
+    isMobileVkbTrackerInitialized = true;
+
+    const updateViewportMetrics = () => {
+        mobileVkbRafId = null;
+        const root = document.documentElement;
+        if (window.innerWidth >= 768) {
+            root.style.setProperty('--vkb-inset', '0px');
+            root.classList.remove('vkb-open');
+            return;
+        }
+
+        const vv = window.visualViewport;
+        if (!vv) return;
+
+        const vvHeight = Math.max(160, Math.round(vv.height));
+        const rawInset = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+        const hasFocusedModalInput = isEditableElementInsideVisibleModal(document.activeElement);
+        const isKeyboardOpen = rawInset >= 100 && hasFocusedModalInput;
+
+        root.style.setProperty('--vkb-inset', `${isKeyboardOpen ? rawInset : 0}px`);
+        root.style.setProperty('--vv-height', `${vvHeight}px`);
+        root.classList.toggle('vkb-open', isKeyboardOpen);
+
+        if (hasFocusedModalInput) {
+            revealFocusedSheetInput(document.activeElement);
+        }
+    };
+
+    const scheduleUpdate = () => {
+        if (mobileVkbRafId !== null) return;
+        mobileVkbRafId = window.requestAnimationFrame(updateViewportMetrics);
+    };
+
+    window.visualViewport.addEventListener('resize', scheduleUpdate);
+    window.visualViewport.addEventListener('scroll', scheduleUpdate);
+    document.addEventListener('focusin', () => {
+        if (mobileVkbFocusOutTimer) {
+            clearTimeout(mobileVkbFocusOutTimer);
+            mobileVkbFocusOutTimer = null;
+        }
+        scheduleUpdate();
+    });
+    document.addEventListener('focusout', () => {
+        scheduleUpdate();
+        if (mobileVkbFocusOutTimer) clearTimeout(mobileVkbFocusOutTimer);
+        mobileVkbFocusOutTimer = setTimeout(() => {
+            mobileVkbFocusOutTimer = null;
+            if (isEditableElementInsideVisibleModal(document.activeElement)) return;
+            const vv = window.visualViewport;
+            if (!vv || window.innerWidth >= 768 || vv.height >= window.innerHeight - 100) {
+                resetMobileKeyboardViewportState();
+            } else {
+                scheduleUpdate();
+            }
+        }, 150);
+    });
+}
+
+initMobileKeyboardViewportTracker();
 
 // Modal focus restoration and focus trap state
 const modalTriggerStack = new Map();

@@ -214,6 +214,9 @@ export function attachBottomSheetGestures({ modalContainer, contentEl, backdropE
                 backdropEl.style.animation = '';
             }
             if (shouldDismiss) {
+                if (document.activeElement instanceof HTMLElement && modalContainer.contains(document.activeElement)) {
+                    document.activeElement.blur();
+                }
                 modalContainer.classList.add('hidden');
                 if (typeof onClose === 'function') onClose();
                 unlockBackgroundScroll(modalContainer);
@@ -243,6 +246,9 @@ export function attachBottomSheetGestures({ modalContainer, contentEl, backdropE
                 if (dismissed) return;
                 dismissed = true;
                 isDismissing = false;
+                if (document.activeElement instanceof HTMLElement && modalContainer.contains(document.activeElement)) {
+                    document.activeElement.blur();
+                }
                 modalContainer.classList.add('hidden');
                 contentEl.style.transition = '';
                 contentEl.style.transform = '';
