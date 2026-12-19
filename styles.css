@@ -614,6 +614,9 @@
         /* Back & Refresh Button Resizing & Text Slide Animation */
         .page-sticky-header button[id*="back-btn"],
         .page-sticky-header button[id*="refresh-btn"] {
+            width: auto;
+            flex-shrink: 0;
+            white-space: nowrap;
             transition: padding 220ms ease,
                         gap 220ms ease,
                         background-color 200ms ease;
@@ -622,7 +625,7 @@
         .page-sticky-header button[id*="back-btn"] span,
         .page-sticky-header button[id*="refresh-btn"] span {
             display: inline-block;
-            max-width: 60px;
+            max-width: 120px;
             overflow: hidden;
             white-space: nowrap;
             vertical-align: middle;
@@ -1259,10 +1262,9 @@
 
 #account-logged-in-content .account-identity-block { order: 1; }
 #account-logged-in-content #account-connected-providers-section { order: 2; }
-#account-logged-in-content #modal-credit-panel { order: 3; }
-#account-logged-in-content #modal-storage-panel { order: 4; }
-#account-logged-in-content #modal-cooldown-panel { order: 5; }
-#account-logged-in-content .account-footer-block { order: 6; }
+#account-logged-in-content #modal-storage-panel { order: 3; }
+#account-logged-in-content #modal-cooldown-panel { order: 4; }
+#account-logged-in-content .account-footer-block { order: 5; }
 
 /* 2. FULL-PAGE DASHBOARD MODE: Responsive card sizing based on login state */
 #account-view-container #account-card {
@@ -1313,7 +1315,6 @@
 
     #account-view-container #account-logged-in-content .account-identity-block,
     #account-view-container #account-logged-in-content #account-connected-providers-section,
-    #account-view-container #account-logged-in-content #modal-credit-panel,
     #account-view-container #account-logged-in-content #modal-storage-panel,
     #account-view-container #account-logged-in-content #modal-cooldown-panel,
     #account-view-container #account-logged-in-content .account-footer-block {
@@ -1378,8 +1379,8 @@
 
 /* Stat Metric Card */
 .stat-metric-card {
-    background: rgba(31, 41, 55, 0.7);
-    border: 1px solid rgba(75, 85, 99, 0.6);
+    background: var(--sem-neutral-surface);
+    border: 1px solid var(--sem-neutral-border);
     border-radius: 0.875rem;
     padding: 1rem;
     transition: transform 0.2s ease, border-color 0.2s ease;
@@ -1397,7 +1398,7 @@
 }
 
 .stat-metric-card:hover {
-    border-color: rgba(59, 130, 246, 0.5);
+    border-color: var(--sem-primary-border);
     transform: translateY(-1px);
 }
 
@@ -2154,6 +2155,214 @@ html.reduce-motion .optimistic-delete-toast[data-closing] {
     }
 }
 
+/* ==========================================================================
+   CALM NEUTRAL-FIRST 3-COLOR SEMANTIC SYSTEM (Live Quiz KPI/Chips + Statistics)
+   Strictly capped to: Primary (theme accent), Secondary (positive/mastery),
+   Tertiary (warm caution/attention), plus neutral surfaces/text/borders.
+   ========================================================================== */
+:root,
+html[data-theme="classic"] {
+    --sem-neutral-surface: color-mix(in srgb, var(--admin-surface, #131924) 88%, transparent);
+    --sem-neutral-surface-muted: color-mix(in srgb, var(--admin-surface-elevated, #1a2231) 64%, transparent);
+    --sem-neutral-hover: color-mix(in srgb, var(--admin-surface-hover, #212b3d) 72%, transparent);
+    --sem-neutral-border: var(--admin-border-strong, rgba(148, 163, 184, 0.24));
+    --sem-neutral-text: #f3f4f6;
+    --sem-neutral-text-secondary: #cbd5e1;
+    --sem-neutral-text-muted: #94a3b8;
+
+    --sem-primary: #7c3aed;
+    --sem-primary-text: #c4b5fd;
+    --sem-primary-soft: color-mix(in srgb, var(--sem-primary) 15%, transparent);
+    --sem-primary-border: color-mix(in srgb, var(--sem-primary) 38%, transparent);
+
+    --sem-secondary: #10b981;
+    --sem-secondary-text: #6ee7b7;
+    --sem-secondary-soft: color-mix(in srgb, var(--sem-secondary) 14%, transparent);
+    --sem-secondary-border: color-mix(in srgb, var(--sem-secondary) 36%, transparent);
+
+    --sem-tertiary: #f59e0b;
+    --sem-tertiary-strong: color-mix(in srgb, var(--sem-tertiary) 68%, #9a3412);
+    --sem-tertiary-text: #fcd34d;
+    --sem-tertiary-low-text: #fdba74;
+    --sem-tertiary-soft: color-mix(in srgb, var(--sem-tertiary) 13%, transparent);
+    --sem-tertiary-low-soft: color-mix(in srgb, var(--sem-tertiary-strong) 18%, transparent);
+    --sem-tertiary-border: color-mix(in srgb, var(--sem-tertiary) 35%, transparent);
+    --sem-tertiary-low-border: color-mix(in srgb, var(--sem-tertiary-strong) 44%, transparent);
+}
+
+html[data-theme="editorial"] {
+    --sem-neutral-surface: color-mix(in srgb, var(--admin-surface, #171a21) 90%, transparent);
+    --sem-neutral-surface-muted: color-mix(in srgb, var(--admin-surface-elevated, #1f242d) 66%, transparent);
+    --sem-neutral-hover: color-mix(in srgb, var(--admin-surface-hover, #272d38) 76%, transparent);
+    --sem-neutral-border: var(--admin-border-strong, rgba(212, 212, 216, 0.22));
+    --sem-neutral-text: #f4f4f5;
+    --sem-neutral-text-secondary: #d4d4d8;
+    --sem-neutral-text-muted: #a1a1aa;
+
+    --sem-primary: #6366f1;
+    --sem-primary-text: #a5b4fc;
+}
+
+html[data-theme="studio"] {
+    --sem-neutral-surface: color-mix(in srgb, var(--admin-surface, #111827) 90%, transparent);
+    --sem-neutral-surface-muted: color-mix(in srgb, var(--admin-surface-elevated, #182235) 66%, transparent);
+    --sem-neutral-hover: color-mix(in srgb, var(--admin-surface-hover, #1f2c44) 76%, transparent);
+    --sem-neutral-border: var(--admin-border-strong, rgba(148, 163, 184, 0.24));
+    --sem-neutral-text: #f8fafc;
+    --sem-neutral-text-secondary: #cbd5e1;
+    --sem-neutral-text-muted: #94a3b8;
+
+    --sem-primary: #3b82f6;
+    --sem-primary-text: #93c5fd;
+}
+
+html[data-theme="paper"] {
+    --sem-neutral-surface: #ffffff;
+    --sem-neutral-surface-muted: #f1f5f9;
+    --sem-neutral-hover: #e2e8f0;
+    --sem-neutral-border: rgba(15, 23, 42, 0.16);
+    --sem-neutral-text: #0f172a;
+    --sem-neutral-text-secondary: #334155;
+    --sem-neutral-text-muted: #475569;
+
+    --sem-primary: #4338ca;
+    --sem-primary-text: #3730a3;
+    --sem-primary-soft: rgba(67, 56, 202, 0.08);
+    --sem-primary-border: rgba(67, 56, 202, 0.28);
+
+    --sem-secondary: #047857;
+    --sem-secondary-text: #065f46;
+    --sem-secondary-soft: rgba(4, 120, 87, 0.08);
+    --sem-secondary-border: rgba(4, 120, 87, 0.28);
+
+    --sem-tertiary: #b45309;
+    --sem-tertiary-strong: #9a3412;
+    --sem-tertiary-text: #92400e;
+    --sem-tertiary-low-text: #7c2d12;
+    --sem-tertiary-soft: rgba(180, 83, 9, 0.09);
+    --sem-tertiary-low-soft: rgba(154, 52, 18, 0.1);
+    --sem-tertiary-border: rgba(180, 83, 9, 0.3);
+    --sem-tertiary-low-border: rgba(154, 52, 18, 0.34);
+}
+
+/* Neutral & Semantic Utility Classes */
+.sem-kpi-card {
+    background: var(--sem-neutral-surface);
+    border: 1px solid var(--sem-neutral-border);
+}
+.sem-kpi-label { color: var(--sem-neutral-text-muted); }
+.sem-kpi-value-neutral { color: var(--sem-neutral-text); }
+.sem-kpi-value-primary { color: var(--sem-primary-text); }
+.sem-kpi-value-secondary { color: var(--sem-secondary-text); }
+.sem-kpi-value-tertiary { color: var(--sem-tertiary-text); }
+
+.sem-text-neutral { color: var(--sem-neutral-text); }
+.sem-text-muted { color: var(--sem-neutral-text-muted); }
+.sem-text-primary { color: var(--sem-primary-text); }
+.sem-text-secondary { color: var(--sem-secondary-text); }
+.sem-text-tertiary { color: var(--sem-tertiary-text); }
+.sem-text-tier-high { color: var(--sem-secondary-text); }
+.sem-text-tier-mid { color: var(--sem-tertiary-text); }
+.sem-text-tier-low { color: var(--sem-tertiary-low-text); }
+
+.sem-pill-neutral {
+    background: var(--sem-neutral-surface-muted);
+    color: var(--sem-neutral-text-secondary);
+    border: 1px solid var(--sem-neutral-border);
+}
+.sem-pill-primary {
+    background: var(--sem-primary-soft);
+    color: var(--sem-primary-text);
+    border: 1px solid var(--sem-primary-border);
+}
+.sem-pill-secondary {
+    background: var(--sem-secondary-soft);
+    color: var(--sem-secondary-text);
+    border: 1px solid var(--sem-secondary-border);
+}
+.sem-pill-tertiary {
+    background: var(--sem-tertiary-soft);
+    color: var(--sem-tertiary-text);
+    border: 1px solid var(--sem-tertiary-border);
+}
+.sem-pill-tier-high {
+    background: var(--sem-secondary-soft);
+    color: var(--sem-secondary-text);
+    border: 1px solid var(--sem-secondary-border);
+}
+.sem-pill-tier-mid {
+    background: var(--sem-tertiary-soft);
+    color: var(--sem-tertiary-text);
+    border: 1px solid var(--sem-tertiary-border);
+}
+.sem-pill-tier-low {
+    background: var(--sem-tertiary-low-soft);
+    color: var(--sem-tertiary-low-text);
+    border: 1px solid var(--sem-tertiary-low-border);
+}
+
+.sem-bar-high { background-color: var(--sem-secondary); }
+.sem-bar-mid { background-color: var(--sem-tertiary); }
+.sem-bar-low { background-color: var(--sem-tertiary-strong); }
+
+.sem-active-card {
+    background: var(--sem-neutral-surface);
+    border-color: var(--sem-secondary-border);
+}
+
+.sem-icon-tile-neutral {
+    background: var(--sem-neutral-surface-muted);
+    color: var(--sem-neutral-text-secondary);
+    border: 1px solid var(--sem-neutral-border);
+}
+.sem-icon-tile-primary {
+    background: var(--sem-primary-soft);
+    color: var(--sem-primary-text);
+    border: 1px solid var(--sem-primary-border);
+}
+
+.sem-btn-review {
+    background: var(--sem-secondary-soft);
+    color: var(--sem-secondary-text);
+    border: 1px solid var(--sem-secondary-border);
+    transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+.sem-btn-review:hover:not(:disabled),
+.sem-btn-review:focus-visible:not(:disabled) {
+    background: var(--sem-secondary);
+    border-color: var(--sem-secondary);
+    color: #ffffff;
+}
+html.reduce-motion .sem-btn-review {
+    transition: none;
+}
+
+/* Light paper overrides for Statistics surface readability */
+html[data-theme="paper"] #statistics-view .stats-live-context-bar,
+html[data-theme="paper"] #statistics-view #statistics-offline-bar,
+html[data-theme="paper"] #statistics-view #statistics-takes-container {
+    background-color: var(--sem-neutral-surface);
+    border-color: var(--sem-neutral-border);
+}
+html[data-theme="paper"] #statistics-view .text-white,
+html[data-theme="paper"] #statistics-view .text-gray-200 {
+    color: var(--sem-neutral-text);
+}
+html[data-theme="paper"] #statistics-view .text-gray-300 {
+    color: var(--sem-neutral-text-secondary);
+}
+html[data-theme="paper"] #statistics-view .text-gray-400,
+html[data-theme="paper"] #statistics-view .text-gray-500 {
+    color: var(--sem-neutral-text-muted);
+}
+html[data-theme="paper"] #statistics-view .divide-gray-700\/60 > :not([hidden]) ~ :not([hidden]) {
+    border-color: var(--sem-neutral-border);
+}
+html[data-theme="paper"] #live-hub-view .live-hub-kpi-grid .sem-kpi-card {
+    background-color: var(--sem-neutral-surface);
+    border-color: var(--sem-neutral-border);
+}
+
 /* ==================================================================
    GLOBAL REDUCE MOTION ACCESSIBILITY OVERRIDE
    Disables all animations and transitions website-wide instantly
@@ -2881,36 +3090,49 @@ html.reduce-motion input[type="checkbox"]:not(.sr-only):not(.peer)::after {
     }
 }
 
-/* Account Field & Provider Action Buttons: Neutral Rest + Colored Icon/Text + Colored Hover */
+/* Account Field & Provider Action Buttons: Subtle Elevated Rest (matching History options button) + Colored Hover/Active */
 .account-field-action-btn,
 .account-provider-action-btn {
-    background-color: var(--surface-card, #1f2937);
+    background: color-mix(in srgb, var(--surface-elevated, #283548) 88%, transparent);
     border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.28));
     transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
 }
 
 .account-field-action-btn,
 .account-provider-link-btn {
-    color: #60a5fa;
+    color: var(--text-secondary, #d1d5db);
 }
 
 .account-field-action-btn:hover,
 .account-field-action-btn:focus-visible,
 .account-provider-link-btn:hover,
 .account-provider-link-btn:focus-visible {
-    background-color: #1d4ed8;
-    border-color: #3b82f6;
+    background: color-mix(in srgb, var(--admin-accent, #2563eb) 22%, var(--surface-elevated, #1e293b));
+    border-color: color-mix(in srgb, var(--admin-accent, #3b82f6) 65%, transparent);
+    color: var(--text-primary, #ffffff);
+}
+
+.account-field-action-btn:active,
+.account-provider-link-btn:active {
+    background: var(--admin-accent, #1d4ed8);
+    border-color: var(--admin-accent, #3b82f6);
     color: #ffffff;
 }
 
 .account-provider-unlink-btn {
-    color: #fb7185;
+    color: var(--text-secondary, #d1d5db);
 }
 
 .account-provider-unlink-btn:hover,
 .account-provider-unlink-btn:focus-visible {
-    background-color: #be123c;
-    border-color: #f43f5e;
+    background: color-mix(in srgb, var(--admin-danger, #dc2626) 20%, var(--surface-elevated, #1e293b));
+    border-color: color-mix(in srgb, var(--admin-danger, #f43f5e) 60%, transparent);
+    color: var(--admin-danger-text, #fca5a5);
+}
+
+.account-provider-unlink-btn:active {
+    background: var(--admin-danger, #be123c);
+    border-color: var(--admin-danger, #f43f5e);
     color: #ffffff;
 }
 
@@ -2920,15 +3142,133 @@ html.reduce-motion input[type="checkbox"]:not(.sr-only):not(.peer)::after {
     outline-offset: 2px;
 }
 
+/* Account Advanced Options: Neutral Rest (matching History) + Hover/Focus/Active Highlights */
+.account-adv-card {
+    background: color-mix(in srgb, var(--surface-elevated, #283548) 52%, transparent);
+    border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.22));
+    transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.account-adv-card:hover,
+.account-adv-card:focus-within {
+    border-color: color-mix(in srgb, var(--admin-accent, #60a5fa) 45%, var(--border-subtle, rgba(148, 163, 184, 0.28)));
+}
+
+.account-adv-danger-zone:hover,
+.account-adv-danger-zone:focus-within {
+    border-color: color-mix(in srgb, var(--admin-danger, #ef4444) 38%, var(--border-subtle, rgba(148, 163, 184, 0.28)));
+}
+
+.account-adv-divider {
+    border-top: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.22));
+}
+
+.account-adv-label {
+    color: var(--text-primary, #f3f4f6);
+}
+
+.account-adv-subtext {
+    color: var(--text-muted, #9ca3af);
+}
+
+.account-adv-icon {
+    color: var(--text-secondary, #cbd5e1);
+    transition: color 150ms ease;
+}
+
+.account-adv-card:hover .account-adv-icon,
+.account-adv-card:focus-within .account-adv-icon {
+    color: var(--admin-accent-text, #93c5fd);
+}
+
+.account-adv-btn {
+    background: color-mix(in srgb, var(--surface-elevated, #283548) 88%, transparent);
+    border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.28));
+    color: var(--text-secondary, #e5e7eb);
+    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.account-adv-btn:hover,
+.account-adv-btn:focus-visible {
+    background: color-mix(in srgb, var(--admin-accent, #2563eb) 20%, var(--surface-elevated, #1e293b));
+    border-color: color-mix(in srgb, var(--admin-accent, #60a5fa) 60%, transparent);
+    color: var(--text-primary, #ffffff);
+}
+
+.account-adv-btn:active {
+    background: color-mix(in srgb, var(--admin-accent, #2563eb) 32%, var(--surface-elevated, #1e293b));
+    border-color: var(--admin-accent, #3b82f6);
+    color: var(--text-primary, #ffffff);
+}
+
+.account-adv-btn:hover .account-adv-icon,
+.account-adv-btn:focus-visible .account-adv-icon {
+    color: var(--admin-accent-text, #93c5fd);
+}
+
+.account-adv-btn-danger:hover,
+.account-adv-btn-danger:focus-visible {
+    background: color-mix(in srgb, var(--admin-danger, #dc2626) 18%, var(--surface-elevated, #1e293b));
+    border-color: color-mix(in srgb, var(--admin-danger, #f87171) 55%, transparent);
+    color: var(--admin-danger-text, #fca5a5);
+}
+
+.account-adv-btn-danger:active {
+    background: color-mix(in srgb, var(--admin-danger, #dc2626) 30%, var(--surface-elevated, #1e293b));
+    border-color: var(--admin-danger, #ef4444);
+    color: #ffffff;
+}
+
+.account-adv-btn-danger:hover .account-adv-icon,
+.account-adv-btn-danger:focus-visible .account-adv-icon {
+    color: var(--admin-danger-text, #fca5a5);
+}
+
+.account-adv-btn:focus-visible {
+    outline: 2px solid var(--focus-ring, #60a5fa);
+    outline-offset: 2px;
+}
+
+html[data-theme="paper"] .account-field-action-btn,
+html[data-theme="paper"] .account-provider-action-btn,
+html[data-theme="paper"] .account-adv-btn {
+    background: var(--admin-surface-elevated, #f1f5f9);
+    border-color: var(--admin-border-strong, rgba(15, 23, 42, 0.22));
+    color: var(--admin-text-secondary, #334155);
+}
+
+html[data-theme="paper"] .account-adv-card {
+    background: var(--admin-surface-elevated, #f1f5f9);
+    border-color: var(--admin-border, rgba(15, 23, 42, 0.14));
+}
+
+html[data-theme="paper"] .account-adv-label {
+    color: var(--admin-text, #0f172a);
+}
+
+html[data-theme="paper"] .account-adv-subtext {
+    color: var(--admin-text-muted, #475569);
+}
+
+html[data-theme="paper"] .account-adv-icon {
+    color: var(--admin-text-secondary, #334155);
+}
+
 @media (prefers-reduced-motion: reduce) {
     .account-field-action-btn,
-    .account-provider-action-btn {
+    .account-provider-action-btn,
+    .account-adv-card,
+    .account-adv-btn,
+    .account-adv-icon {
         transition: none;
     }
 }
 
 html.reduce-motion .account-field-action-btn,
-html.reduce-motion .account-provider-action-btn {
+html.reduce-motion .account-provider-action-btn,
+html.reduce-motion .account-adv-card,
+html.reduce-motion .account-adv-btn,
+html.reduce-motion .account-adv-icon {
     transition: none;
 }
 
@@ -3154,48 +3494,52 @@ html.reduce-motion #storage-breakdown-sort-icon {
 }
 
 .stats-host-action-btn {
-    background-color: var(--surface-card, #1f2937);
-    border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.28));
+    background-color: var(--sem-neutral-surface);
+    border: 1px solid var(--sem-neutral-border);
+    color: var(--sem-neutral-text);
     min-block-size: 2.25rem;
     transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
 }
 
 .stats-host-action-again {
-    color: #c4b5fd;
+    color: var(--sem-primary-text);
+    border-color: var(--sem-primary-border);
 }
 
 .stats-host-action-again:hover,
 .stats-host-action-again:focus-visible {
-    background-color: #6d28d9;
-    border-color: #8b5cf6;
+    background-color: var(--sem-primary);
+    border-color: var(--sem-primary);
     color: #ffffff;
 }
 
 .stats-host-action-export {
-    color: #6ee7b7;
+    color: var(--sem-secondary-text);
+    border-color: var(--sem-secondary-border);
 }
 
 .stats-host-action-export:hover,
 .stats-host-action-export:focus-visible {
-    background-color: #047857;
-    border-color: #10b981;
+    background-color: var(--sem-secondary);
+    border-color: var(--sem-secondary);
     color: #ffffff;
 }
 
 .stats-host-action-delete {
-    color: #fda4af;
+    color: var(--sem-tertiary-text);
+    border-color: var(--sem-tertiary-border);
 }
 
 .stats-host-action-delete:hover,
 .stats-host-action-delete:focus-visible {
-    background-color: #be123c;
-    border-color: #f43f5e;
+    background-color: var(--sem-tertiary-strong);
+    border-color: var(--sem-tertiary-strong);
     color: #ffffff;
 }
 
 .stats-host-action-btn:focus-visible,
 .stats-host-participant-row:focus-visible {
-    outline: 2px solid var(--focus-ring, #60a5fa);
+    outline: 2px solid var(--sem-primary);
     outline-offset: 2px;
 }
 
@@ -3208,12 +3552,12 @@ html.reduce-motion #storage-breakdown-sort-icon {
 
 .stats-host-participant-row:hover,
 .stats-host-participant-row:focus-visible {
-    background-color: rgba(55, 65, 81, 0.55);
+    background-color: var(--sem-neutral-hover);
 }
 
 .stats-host-question-bar-track {
-    background-color: var(--surface-inset, rgba(31, 41, 55, 0.85));
-    border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.25));
+    background-color: var(--sem-neutral-surface-muted);
+    border: 1px solid var(--sem-neutral-border);
 }
 
 .stats-host-question-bar-fill {
@@ -4678,6 +5022,214 @@ html.reduce-motion .admin-skeleton-row {
             translate: none;
         }
     }
+}
+
+/* ==========================================================================
+   CALM NEUTRAL-FIRST 3-COLOR SEMANTIC SYSTEM (Live Quiz KPI/Chips + Statistics)
+   Strictly capped to: Primary (theme accent), Secondary (positive/mastery),
+   Tertiary (warm caution/attention), plus neutral surfaces/text/borders.
+   ========================================================================== */
+:root,
+html[data-theme="classic"] {
+    --sem-neutral-surface: color-mix(in srgb, var(--admin-surface, #131924) 88%, transparent);
+    --sem-neutral-surface-muted: color-mix(in srgb, var(--admin-surface-elevated, #1a2231) 64%, transparent);
+    --sem-neutral-hover: color-mix(in srgb, var(--admin-surface-hover, #212b3d) 72%, transparent);
+    --sem-neutral-border: var(--admin-border-strong, rgba(148, 163, 184, 0.24));
+    --sem-neutral-text: #f3f4f6;
+    --sem-neutral-text-secondary: #cbd5e1;
+    --sem-neutral-text-muted: #94a3b8;
+
+    --sem-primary: #7c3aed;
+    --sem-primary-text: #c4b5fd;
+    --sem-primary-soft: color-mix(in srgb, var(--sem-primary) 15%, transparent);
+    --sem-primary-border: color-mix(in srgb, var(--sem-primary) 38%, transparent);
+
+    --sem-secondary: #10b981;
+    --sem-secondary-text: #6ee7b7;
+    --sem-secondary-soft: color-mix(in srgb, var(--sem-secondary) 14%, transparent);
+    --sem-secondary-border: color-mix(in srgb, var(--sem-secondary) 36%, transparent);
+
+    --sem-tertiary: #f59e0b;
+    --sem-tertiary-strong: color-mix(in srgb, var(--sem-tertiary) 68%, #9a3412);
+    --sem-tertiary-text: #fcd34d;
+    --sem-tertiary-low-text: #fdba74;
+    --sem-tertiary-soft: color-mix(in srgb, var(--sem-tertiary) 13%, transparent);
+    --sem-tertiary-low-soft: color-mix(in srgb, var(--sem-tertiary-strong) 18%, transparent);
+    --sem-tertiary-border: color-mix(in srgb, var(--sem-tertiary) 35%, transparent);
+    --sem-tertiary-low-border: color-mix(in srgb, var(--sem-tertiary-strong) 44%, transparent);
+}
+
+html[data-theme="editorial"] {
+    --sem-neutral-surface: color-mix(in srgb, var(--admin-surface, #171a21) 90%, transparent);
+    --sem-neutral-surface-muted: color-mix(in srgb, var(--admin-surface-elevated, #1f242d) 66%, transparent);
+    --sem-neutral-hover: color-mix(in srgb, var(--admin-surface-hover, #272d38) 76%, transparent);
+    --sem-neutral-border: var(--admin-border-strong, rgba(212, 212, 216, 0.22));
+    --sem-neutral-text: #f4f4f5;
+    --sem-neutral-text-secondary: #d4d4d8;
+    --sem-neutral-text-muted: #a1a1aa;
+
+    --sem-primary: #6366f1;
+    --sem-primary-text: #a5b4fc;
+}
+
+html[data-theme="studio"] {
+    --sem-neutral-surface: color-mix(in srgb, var(--admin-surface, #111827) 90%, transparent);
+    --sem-neutral-surface-muted: color-mix(in srgb, var(--admin-surface-elevated, #182235) 66%, transparent);
+    --sem-neutral-hover: color-mix(in srgb, var(--admin-surface-hover, #1f2c44) 76%, transparent);
+    --sem-neutral-border: var(--admin-border-strong, rgba(148, 163, 184, 0.24));
+    --sem-neutral-text: #f8fafc;
+    --sem-neutral-text-secondary: #cbd5e1;
+    --sem-neutral-text-muted: #94a3b8;
+
+    --sem-primary: #3b82f6;
+    --sem-primary-text: #93c5fd;
+}
+
+html[data-theme="paper"] {
+    --sem-neutral-surface: #ffffff;
+    --sem-neutral-surface-muted: #f1f5f9;
+    --sem-neutral-hover: #e2e8f0;
+    --sem-neutral-border: rgba(15, 23, 42, 0.16);
+    --sem-neutral-text: #0f172a;
+    --sem-neutral-text-secondary: #334155;
+    --sem-neutral-text-muted: #475569;
+
+    --sem-primary: #4338ca;
+    --sem-primary-text: #3730a3;
+    --sem-primary-soft: rgba(67, 56, 202, 0.08);
+    --sem-primary-border: rgba(67, 56, 202, 0.28);
+
+    --sem-secondary: #047857;
+    --sem-secondary-text: #065f46;
+    --sem-secondary-soft: rgba(4, 120, 87, 0.08);
+    --sem-secondary-border: rgba(4, 120, 87, 0.28);
+
+    --sem-tertiary: #b45309;
+    --sem-tertiary-strong: #9a3412;
+    --sem-tertiary-text: #92400e;
+    --sem-tertiary-low-text: #7c2d12;
+    --sem-tertiary-soft: rgba(180, 83, 9, 0.09);
+    --sem-tertiary-low-soft: rgba(154, 52, 18, 0.1);
+    --sem-tertiary-border: rgba(180, 83, 9, 0.3);
+    --sem-tertiary-low-border: rgba(154, 52, 18, 0.34);
+}
+
+/* Neutral & Semantic Utility Classes */
+.sem-kpi-card {
+    background: var(--sem-neutral-surface);
+    border: 1px solid var(--sem-neutral-border);
+}
+.sem-kpi-label { color: var(--sem-neutral-text-muted); }
+.sem-kpi-value-neutral { color: var(--sem-neutral-text); }
+.sem-kpi-value-primary { color: var(--sem-primary-text); }
+.sem-kpi-value-secondary { color: var(--sem-secondary-text); }
+.sem-kpi-value-tertiary { color: var(--sem-tertiary-text); }
+
+.sem-text-neutral { color: var(--sem-neutral-text); }
+.sem-text-muted { color: var(--sem-neutral-text-muted); }
+.sem-text-primary { color: var(--sem-primary-text); }
+.sem-text-secondary { color: var(--sem-secondary-text); }
+.sem-text-tertiary { color: var(--sem-tertiary-text); }
+.sem-text-tier-high { color: var(--sem-secondary-text); }
+.sem-text-tier-mid { color: var(--sem-tertiary-text); }
+.sem-text-tier-low { color: var(--sem-tertiary-low-text); }
+
+.sem-pill-neutral {
+    background: var(--sem-neutral-surface-muted);
+    color: var(--sem-neutral-text-secondary);
+    border: 1px solid var(--sem-neutral-border);
+}
+.sem-pill-primary {
+    background: var(--sem-primary-soft);
+    color: var(--sem-primary-text);
+    border: 1px solid var(--sem-primary-border);
+}
+.sem-pill-secondary {
+    background: var(--sem-secondary-soft);
+    color: var(--sem-secondary-text);
+    border: 1px solid var(--sem-secondary-border);
+}
+.sem-pill-tertiary {
+    background: var(--sem-tertiary-soft);
+    color: var(--sem-tertiary-text);
+    border: 1px solid var(--sem-tertiary-border);
+}
+.sem-pill-tier-high {
+    background: var(--sem-secondary-soft);
+    color: var(--sem-secondary-text);
+    border: 1px solid var(--sem-secondary-border);
+}
+.sem-pill-tier-mid {
+    background: var(--sem-tertiary-soft);
+    color: var(--sem-tertiary-text);
+    border: 1px solid var(--sem-tertiary-border);
+}
+.sem-pill-tier-low {
+    background: var(--sem-tertiary-low-soft);
+    color: var(--sem-tertiary-low-text);
+    border: 1px solid var(--sem-tertiary-low-border);
+}
+
+.sem-bar-high { background-color: var(--sem-secondary); }
+.sem-bar-mid { background-color: var(--sem-tertiary); }
+.sem-bar-low { background-color: var(--sem-tertiary-strong); }
+
+.sem-active-card {
+    background: var(--sem-neutral-surface);
+    border-color: var(--sem-secondary-border);
+}
+
+.sem-icon-tile-neutral {
+    background: var(--sem-neutral-surface-muted);
+    color: var(--sem-neutral-text-secondary);
+    border: 1px solid var(--sem-neutral-border);
+}
+.sem-icon-tile-primary {
+    background: var(--sem-primary-soft);
+    color: var(--sem-primary-text);
+    border: 1px solid var(--sem-primary-border);
+}
+
+.sem-btn-review {
+    background: var(--sem-secondary-soft);
+    color: var(--sem-secondary-text);
+    border: 1px solid var(--sem-secondary-border);
+    transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+.sem-btn-review:hover:not(:disabled),
+.sem-btn-review:focus-visible:not(:disabled) {
+    background: var(--sem-secondary);
+    border-color: var(--sem-secondary);
+    color: #ffffff;
+}
+html.reduce-motion .sem-btn-review {
+    transition: none;
+}
+
+/* Light paper overrides for Statistics surface readability */
+html[data-theme="paper"] #statistics-view .stats-live-context-bar,
+html[data-theme="paper"] #statistics-view #statistics-offline-bar,
+html[data-theme="paper"] #statistics-view #statistics-takes-container {
+    background-color: var(--sem-neutral-surface);
+    border-color: var(--sem-neutral-border);
+}
+html[data-theme="paper"] #statistics-view .text-white,
+html[data-theme="paper"] #statistics-view .text-gray-200 {
+    color: var(--sem-neutral-text);
+}
+html[data-theme="paper"] #statistics-view .text-gray-300 {
+    color: var(--sem-neutral-text-secondary);
+}
+html[data-theme="paper"] #statistics-view .text-gray-400,
+html[data-theme="paper"] #statistics-view .text-gray-500 {
+    color: var(--sem-neutral-text-muted);
+}
+html[data-theme="paper"] #statistics-view .divide-gray-700\/60 > :not([hidden]) ~ :not([hidden]) {
+    border-color: var(--sem-neutral-border);
+}
+html[data-theme="paper"] #live-hub-view .live-hub-kpi-grid .sem-kpi-card {
+    background-color: var(--sem-neutral-surface);
+    border-color: var(--sem-neutral-border);
 }
 
 

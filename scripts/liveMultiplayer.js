@@ -5101,22 +5101,20 @@ export function buildTakenSessionCardHtml(rec, allTakenRecords = cachedHubJoined
             : 1);
     const displayRank = Number(rec.rank) || Number(rec._bestRank) || 0;
     const rankBadgeCls = displayRank === 1
-        ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-        : (displayRank === 2
-            ? 'bg-gray-500/25 text-gray-200 border-gray-400/40'
-            : 'bg-blue-500/20 text-blue-200 border-blue-500/35');
+        ? 'sem-pill-secondary'
+        : 'sem-pill-neutral';
     const takePill = takeCount > 1
-        ? `<span class="text-[11px] font-bold px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">${takeCount} takes</span>`
+        ? `<span class="sem-pill-neutral text-[11px] font-semibold px-2 py-0.5 rounded">${takeCount} takes</span>`
         : '';
     const metricsText = takeCount > 1
-        ? `Best: <strong class="text-emerald-300">${Number(rec._bestScore ?? rec.score) || 0} pts</strong> • Avg Accuracy: <strong>${Number(rec._avgAccuracyPct ?? rec.accuracyPct) || 0}%</strong>`
-        : `Score: <strong class="text-emerald-300">${Number(rec.score) || 0} pts</strong> • Accuracy: <strong>${Number(rec.accuracyPct) || 0}%</strong> (${Number(rec.correctCount) || 0}/${Number(rec.answeredCount || rec.totalQuestions) || 0})`;
+        ? `Best: <strong class="sem-text-neutral">${Number(rec._bestScore ?? rec.score) || 0} pts</strong> • Avg Accuracy: <strong>${Number(rec._avgAccuracyPct ?? rec.accuracyPct) || 0}%</strong>`
+        : `Score: <strong class="sem-text-neutral">${Number(rec.score) || 0} pts</strong> • Accuracy: <strong>${Number(rec.accuracyPct) || 0}%</strong> (${Number(rec.correctCount) || 0}/${Number(rec.answeredCount || rec.totalQuestions) || 0})`;
     return `
         <div class="quiz-marquee-card live-session-card bg-gray-900/70 border border-gray-700/70 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3" data-series-key="${escapeHtml(seriesKey)}">
             <div class="min-w-0 flex-1 space-y-1">
                 <div class="flex flex-wrap items-center gap-2">
-                    <span class="text-xs font-mono font-bold px-2 py-0.5 rounded bg-purple-500/20 text-purple-200 border border-purple-500/35">${escapeHtml(rec.roomCode || 'LIVE')}</span>
-                    <span class="text-xs font-bold px-2 py-0.5 rounded border ${rankBadgeCls}">${displayRank > 0 ? `#${displayRank} of ${rec.playerCount || displayRank}` : 'Completed'}</span>
+                    <span class="sem-pill-neutral text-xs font-mono font-bold px-2 py-0.5 rounded">${escapeHtml(rec.roomCode || 'LIVE')}</span>
+                    <span class="text-xs font-bold px-2 py-0.5 rounded ${rankBadgeCls}">${displayRank > 0 ? `#${displayRank} of ${rec.playerCount || displayRank}` : 'Completed'}</span>
                     ${takePill}
                     <span class="text-[11px] text-gray-400">${formatLiveSessionDate(rec.endedAt)}</span>
                 </div>
@@ -5163,17 +5161,23 @@ export function buildHostedSessionCardHtml(rec, quizHistoryMap = state.quizHisto
             ? buildLiveSeriesStatsBundle(allHostedRecords, rec, { kind: 'hosted' }).takes.length
             : 1);
     const takePill = takeCount > 1
-        ? `<span class="text-[11px] font-bold px-2 py-0.5 rounded bg-purple-500/20 text-purple-200 border border-purple-500/35">${takeCount} takes</span>`
+        ? `<span class="sem-pill-neutral text-[11px] font-semibold px-2 py-0.5 rounded">${takeCount} takes</span>`
         : '';
+    const accuracyPctVal = takeCount > 1 && typeof rec._avgClassAccuracyPct === 'number'
+        ? rec._avgClassAccuracyPct
+        : (Number(rec.classAccuracyPct) || 0);
+    const accuracyTierCls = accuracyPctVal >= 80
+        ? 'sem-text-tier-high'
+        : (accuracyPctVal >= 60 ? 'sem-text-tier-mid' : 'sem-text-tier-low');
     const accuracyDisplay = takeCount > 1 && typeof rec._avgClassAccuracyPct === 'number'
-        ? `Avg Accuracy: <strong class="text-emerald-300">${rec._avgClassAccuracyPct}%</strong> • ${Number(rec.totalQuestions) || 0} questions`
-        : `Class Accuracy: <strong class="text-emerald-300">${Number(rec.classAccuracyPct) || 0}%</strong> • ${Number(rec.totalQuestions) || 0} questions`;
+        ? `Avg Accuracy: <strong class="${accuracyTierCls}">${accuracyPctVal}%</strong> • ${Number(rec.totalQuestions) || 0} questions`
+        : `Class Accuracy: <strong class="${accuracyTierCls}">${accuracyPctVal}%</strong> • ${Number(rec.totalQuestions) || 0} questions`;
     return `
         <div class="quiz-marquee-card live-session-card bg-gray-900/70 border border-gray-700/70 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3" data-series-key="${escapeHtml(seriesKey)}">
             <div class="min-w-0 flex-1 space-y-1">
                 <div class="flex flex-wrap items-center gap-2">
-                    <span class="text-xs font-mono font-bold px-2 py-0.5 rounded bg-purple-500/20 text-purple-200 border border-purple-500/35">${escapeHtml(rec.roomCode || 'HOST')}</span>
-                    <span class="text-xs font-semibold px-2 py-0.5 rounded bg-gray-800 text-gray-300 border border-gray-700">${Number(rec.playerCount) || 0} participant${Number(rec.playerCount) === 1 ? '' : 's'}</span>
+                    <span class="sem-pill-neutral text-xs font-mono font-bold px-2 py-0.5 rounded">${escapeHtml(rec.roomCode || 'HOST')}</span>
+                    <span class="sem-pill-neutral text-xs font-semibold px-2 py-0.5 rounded">${Number(rec.playerCount) || 0} participant${Number(rec.playerCount) === 1 ? '' : 's'}</span>
                     ${takePill}
                     <span class="text-[11px] text-gray-400">${formatLiveSessionDate(rec.endedAt)}</span>
                 </div>
@@ -5263,8 +5267,8 @@ function renderLiveHubActiveSection(cards = lastLiveActiveRooms) {
             ? 'Lobby Open'
             : (item.status === 'question' || item.status === 'active' ? 'In Progress' : item.status);
         const roleBadge = item.isHost
-            ? '<span class="text-xs font-bold px-2 py-0.5 rounded bg-purple-500/25 text-purple-200 border border-purple-500/40">Hosting</span>'
-            : '<span class="text-xs font-bold px-2 py-0.5 rounded bg-blue-500/20 text-blue-200 border border-blue-500/35">Joined</span>';
+            ? '<span class="sem-pill-primary text-xs font-bold px-2 py-0.5 rounded">Hosting</span>'
+            : '<span class="sem-pill-neutral text-xs font-bold px-2 py-0.5 rounded">Joined</span>';
         const btnLabel = item.isHost ? 'Resume Hosting' : 'Rejoin Room';
         const deleteActiveBtn = item.isHost
             ? `<button type="button" class="live-hub-delete-active-room-btn px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer" data-room-code="${escapeHtml(item.roomCode)}" data-quiz-title="${escapeHtml(item.quizTitle)}" title="Delete active live room" aria-label="Delete live room ${escapeHtml(item.roomCode)}">
@@ -5276,12 +5280,12 @@ function renderLiveHubActiveSection(cards = lastLiveActiveRooms) {
             </button>`
             : '';
         return `
-            <div class="quiz-marquee-card live-session-card bg-emerald-950/25 border border-emerald-500/40 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3" data-active-room-code="${escapeHtml(item.roomCode)}">
+            <div class="quiz-marquee-card live-session-card sem-active-card border rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3" data-active-room-code="${escapeHtml(item.roomCode)}">
                 <div class="min-w-0 flex-1 space-y-1">
                     <div class="flex flex-wrap items-center gap-2">
-                        <span class="text-xs font-mono font-bold px-2 py-0.5 rounded bg-purple-500/20 text-purple-200 border border-purple-500/35">${escapeHtml(item.roomCode)}</span>
+                        <span class="sem-pill-neutral text-xs font-mono font-bold px-2 py-0.5 rounded">${escapeHtml(item.roomCode)}</span>
                         ${roleBadge}
-                        <span class="text-xs font-semibold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-200 border border-emerald-500/35 uppercase">${escapeHtml(statusLabel)}</span>
+                        <span class="sem-pill-secondary text-xs font-semibold px-2 py-0.5 rounded uppercase">${escapeHtml(statusLabel)}</span>
                     </div>
                     <div class="quiz-marquee-wrapper text-sm sm:text-base font-bold text-white" title="${escapeHtml(item.quizTitle)}">
                         <div class="quiz-marquee-track">

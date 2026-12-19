@@ -87,10 +87,6 @@ const {
     modalUsername,
     modalAccountId,
     modalEmail,
-    modalCreditPanel,
-    modalCredits,
-    creditProgress,
-    buyCreditsBtn,
     modalStoragePanel,
     modalStorageLabel,
     modalCooldownPanel,
@@ -1396,9 +1392,6 @@ function applyFirebaseImmediateProfileUI(activeUser) {
     }
     if (document.getElementById('display-name-input')) document.getElementById('display-name-input').value = displayName;
     if (elements.authBtnText) elements.authBtnText.textContent = displayName || activeUser?.username || (isAppOnline() ? 'Account' : 'Account (Offline)');
-    if (document.getElementById('modal-credit-panel')) {
-        document.getElementById('modal-credit-panel').classList.add('hidden');
-    }
 }
 
 export async function populateAccountData({ progressive = false } = {}) {
@@ -1422,7 +1415,6 @@ export async function populateAccountData({ progressive = false } = {}) {
 
     setAccountCardSkeleton('storage', false);
     setAccountCardSkeleton('cooldown', false);
-    setAccountCardSkeleton('credit', false);
 
     // Non-progressive loads (login/signup/OAuth/logout) use atomic full-card skeleton until auth+cloud complete
     if (!progressive) {
