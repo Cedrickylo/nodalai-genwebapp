@@ -25,6 +25,7 @@ import {
     loadNextLiveHostedPage,
     getJoinedLiveStatsBundle,
     getHostedLiveStatsBundle,
+    startHostFlowForQuiz,
     openHostLiveSetup,
     optimisticDeleteHostedLiveReports,
     resolveLiveSeriesKey,
@@ -1477,9 +1478,13 @@ async function handleLiveHostedResultsClick(e) {
     const againBtn = e.target.closest('.live-hub-host-again-btn');
     if (againBtn && againBtn.dataset.quizKey) {
         const originScrollY = window.scrollY || document.documentElement.scrollTop || 0;
-        await openHostLiveSetup(againBtn.dataset.quizKey, {
+        const previousRooms = againBtn.dataset.roomCode
+            ? [{ roomCode: String(againBtn.dataset.roomCode).trim().toUpperCase(), sourceQuizKey: againBtn.dataset.quizKey }]
+            : [];
+        await startHostFlowForQuiz(againBtn.dataset.quizKey, {
             originView: 'history-search',
-            originScrollY
+            originScrollY,
+            previousRooms
         });
     }
 }

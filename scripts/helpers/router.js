@@ -258,6 +258,7 @@ export const SUB_STATE_HASHES = [
     '#migration-progress',
     '#migration-error',
     '#live-host-picker',
+    '#live-reuse-choice',
     '#live-host-setup',
     '#live-join',
     '#live-leaderboard',
@@ -363,6 +364,7 @@ export function isSubStateAuthorized(hash, eventState = null) {
     }
     if (
         hash === '#live-host-picker' ||
+        hash === '#live-reuse-choice' ||
         hash === '#live-host-setup' ||
         hash === '#live-join' ||
         hash === '#live-leaderboard' ||
@@ -652,6 +654,7 @@ export async function handlePopState(event) {
         // 1b. Live Quiz Popup Modals Dismiss
         const openLiveModalIds = [
             'live-host-picker-modal',
+            'live-reuse-choice-modal',
             'live-host-setup-modal',
             'live-join-modal',
             'live-leaderboard-modal',
@@ -664,6 +667,7 @@ export async function handlePopState(event) {
         if (hasOpenLiveModal) {
             const liveHashes = [
                 '#live-host-picker',
+                '#live-reuse-choice',
                 '#live-host-setup',
                 '#live-join',
                 '#live-leaderboard',

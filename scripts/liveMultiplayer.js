@@ -109,6 +109,7 @@ let archivedFinishedRoomCode = null;
 let archivedJoinedRoomCode = null;
 let isIntentionalSelfClose = false;
 let isLeavingLiveSession = false;
+let hostFlowInFlight = false;
 let handledAdminEndForRoom = null;
 let lastPreVerifiedRoom = null;
 let lockedJoinRoomCode = null;
@@ -120,6 +121,8 @@ let liveHubRenderSeq = 0;
 let inFlightLiveTakenRender = null;
 let inFlightLiveHostedRender = null;
 let localSelfPacedSelections = {};
+let expandedFinalParticipantUids = new Set();
+let expandedFinalQuestionIndices = new Set();
 let cachedHubJoinedRecords = [];
 let cachedHubHostedRecords = [];
 let lastLiveActiveRooms = [];
@@ -1313,7 +1316,7 @@ export function buildHostedLiveReportRecord(room = {}, roomCode = '', leaderboar
         }
         return {
             ...p,
-            ...(submittedAnswers.length > 0 ? { answers: submittedAnswers } : {})
+            answers: submittedAnswers
         };
     });
 
@@ -1723,24 +1726,26 @@ export function navigateToLiveHub({ forceCloudRefresh = true } = {}) {
     showView('live-hub', false);
 }
 
-export async function openHostLiveSetup(quizKey, { originView = null, originScrollY = null, fromOptionsMenu = false } = {}) {
+export async function openHostLiveSetup(quizKey, { originView = null, originScrollY = null, fromOptionsMenu = false, preferredRoomCode = null, manageLoadingOverlay = true } = {}) {
     if (!isAppOnline()) {
         await customAlert('Live Quiz requires an active internet connection. Please reconnect and try again.', 'No Internet Connection', 'OK');
         return;
     }
     const gate = checkFeatureAccess('live_multiplayer_host');
     if (!gate.allowed) {
-        await handleGateFailure(gate, () => openHostLiveSetup(quizKey, { originView, originScrollY, fromOptionsMenu }));
+        await handleGateFailure(gate, () => openHostLiveSetup(quizKey, { originView, originScrollY, fromOptionsMenu, preferredRoomCode, manageLoadingOverlay }));
         return;
     }
 
     let quiz = state.quizHistory?.[quizKey];
     if (!quiz && quizKey && getActiveAuthProvider() === 'firebase' && state.currentUser?.uid && isAppOnline()) {
-        showLoadingOverlay('Loading Quiz...', 'Fetching quiz from your library...');
+        if (manageLoadingOverlay) {
+            showLoadingOverlay('Loading Quiz...', 'Fetching quiz from your library...');
+        }
         let loadFailed = false;
         try {
             const loaded = await firebaseAdapter.loadQuizzesByKeys(state.currentUser.uid, [quizKey]);
-            const fetchedQuiz = loaded?.items?.[quizKey] || null;
+            const fetchedQuiz = loaded?.items?.[quizKey] || Object.values(loaded?.items || {})[0] || null;
             if (fetchedQuiz) {
                 state.quizHistory = state.quizHistory || {};
                 state.quizHistory[quizKey] = fetchedQuiz;
@@ -1750,7 +1755,9 @@ export async function openHostLiveSetup(quizKey, { originView = null, originScro
             loadFailed = true;
             console.warn('[LiveQuiz] Failed to hydrate quiz on demand:', err);
         } finally {
-            hideLoadingOverlay();
+            if (manageLoadingOverlay) {
+                hideLoadingOverlay();
+            }
         }
         if (!quiz) {
             showToast(
@@ -1776,25 +1783,30 @@ export async function openHostLiveSetup(quizKey, { originView = null, originScro
         state.liveOriginScrollY = resolvedScrollY;
     }
 
+    const cleanPreferredCode = preferredRoomCode
+        ? String(preferredRoomCode).trim().toUpperCase().replace(/[^A-Z0-9]/g, '')
+        : '';
+    const hasPreferredCode = /^[A-Z0-9]{4,10}$/.test(cleanPreferredCode);
+
     pendingHostQuizKey = quizKey;
-    pendingReuseRoomCode = null;
-    pendingReuseQuizKey = null;
+    pendingReuseRoomCode = hasPreferredCode ? cleanPreferredCode : null;
+    pendingReuseQuizKey = hasPreferredCode ? quizKey : null;
     hostSetupModalMode = 'create';
     hostSetupReturnOptionsKey = fromOptionsMenu ? quizKey : null;
     const modal = document.getElementById('live-host-setup-modal');
     const backBtn = document.getElementById('live-host-setup-back-btn');
     if (backBtn) {
-        backBtn.classList.toggle('hidden', !Boolean(hostSetupReturnOptionsKey && hostSetupModalMode === 'create'));
+        backBtn.classList.toggle('hidden', !Boolean(hostSetupReturnOptionsKey && hostSetupModalMode === 'create' && !hasPreferredCode));
     }
     const reuseBadgeEl = document.getElementById('live-host-setup-reuse-badge');
     const reuseCodeEl = document.getElementById('live-host-setup-reuse-code');
-    if (reuseBadgeEl) reuseBadgeEl.classList.add('hidden');
-    if (reuseCodeEl) reuseCodeEl.textContent = '';
+    if (reuseBadgeEl) reuseBadgeEl.classList.toggle('hidden', !hasPreferredCode);
+    if (reuseCodeEl) reuseCodeEl.textContent = hasPreferredCode ? cleanPreferredCode : '';
     const modalTitleEl = document.getElementById('live-host-setup-title');
     const modalSubmitEl = document.getElementById('live-host-setup-submit-btn');
     const titleEl = document.getElementById('live-host-setup-quiz-title');
-    if (modalTitleEl) modalTitleEl.textContent = 'Host Live Quiz';
-    if (modalSubmitEl) modalSubmitEl.textContent = 'Create Live Lobby';
+    if (modalTitleEl) modalTitleEl.textContent = hasPreferredCode ? 'Host Again — Reuse Room Code' : 'Host Live Quiz';
+    if (modalSubmitEl) modalSubmitEl.textContent = hasPreferredCode ? `Host with Code ${cleanPreferredCode}` : 'Create Live Lobby';
     if (titleEl) {
         titleEl.textContent = `${quiz.fileName || 'Untitled Quiz'} (${quiz.questions.length} questions)`;
     }
@@ -2480,7 +2492,14 @@ export function closeLiveModalsOnPopState(targetHash = '', onClosed = null) {
 }
 
 export function syncLiveModalForHash(targetHash) {
-    if (targetHash === LIVE_MODAL_HASHES.picker || targetHash === LIVE_MODAL_HASHES.setup || targetHash === LIVE_MODAL_HASHES.join || targetHash === LIVE_MODAL_HASHES.leaderboard || targetHash === LIVE_MODAL_HASHES.qr) {
+    if (
+        targetHash === LIVE_MODAL_HASHES.picker ||
+        targetHash === LIVE_MODAL_HASHES.reuseChoice ||
+        targetHash === LIVE_MODAL_HASHES.setup ||
+        targetHash === LIVE_MODAL_HASHES.join ||
+        targetHash === LIVE_MODAL_HASHES.leaderboard ||
+        targetHash === LIVE_MODAL_HASHES.qr
+    ) {
         return true;
     }
     return false;
@@ -2541,6 +2560,8 @@ export async function cleanupActiveLiveSession({ cancelHostRoom = false, deleteR
     handledAdminEndForRoom = null;
     seenReactionTimestamps = new Map();
     localSelfPacedSelections = {};
+    expandedFinalParticipantUids = new Set();
+    expandedFinalQuestionIndices = new Set();
 
     const popoverEl = document.getElementById('live-reaction-popover');
     const toggleBtnEl = document.getElementById('live-reaction-toggle-btn');
@@ -2621,7 +2642,7 @@ function buildModeChipsHtml(room) {
     chips.push(room?.scoringMode === 'accuracy_only' ? 'Accuracy Only' : 'Speed + Streak');
 
     return chips.map((label) => (
-        `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-gray-800/90 text-gray-200 border border-gray-600/70">${escapeHtml(label)}</span>`
+        `<span class="text-xs font-medium px-2 py-0.5 rounded-md bg-white/[0.04] text-gray-300 border border-white/[0.08]">${escapeHtml(label)}</span>`
     )).join('');
 }
 
@@ -2652,19 +2673,19 @@ function renderAlwaysAccessibleLeaderboardModal(room) {
             ? (p.finishedAt || p.currentStep >= totalQ ? 'Done' : `Q ${Math.min(totalQ, p.currentStep + 1)}/${totalQ}`)
             : `${p.accuracyPct}% acc`;
         const rightStat = hideScoresUntilFinish
-            ? `<span class="text-xs font-semibold text-blue-300">${escapeHtml(progressText)}</span>`
-            : `<span class="font-mono font-bold text-emerald-300">${p.score} pts</span>`;
+            ? `<span class="text-xs font-medium text-gray-300 tabular-nums">${escapeHtml(progressText)}</span>`
+            : `<span class="font-mono font-medium tabular-nums text-gray-100">${p.score} pts</span>`;
 
         return `
-            <div class="flex items-center justify-between gap-2 bg-gray-900/70 border ${isMe ? 'border-blue-500/60' : 'border-gray-700/70'} rounded-xl px-3.5 py-2.5 text-xs sm:text-sm">
+            <div class="flex items-center justify-between gap-3 bg-white/[0.02] border ${isMe ? 'border-white/[0.18] bg-white/[0.04]' : 'border-white/[0.08]'} rounded-lg px-3.5 py-2.5 text-xs sm:text-sm">
                 <div class="flex items-center gap-2.5 min-w-0">
-                    <span class="w-6 text-center font-bold ${idx === 0 ? 'text-yellow-300' : idx === 1 ? 'text-gray-200' : idx === 2 ? 'text-amber-400' : 'text-gray-400'}">#${idx + 1}</span>
-                    <span class="font-semibold text-white truncate">${escapeHtml(p.nickname)}${isMe ? ' (You)' : ''}</span>
-                    ${p.isHost ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/25 text-blue-200 border border-blue-500/40 shrink-0">Host</span>' : ''}
-                    ${!hideScoresUntilFinish && p.streak > 1 ? `<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-orange-500/20 text-orange-300 border border-orange-500/30 shrink-0">${p.streak}x</span>` : ''}
+                    <span class="w-6 text-left font-mono font-medium tabular-nums ${idx === 0 ? 'text-white' : 'text-gray-400'}">#${idx + 1}</span>
+                    <span class="font-medium text-white truncate">${escapeHtml(p.nickname)}${isMe ? ' (You)' : ''}</span>
+                    ${p.isHost ? '<span class="text-[11px] font-medium px-1.5 py-0.5 rounded-md bg-white/[0.06] text-gray-300 border border-white/[0.1] shrink-0">Host</span>' : ''}
+                    ${!hideScoresUntilFinish && p.streak > 1 ? `<span class="text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-white/[0.05] text-gray-300 border border-white/[0.08] shrink-0">${p.streak}x</span>` : ''}
                 </div>
-                <div class="flex items-center gap-2 shrink-0">
-                    ${!hideScoresUntilFinish ? `<span class="text-[11px] text-gray-400 hidden sm:inline">${escapeHtml(progressText)}</span>` : ''}
+                <div class="flex items-center gap-3 shrink-0">
+                    ${!hideScoresUntilFinish ? `<span class="text-xs text-gray-400 hidden sm:inline tabular-nums">${escapeHtml(progressText)}</span>` : ''}
                     ${rightStat}
                 </div>
             </div>
@@ -2747,79 +2768,160 @@ function processIncomingReactions(room) {
 function renderPodiumAndStandings(top3El, listEl, leaderboard, hideScores = false) {
     if (top3El) {
         const top3 = leaderboard.slice(0, 3);
-        const styles = [
-            'border-yellow-500/60 bg-yellow-500/10 text-yellow-300',
-            'border-gray-400/50 bg-gray-700/35 text-gray-200',
-            'border-amber-600/50 bg-amber-600/10 text-amber-300'
-        ];
         top3El.innerHTML = top3.map((p, idx) => `
-            <div class="rounded-2xl border p-3.5 ${styles[idx] || styles[2]} space-y-1">
-                <p class="text-xs font-medium text-gray-400">#${idx + 1} Place</p>
-                <p class="text-sm font-bold text-white truncate">${escapeHtml(p.nickname)}${p.isHost ? ' (Host)' : ''}</p>
-                <p class="font-mono text-sm font-semibold tabular-nums text-emerald-300">${hideScores ? `${p.answeredCount} answered` : `${p.score} pts`}</p>
-                ${!hideScores ? `<p class="text-[11px] text-gray-300">${p.accuracyPct}% acc • ${p.bestStreak}x streak</p>` : ''}
+            <div class="live-surface-card rounded-xl border ${idx === 0 ? 'border-white/[0.14] bg-white/[0.04]' : 'border-white/[0.08] bg-white/[0.02]'} p-4 space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-mono font-medium tabular-nums ${idx === 0 ? 'text-blue-400' : 'text-gray-400'}">#${idx + 1} Place</span>
+                    ${!hideScores ? `<span class="text-xs font-mono tabular-nums text-gray-400">${p.accuracyPct}% acc</span>` : ''}
+                </div>
+                <p class="text-sm font-semibold text-white truncate">${escapeHtml(p.nickname)}${p.isHost ? ' (Host)' : ''}</p>
+                <p class="font-mono text-lg font-semibold tabular-nums text-white">${hideScores ? `${p.answeredCount} answered` : `${p.score} pts`}</p>
+                ${!hideScores ? `<p class="text-xs text-gray-400 tabular-nums">${p.correctCount || 0} correct • ${p.bestStreak || 0}x streak</p>` : ''}
             </div>
         `).join('');
     }
     if (listEl) {
-        listEl.innerHTML = leaderboard.slice(0, 20).map((p, idx) => `
-            <div class="flex items-center justify-between gap-2 bg-gray-900/70 border ${p.uid === activeUid ? 'border-blue-500/60' : 'border-gray-700/70'} rounded-xl px-4 py-2.5 text-sm">
-                <div class="flex items-center gap-2.5 min-w-0">
-                    <span class="font-bold text-blue-300 w-6">#${idx + 1}</span>
-                    <span class="font-semibold text-white truncate">${escapeHtml(p.nickname)}${p.uid === activeUid ? ' (You)' : ''}</span>
-                    ${p.isHost ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/25 text-blue-200 border border-blue-500/40 shrink-0">Host</span>' : ''}
+        if (!leaderboard.length) {
+            listEl.innerHTML = '<div class="px-4 py-6 text-center text-xs text-gray-400">No participants recorded.</div>';
+            return;
+        }
+        listEl.innerHTML = leaderboard.slice(0, 50).map((p, idx) => `
+            <div class="flex items-center justify-between gap-3 ${p.uid === activeUid ? 'bg-white/[0.03]' : ''} px-4 py-3 text-sm">
+                <div class="flex items-center gap-3 min-w-0">
+                    <span class="w-7 h-7 rounded-md text-xs font-mono font-medium tabular-nums flex items-center justify-center shrink-0 ${idx === 0 ? 'bg-white/[0.08] text-white border border-white/[0.14]' : 'bg-white/[0.04] text-gray-400 border border-white/[0.08]'}">#${idx + 1}</span>
+                    <span class="font-medium text-white truncate">${escapeHtml(p.nickname)}${p.uid === activeUid ? ' (You)' : ''}</span>
+                    ${p.isHost ? '<span class="text-[11px] font-medium px-1.5 py-0.5 rounded-md bg-white/[0.05] text-gray-300 border border-white/[0.08] shrink-0">Host</span>' : ''}
                 </div>
                 <div class="flex items-center gap-3 shrink-0">
-                    <span class="text-[11px] text-gray-400 hidden sm:inline">${p.accuracyPct}% acc • ${p.bestStreak}x</span>
-                    <span class="font-mono font-bold text-emerald-300">${p.score} pts</span>
+                    ${hideScores ? `<span class="text-xs font-mono tabular-nums text-gray-400">${p.answeredCount} answered</span>` : `
+                        <span class="text-xs text-gray-400 hidden sm:inline tabular-nums">${p.accuracyPct}% acc • ${p.bestStreak || 0}x</span>
+                        <span class="font-mono font-medium tabular-nums text-gray-100">${p.score} pts</span>
+                    `}
                 </div>
             </div>
         `).join('');
     }
 }
 
+function resolveFinalQuestionAnswerInfo(room, uid, step, canonicalIdx) {
+    const rev = room?.revealedAnswer?.[canonicalIdx]
+        || room?.revealedPerPlayer?.[step]?.[uid]
+        || null;
+    const keyRec = hostPrivateKeyMap?.[canonicalIdx] || null;
+    const rawCorrect = rev?.correctAnswer !== undefined
+        ? rev.correctAnswer
+        : (keyRec?.correctAnswer !== undefined ? keyRec.correctAnswer : null);
+    const expectedText = Array.isArray(rawCorrect)
+        ? rawCorrect.join(', ')
+        : (rawCorrect !== null && rawCorrect !== undefined ? String(rawCorrect) : '—');
+    const explanation = String(rev?.explanation || keyRec?.explanation || '');
+    return { expectedText, explanation };
+}
+
+function buildParticipantAnswersBreakdownHtml(room, uid, { labelPrefix = "Participant's answer" } = {}) {
+    const questions = normalizeRtdbArray(room?.questionsPublic);
+    if (!questions.length || !uid) {
+        return '<p class="text-xs text-gray-400">No question data available for this session.</p>';
+    }
+    const playerObj = room?.players?.[uid] || null;
+    return questions.map((_, step) => {
+        const canonicalIdx = getCanonicalQuestionIndex(room, playerObj, step);
+        const q = questions[canonicalIdx] || {};
+        const ans = room?.answers?.[canonicalIdx]?.[uid] || null;
+        const { expectedText, explanation } = resolveFinalQuestionAnswerInfo(room, uid, step, canonicalIdx);
+        const hasChoice = Boolean(ans && ans.choice !== undefined && ans.choice !== null && String(Array.isArray(ans.choice) ? ans.choice.join('') : ans.choice).trim() !== '');
+        const userText = hasChoice
+            ? (Array.isArray(ans.choice) ? ans.choice.join(', ') : String(ans.choice))
+            : 'No answer';
+        const isCorrect = Boolean(hasChoice && ans.isCorrect === true);
+        const points = Number(ans?.pointsAwarded) || 0;
+
+        const statusBadge = isCorrect
+            ? `<span class="text-[11px] font-medium px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/25 shrink-0 tabular-nums">Correct${points > 0 ? ` • +${points}` : ''}</span>`
+            : (hasChoice
+                ? '<span class="text-[11px] font-medium px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-400 border border-rose-500/25 shrink-0">Incorrect</span>'
+                : '<span class="text-[11px] font-medium px-2 py-0.5 rounded-md bg-white/[0.05] text-gray-400 border border-white/[0.08] shrink-0">Skipped</span>');
+
+        const userValCls = isCorrect ? 'text-emerald-300' : (hasChoice ? 'text-rose-300' : 'text-gray-400');
+
+        return `
+            <div class="rounded-lg bg-white/[0.02] border border-white/[0.07] p-3 space-y-1.5 text-xs">
+                <div class="flex items-start justify-between gap-2">
+                    <p class="font-medium text-gray-100 leading-snug"><span class="font-mono text-gray-400 mr-1.5">Q${step + 1}.</span>${escapeHtml(q.prompt || `Question ${step + 1}`)}</p>
+                    ${statusBadge}
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1 text-xs">
+                    <div class="text-gray-400">${escapeHtml(labelPrefix)}: <span class="font-medium ${userValCls}">${escapeHtml(userText)}</span></div>
+                    <div class="text-gray-400">Official answer: <span class="font-medium text-gray-100">${escapeHtml(expectedText)}</span></div>
+                </div>
+                ${explanation ? `<p class="text-gray-400 text-xs leading-relaxed pt-1 border-t border-white/[0.05]">${escapeHtml(explanation)}</p>` : ''}
+            </div>
+        `;
+    }).join('');
+}
+
+function renderHostFinishedStandingsWithAnswers(listEl, room, leaderboard) {
+    if (!listEl) return;
+    if (!leaderboard.length) {
+        listEl.innerHTML = '<div class="px-4 py-6 text-center text-xs text-gray-400">No participants recorded for this session.</div>';
+        return;
+    }
+    const totalQ = Number(room?.totalQuestions) || normalizeRtdbArray(room?.questionsPublic).length || 0;
+    listEl.innerHTML = leaderboard.slice(0, 50).map((p, idx) => {
+        const pUid = String(p.uid || '');
+        const isMe = pUid === activeUid;
+        const isExpanded = expandedFinalParticipantUids.has(pUid);
+        const panelId = `live-host-p-ans-${idx}`;
+        const acc = Number(p.accuracyPct) || 0;
+        const accBadgeCls = acc >= 80
+            ? 'sem-pill-tier-high'
+            : (acc >= 60 ? 'sem-pill-tier-mid' : 'sem-pill-tier-low');
+        const correctCnt = Number(p.correctCount) || 0;
+        const streakCnt = Number(p.bestStreak) || 0;
+
+        return `
+            <div class="live-host-participant-item">
+                <button type="button"
+                    class="live-host-participant-toggle w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-white/[0.03] transition-colors cursor-pointer ${isMe ? 'bg-white/[0.02]' : ''}"
+                    aria-expanded="${isExpanded ? 'true' : 'false'}"
+                    aria-controls="${panelId}"
+                    data-player-uid="${escapeHtml(pUid)}">
+                    <div class="flex items-center gap-3 min-w-0 flex-1">
+                        <span class="w-7 h-7 rounded-md text-xs font-mono font-medium tabular-nums flex items-center justify-center shrink-0 ${idx === 0 ? 'bg-white/[0.08] text-white border border-white/[0.14]' : 'bg-white/[0.04] text-gray-400 border border-white/[0.08]'}">#${idx + 1}</span>
+                        <div class="min-w-0 flex-1">
+                            <div class="flex items-center gap-2 min-w-0 flex-wrap">
+                                <span class="text-sm font-medium text-white truncate">${escapeHtml(p.nickname)}${isMe ? ' (You)' : ''}</span>
+                                ${p.isHost ? '<span class="text-[11px] font-medium px-1.5 py-0.5 rounded-md bg-white/[0.05] text-gray-300 border border-white/[0.08] shrink-0">Host</span>' : ''}
+                                <span class="text-[11px] font-medium px-2 py-0.5 rounded-md tabular-nums shrink-0 ${accBadgeCls}">${acc}%</span>
+                            </div>
+                            <p class="text-xs text-gray-400 mt-0.5 tabular-nums truncate">${correctCnt}/${totalQ} correct${streakCnt > 0 ? ` • ${streakCnt}x streak` : ''}</p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-3 shrink-0">
+                        <div class="text-right">
+                            <span class="text-sm font-mono font-medium tabular-nums text-gray-100 block">${p.score} pts</span>
+                            <span class="text-[11px] text-gray-400">${isExpanded ? 'Hide answers' : 'View answers'}</span>
+                        </div>
+                        <svg class="live-collapsible-chevron w-4 h-4 text-gray-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                    </div>
+                </button>
+                <div id="${panelId}" class="${isExpanded ? '' : 'hidden'} border-t border-white/[0.06] bg-white/[0.015] px-4 py-3 space-y-2">
+                    ${isExpanded ? buildParticipantAnswersBreakdownHtml(room, pUid, { labelPrefix: isMe ? 'Your answer' : `${p.nickname}'s answer` }) : ''}
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
 function renderSummaryReviewList(containerEl, wrapEl, room, uid) {
     if (!containerEl || !wrapEl) return;
-    const questions = Array.isArray(room?.questionsPublic) ? room.questionsPublic : [];
+    const questions = normalizeRtdbArray(room?.questionsPublic);
     if (!questions.length || !uid) {
         wrapEl.classList.add('hidden');
         return;
     }
 
-    const playerObj = room?.players?.[uid] || null;
-    const html = questions.map((_, step) => {
-        const canonicalIdx = getCanonicalQuestionIndex(room, playerObj, step);
-        const q = questions[canonicalIdx] || {};
-        const ans = room?.answers?.[canonicalIdx]?.[uid] || null;
-        const rev = room?.revealedAnswer?.[canonicalIdx]
-            || room?.revealedPerPlayer?.[step]?.[uid]
-            || null;
-        const expectedText = Array.isArray(rev?.correctAnswer)
-            ? rev.correctAnswer.join(', ')
-            : String(rev?.correctAnswer ?? '—');
-        const userText = ans
-            ? (Array.isArray(ans.choice) ? ans.choice.join(', ') : String(ans.choice))
-            : 'No answer';
-        const statusBadge = ans
-            ? (ans.isCorrect
-                ? '<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/35">Correct</span>'
-                : '<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/35">Incorrect</span>')
-            : '<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-gray-700 text-gray-300">Skipped</span>';
-
-        return `
-            <div class="bg-gray-950/60 border border-gray-700/60 rounded-xl p-3 space-y-1.5 text-xs">
-                <div class="flex items-start justify-between gap-2">
-                    <p class="font-semibold text-white">Q${step + 1}. ${escapeHtml(q.prompt || '')}</p>
-                    ${statusBadge}
-                </div>
-                <p class="text-gray-300">Your answer: <span class="text-white font-medium">${escapeHtml(userText)}</span></p>
-                <p class="text-emerald-300">Official answer: <span class="font-semibold">${escapeHtml(expectedText)}</span></p>
-                ${rev?.explanation ? `<p class="text-gray-400 text-[11px]">${escapeHtml(rev.explanation)}</p>` : ''}
-            </div>
-        `;
-    }).join('');
-
-    containerEl.innerHTML = html;
+    containerEl.innerHTML = buildParticipantAnswersBreakdownHtml(room, uid, { labelPrefix: 'Your answer' });
     wrapEl.classList.remove('hidden');
 }
 
@@ -3281,16 +3383,16 @@ function renderHostView(room) {
         }
         if (playersGrid) {
             if (!leaderboard.length) {
-                playersGrid.innerHTML = '<div class="col-span-full text-center py-6 text-xs sm:text-sm text-gray-400">Waiting for participants to join with the room code or QR above...</div>';
+                playersGrid.innerHTML = '<div class="col-span-full text-center py-6 text-xs sm:text-sm text-gray-400">Waiting for participants to join with the room code or QR code above</div>';
             } else {
                 playersGrid.innerHTML = leaderboard.map((p) => `
-                    <div class="flex items-center justify-between gap-2 bg-gray-900/70 border ${p.isHost ? 'border-blue-500/45' : 'border-gray-700/70'} rounded-xl px-3 py-2 text-xs">
+                    <div class="live-surface-card flex items-center justify-between gap-2 bg-white/[0.02] border ${p.isHost ? 'border-white/[0.14]' : 'border-white/[0.08]'} rounded-lg px-3 py-2.5 text-xs">
                         <div class="flex items-center gap-2 min-w-0">
                             <span class="w-2 h-2 rounded-full shrink-0 ${p.connected ? 'bg-emerald-400' : 'bg-gray-500'}" title="${p.connected ? 'Connected' : 'Offline'}" aria-hidden="true"></span><span class="sr-only">${p.connected ? 'Connected' : 'Offline'}</span>
-                            <span class="font-semibold text-white truncate">${escapeHtml(p.nickname)}</span>
-                            ${p.isHost ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/25 text-blue-200 border border-blue-500/40 shrink-0">Host</span>' : ''}
+                            <span class="font-medium text-white truncate">${escapeHtml(p.nickname)}</span>
+                            ${p.isHost ? '<span class="text-[11px] font-medium px-1.5 py-0.5 rounded-md bg-white/[0.06] text-gray-300 border border-white/[0.1] shrink-0">Host</span>' : ''}
                         </div>
-                        ${p.isHost ? '' : `<button type="button" class="live-kick-player-btn text-red-300 hover:text-red-200 text-[11px] font-semibold bg-transparent border-0 cursor-pointer shrink-0" data-player-uid="${escapeHtml(p.uid)}">Remove</button>`}
+                        ${p.isHost ? '' : `<button type="button" class="live-kick-player-btn text-gray-400 hover:text-rose-300 text-xs font-medium bg-transparent border-0 transition-colors cursor-pointer shrink-0" data-player-uid="${escapeHtml(p.uid)}">Remove</button>`}
                     </div>
                 `).join('');
             }
@@ -3314,9 +3416,9 @@ function renderHostView(room) {
                         ? String(val.nickname)
                         : 'Removed Player';
                     return `
-                        <div class="flex items-center justify-between gap-2 bg-gray-950/60 border border-rose-500/30 rounded-xl px-3 py-2 text-xs">
-                            <span class="font-semibold text-gray-200 truncate">${escapeHtml(displayName)}</span>
-                            <button type="button" class="live-unban-player-btn text-emerald-300 hover:text-emerald-200 text-[11px] font-semibold bg-transparent border-0 cursor-pointer shrink-0" data-player-uid="${escapeHtml(kUid)}" data-player-name="${escapeHtml(displayName)}">Allow Rejoin</button>
+                        <div class="live-surface-card flex items-center justify-between gap-2 bg-white/[0.02] border border-white/[0.08] rounded-lg px-3 py-2 text-xs">
+                            <span class="font-medium text-gray-200 truncate">${escapeHtml(displayName)}</span>
+                            <button type="button" class="live-unban-player-btn text-gray-300 hover:text-white text-xs font-medium bg-transparent border-0 transition-colors cursor-pointer shrink-0" data-player-uid="${escapeHtml(kUid)}" data-player-name="${escapeHtml(displayName)}">Allow Rejoin</button>
                         </div>
                     `;
                 }).join('');
@@ -3378,13 +3480,13 @@ function renderHostView(room) {
                     const done = Boolean(p.finishedAt || p.currentStep >= totalQ);
                     const pct = totalQ > 0 ? Math.min(100, Math.round(((done ? totalQ : p.answeredCount) / totalQ) * 100)) : 0;
                     return `
-                        <div class="bg-gray-950/60 border border-gray-700/60 rounded-xl px-3 py-2 space-y-1">
-                            <div class="flex items-center justify-between text-xs">
-                                <span class="font-semibold text-white truncate">${escapeHtml(p.nickname)}${p.isHost ? ' (Host)' : ''}</span>
-                                <span class="text-gray-300">${done ? 'Finished' : `Q ${Math.min(totalQ, p.currentStep + 1)}/${totalQ}`} • <strong class="text-emerald-300">${p.score} pts</strong></span>
+                        <div class="live-surface-card bg-white/[0.02] border border-white/[0.08] rounded-lg px-3.5 py-2.5 space-y-1.5">
+                            <div class="flex items-center justify-between gap-2 text-xs">
+                                <span class="font-medium text-white truncate">${escapeHtml(p.nickname)}${p.isHost ? ' (Host)' : ''}</span>
+                                <span class="text-gray-400 tabular-nums shrink-0">${done ? 'Finished' : `Q ${Math.min(totalQ, p.currentStep + 1)}/${totalQ}`} • <strong class="font-mono font-medium text-gray-100">${p.score} pts</strong></span>
                             </div>
-                            <div class="w-full h-1.5 bg-gray-800 rounded-full overflow-hidden">
-                                <div class="h-full ${done ? 'bg-emerald-400' : 'bg-blue-500'}" style="width: ${pct}%"></div>
+                            <div class="w-full h-1.5 bg-white/[0.06] rounded-full overflow-hidden">
+                                <div class="h-full ${done ? 'bg-emerald-500' : 'bg-blue-500'}" style="width: ${pct}%"></div>
                             </div>
                         </div>
                     `;
@@ -3469,12 +3571,12 @@ function renderHostView(room) {
             }
             if (optionsPreview) {
                 if (isPerPlayer) {
-                    optionsPreview.innerHTML = '<div class="col-span-full text-xs text-blue-200 bg-white/[0.06] border border-blue-500/30 rounded-xl px-4 py-3">Random Per-Player mode is active. Results will grade individually on Reveal.</div>';
+                    optionsPreview.innerHTML = '<div class="col-span-full text-xs text-gray-300 bg-white/[0.03] border border-white/[0.08] rounded-lg px-4 py-3">Random Per-Player mode is active. Results will grade individually on Reveal.</div>';
                 } else {
                     const opts = Array.isArray(questionObj?.options) ? questionObj.options : [];
                     optionsPreview.innerHTML = opts.length > 0
-                        ? opts.map((o, i) => `<div class="bg-gray-900/60 border border-gray-700/60 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-gray-200"><span class="font-bold text-blue-300 mr-2">${String.fromCharCode(65 + i)}.</span>${escapeHtml(o)}</div>`).join('')
-                        : `<div class="col-span-full text-xs text-gray-400 italic">Type: ${escapeHtml(questionObj?.type || 'open-ended')}</div>`;
+                        ? opts.map((o, i) => `<div class="live-surface-card bg-white/[0.02] border border-white/[0.08] rounded-lg px-3.5 py-2.5 text-xs sm:text-sm text-gray-200"><span class="font-mono font-medium text-gray-400 mr-2">${String.fromCharCode(65 + i)}.</span>${escapeHtml(o)}</div>`).join('')
+                        : `<div class="col-span-full text-xs text-gray-400">Type: ${escapeHtml(questionObj?.type || 'open-ended')}</div>`;
                 }
             }
         }
@@ -3500,13 +3602,13 @@ function renderHostView(room) {
                 if (personalOutcome) {
                     if (!hostAns) {
                         personalOutcome.textContent = 'Time Up / No Answer';
-                        personalOutcome.className = 'text-lg font-bold text-gray-300';
+                        personalOutcome.className = 'text-base sm:text-lg font-semibold text-gray-200';
                     } else if (hostAns.isCorrect) {
-                        personalOutcome.textContent = 'You got it right!';
-                        personalOutcome.className = 'text-lg font-bold text-emerald-400';
+                        personalOutcome.textContent = 'Correct';
+                        personalOutcome.className = 'text-base sm:text-lg font-semibold text-emerald-400';
                     } else {
                         personalOutcome.textContent = 'Incorrect';
-                        personalOutcome.className = 'text-lg font-bold text-rose-400';
+                        personalOutcome.className = 'text-base sm:text-lg font-semibold text-rose-400';
                     }
                 }
                 if (personalPoints) {
@@ -3576,15 +3678,15 @@ function renderHostView(room) {
                     if (dist.length > 0) {
                         distWrap.classList.remove('hidden');
                         distChart.innerHTML = dist.map((item) => `
-                            <div class="space-y-1">
-                                <div class="flex items-center justify-between text-xs">
-                                    <span class="font-medium ${item.isCorrect ? 'text-emerald-300 font-bold' : 'text-gray-200'} truncate pr-2">
-                                        ${item.label}. ${escapeHtml(item.option)} ${item.isCorrect ? '✓' : ''}
+                            <div class="space-y-1.5">
+                                <div class="flex items-center justify-between gap-2 text-xs">
+                                    <span class="${item.isCorrect ? 'text-emerald-400 font-medium' : 'text-gray-200'} truncate pr-2">
+                                        <span class="font-mono text-gray-400 mr-1.5">${item.label}.</span>${escapeHtml(item.option)}${item.isCorrect ? ' ✓' : ''}
                                     </span>
-                                    <span class="font-mono text-gray-300 shrink-0">${item.count} (${item.percentage}%)</span>
+                                    <span class="font-mono tabular-nums text-gray-400 shrink-0">${item.count} (${item.percentage}%)</span>
                                 </div>
-                                <div class="w-full h-2 bg-gray-800 rounded-full overflow-hidden">
-                                    <div class="h-full ${item.isCorrect ? 'bg-emerald-500' : 'bg-blue-500/80'}" style="width: ${item.percentage}%"></div>
+                                <div class="w-full h-1.5 bg-white/[0.06] rounded-full overflow-hidden">
+                                    <div class="h-full rounded-full ${item.isCorrect ? 'bg-emerald-500' : 'bg-white/25'}" style="width: ${item.percentage}%"></div>
                                 </div>
                             </div>
                         `).join('');
@@ -3597,9 +3699,13 @@ function renderHostView(room) {
     } else if (status === 'leaderboard') {
         const listEl = document.getElementById('live-host-leaderboard-list');
         const nextBtn = document.getElementById('live-host-next-btn');
+        const nextBtnLabel = document.getElementById('live-host-next-btn-label');
         const qIdx = Number(room?.currentQuestionIndex) || 0;
-        if (nextBtn) {
-            nextBtn.textContent = (qIdx + 1 < totalQ) ? 'Next Question' : 'Finish Quiz & Save Report';
+        const nextLabelText = (qIdx + 1 < totalQ) ? 'Next Question' : 'Finish Quiz & Save Report';
+        if (nextBtnLabel) {
+            nextBtnLabel.textContent = nextLabelText;
+        } else if (nextBtn) {
+            nextBtn.textContent = nextLabelText;
         }
         if (listEl) {
             renderPodiumAndStandings(null, listEl, leaderboard, Boolean(room?.summaryOnly));
@@ -3612,19 +3718,63 @@ function renderHostView(room) {
         const reviewWrap = document.getElementById('live-host-summary-review-wrap');
         const reviewList = document.getElementById('live-host-summary-review');
 
-        renderPodiumAndStandings(top3El, podiumEl, leaderboard, false);
+        renderPodiumAndStandings(top3El, null, leaderboard, false);
+        renderHostFinishedStandingsWithAnswers(podiumEl, room, leaderboard);
 
         const finishedQuestions = normalizeRtdbArray(room?.questionsPublic);
         if (breakdownDetails && breakdownList && finishedQuestions.length > 0) {
             breakdownDetails.classList.remove('hidden');
             breakdownList.innerHTML = finishedQuestions.map((q, idx) => {
-                const ansList = Object.values(room?.answers?.[idx] || {}).filter((a) => typeof a?.isCorrect === 'boolean');
+                const ansMap = room?.answers?.[idx] || {};
+                const ansList = Object.values(ansMap).filter((a) => typeof a?.isCorrect === 'boolean');
                 const correctCnt = ansList.filter((a) => a.isCorrect).length;
                 const accPct = ansList.length > 0 ? Math.round((correctCnt / ansList.length) * 100) : 0;
+                const isQExpanded = expandedFinalQuestionIndices.has(idx);
+                const qPanelId = `live-host-q-ans-${idx}`;
+                const tierCls = accPct >= 80 ? 'text-emerald-400' : (accPct >= 60 ? 'text-amber-300' : 'text-rose-400');
+
+                const perPlayerRows = isQExpanded
+                    ? leaderboard.map((p) => {
+                        const ans = ansMap[p.uid] || null;
+                        const hasChoice = Boolean(ans && ans.choice !== undefined && ans.choice !== null && String(Array.isArray(ans.choice) ? ans.choice.join('') : ans.choice).trim() !== '');
+                        const choiceText = hasChoice
+                            ? (Array.isArray(ans.choice) ? ans.choice.join(', ') : String(ans.choice))
+                            : 'No answer';
+                        const isCorr = Boolean(hasChoice && ans.isCorrect === true);
+                        const badgeHtml = isCorr
+                            ? '<span class="text-[11px] font-medium px-1.5 py-0.5 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/25 shrink-0">Correct</span>'
+                            : (hasChoice
+                                ? '<span class="text-[11px] font-medium px-1.5 py-0.5 rounded-md bg-rose-500/10 text-rose-400 border border-rose-500/25 shrink-0">Incorrect</span>'
+                                : '<span class="text-[11px] font-medium px-1.5 py-0.5 rounded-md bg-white/[0.05] text-gray-400 border border-white/[0.08] shrink-0">Skipped</span>');
+                        return `
+                            <div class="flex items-center justify-between gap-2 py-1.5 text-xs">
+                                <div class="min-w-0 flex-1">
+                                    <span class="font-medium text-gray-200">${escapeHtml(p.nickname)}${p.isHost ? ' (Host)' : ''}</span>
+                                    <span class="text-gray-500 mx-1.5">·</span>
+                                    <span class="${isCorr ? 'text-emerald-300' : (hasChoice ? 'text-rose-300' : 'text-gray-400')} break-words">${escapeHtml(choiceText)}</span>
+                                </div>
+                                ${badgeHtml}
+                            </div>
+                        `;
+                    }).join('')
+                    : '';
+
                 return `
-                    <div class="bg-gray-950/60 border border-gray-700/60 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs">
-                        <span class="text-gray-200 truncate">Q${idx + 1}. ${escapeHtml(q.prompt)}</span>
-                        <span class="font-mono font-bold ${accPct >= 60 ? 'text-emerald-300' : 'text-amber-300'} shrink-0">${correctCnt}/${ansList.length} (${accPct}%)</span>
+                    <div>
+                        <button type="button"
+                            class="live-host-question-toggle w-full flex items-center justify-between gap-3 py-2.5 text-left hover:bg-white/[0.02] transition-colors cursor-pointer text-xs"
+                            aria-expanded="${isQExpanded ? 'true' : 'false'}"
+                            aria-controls="${qPanelId}"
+                            data-question-idx="${idx}">
+                            <span class="text-gray-200 min-w-0 truncate"><span class="font-mono text-gray-400 mr-1.5">Q${idx + 1}.</span>${escapeHtml(q.prompt)}</span>
+                            <span class="flex items-center gap-2 shrink-0">
+                                <span class="font-mono font-medium tabular-nums ${tierCls}">${correctCnt}/${ansList.length} (${accPct}%)</span>
+                                <svg class="live-collapsible-chevron w-3.5 h-3.5 text-gray-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                            </span>
+                        </button>
+                        <div id="${qPanelId}" class="${isQExpanded ? '' : 'hidden'} pl-3 pr-1 pb-2.5 divide-y divide-white/[0.05]">
+                            ${perPlayerRows}
+                        </div>
                     </div>
                 `;
             }).join('');
@@ -3778,13 +3928,13 @@ function renderPlayerView(room) {
             if (outcomeEl) {
                 if (!myAnswer) {
                     outcomeEl.textContent = 'Time Up / No Answer';
-                    outcomeEl.className = 'text-xl font-bold text-gray-300';
+                    outcomeEl.className = 'text-xl font-semibold text-gray-200';
                 } else if (myAnswer.isCorrect) {
-                    outcomeEl.textContent = 'Correct!';
-                    outcomeEl.className = 'text-xl font-bold text-emerald-400';
+                    outcomeEl.textContent = 'Correct';
+                    outcomeEl.className = 'text-xl font-semibold text-emerald-400';
                 } else {
                     outcomeEl.textContent = 'Incorrect';
-                    outcomeEl.className = 'text-xl font-bold text-rose-400';
+                    outcomeEl.className = 'text-xl font-semibold text-rose-400';
                 }
             }
             if (pointsEl) {
@@ -3824,7 +3974,7 @@ function renderPlayerView(room) {
         if (finalScoreEl) {
             finalScoreEl.textContent = rankIdx >= 0
                 ? `Final Place: #${rankIdx + 1} of ${leaderboard.length} • ${leaderboard[rankIdx].score} points`
-                : 'Quiz Completed!';
+                : 'Quiz Completed';
         }
         renderPodiumAndStandings(top3El, podiumEl, leaderboard, false);
         renderSummaryReviewList(reviewList, reviewWrap, room, activeUid);
@@ -4422,7 +4572,7 @@ async function advanceActorSelfPacedStep({ allowUnansweredSkip = false } = {}) {
     await update(ref(db, `liveSessions/${activeRoomCode}/players/${activeUid}`), playerPatch);
 }
 
-async function startOrRematchSessionWithQuiz(quiz, options) {
+async function startOrRematchSessionWithQuiz(quiz, options, preferredRoomCode = null) {
     await loadFirebaseConfig();
     if (!isFirebaseConfigured()) {
         throw new Error('Live Multiplayer requires a configured cloud project.');
@@ -4430,13 +4580,27 @@ async function startOrRematchSessionWithQuiz(quiz, options) {
     const user = await getCurrentUser();
     if (!user?.uid) throw new Error('Please sign in with a Nodal Account.');
 
-    const roomCode = generateRoomCode(6);
+    const [db, { ref, set, get }] = await Promise.all([getFirebaseRealtimeDb(), rtdbMod()]);
+    let roomCode = generateRoomCode(6);
+    const cleanPreferred = preferredRoomCode
+        ? String(preferredRoomCode).trim().toUpperCase().replace(/[^A-Z0-9]/g, '')
+        : '';
+    if (/^[A-Z0-9]{4,10}$/.test(cleanPreferred)) {
+        const snap = await get(ref(db, `liveSessions/${cleanPreferred}`)).catch(() => null);
+        if (snap?.exists()) {
+            const existing = snap.val();
+            if (String(existing?.hostUid || '').trim() !== String(user.uid)) {
+                throw new Error(`Room code ${cleanPreferred} is currently in use by another session. Please create a new room instead.`);
+            }
+        }
+        roomCode = cleanPreferred;
+    }
+
     const { publicSession, privateKeyPayload } = buildLiveSessionPayloads(quiz, user, {
         ...(options || {}),
         sourceQuizKey: lastHostedQuizKey || options?.sourceQuizKey || null
     });
 
-    const [db, { ref, set }] = await Promise.all([getFirebaseRealtimeDb(), rtdbMod()]);
     await set(ref(db, `liveSessions/${roomCode}`), publicSession);
     await set(ref(db, `liveSessionKeys/${roomCode}`), privateKeyPayload);
 
@@ -4463,11 +4627,12 @@ async function startOrRematchSessionWithQuiz(quiz, options) {
     return roomCode;
 }
 
-export async function getReusableHostedRooms({ hostUid, quizId = null } = {}) {
+export async function getReusableHostedRooms({ hostUid, quizId = null, quizTitle = null } = {}) {
     const ownerUid = String(hostUid || '').trim();
     if (!ownerUid) return [];
 
     const targetQuizId = quizId !== null && quizId !== undefined ? String(quizId).trim() : '';
+    const targetTitleNorm = quizTitle ? String(quizTitle).trim().toLowerCase() : '';
     const trackerMap = { ...(loadActiveRoomsTrackerMap() || {}) };
 
     if (activeRoomCode && latestRoomData && String(latestRoomData.hostUid || '').trim() === ownerUid) {
@@ -4480,11 +4645,31 @@ export async function getReusableHostedRooms({ hostUid, quizId = null } = {}) {
         };
     }
 
+    if (Array.isArray(lastLiveActiveRooms)) {
+        for (const card of lastLiveActiveRooms) {
+            if (!card || !card.isHost || !card.roomCode) continue;
+            const c = String(card.roomCode).trim().toUpperCase();
+            if (!trackerMap[c]) {
+                trackerMap[c] = {
+                    roomCode: c,
+                    role: 'host',
+                    sourceQuizKey: card.sourceQuizKey || null,
+                    quizTitle: card.quizTitle || ''
+                };
+            }
+        }
+    }
+
     if (getActiveAuthProvider() === 'firebase' && isAppOnline()) {
         try {
             await loadFirebaseConfig();
             if (isFirebaseConfigured()) {
-                const cloudMap = await firebaseAdapter.loadActiveLiveRooms(ownerUid).catch(() => ({}));
+                const cloudMap = await withTimeout(
+                    firebaseAdapter.loadActiveLiveRooms(ownerUid),
+                    4500,
+                    'firebase',
+                    { reportFailure: false }
+                ).catch(() => ({}));
                 if (cloudMap && typeof cloudMap === 'object') {
                     Object.assign(trackerMap, cloudMap, { ...trackerMap });
                 }
@@ -4509,37 +4694,196 @@ export async function getReusableHostedRooms({ hostUid, quizId = null } = {}) {
     const now = Date.now();
     const results = [];
 
-    await Promise.all(candidateCodes.map(async (code) => {
-        try {
-            const snap = await get(ref(db, `liveSessions/${code}`));
-            if (!snap.exists()) return;
-            const room = snap.val();
-            if (!isLiveRoomReusable(room, ownerUid, now)) return;
+    await withTimeout(
+        Promise.all(candidateCodes.map(async (code) => {
+            try {
+                const snap = await get(ref(db, `liveSessions/${code}`));
+                if (!snap.exists()) return;
+                const room = snap.val();
+                if (!isLiveRoomReusable(room, ownerUid, now)) return;
 
-            const roomQuizId = String(room.sourceQuizKey ?? room.quizId ?? '').trim();
-            if (targetQuizId && roomQuizId !== targetQuizId) return;
+                const trackerEntry = trackerMap[code] || {};
+                const roomQuizId = String(room.sourceQuizKey ?? room.quizId ?? trackerEntry.sourceQuizKey ?? '').trim();
+                const roomTitleNorm = String(room.quizTitle || trackerEntry.quizTitle || '').trim().toLowerCase();
+                if (targetQuizId) {
+                    const keyMatches = Boolean(roomQuizId && roomQuizId === targetQuizId);
+                    const titleFallbackMatches = Boolean(!roomQuizId && targetTitleNorm && roomTitleNorm && roomTitleNorm === targetTitleNorm);
+                    if (!keyMatches && !titleFallbackMatches) return;
+                }
 
-            const lastActivityAt = Number(room.lastActivityAt) || Number(room.settingsUpdatedAt) || Number(room.createdAt) || 0;
-            const playersMap = room.players && typeof room.players === 'object' ? room.players : {};
-            const rematchCount = Number(room.rematchCount) || 0;
-            const roundNumber = Number(room.roundNumber) || (rematchCount + 1);
+                const lastActivityAt = Number(room.lastActivityAt) || Number(room.settingsUpdatedAt) || Number(room.createdAt) || 0;
+                const playersMap = room.players && typeof room.players === 'object' ? room.players : {};
+                const rematchCount = Number(room.rematchCount) || 0;
+                const roundNumber = Number(room.roundNumber) || (rematchCount + 1);
 
-            results.push({
-                ...room,
-                roomId: room.roomId || code,
-                roomCode: code,
-                quizId: roomQuizId || null,
-                sourceQuizKey: room.sourceQuizKey || null,
-                playerCount: Object.keys(playersMap).length,
-                roundNumber,
-                rematchCount,
-                lastActivityAt
-            });
-        } catch {}
-    }));
+                results.push({
+                    ...room,
+                    roomId: room.roomId || code,
+                    roomCode: code,
+                    quizId: roomQuizId || null,
+                    sourceQuizKey: room.sourceQuizKey || trackerEntry.sourceQuizKey || null,
+                    playerCount: Object.keys(playersMap).length,
+                    roundNumber,
+                    rematchCount,
+                    lastActivityAt
+                });
+            } catch {}
+        })),
+        4500,
+        'firebase',
+        { reportFailure: false }
+    ).catch(() => {});
 
     results.sort((a, b) => (Number(b.lastActivityAt) || 0) - (Number(a.lastActivityAt) || 0));
     return results;
+}
+
+async function collectReusablePreviousHostedRooms({
+    hostUid = null,
+    quizKey = null,
+    quizTitle = null,
+    extraPreviousRooms = [],
+    excludeCodes = new Set(),
+    verifyRtdb = true
+} = {}) {
+    const ownerUid = String(hostUid || '').trim();
+    const targetKey = quizKey ? String(quizKey).trim() : '';
+    const targetTitleNorm = quizTitle ? String(quizTitle).trim().toLowerCase() : '';
+
+    // Gather hosted history from in-memory cache + local storage, and lazily fetch first cloud page if not loaded yet
+    let hostedPool = mergeLiveHistoryLists(
+        loadLocalLiveHistoryRecords(constants.LIVE_HOSTED_HISTORY_KEY),
+        mergeLiveHistoryLists(state.liveHosted?.items || [], cachedHubHostedRecords || [])
+    );
+
+    if (
+        ownerUid &&
+        getActiveAuthProvider() === 'firebase' &&
+        isAppOnline() &&
+        (!state.liveHosted || state.liveHosted.loadedMode === 'none') &&
+        hostedPool.length === 0
+    ) {
+        try {
+            const page = await withTimeout(
+                firebaseAdapter.fetchLiveHostedPage({ uid: ownerUid, limitCount: 30, cursor: null }),
+                4000,
+                'firebase',
+                { reportFailure: false }
+            ).catch(() => null);
+            if (page && Array.isArray(page.items) && page.items.length > 0) {
+                hostedPool = mergeLiveHistoryLists(hostedPool, page.items);
+                cachedHubHostedRecords = mergeLiveHistoryLists(cachedHubHostedRecords, page.items);
+            }
+        } catch {}
+    }
+
+    const candidates = [];
+    const seenCodes = new Set(Array.from(excludeCodes || []).map((c) => String(c || '').trim().toUpperCase()));
+
+    const pushCandidate = (raw, requireQuizMatch = true) => {
+        if (!raw || typeof raw !== 'object') return;
+        const code = String(raw.roomCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+        if (!/^[A-Z0-9]{4,10}$/.test(code) || seenCodes.has(code)) return;
+        if (ownerUid && raw.hostUid && String(raw.hostUid).trim() !== ownerUid) return;
+
+        const recKey = String(raw.sourceQuizKey || raw.quizId || '').trim();
+        const recTitleNorm = String(raw.quizTitle || '').trim().toLowerCase();
+
+        if (requireQuizMatch && targetKey) {
+            const keyMatches = Boolean(recKey && recKey === targetKey);
+            const titleFallbackMatches = Boolean(!recKey && targetTitleNorm && recTitleNorm && recTitleNorm === targetTitleNorm);
+            if (!keyMatches && !titleFallbackMatches) return;
+        }
+        // For general Active/Reusable tab (no targetKey), only list rooms whose source quiz is still hostable
+        if (!targetKey && recKey && !canHostQuizAgain(recKey)) return;
+        if (!targetKey && !recKey) return;
+
+        seenCodes.add(code);
+        candidates.push({
+            roomCode: code,
+            quizTitle: String(raw.quizTitle || quizTitle || 'Live Quiz'),
+            sourceQuizKey: recKey || targetKey || null,
+            quizId: recKey || targetKey || null,
+            playerCount: Number(raw.playerCount) || normalizeRtdbArray(raw.topLeaderboard).length || 0,
+            lastActivityAt: Number(raw.lastActivityAt) || Number(raw.endedAt) || Number(raw.createdAt) || 0,
+            _reuseKind: 'previous'
+        });
+    };
+
+    for (const extra of (Array.isArray(extraPreviousRooms) ? extraPreviousRooms : [])) {
+        pushCandidate(extra, false);
+    }
+    const sortedHosted = [...hostedPool].sort((a, b) => (Number(b.endedAt || b.createdAt) || 0) - (Number(a.endedAt || a.createdAt) || 0));
+    for (const rec of sortedHosted) {
+        pushCandidate(rec, true);
+    }
+
+    if (candidates.length === 0) return { activeFromCandidates: [], previousAvailable: [] };
+
+    const capped = candidates.slice(0, targetKey ? 6 : 15);
+    if (!verifyRtdb || !isAppOnline()) {
+        return { activeFromCandidates: [], previousAvailable: capped };
+    }
+
+    const activeFromCandidates = [];
+    const previousAvailable = [];
+
+    try {
+        await loadFirebaseConfig();
+        if (!isFirebaseConfigured()) {
+            return { activeFromCandidates: [], previousAvailable: capped };
+        }
+        const [db, { ref, get }] = await Promise.all([getFirebaseRealtimeDb(), rtdbMod()]);
+        const settled = new Set();
+
+        await withTimeout(
+            Promise.all(capped.map(async (cand) => {
+                try {
+                    const snap = await get(ref(db, `liveSessions/${cand.roomCode}`));
+                    settled.add(cand.roomCode);
+                    if (!snap.exists()) {
+                        previousAvailable.push(cand);
+                        return;
+                    }
+                    const existing = snap.val();
+                    if (ownerUid && isLiveRoomReusable(existing, ownerUid)) {
+                        activeFromCandidates.push({
+                            ...existing,
+                            roomId: existing.roomId || cand.roomCode,
+                            roomCode: cand.roomCode,
+                            sourceQuizKey: existing.sourceQuizKey || cand.sourceQuizKey || null,
+                            quizId: existing.sourceQuizKey || existing.quizId || cand.sourceQuizKey || null,
+                            playerCount: Object.keys(existing.players || {}).length,
+                            lastActivityAt: Number(existing.lastActivityAt) || Number(existing.createdAt) || cand.lastActivityAt || 0,
+                            _reuseKind: 'active'
+                        });
+                    } else if (!ownerUid || String(existing?.hostUid || '').trim() === ownerUid) {
+                        previousAvailable.push(cand);
+                    }
+                } catch {
+                    // Network error on single probe: keep previous candidate as fallback (verified again at submit)
+                    settled.add(cand.roomCode);
+                    previousAvailable.push(cand);
+                }
+            })),
+            4500,
+            'firebase',
+            { reportFailure: false }
+        ).catch(() => {
+            // Timed out waiting on RTDB: preserve unsettled candidates so host still gets the reuse prompt
+            for (const cand of capped) {
+                if (!settled.has(cand.roomCode)) {
+                    previousAvailable.push(cand);
+                }
+            }
+        });
+    } catch {
+        return { activeFromCandidates: [], previousAvailable: capped };
+    }
+
+    activeFromCandidates.sort((a, b) => (Number(b.lastActivityAt) || 0) - (Number(a.lastActivityAt) || 0));
+    previousAvailable.sort((a, b) => (Number(b.lastActivityAt) || 0) - (Number(a.lastActivityAt) || 0));
+    return { activeFromCandidates, previousAvailable };
 }
 
 export async function reuseLiveRoom(roomIdOrCode, updatedSettings = {}) {
@@ -4771,12 +5115,12 @@ function renderHostPickerQuizList(filterText = '') {
         saveLiveSkeletonHintCount(LIVE_SKELETON_HINTS.picker, Math.min(10, entries.length), { max: 10 });
     }
     listEl.innerHTML = entries.map(([key, q]) => `
-        <button type="button" class="live-picker-quiz-item w-full text-left bg-gray-900/75 hover:bg-gray-700/75 border border-gray-700/80 hover:border-blue-500/50 rounded-xl p-3 flex items-center justify-between gap-3 transition cursor-pointer" data-quiz-key="${escapeHtml(key)}">
+        <button type="button" class="live-picker-quiz-item w-full text-left bg-white/[0.02] hover:bg-white/[0.06] border border-white/[0.08] hover:border-white/[0.18] rounded-xl p-3.5 flex items-center justify-between gap-3 transition-colors cursor-pointer" data-quiz-key="${escapeHtml(key)}">
             <div class="min-w-0">
-                <p class="text-sm font-bold text-white truncate">${escapeHtml(q.fileName || 'Untitled Quiz')}</p>
-                <p class="text-[11px] text-gray-400">${q.questions.length} questions • ${formatLiveSessionDate(q.timestamp)}</p>
+                <p class="text-sm font-medium text-white truncate">${escapeHtml(q.fileName || 'Untitled Quiz')}</p>
+                <p class="text-xs text-gray-400 mt-0.5 tabular-nums">${q.questions.length} questions • ${formatLiveSessionDate(q.timestamp)}</p>
             </div>
-            <span class="px-2.5 py-1 rounded-lg bg-blue-600/25 text-blue-200 border border-blue-500/40 text-xs font-semibold shrink-0">Select</span>
+            <span class="px-3 py-1.5 rounded-lg bg-white/[0.05] text-gray-200 border border-white/[0.1] text-xs font-medium shrink-0">Select</span>
         </button>
     `).join('');
 }
@@ -4851,39 +5195,46 @@ function renderPickerActiveRoomsList(rooms = [], { loading = false } = {}) {
     const listEl = document.getElementById('live-picker-active-list');
     if (!listEl) return;
     if (loading) {
-        listEl.innerHTML = `<div class="bg-gray-900/50 border border-gray-700/60 rounded-xl p-4 text-center text-xs text-gray-400">Checking your active rooms...</div>`;
+        listEl.innerHTML = `<div class="bg-white/[0.02] border border-white/[0.08] rounded-xl p-4 text-center text-xs text-gray-400">Checking your active and reusable rooms...</div>`;
         return;
     }
     if (!Array.isArray(rooms) || rooms.length === 0) {
-        listEl.innerHTML = `<div class="bg-gray-900/50 border border-gray-700/60 rounded-xl p-5 text-center space-y-1.5">
-            <p class="text-sm font-bold text-gray-200">No active rooms right now</p>
+        listEl.innerHTML = `<div class="bg-white/[0.02] border border-white/[0.08] rounded-xl p-5 text-center space-y-1.5">
+            <p class="text-sm font-medium text-gray-200">No active or reusable rooms right now</p>
             <p class="text-xs text-gray-400">Switch to My Saved Quizzes or Create / Upload New to start a live session.</p>
         </div>`;
         return;
     }
 
     listEl.innerHTML = rooms.map((room) => {
-        const badge = formatLiveRoomStatusBadge(room);
+        const isPrevious = room?._reuseKind === 'previous';
+        const badge = isPrevious
+            ? { label: 'Reusable Code', cls: 'bg-white/[0.05] text-gray-300 border-white/[0.1]' }
+            : formatLiveRoomStatusBadge(room);
         const safeCode = escapeHtml(room.roomCode || '');
         const safeTitle = escapeHtml(room.quizTitle || 'Untitled Quiz');
         const playerCount = Math.max(0, Number(room.playerCount) || 0);
         const lastActive = escapeHtml(formatLiveRelativeActivity(room.lastActivityAt));
         return `
-            <div class="bg-gray-900/75 border border-gray-700/80 rounded-xl p-3.5 space-y-2.5">
+            <div class="bg-white/[0.02] border border-white/[0.08] rounded-xl p-3.5 space-y-3">
                 <div class="flex items-start justify-between gap-2.5">
                     <div class="min-w-0 flex-1">
-                        <p class="text-sm font-bold text-white truncate">${safeTitle}</p>
-                        <div class="flex flex-wrap items-center gap-1.5 mt-1">
-                            <span class="px-2 py-0.5 rounded-md bg-gray-800 border border-gray-600/80 font-mono text-[11px] font-bold text-blue-200">${safeCode}</span>
-                            <span class="px-2 py-0.5 rounded-full border text-[10px] font-semibold ${badge.cls}">${escapeHtml(badge.label)}</span>
-                            <span class="text-[11px] text-gray-400">${playerCount} player${playerCount === 1 ? '' : 's'} • ${lastActive}</span>
+                        <p class="text-sm font-medium text-white truncate">${safeTitle}</p>
+                        <div class="flex flex-wrap items-center gap-1.5 mt-1.5">
+                            <span class="px-2 py-0.5 rounded-md bg-white/[0.06] border border-white/[0.1] font-mono text-xs font-medium tabular-nums text-white">${safeCode}</span>
+                            <span class="px-2 py-0.5 rounded-md border text-[11px] font-medium ${badge.cls}">${escapeHtml(badge.label)}</span>
+                            <span class="text-xs text-gray-400 tabular-nums">${playerCount} player${playerCount === 1 ? '' : 's'} • ${lastActive}</span>
                         </div>
                     </div>
                 </div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <button type="button" class="live-picker-reuse-room-btn w-full px-3 py-2 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-200 text-xs font-bold transition cursor-pointer" data-room-code="${safeCode}">Reuse &amp; Edit Settings</button>
-                    <button type="button" class="live-picker-resume-room-btn w-full px-3 py-2 rounded-lg bg-gray-800 hover:bg-gray-700 border border-gray-600/80 text-gray-200 text-xs font-semibold transition cursor-pointer" data-room-code="${safeCode}">Resume Lobby</button>
-                </div>
+                ${isPrevious ? `
+                    <button type="button" class="live-picker-reuse-room-btn w-full px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium transition-colors cursor-pointer" data-room-code="${safeCode}">Host Again with Code ${safeCode}</button>
+                ` : `
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <button type="button" class="live-picker-reuse-room-btn w-full px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium transition-colors cursor-pointer" data-room-code="${safeCode}">Reuse &amp; Edit Settings</button>
+                        <button type="button" class="live-picker-resume-room-btn w-full px-3 py-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.1] text-gray-200 text-xs font-medium transition-colors cursor-pointer" data-room-code="${safeCode}">Resume Lobby</button>
+                    </div>
+                `}
             </div>
         `;
     }).join('');
@@ -4892,19 +5243,36 @@ function renderPickerActiveRoomsList(rooms = [], { loading = false } = {}) {
 async function loadAndRenderPickerActiveRooms({ showLoading = false } = {}) {
     if (showLoading) renderPickerActiveRoomsList([], { loading: true });
     try {
-        const identity = await resolveSignedInLiveIdentity();
-        const hostUid = identity.uid || state.currentUser?.uid || activeUid || null;
+        const identity = await withTimeout(
+            resolveSignedInLiveIdentity(),
+            4500,
+            'firebase',
+            { reportFailure: false }
+        ).catch(() => ({ uid: state.currentUser?.uid || activeUid || null }));
+        const hostUid = identity?.uid || state.currentUser?.uid || activeUid || null;
         if (!hostUid) {
             lastPickerActiveRooms = [];
             updatePickerActiveCountBadge(0);
             renderPickerActiveRoomsList([]);
             return [];
         }
-        const rooms = await getReusableHostedRooms({ hostUid });
-        lastPickerActiveRooms = Array.isArray(rooms) ? rooms : [];
-        updatePickerActiveCountBadge(lastPickerActiveRooms.length);
-        renderPickerActiveRoomsList(lastPickerActiveRooms);
-        return lastPickerActiveRooms;
+
+        const activeRooms = (await getReusableHostedRooms({ hostUid }))
+            .map((r) => ({ ...r, _reuseKind: 'active' }));
+        const activeCodeSet = new Set(activeRooms.map((r) => String(r.roomCode || '').trim().toUpperCase()));
+
+        const { activeFromCandidates, previousAvailable } = await collectReusablePreviousHostedRooms({
+            hostUid,
+            quizKey: null,
+            excludeCodes: activeCodeSet,
+            verifyRtdb: true
+        });
+
+        const combined = [...activeRooms, ...activeFromCandidates, ...previousAvailable];
+        lastPickerActiveRooms = combined;
+        updatePickerActiveCountBadge(combined.length);
+        renderPickerActiveRoomsList(combined);
+        return combined;
     } catch {
         lastPickerActiveRooms = [];
         updatePickerActiveCountBadge(0);
@@ -4975,12 +5343,31 @@ export async function openReuseRoomSetupModal(room, { quizKey = null, originView
 function openReuseChoiceModal(quizKey, rooms = [], context = {}) {
     const modal = document.getElementById('live-reuse-choice-modal');
     const titleEl = document.getElementById('live-reuse-choice-quiz-title');
+    const modalHeadingEl = document.getElementById('live-reuse-choice-title');
+    const modalSubtitleEl = document.getElementById('live-reuse-choice-subtitle');
+    const modalDescEl = document.getElementById('live-reuse-choice-desc');
     const listEl = document.getElementById('live-reuse-choice-list');
     if (!modal || !listEl) return false;
 
     const quiz = quizKey ? (state.quizHistory?.[quizKey] || null) : null;
     if (titleEl) {
         titleEl.textContent = quiz?.fileName || rooms[0]?.quizTitle || 'Selected Quiz';
+    }
+
+    const hasActive = rooms.some((r) => r?._reuseKind !== 'previous');
+    const hasPrevious = rooms.some((r) => r?._reuseKind === 'previous');
+    if (modalHeadingEl) {
+        modalHeadingEl.textContent = hasActive && !hasPrevious ? 'Active Room Found' : 'Reuse Room Code or Create New';
+    }
+    if (modalSubtitleEl) {
+        modalSubtitleEl.textContent = hasActive && !hasPrevious
+            ? 'Reuse an active room or create a new one'
+            : 'Keep your previous room code or generate a new one';
+    }
+    if (modalDescEl) {
+        modalDescEl.textContent = hasActive && !hasPrevious
+            ? 'Select an active room below to edit settings and reuse its exact room code, or create a brand-new room.'
+            : 'Choose a previous room code below to host with the same code, or create a brand-new room.';
     }
 
     pendingReuseChoiceContext = {
@@ -4992,21 +5379,25 @@ function openReuseChoiceModal(quizKey, rooms = [], context = {}) {
     };
 
     listEl.innerHTML = rooms.map((room) => {
-        const badge = formatLiveRoomStatusBadge(room);
+        const isPrev = room?._reuseKind === 'previous';
+        const badge = isPrev
+            ? { label: 'Previous Room', cls: 'bg-white/[0.05] text-gray-300 border-white/[0.1]' }
+            : formatLiveRoomStatusBadge(room);
         const safeCode = escapeHtml(room.roomCode || '');
         const safeTitle = escapeHtml(room.quizTitle || quiz?.fileName || 'Live Quiz');
         const playerCount = Math.max(0, Number(room.playerCount) || 0);
         const lastActive = escapeHtml(formatLiveRelativeActivity(room.lastActivityAt));
+        const actionLabel = isPrev ? 'Use Code' : 'Reuse';
         return `
-            <button type="button" class="live-reuse-choice-item w-full text-left bg-gray-900/75 hover:bg-gray-700/75 border border-gray-700/80 hover:border-emerald-500/50 rounded-xl p-3.5 transition cursor-pointer flex items-center justify-between gap-3" data-room-code="${safeCode}">
+            <button type="button" class="live-reuse-choice-item w-full text-left bg-white/[0.02] hover:bg-white/[0.06] border border-white/[0.08] hover:border-white/[0.18] rounded-xl p-3.5 transition-colors cursor-pointer flex items-center justify-between gap-3" data-room-code="${safeCode}">
                 <div class="min-w-0 flex-1 space-y-1">
-                    <div class="flex flex-wrap items-center gap-1.5">
-                        <span class="px-2 py-0.5 rounded-md bg-gray-800 border border-gray-600/80 font-mono text-xs font-bold text-blue-200">${safeCode}</span>
-                        <span class="px-2 py-0.5 rounded-full border text-[10px] font-semibold ${badge.cls}">${escapeHtml(badge.label)}</span>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="px-2 py-0.5 rounded-md bg-white/[0.06] border border-white/[0.1] font-mono text-xs font-medium tabular-nums text-white">${safeCode}</span>
+                        <span class="px-2 py-0.5 rounded-md border text-[11px] font-medium ${badge.cls}">${escapeHtml(badge.label)}</span>
                     </div>
-                    <p class="text-[11px] text-gray-400 truncate">${safeTitle} • ${playerCount} player${playerCount === 1 ? '' : 's'} • ${lastActive}</p>
+                    <p class="text-xs text-gray-400 truncate">${safeTitle} • ${playerCount} player${playerCount === 1 ? '' : 's'} • ${lastActive}</p>
                 </div>
-                <span class="px-2.5 py-1 rounded-lg bg-emerald-600/20 text-emerald-200 border border-emerald-500/40 text-xs font-semibold shrink-0">Reuse</span>
+                <span class="px-3 py-1.5 rounded-lg bg-white/[0.05] text-gray-100 border border-white/[0.12] text-xs font-medium shrink-0">${actionLabel}</span>
             </button>
         `;
     }).join('');
@@ -5019,36 +5410,101 @@ function openReuseChoiceModal(quizKey, rooms = [], context = {}) {
     return true;
 }
 
-export async function startHostFlowForQuiz(quizKey, { originView = null, originScrollY = null, fromOptionsMenu = false, skipReuseCheck = false } = {}) {
-    if (!quizKey || !state.quizHistory?.[quizKey]) {
-        await openHostLiveSetup(quizKey, { originView, originScrollY, fromOptionsMenu });
-        return;
-    }
+export async function startHostFlowForQuiz(quizKey, { originView = null, originScrollY = null, fromOptionsMenu = false, skipReuseCheck = false, previousRooms = [] } = {}) {
     if (!isAppOnline()) {
         await customAlert('Live Quiz requires an active internet connection. Please reconnect and try again.', 'No Internet Connection', 'OK');
         return;
     }
     const gate = checkFeatureAccess('live_multiplayer_host');
     if (!gate.allowed) {
-        await handleGateFailure(gate, () => startHostFlowForQuiz(quizKey, { originView, originScrollY, fromOptionsMenu, skipReuseCheck }));
+        await handleGateFailure(gate, () => startHostFlowForQuiz(quizKey, { originView, originScrollY, fromOptionsMenu, skipReuseCheck, previousRooms }));
         return;
     }
+    if (hostFlowInFlight) return;
+    hostFlowInFlight = true;
 
-    if (!skipReuseCheck) {
-        try {
-            const identity = await resolveSignedInLiveIdentity();
-            const hostUid = identity.uid || state.currentUser?.uid || activeUid || null;
-            if (hostUid) {
-                const reusableRooms = await getReusableHostedRooms({ hostUid, quizId: quizKey });
-                if (Array.isArray(reusableRooms) && reusableRooms.length >= 1) {
-                    const opened = openReuseChoiceModal(quizKey, reusableRooms, { originView, originScrollY, fromOptionsMenu });
-                    if (opened) return;
+    const needsQuizFetch = Boolean(quizKey && !state.quizHistory?.[quizKey] && getActiveAuthProvider() === 'firebase' && state.currentUser?.uid);
+    showLoadingOverlay(
+        needsQuizFetch ? 'Loading Quiz...' : 'Preparing Live Quiz...',
+        needsQuizFetch ? 'Fetching quiz and checking available rooms...' : 'Checking active and reusable rooms...'
+    );
+
+    try {
+        if (needsQuizFetch) {
+            try {
+                const loaded = await withTimeout(
+                    firebaseAdapter.loadQuizzesByKeys(state.currentUser.uid, [quizKey]),
+                    6000,
+                    'firebase',
+                    { reportFailure: false }
+                );
+                const fetchedQuiz = loaded?.items?.[quizKey] || Object.values(loaded?.items || {})[0] || null;
+                if (fetchedQuiz) {
+                    state.quizHistory = state.quizHistory || {};
+                    state.quizHistory[quizKey] = fetchedQuiz;
                 }
-            }
-        } catch {}
-    }
+            } catch {}
+        }
 
-    await openHostLiveSetup(quizKey, { originView, originScrollY, fromOptionsMenu });
+        const quiz = quizKey ? (state.quizHistory?.[quizKey] || null) : null;
+        if (!quiz || !Array.isArray(quiz.questions) || quiz.questions.length === 0) {
+            await openHostLiveSetup(quizKey, { originView, originScrollY, fromOptionsMenu, manageLoadingOverlay: false });
+            return;
+        }
+
+        const dismissPickerIfOpen = () => {
+            const pickerModal = document.getElementById('live-host-picker-modal');
+            if (pickerModal && !pickerModal.classList.contains('hidden')) {
+                closeLiveModalWithSubState(pickerModal, LIVE_MODAL_HASHES.picker, { skipHistoryBack: true });
+            }
+        };
+
+        if (!skipReuseCheck) {
+            try {
+                const identity = await withTimeout(
+                    resolveSignedInLiveIdentity(),
+                    4500,
+                    'firebase',
+                    { reportFailure: false }
+                ).catch(() => ({ uid: state.currentUser?.uid || activeUid || null }));
+                const hostUid = identity?.uid || state.currentUser?.uid || activeUid || null;
+
+                if (hostUid) {
+                    const reusableRooms = (await getReusableHostedRooms({
+                        hostUid,
+                        quizId: quizKey,
+                        quizTitle: quiz.fileName || quiz.title || null
+                    })).map((r) => ({ ...r, _reuseKind: 'active' }));
+
+                    const activeCodeSet = new Set(reusableRooms.map((r) => String(r.roomCode || '').trim().toUpperCase()));
+
+                    const { activeFromCandidates, previousAvailable } = await collectReusablePreviousHostedRooms({
+                        hostUid,
+                        quizKey,
+                        quizTitle: quiz.fileName || quiz.title || null,
+                        extraPreviousRooms: previousRooms,
+                        excludeCodes: activeCodeSet,
+                        verifyRtdb: true
+                    });
+
+                    const combinedRooms = [...reusableRooms, ...activeFromCandidates, ...previousAvailable];
+                    if (combinedRooms.length >= 1) {
+                        const opened = openReuseChoiceModal(quizKey, combinedRooms, { originView, originScrollY, fromOptionsMenu });
+                        if (opened) {
+                            dismissPickerIfOpen();
+                            return;
+                        }
+                    }
+                }
+            } catch {}
+        }
+
+        await openHostLiveSetup(quizKey, { originView, originScrollY, fromOptionsMenu, manageLoadingOverlay: false });
+        dismissPickerIfOpen();
+    } finally {
+        hostFlowInFlight = false;
+        hideLoadingOverlay();
+    }
 }
 
 let pickerHistoryHydrationPromise = null;
@@ -5111,8 +5567,9 @@ export async function openHostQuizPickerModal(initialTab = 'saved') {
             listEl.appendChild(loadingRow);
         }
         hydrateAllSavedQuizzesForPicker()
-            .then(() => {
-                if (modal && !modal.classList.contains('hidden')) {
+            .then((loadedAny) => {
+                listEl?.querySelector('.live-picker-loading-row')?.remove();
+                if (loadedAny && modal && !modal.classList.contains('hidden')) {
                     renderHostPickerQuizList(searchInput?.value || '');
                 }
                 setRegionLoading('live-picker-saved-region', false, pickerSkeletonEl);
@@ -5348,7 +5805,7 @@ export function buildHostedSessionCardHtml(rec, quizHistoryMap = state.quizHisto
             <div class="live-session-card-actions live-hosted-card-actions flex flex-col items-stretch gap-2 w-full sm:w-auto shrink-0">
                 ${canHostAgain ? `
                     <div class="live-hosted-actions-row-1 w-full">
-                        <button type="button" class="live-hub-host-again-btn w-full px-3.5 py-2 rounded-lg text-xs font-medium cursor-pointer inline-flex items-center justify-center text-center" data-quiz-key="${escapeHtml(rec.sourceQuizKey)}">Host Again</button>
+                        <button type="button" class="live-hub-host-again-btn w-full px-3.5 py-2 rounded-lg text-xs font-medium cursor-pointer inline-flex items-center justify-center text-center" data-quiz-key="${escapeHtml(rec.sourceQuizKey)}" data-series-key="${escapeHtml(seriesKey)}" data-room-code="${escapeHtml(rec.roomCode || '')}">Host Again</button>
                     </div>
                 ` : ''}
                 <div class="live-hosted-actions-row-2 flex items-center gap-2 w-full">
@@ -7385,7 +7842,33 @@ export function initLiveMultiplayer() {
         }
         const againBtn = e.target.closest('.live-hub-host-again-btn');
         if (againBtn && againBtn.dataset.quizKey) {
-            await startHostFlowForQuiz(againBtn.dataset.quizKey);
+            const pool = mergeLiveHistoryLists(hostedListState.items, cachedHubHostedRecords);
+            const seriesKey = againBtn.dataset.seriesKey || '';
+            const matchingTakes = seriesKey
+                ? pool.filter((r) => resolveLiveSeriesKey(r) === seriesKey)
+                : pool.filter((r) => r.sourceQuizKey === againBtn.dataset.quizKey);
+            const seenCodes = new Set();
+            const previousRooms = [];
+            const sortedTakes = [...matchingTakes].sort((a, b) => (Number(b.endedAt || b.createdAt) || 0) - (Number(a.endedAt || a.createdAt) || 0));
+            for (const t of sortedTakes) {
+                const code = String(t?.roomCode || '').trim().toUpperCase();
+                if (!code || seenCodes.has(code)) continue;
+                seenCodes.add(code);
+                previousRooms.push({
+                    roomCode: code,
+                    quizTitle: t?.quizTitle || 'Live Quiz',
+                    sourceQuizKey: againBtn.dataset.quizKey,
+                    playerCount: Number(t?.playerCount) || normalizeRtdbArray(t?.topLeaderboard).length || 0,
+                    lastActivityAt: Number(t?.endedAt) || Number(t?.createdAt) || 0
+                });
+            }
+            if (previousRooms.length === 0 && againBtn.dataset.roomCode) {
+                previousRooms.push({
+                    roomCode: String(againBtn.dataset.roomCode).trim().toUpperCase(),
+                    sourceQuizKey: againBtn.dataset.quizKey
+                });
+            }
+            await startHostFlowForQuiz(againBtn.dataset.quizKey, { previousRooms });
         }
     };
 
@@ -7427,7 +7910,28 @@ export function initLiveMultiplayer() {
                 const code = String(reuseBtn.dataset.roomCode).trim().toUpperCase();
                 const room = lastPickerActiveRooms.find((r) => String(r.roomCode || '').trim().toUpperCase() === code);
                 if (!room) return;
-                await openReuseRoomSetupModal(room, { quizKey: room.sourceQuizKey || room.quizId || null });
+                if (room._reuseKind === 'previous') {
+                    showLoadingOverlay('Preparing Live Quiz...', `Loading setup for room ${code}...`);
+                    try {
+                        await openHostLiveSetup(room.sourceQuizKey || room.quizId || null, {
+                            preferredRoomCode: code,
+                            manageLoadingOverlay: false
+                        });
+                        closeLiveModalWithSubState(hostPickerModal, LIVE_MODAL_HASHES.picker, { skipHistoryBack: true });
+                    } finally {
+                        hideLoadingOverlay();
+                    }
+                } else {
+                    showLoadingOverlay('Preparing Room...', `Loading room ${code}...`);
+                    try {
+                        const opened = await openReuseRoomSetupModal(room, { quizKey: room.sourceQuizKey || room.quizId || null });
+                        if (opened) {
+                            closeLiveModalWithSubState(hostPickerModal, LIVE_MODAL_HASHES.picker, { skipHistoryBack: true });
+                        }
+                    } finally {
+                        hideLoadingOverlay();
+                    }
+                }
                 return;
             }
             const resumeBtn = e.target.closest('.live-picker-resume-room-btn');
@@ -7461,7 +7965,6 @@ export function initLiveMultiplayer() {
             closeLiveModalWithSubState(reuseChoiceModal, LIVE_MODAL_HASHES.reuseChoice);
         };
         if (closeReuseChoiceBtn) closeReuseChoiceBtn.onclick = dismissReuseChoiceModal;
-        if (reuseChoiceBackdrop) reuseChoiceBackdrop.onclick = dismissReuseChoiceModal;
         reuseChoiceModal.onclick = (e) => {
             if (isModalBackdropClick(e, reuseChoiceModal)) dismissReuseChoiceModal();
         };
@@ -7483,13 +7986,28 @@ export function initLiveMultiplayer() {
                 const room = ctx?.rooms?.find((r) => String(r.roomCode || '').trim().toUpperCase() === code);
                 if (!room) return;
                 pendingReuseChoiceContext = null;
-                closeLiveModalWithSubState(reuseChoiceModal, LIVE_MODAL_HASHES.reuseChoice, { skipHistoryBack: true });
-                await openReuseRoomSetupModal(room, {
-                    quizKey: ctx.quizKey || room.sourceQuizKey || room.quizId || null,
-                    originView: ctx.originView || null,
-                    originScrollY: ctx.originScrollY ?? null,
-                    fromOptionsMenu: Boolean(ctx.fromOptionsMenu)
-                });
+                showLoadingOverlay('Preparing Live Quiz...', `Loading settings for room ${code}...`);
+                try {
+                    if (room._reuseKind === 'previous') {
+                        await openHostLiveSetup(ctx.quizKey || room.sourceQuizKey || room.quizId || null, {
+                            originView: ctx.originView || null,
+                            originScrollY: ctx.originScrollY ?? null,
+                            fromOptionsMenu: Boolean(ctx.fromOptionsMenu),
+                            preferredRoomCode: code,
+                            manageLoadingOverlay: false
+                        });
+                    } else {
+                        await openReuseRoomSetupModal(room, {
+                            quizKey: ctx.quizKey || room.sourceQuizKey || room.quizId || null,
+                            originView: ctx.originView || null,
+                            originScrollY: ctx.originScrollY ?? null,
+                            fromOptionsMenu: Boolean(ctx.fromOptionsMenu)
+                        });
+                    }
+                    closeLiveModalWithSubState(reuseChoiceModal, LIVE_MODAL_HASHES.reuseChoice, { skipHistoryBack: true });
+                } finally {
+                    hideLoadingOverlay();
+                }
             };
         }
         if (reuseChoiceCreateNewBtn) {
@@ -7500,12 +8018,18 @@ export function initLiveMultiplayer() {
                     dismissReuseChoiceModal();
                     return;
                 }
-                closeLiveModalWithSubState(reuseChoiceModal, LIVE_MODAL_HASHES.reuseChoice, { skipHistoryBack: true });
-                await openHostLiveSetup(ctx.quizKey, {
-                    originView: ctx.originView || null,
-                    originScrollY: ctx.originScrollY ?? null,
-                    fromOptionsMenu: Boolean(ctx.fromOptionsMenu)
-                });
+                showLoadingOverlay('Preparing Live Quiz...', 'Opening room setup...');
+                try {
+                    await openHostLiveSetup(ctx.quizKey, {
+                        originView: ctx.originView || null,
+                        originScrollY: ctx.originScrollY ?? null,
+                        fromOptionsMenu: Boolean(ctx.fromOptionsMenu),
+                        manageLoadingOverlay: false
+                    });
+                    closeLiveModalWithSubState(reuseChoiceModal, LIVE_MODAL_HASHES.reuseChoice, { skipHistoryBack: true });
+                } finally {
+                    hideLoadingOverlay();
+                }
             };
         }
     }
@@ -7582,6 +8106,8 @@ export function initLiveMultiplayer() {
     if (hostSetupCloseBtn && hostSetupModal) {
         const dismissHostSetupModal = () => {
             hostSetupReturnOptionsKey = null;
+            pendingReuseRoomCode = null;
+            pendingReuseQuizKey = null;
             closeLiveModalWithSubState(hostSetupModal, LIVE_MODAL_HASHES.setup);
         };
         hostSetupCloseBtn.onclick = dismissHostSetupModal;
@@ -7799,11 +8325,14 @@ export function initLiveMultiplayer() {
 
             lastHostedQuizKey = pendingHostQuizKey;
             lastHostedOptions = options;
+            const preferredCodeForCreate = pendingReuseRoomCode || null;
+            pendingReuseRoomCode = null;
+            pendingReuseQuizKey = null;
 
-            showLoadingOverlay('Creating Live Room...', 'Setting up your multiplayer lobby...');
+            showLoadingOverlay('Creating Live Room...', preferredCodeForCreate ? `Setting up room ${preferredCodeForCreate}...` : 'Setting up your multiplayer lobby...');
             try {
                 closeAllHostFlowModals({ skipHistoryBack: true });
-                const roomCode = await startOrRematchSessionWithQuiz(quiz, options);
+                const roomCode = await startOrRematchSessionWithQuiz(quiz, options, preferredCodeForCreate);
                 showToast(`Live Room ${roomCode} created!`, 3000, 'success');
             } catch (err) {
                 await customAlert(escapeHtml(err?.message || 'Unable to start Live Quiz.'), 'Live Session Error', 'OK');
@@ -8249,6 +8778,8 @@ export function initLiveMultiplayer() {
                 localSelfPacedStepStartedAt = 0;
                 localSelfPacedPausedRemainingMs = null;
                 localSelfPacedSelections = {};
+                expandedFinalParticipantUids = new Set();
+                expandedFinalQuestionIndices = new Set();
                 lastRenderedAnswerKey = '';
                 showToast('Room reset! Everyone is back in the Lobby.', 3000, 'success');
             } catch (err) {
@@ -8358,12 +8889,48 @@ export function initLiveMultiplayer() {
         }
     });
 
+    const hostFinishedPodiumEl = document.getElementById('live-host-podium');
+    if (hostFinishedPodiumEl) {
+        hostFinishedPodiumEl.onclick = (e) => {
+            const toggleBtn = e.target.closest('.live-host-participant-toggle');
+            if (!toggleBtn || !latestRoomData) return;
+            const pUid = String(toggleBtn.dataset.playerUid || '');
+            if (!pUid) return;
+            if (expandedFinalParticipantUids.has(pUid)) {
+                expandedFinalParticipantUids.delete(pUid);
+            } else {
+                expandedFinalParticipantUids.add(pUid);
+            }
+            const leaderboard = buildSortedLeaderboard(latestRoomData?.players || {});
+            renderHostFinishedStandingsWithAnswers(hostFinishedPodiumEl, latestRoomData, leaderboard);
+        };
+    }
+
+    const hostFinishedBreakdownListEl = document.getElementById('live-host-question-breakdown-list');
+    if (hostFinishedBreakdownListEl) {
+        hostFinishedBreakdownListEl.onclick = (e) => {
+            const qBtn = e.target.closest('.live-host-question-toggle');
+            if (!qBtn || !latestRoomData) return;
+            const qIdx = Number(qBtn.dataset.questionIdx);
+            if (!Number.isFinite(qIdx)) return;
+            if (expandedFinalQuestionIndices.has(qIdx)) {
+                expandedFinalQuestionIndices.delete(qIdx);
+            } else {
+                expandedFinalQuestionIndices.add(qIdx);
+            }
+            renderHostView(latestRoomData);
+        };
+    }
+
     if (!window.__nodalLiveOptionShortcutBound) {
         window.__nodalLiveOptionShortcutBound = true;
         document.addEventListener('keydown', (e) => {
             if (!e || e.isComposing || e.keyCode === 229) return;
             if (e.ctrlKey || e.metaKey || e.altKey) return;
             if (hasOpenModal()) return;
+            const liveViewEl = document.getElementById('live-view');
+            if (!liveViewEl || !liveViewEl.classList.contains('active')) return;
+
             const activeEl = document.activeElement;
             const isEditableEl = (el) => {
                 if (!(el instanceof HTMLElement)) return false;
@@ -8375,6 +8942,35 @@ export function initLiveMultiplayer() {
             const targetEditable = e.target instanceof Element
                 ? isEditableEl(e.target.closest('textarea, select, [contenteditable="true"], input'))
                 : false;
+
+            const isStepAdvanceKey = e.key === 'Enter' || e.key === ' ' || e.code === 'Space' || e.key === 'ArrowRight';
+
+            // Host Reveal (Correct Answer) and Host Leaderboard keyboard advance
+            if (isStepAdvanceKey && !e.repeat && !isEditableEl(activeEl) && !targetEditable) {
+                const hostRevealEl = document.getElementById('live-host-reveal');
+                const hostLeaderboardEl = document.getElementById('live-host-leaderboard');
+                let targetAdvanceBtn = null;
+                if (hostRevealEl && !hostRevealEl.classList.contains('hidden') && hostRevealEl.offsetParent !== null) {
+                    targetAdvanceBtn = document.getElementById('live-host-to-leaderboard-btn');
+                } else if (hostLeaderboardEl && !hostLeaderboardEl.classList.contains('hidden') && hostLeaderboardEl.offsetParent !== null) {
+                    targetAdvanceBtn = document.getElementById('live-host-next-btn');
+                }
+                if (targetAdvanceBtn && !targetAdvanceBtn.classList.contains('hidden') && !targetAdvanceBtn.disabled && targetAdvanceBtn.offsetParent !== null) {
+                    const isOtherInteractiveFocused = Boolean(
+                        e.key !== 'ArrowRight' &&
+                        activeEl instanceof HTMLElement &&
+                        activeEl !== document.body &&
+                        activeEl !== document.documentElement &&
+                        activeEl !== targetAdvanceBtn &&
+                        activeEl.closest('button, a[href], summary, [role="button"], input, select, textarea, [contenteditable="true"]')
+                    );
+                    if (!isOtherInteractiveFocused) {
+                        e.preventDefault();
+                        targetAdvanceBtn.click();
+                        return;
+                    }
+                }
+            }
 
             // Find active participant question card (player OR host-participating play wrap)
             const playerCard = document.getElementById('live-player-question-card');

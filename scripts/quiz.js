@@ -1352,8 +1352,8 @@ export function attachQuizEventListeners() {
                 showToast('Save this quiz to History first to host it live.', 3500, 'info');
                 return;
             }
-            const { openHostLiveSetup } = await import('./liveMultiplayer.js');
-            await openHostLiveSetup(key);
+            const { startHostFlowForQuiz } = await import('./liveMultiplayer.js');
+            await startHostFlowForQuiz(key);
         });
     }
     if (elements.openJoinLiveBtn) {

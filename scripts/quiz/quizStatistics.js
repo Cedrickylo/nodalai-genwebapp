@@ -4,6 +4,7 @@ import { updateStatisticsOfflineBar } from './quizOffline.js';
 import {
     canHostQuizAgain,
     openHostLiveSetup,
+    startHostFlowForQuiz,
     downloadLiveRecordCsv,
     optimisticDeleteHostedLiveReports,
     normalizeRtdbArray
@@ -837,6 +838,13 @@ function hasParticipantSubmittedAnswers(sessionRec, participant) {
     return false;
 }
 
+function canInspectParticipantAnswers(sessionRec, participant) {
+    if (!participant || typeof participant !== 'object') return false;
+    if (hasParticipantSubmittedAnswers(sessionRec, participant)) return true;
+    const breakdown = normalizeRtdbArray(sessionRec?.questionBreakdown);
+    return breakdown.length > 0;
+}
+
 function buildHostedParticipantReviewInput(sessionRec, participant, rankNum = 0, playerCount = 0) {
     const breakdown = normalizeRtdbArray(sessionRec?.questionBreakdown);
     const rawAnswers = Array.isArray(participant?.answers)
@@ -855,7 +863,16 @@ function buildHostedParticipantReviewInput(sessionRec, participant, rankNum = 0,
     });
 
     let answerReview = [];
-    if (breakdown.length > 0 && answersByQIdx.size > 0) {
+    if (
+        answersByQIdx.size === 0 &&
+        participant?.uid &&
+        sessionRec?.hostUid &&
+        String(participant.uid) === String(sessionRec.hostUid) &&
+        Array.isArray(sessionRec?.hostPersonalStats?.answerReview) &&
+        sessionRec.hostPersonalStats.answerReview.length > 0
+    ) {
+        answerReview = sessionRec.hostPersonalStats.answerReview;
+    } else if (breakdown.length > 0) {
         const canonicalIndices = (
             Array.isArray(participant?.questionOrder) &&
             participant.questionOrder.length === breakdown.length
@@ -866,7 +883,7 @@ function buildHostedParticipantReviewInput(sessionRec, participant, rankNum = 0,
         answerReview = canonicalIndices.map((cIdx, step) => {
             const qSnap = breakdown.find((q) => Number(q?.questionIndex) === cIdx) || breakdown[cIdx] || {};
             const pAns = answersByQIdx.get(cIdx) || null;
-            const hasAns = Boolean(pAns && pAns.userChoice !== undefined && pAns.userChoice !== null && String(pAns.userChoice).trim() !== '');
+            const hasAns = Boolean(pAns && pAns.userChoice !== undefined && pAns.userChoice !== null && String(Array.isArray(pAns.userChoice) ? pAns.userChoice.join('') : pAns.userChoice).trim() !== '');
             return {
                 step: step + 1,
                 prompt: String(qSnap.prompt || `Question ${step + 1}`),
@@ -880,14 +897,6 @@ function buildHostedParticipantReviewInput(sessionRec, participant, rankNum = 0,
                 explanation: String(qSnap.explanation || '')
             };
         });
-    } else if (
-        participant?.uid &&
-        sessionRec?.hostUid &&
-        String(participant.uid) === String(sessionRec.hostUid) &&
-        Array.isArray(sessionRec?.hostPersonalStats?.answerReview) &&
-        sessionRec.hostPersonalStats.answerReview.length > 0
-    ) {
-        answerReview = sessionRec.hostPersonalStats.answerReview;
     }
 
     const totalQuestions = Number(sessionRec?.totalQuestions) || answerReview.length;
@@ -1225,22 +1234,22 @@ export function renderLiveHostedStatistics(context) {
                     <div class="stats-host-action-group grid grid-cols-2 gap-2 w-full sm:flex sm:flex-wrap sm:items-center sm:w-auto">
                         ${showHostAgain ? `
                             <button type="button" id="stats-host-again-btn" class="stats-host-action-btn stats-host-action-again col-span-2 w-full sm:w-auto min-h-[40px] sm:min-h-[34px] whitespace-nowrap px-3.5 py-2 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer">
-                                <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true">
                                     <polygon points="5 3 19 12 5 21 5 3"></polygon>
                                 </svg>
                                 <span>Host Again</span>
                             </button>
                         ` : ''}
                         <button type="button" id="stats-host-export-csv-btn" class="stats-host-action-btn stats-host-action-export w-full sm:w-auto min-h-[40px] sm:min-h-[34px] whitespace-nowrap px-3.5 py-2 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer">
-                            <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                            <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                                 <polyline points="7 10 12 15 17 10"></polyline>
                                 <line x1="12" y1="15" x2="12" y2="3"></line>
                             </svg>
                             <span>Export CSV</span>
                         </button>
                         <button type="button" id="stats-host-delete-session-btn" class="stats-host-action-btn stats-host-action-delete w-full sm:w-auto min-h-[40px] sm:min-h-[34px] whitespace-nowrap px-3.5 py-2 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer">
-                            <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                            <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true">
                                 <polyline points="3 6 5 6 21 6"></polyline>
                                 <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
                             </svg>
@@ -1279,9 +1288,25 @@ export function renderLiveHostedStatistics(context) {
         if (hostAgainBtn && sourceQuizKey) {
             hostAgainBtn.addEventListener('click', async () => {
                 const currentY = window.scrollY || document.documentElement.scrollTop || 0;
-                await openHostLiveSetup(sourceQuizKey, {
+                const orderedTakes = isAllTakes ? [...takes].reverse() : [currentRec, ...[...takes].reverse()];
+                const seenPrevCodes = new Set();
+                const previousRooms = [];
+                for (const t of orderedTakes) {
+                    const code = String(t?.roomCode || '').trim().toUpperCase();
+                    if (!code || seenPrevCodes.has(code)) continue;
+                    seenPrevCodes.add(code);
+                    previousRooms.push({
+                        roomCode: code,
+                        quizTitle: t?.quizTitle || quizTitle,
+                        sourceQuizKey,
+                        playerCount: Number(t?.playerCount) || normalizeRtdbArray(t?.topLeaderboard).length || 0,
+                        lastActivityAt: Number(t?.endedAt) || Number(t?.createdAt) || 0
+                    });
+                }
+                await startHostFlowForQuiz(sourceQuizKey, {
                     originView: 'statistics',
-                    originScrollY: currentY
+                    originScrollY: currentY,
+                    previousRooms
                 });
             });
         }
@@ -1476,42 +1501,49 @@ export function renderLiveHostedStatistics(context) {
                         const correctCnt = Number(p?.correctCount) || 0;
                         const answeredCnt = Number(p?.answeredCount) || 0;
                         const streakCnt = Number(p?.bestStreak) || 0;
-                        const canReview = hasParticipantSubmittedAnswers(sessionRec, p);
+                        const canReview = canInspectParticipantAnswers(sessionRec, p);
                         const sid = String(sessionRec.sessionId || sessionRec.id || '');
                         const takeTag = isAllTakes
                             ? `<span class="sem-pill-neutral text-[10px] font-mono font-medium px-1.5 py-0.5 rounded-md shrink-0">Take #${escapeHtml(sessionRec.takeNumber || 1)} • ${escapeHtml(sessionRec.roomCode || 'LIVE')}</span>`
                             : '';
+                        const panelId = `stats-host-p-panel-${displayIdx}`;
 
                         return `
-                            <button type="button"
-                                class="stats-host-participant-row min-h-[52px] p-3.5 sm:px-4 sm:py-3.5 flex items-center justify-between gap-3 cursor-pointer"
-                                data-session-id="${escapeHtml(sid)}"
-                                data-participant-idx="${participantIdx}"
-                                data-rank="${rankInSession}"
-                                aria-label="Review ${escapeHtml(pName)}'s answers">
-                                <div class="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
-                                    <span class="w-8 h-8 rounded-lg text-xs font-mono font-medium flex items-center justify-center shrink-0 ${rankBadgeCls}">#${rankDisplay}</span>
-                                    <div class="min-w-0 flex-1">
-                                        <div class="flex items-center gap-1.5 sm:gap-2 min-w-0">
-                                            <span class="text-sm font-medium text-white truncate min-w-0">${escapeHtml(pName)}${p?.isHost ? ' (Host)' : ''}</span>
-                                            ${takeTag}
-                                            <span class="text-[11px] font-medium px-2 py-0.5 rounded-md tabular-nums shrink-0 ${accBadgeCls}">${acc}%</span>
+                            <div class="stats-host-participant-item">
+                                <button type="button"
+                                    class="stats-host-participant-row min-h-[52px] p-3.5 sm:px-4 sm:py-3.5 flex items-center justify-between gap-3 cursor-pointer"
+                                    data-session-id="${escapeHtml(sid)}"
+                                    data-participant-idx="${participantIdx}"
+                                    data-rank="${rankInSession}"
+                                    data-panel-id="${panelId}"
+                                    aria-expanded="false"
+                                    aria-controls="${panelId}"
+                                    aria-label="Inspect ${escapeHtml(pName)}'s answers">
+                                    <div class="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+                                        <span class="w-8 h-8 rounded-lg text-xs font-mono font-medium tabular-nums flex items-center justify-center shrink-0 ${rankBadgeCls}">#${rankDisplay}</span>
+                                        <div class="min-w-0 flex-1">
+                                            <div class="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-wrap">
+                                                <span class="text-sm font-medium text-white truncate min-w-0">${escapeHtml(pName)}${p?.isHost ? ' (Host)' : ''}</span>
+                                                ${takeTag}
+                                                <span class="text-[11px] font-medium px-2 py-0.5 rounded-md tabular-nums shrink-0 ${accBadgeCls}">${acc}%</span>
+                                            </div>
+                                            <p class="text-[11px] text-gray-400 mt-0.5 truncate tabular-nums">
+                                                ${correctCnt}/${sessionTotalQ || answeredCnt} correct${streakCnt > 0 ? ` • ${streakCnt}x best streak` : ''}${answeredCnt === 0 ? ' • No answers submitted' : ''}
+                                            </p>
                                         </div>
-                                        <p class="text-[11px] text-gray-400 mt-0.5 truncate">
-                                            ${correctCnt}/${sessionTotalQ || answeredCnt} correct${streakCnt > 0 ? ` • ${streakCnt}x best streak` : ''}${answeredCnt === 0 ? ' • No answers submitted' : ''}
-                                        </p>
                                     </div>
-                                </div>
-                                <div class="flex items-center gap-2.5 sm:gap-3 shrink-0">
-                                    <div class="text-right">
-                                        <span class="text-sm font-mono font-medium tabular-nums sem-text-neutral block">${Number(p?.score) || 0} pts</span>
-                                        <span class="text-[10px] font-medium ${canReview ? 'text-gray-300' : 'text-gray-500'}">${canReview ? 'Review' : 'No snapshot'}</span>
+                                    <div class="flex items-center gap-2.5 sm:gap-3 shrink-0">
+                                        <div class="text-right">
+                                            <span class="text-sm font-mono font-medium tabular-nums sem-text-neutral block">${Number(p?.score) || 0} pts</span>
+                                            <span class="stats-host-p-toggle-label text-[10px] font-medium ${canReview ? 'text-gray-300' : 'text-gray-500'}">${canReview ? 'View answers' : 'No snapshot'}</span>
+                                        </div>
+                                        <svg class="live-collapsible-chevron w-4 h-4 ${canReview ? 'text-gray-400' : 'text-gray-600'} shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                            <polyline points="6 9 12 15 18 9"></polyline>
+                                        </svg>
                                     </div>
-                                    <svg class="w-4 h-4 ${canReview ? 'text-gray-400' : 'text-gray-600'} shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                        <polyline points="9 18 15 12 9 6"></polyline>
-                                    </svg>
-                                </div>
-                            </button>
+                                </button>
+                                <div id="${panelId}" class="hidden border-t border-white/[0.06] bg-white/[0.015] px-3.5 sm:px-4 py-3 space-y-2.5"></div>
+                            </div>
                         `;
                     }).join('')}
                 </div>
@@ -1532,16 +1564,32 @@ export function renderLiveHostedStatistics(context) {
                         const tierTextCls = pct >= 80 ? 'sem-text-tier-high' : (pct >= 60 ? 'sem-text-tier-mid' : 'sem-text-tier-low');
                         const tierBarCls = pct >= 80 ? 'sem-bar-high' : (pct >= 60 ? 'sem-bar-mid' : 'sem-bar-low');
                         const promptText = String(q?.prompt || `Question ${idx + 1}`);
+                        const qPanelId = `stats-host-q-panel-${idx}`;
+                        const qIndexKey = Number.isFinite(Number(q?.questionIndex)) ? Number(q.questionIndex) : idx;
+                        const canExpandResponses = leaderboardEntries.length > 0;
+
                         return `
-                            <div class="p-3.5 sm:px-4 sm:py-3.5 space-y-2">
-                                <div class="flex items-center justify-between gap-2">
-                                    <span class="font-semibold text-xs sm:text-sm text-white">Q${idx + 1}</span>
-                                    <span class="whitespace-nowrap font-mono font-medium tabular-nums text-xs sm:text-sm ${tierTextCls} shrink-0">${correctCnt}/${totalCnt} (${pct}%)</span>
-                                </div>
-                                <p class="w-full text-sm leading-relaxed text-gray-200 break-words">${escapeHtml(promptText)}</p>
-                                <div class="stats-host-question-bar-track w-full h-1.5 rounded-full bg-white/[0.06] overflow-hidden">
-                                    <div class="stats-host-question-bar-fill h-full rounded-full ${tierBarCls}" data-accuracy-pct="${pct}"></div>
-                                </div>
+                            <div class="stats-host-question-item">
+                                <button type="button"
+                                    class="stats-host-question-toggle w-full text-left p-3.5 sm:px-4 sm:py-3.5 space-y-2 hover:bg-white/[0.02] transition-colors ${canExpandResponses ? 'cursor-pointer' : 'cursor-default'}"
+                                    data-q-index="${qIndexKey}"
+                                    data-q-prompt="${escapeHtml(promptText)}"
+                                    data-panel-id="${qPanelId}"
+                                    aria-expanded="false"
+                                    aria-controls="${qPanelId}">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <span class="font-semibold text-xs sm:text-sm text-white">Q${idx + 1}</span>
+                                        <span class="flex items-center gap-2 shrink-0">
+                                            <span class="whitespace-nowrap font-mono font-medium tabular-nums text-xs sm:text-sm ${tierTextCls}">${correctCnt}/${totalCnt} (${pct}%)</span>
+                                            ${canExpandResponses ? '<svg class="live-collapsible-chevron w-3.5 h-3.5 text-gray-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>' : ''}
+                                        </span>
+                                    </div>
+                                    <p class="w-full text-sm leading-relaxed text-gray-200 break-words">${escapeHtml(promptText)}</p>
+                                    <div class="stats-host-question-bar-track w-full h-1.5 rounded-full bg-white/[0.06] overflow-hidden">
+                                        <div class="stats-host-question-bar-fill h-full rounded-full ${tierBarCls}" data-accuracy-pct="${pct}"></div>
+                                    </div>
+                                </button>
+                                <div id="${qPanelId}" class="hidden border-t border-white/[0.06] bg-white/[0.015] px-3.5 sm:px-4 py-3 space-y-1.5"></div>
                             </div>
                         `;
                     }).join('')}
@@ -1585,18 +1633,151 @@ export function renderLiveHostedStatistics(context) {
                 const sid = rowBtn.dataset.sessionId;
                 const pIdx = Number(rowBtn.dataset.participantIdx);
                 const rankNum = Number(rowBtn.dataset.rank) || 0;
+                const panelId = rowBtn.dataset.panelId;
+                const panelEl = panelId ? document.getElementById(panelId) : null;
                 const targetSession = takes.find((t, idx) => String(t.sessionId || t.id || `take-${idx}`) === sid) || currentRec;
                 const lb = normalizeRtdbArray(targetSession?.topLeaderboard);
                 const participant = Number.isFinite(pIdx) && pIdx >= 0 ? lb[pIdx] : null;
-                if (!participant || !hasParticipantSubmittedAnswers(targetSession, participant)) {
-                    showToast('No submitted answers available to review for this participant.', 3200, 'info');
+                if (!participant || !canInspectParticipantAnswers(targetSession, participant)) {
+                    showToast('Detailed answer snapshot is unavailable for this older session.', 3200, 'info');
                     return;
                 }
-                state.reviewOriginView = 'statistics';
-                state.reviewOriginScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+                if (!panelEl) return;
+
+                const isCurrentlyExpanded = rowBtn.getAttribute('aria-expanded') === 'true';
+                const toggleLabel = rowBtn.querySelector('.stats-host-p-toggle-label');
+                if (isCurrentlyExpanded) {
+                    rowBtn.setAttribute('aria-expanded', 'false');
+                    panelEl.classList.add('hidden');
+                    if (toggleLabel) toggleLabel.textContent = 'View answers';
+                    return;
+                }
+
                 const reviewInput = buildHostedParticipantReviewInput(targetSession, participant, rankNum, lb.length);
-                const payload = normalizeLiveAttemptToReviewPayload(reviewInput);
-                openTestReview(payload, 'statistics');
+                const items = Array.isArray(reviewInput.answerReview) ? reviewInput.answerReview : [];
+                const pName = String(participant?.nickname || 'Participant');
+
+                const answersListHtml = items.length === 0
+                    ? '<p class="text-xs text-gray-400">No question breakdown recorded for this session.</p>'
+                    : items.map((item, idx) => {
+                        const isCorr = item.isCorrect === true;
+                        const isSkip = Boolean(item.isSkipped) || (!isCorr && (item.userChoice === null || item.userChoice === undefined || String(item.userChoice).trim() === ''));
+                        const userAnsText = isSkip
+                            ? 'No answer'
+                            : (Array.isArray(item.userChoice) ? item.userChoice.join(', ') : String(item.userChoice));
+                        const officialText = Array.isArray(item.correctAnswer)
+                            ? item.correctAnswer.join(', ')
+                            : String(item.correctAnswer ?? '—');
+                        const pts = Number(item.pointsAwarded) || 0;
+                        const statusHtml = isCorr
+                            ? `<span class="text-[11px] font-medium px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/25 shrink-0 tabular-nums">Correct${pts > 0 ? ` • +${pts}` : ''}</span>`
+                            : (isSkip
+                                ? '<span class="text-[11px] font-medium px-2 py-0.5 rounded-md bg-white/[0.05] text-gray-400 border border-white/[0.08] shrink-0">Skipped</span>'
+                                : '<span class="text-[11px] font-medium px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-400 border border-rose-500/25 shrink-0">Incorrect</span>');
+                        const userCls = isCorr ? 'text-emerald-300' : (isSkip ? 'text-gray-400' : 'text-rose-300');
+
+                        return `
+                            <div class="rounded-lg bg-white/[0.02] border border-white/[0.07] p-3 space-y-1.5 text-xs">
+                                <div class="flex items-start justify-between gap-2">
+                                    <p class="font-medium text-gray-100 leading-snug"><span class="font-mono text-gray-400 mr-1.5">Q${item.step || idx + 1}.</span>${escapeHtml(item.prompt || `Question ${idx + 1}`)}</p>
+                                    ${statusHtml}
+                                </div>
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1 text-xs">
+                                    <div class="text-gray-400">${escapeHtml(pName)}'s answer: <span class="font-medium ${userCls} break-words">${escapeHtml(userAnsText)}</span></div>
+                                    <div class="text-gray-400">Official answer: <span class="font-medium text-gray-100 break-words">${escapeHtml(officialText)}</span></div>
+                                </div>
+                                ${item.explanation ? `<p class="text-gray-400 text-xs leading-relaxed pt-1 border-t border-white/[0.05]">${escapeHtml(item.explanation)}</p>` : ''}
+                            </div>
+                        `;
+                    }).join('');
+
+                panelEl.innerHTML = `
+                    <div class="flex items-center justify-between gap-2 pb-1">
+                        <span class="text-xs font-medium text-gray-300">${escapeHtml(pName)}'s Answers</span>
+                        <button type="button" class="stats-host-open-full-review-btn sem-btn-review text-xs font-medium py-1 px-2.5 rounded-lg inline-flex items-center gap-1.5 cursor-pointer">
+                            <span>Full Test Review</span>
+                            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                        </button>
+                    </div>
+                    <div class="space-y-2">${answersListHtml}</div>
+                `;
+
+                const fullReviewBtn = panelEl.querySelector('.stats-host-open-full-review-btn');
+                if (fullReviewBtn) {
+                    fullReviewBtn.addEventListener('click', (ev) => {
+                        ev.stopPropagation();
+                        state.reviewOriginView = 'statistics';
+                        state.reviewOriginScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+                        const payload = normalizeLiveAttemptToReviewPayload(reviewInput);
+                        openTestReview(payload, 'statistics');
+                    });
+                }
+
+                rowBtn.setAttribute('aria-expanded', 'true');
+                panelEl.classList.remove('hidden');
+                if (toggleLabel) toggleLabel.textContent = 'Hide answers';
+            });
+        });
+
+        liveHostPanels.querySelectorAll('.stats-host-question-toggle').forEach((qBtn) => {
+            qBtn.addEventListener('click', () => {
+                if (leaderboardEntries.length === 0) return;
+                const panelId = qBtn.dataset.panelId;
+                const panelEl = panelId ? document.getElementById(panelId) : null;
+                if (!panelEl) return;
+
+                const isExpanded = qBtn.getAttribute('aria-expanded') === 'true';
+                if (isExpanded) {
+                    qBtn.setAttribute('aria-expanded', 'false');
+                    panelEl.classList.add('hidden');
+                    return;
+                }
+
+                const targetPromptNorm = String(qBtn.dataset.qPrompt || '').trim().toLowerCase();
+                const fallbackIdx = Number(qBtn.dataset.qIndex);
+                const rows = leaderboardEntries.map((entry) => {
+                    const { sessionRec, participant: p } = entry;
+                    const breakdown = normalizeRtdbArray(sessionRec?.questionBreakdown);
+                    const matchedQ = breakdown.find((bq) => String(bq?.prompt || '').trim().toLowerCase() === targetPromptNorm)
+                        || breakdown.find((bq) => Number(bq?.questionIndex) === fallbackIdx)
+                        || breakdown[fallbackIdx]
+                        || null;
+                    const resolvedQIdx = matchedQ && Number.isFinite(Number(matchedQ.questionIndex))
+                        ? Number(matchedQ.questionIndex)
+                        : fallbackIdx;
+                    const rawAnswers = Array.isArray(p?.answers)
+                        ? p.answers
+                        : (p?.answers && typeof p.answers === 'object' ? Object.values(p.answers) : []);
+                    const pAns = rawAnswers.find((a) => Number(a?.questionIndex) === resolvedQIdx) || null;
+                    const hasChoice = Boolean(pAns && pAns.userChoice !== undefined && pAns.userChoice !== null && String(Array.isArray(pAns.userChoice) ? pAns.userChoice.join('') : pAns.userChoice).trim() !== '');
+                    const choiceText = hasChoice
+                        ? (Array.isArray(pAns.userChoice) ? pAns.userChoice.join(', ') : String(pAns.userChoice))
+                        : 'No answer';
+                    const isCorr = Boolean(hasChoice && pAns.isCorrect === true);
+                    const pName = String(p?.nickname || 'Participant');
+                    const takeLabel = isAllTakes ? ` <span class="text-[10px] font-mono text-gray-500">(#${escapeHtml(sessionRec.takeNumber || 1)})</span>` : '';
+                    const badgeHtml = isCorr
+                        ? '<span class="text-[11px] font-medium px-1.5 py-0.5 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/25 shrink-0">Correct</span>'
+                        : (hasChoice
+                            ? '<span class="text-[11px] font-medium px-1.5 py-0.5 rounded-md bg-rose-500/10 text-rose-400 border border-rose-500/25 shrink-0">Incorrect</span>'
+                            : '<span class="text-[11px] font-medium px-1.5 py-0.5 rounded-md bg-white/[0.05] text-gray-400 border border-white/[0.08] shrink-0">Skipped</span>');
+                    const ansCls = isCorr ? 'text-emerald-300' : (hasChoice ? 'text-rose-300' : 'text-gray-400');
+
+                    return `
+                        <div class="flex items-center justify-between gap-2 py-1.5 text-xs border-b border-white/[0.05] last:border-b-0">
+                            <div class="min-w-0 flex-1">
+                                <span class="font-medium text-gray-200">${escapeHtml(pName)}${p?.isHost ? ' (Host)' : ''}</span>${takeLabel}
+                                <span class="text-gray-500 mx-1.5">·</span>
+                                <span class="${ansCls} break-words">${escapeHtml(choiceText)}</span>
+                            </div>
+                            ${badgeHtml}
+                        </div>
+                    `;
+                }).join('');
+
+                panelEl.innerHTML = rows || '<p class="text-xs text-gray-400">No participant answers recorded for this question.</p>';
+                qBtn.setAttribute('aria-expanded', 'true');
+                panelEl.classList.remove('hidden');
             });
         });
     }
