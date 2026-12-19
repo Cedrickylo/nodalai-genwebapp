@@ -354,6 +354,12 @@ async function initApp() {
                     import('./quiz/quizOffline.js')
                         .then(({ renderDownloadsView }) => renderDownloadsView(false))
                         .catch(() => {});
+                } else if (hydratedView === 'live-hub') {
+                    liveMultiplayerModule.renderLiveHubView?.({ forceCloudRefresh: true }).catch(() => {});
+                } else if (hydratedView === 'live-taken') {
+                    liveMultiplayerModule.renderLiveTakenView?.({ forceCloudRefresh: true }).catch(() => {});
+                } else if (hydratedView === 'live-hosted') {
+                    liveMultiplayerModule.renderLiveHostedView?.({ forceCloudRefresh: true }).catch(() => {});
                 }
                 const earlyUpdating = (sessionStorage.getItem('nodal_is_updating') === 'true');
                 if (!earlyUpdating) {

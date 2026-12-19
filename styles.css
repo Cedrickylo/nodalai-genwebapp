@@ -611,14 +611,16 @@
             transition: none;
         }
 
-        /* Back Button Resizing & Text Slide Animation */
-        .page-sticky-header button[id*="back-btn"] {
+        /* Back & Refresh Button Resizing & Text Slide Animation */
+        .page-sticky-header button[id*="back-btn"],
+        .page-sticky-header button[id*="refresh-btn"] {
             transition: padding 220ms ease,
                         gap 220ms ease,
                         background-color 200ms ease;
         }
 
-        .page-sticky-header button[id*="back-btn"] span {
+        .page-sticky-header button[id*="back-btn"] span,
+        .page-sticky-header button[id*="refresh-btn"] span {
             display: inline-block;
             max-width: 60px;
             overflow: hidden;
@@ -788,12 +790,14 @@
             gap: 0;
         }
 
-        .page-sticky-header.is-stuck button[id*="back-btn"] {
+        .page-sticky-header.is-stuck button[id*="back-btn"],
+        .page-sticky-header.is-stuck button[id*="refresh-btn"] {
             padding: 0.35rem 0.45rem !important;
             gap: 0 !important;
         }
 
-        .page-sticky-header.is-stuck button[id*="back-btn"] span {
+        .page-sticky-header.is-stuck button[id*="back-btn"] span,
+        .page-sticky-header.is-stuck button[id*="refresh-btn"] span {
             max-width: 0 !important;
             opacity: 0 !important;
             margin: 0 !important;

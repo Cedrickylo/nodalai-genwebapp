@@ -50,9 +50,11 @@ import {
 } from './helpers.js';
 import { deferTutorialPromptIfOpen, onViewChanged } from './tutorial.js';
 import { attachBottomSheetGestures } from './bottomSheet.js';
+import { loadMoreCloudQuizHistory } from './helpers/cloudSync.js';
 
 export const LIVE_MODAL_HASHES = {
     picker: '#live-host-picker',
+    reuseChoice: '#live-reuse-choice',
     setup: '#live-host-setup',
     join: '#live-join',
     leaderboard: '#live-leaderboard',
@@ -68,8 +70,12 @@ let activeUid = null;
 let pendingHostQuizKey = null;
 let lastHostedQuizKey = null;
 let lastHostedOptions = null;
-let hostSetupModalMode = 'create'; // 'create' | 'edit_lobby'
+let hostSetupModalMode = 'create'; // 'create' | 'edit_lobby' | 'reuse'
 let hostSetupReturnOptionsKey = null;
+let pendingReuseRoomCode = null;
+let pendingReuseQuizKey = null;
+let pendingReuseChoiceContext = null;
+let lastPickerActiveRooms = [];
 let roomUnsubscribe = null;
 let disconnectHandlerRef = null;
 let timerInterval = null;
@@ -267,6 +273,55 @@ export function isLiveRoomExpired(room, now = Date.now()) {
         return now > explicitExpiry;
     }
     return false;
+}
+
+const ACTIVE_LIVE_ROOM_STATUSES = new Set([
+    'lobby',
+    'question',
+    'active',
+    'reveal',
+    'leaderboard'
+]);
+const NON_REUSABLE_LIVE_ROOM_STATUSES = new Set([
+    'closed',
+    'archived',
+    'ended',
+    'ended_permanently',
+    'finished',
+    'deleted'
+]);
+
+export function isLiveRoomReusable(room, hostUid, now = Date.now()) {
+    if (!room || typeof room !== 'object' || Array.isArray(room)) return false;
+    const ownerUid = String(hostUid || '').trim();
+    if (!ownerUid || String(room.hostUid || '').trim() !== ownerUid) return false;
+
+    const status = String(room.status || '').trim().toLowerCase();
+    if (!status || NON_REUSABLE_LIVE_ROOM_STATUSES.has(status) || !ACTIVE_LIVE_ROOM_STATUSES.has(status)) {
+        return false;
+    }
+
+    if (
+        room.isClosed === true ||
+        room.closed === true ||
+        room.isArchived === true ||
+        room.archived === true ||
+        room.archivedToR2 === true ||
+        room.endedByAdmin === true ||
+        Boolean(room.closedAt) ||
+        Boolean(room.archivedAt) ||
+        room.canRehost === false ||
+        room.rehostable === false ||
+        room.allowRematch === false
+    ) {
+        return false;
+    }
+
+    const explicitExpiry = Number(room.expiresAt) || 0;
+    if (explicitExpiry > 0 && now > explicitExpiry) return false;
+    if (isLiveRoomExpired(room, now)) return false;
+
+    return true;
 }
 
 async function pruneExpiredRoomIfOwned(db, rtdb, roomCode, room, currentUid) {
@@ -637,6 +692,7 @@ export function buildLiveSessionPayloads(quiz, hostInfo = {}, options = {}) {
         quizTitle: String(quiz.fileName || quiz.title || 'Live Quiz'),
         sourceQuizKey,
         liveSeriesKey,
+        roundNumber: 1,
         rematchCount: 0,
         status: 'lobby',
         locked: false,
@@ -725,6 +781,8 @@ export function buildSameRoomResetPatch(room = {}, quiz = null) {
     }
 
     const nowReset = Date.now();
+    const nextRematchCount = (Number(room?.rematchCount) || 0) + 1;
+    const nextRoundNumber = (Number(room?.roundNumber) || ((Number(room?.rematchCount) || 0) + 1)) + 1;
     const sessionPatch = {
         status: 'lobby',
         paused: false,
@@ -740,7 +798,8 @@ export function buildSameRoomResetPatch(room = {}, quiz = null) {
         revealedPerPlayer: null,
         sourceQuizKey: room?.sourceQuizKey || null,
         liveSeriesKey: resolveLiveSeriesKey(room),
-        rematchCount: (Number(room?.rematchCount) || 0) + 1,
+        roundNumber: nextRoundNumber,
+        rematchCount: nextRematchCount,
         ...buildRoomActivityPatch(nowReset),
         players: resetPlayers,
         ...(rebuiltQuestionsPublic ? { questionsPublic: rebuiltQuestionsPublic } : {})
@@ -1568,6 +1627,8 @@ export async function openHostLiveSetup(quizKey, { originView = null, originScro
     }
 
     pendingHostQuizKey = quizKey;
+    pendingReuseRoomCode = null;
+    pendingReuseQuizKey = null;
     hostSetupModalMode = 'create';
     hostSetupReturnOptionsKey = fromOptionsMenu ? quizKey : null;
     const modal = document.getElementById('live-host-setup-modal');
@@ -1575,6 +1636,10 @@ export async function openHostLiveSetup(quizKey, { originView = null, originScro
     if (backBtn) {
         backBtn.classList.toggle('hidden', !Boolean(hostSetupReturnOptionsKey && hostSetupModalMode === 'create'));
     }
+    const reuseBadgeEl = document.getElementById('live-host-setup-reuse-badge');
+    const reuseCodeEl = document.getElementById('live-host-setup-reuse-code');
+    if (reuseBadgeEl) reuseBadgeEl.classList.add('hidden');
+    if (reuseCodeEl) reuseCodeEl.textContent = '';
     const modalTitleEl = document.getElementById('live-host-setup-title');
     const modalSubmitEl = document.getElementById('live-host-setup-submit-btn');
     const titleEl = document.getElementById('live-host-setup-quiz-title');
@@ -2171,6 +2236,29 @@ function closeLiveModalWithSubState(modalEl, hash, { fromPopState = false, skipH
     });
 }
 
+function closeAllHostFlowModals({ skipHistoryBack = true } = {}) {
+    hostSetupReturnOptionsKey = null;
+    pendingReuseChoiceContext = null;
+    const hostSetupModal = document.getElementById('live-host-setup-modal');
+    if (hostSetupModal && !hostSetupModal.classList.contains('hidden')) {
+        closeLiveModalWithSubState(hostSetupModal, LIVE_MODAL_HASHES.setup, { skipHistoryBack });
+    } else {
+        clearSubState(LIVE_MODAL_HASHES.setup);
+    }
+    const reuseChoiceModal = document.getElementById('live-reuse-choice-modal');
+    if (reuseChoiceModal && !reuseChoiceModal.classList.contains('hidden')) {
+        closeLiveModalWithSubState(reuseChoiceModal, LIVE_MODAL_HASHES.reuseChoice, { skipHistoryBack: true });
+    } else {
+        clearSubState(LIVE_MODAL_HASHES.reuseChoice);
+    }
+    const hostPickerModal = document.getElementById('live-host-picker-modal');
+    if (hostPickerModal && !hostPickerModal.classList.contains('hidden')) {
+        closeLiveModalWithSubState(hostPickerModal, LIVE_MODAL_HASHES.picker, { skipHistoryBack: true });
+    } else {
+        clearSubState(LIVE_MODAL_HASHES.picker);
+    }
+}
+
 export function closeLiveModalsOnPopState(targetHash = '', onClosed = null) {
     let pendingCloses = 0;
     const finishOne = () => {
@@ -2192,9 +2280,17 @@ export function closeLiveModalsOnPopState(targetHash = '', onClosed = null) {
         clearSubState(LIVE_MODAL_HASHES.picker);
         queueClose(pickerModal);
     }
+    const reuseChoiceModal = document.getElementById('live-reuse-choice-modal');
+    if (reuseChoiceModal && !reuseChoiceModal.classList.contains('hidden') && targetHash !== LIVE_MODAL_HASHES.reuseChoice) {
+        pendingReuseChoiceContext = null;
+        clearSubState(LIVE_MODAL_HASHES.reuseChoice);
+        queueClose(reuseChoiceModal);
+    }
     const setupModal = document.getElementById('live-host-setup-modal');
     if (setupModal && !setupModal.classList.contains('hidden') && targetHash !== LIVE_MODAL_HASHES.setup) {
         hostSetupReturnOptionsKey = null;
+        pendingReuseRoomCode = null;
+        pendingReuseQuizKey = null;
         clearSubState(LIVE_MODAL_HASHES.setup);
         queueClose(setupModal);
     }
@@ -3383,6 +3479,17 @@ function renderHostView(room) {
             reviewWrap.classList.add('hidden');
         }
 
+        const hostAgainFinishedBtn = document.getElementById('live-host-rematch-btn');
+        if (hostAgainFinishedBtn) {
+            const canReuseCurrent = isLiveRoomReusable(room, activeUid);
+            hostAgainFinishedBtn.classList.toggle('hidden', !canReuseCurrent);
+            hostAgainFinishedBtn.disabled = !canReuseCurrent;
+            if (canReuseCurrent) {
+                hostAgainFinishedBtn.textContent = 'Host Again';
+                hostAgainFinishedBtn.title = `Edit settings and reuse room ${activeRoomCode || ''}`;
+            }
+        }
+
         const finishArchiveKey = `${activeRoomCode || ''}_r${Number(room?.rematchCount) || 0}`;
         if (activeRoomCode && archivedFinishedRoomCode !== finishArchiveKey) {
             archivedFinishedRoomCode = finishArchiveKey;
@@ -4199,6 +4306,219 @@ async function startOrRematchSessionWithQuiz(quiz, options) {
     return roomCode;
 }
 
+export async function getReusableHostedRooms({ hostUid, quizId = null } = {}) {
+    const ownerUid = String(hostUid || '').trim();
+    if (!ownerUid) return [];
+
+    const targetQuizId = quizId !== null && quizId !== undefined ? String(quizId).trim() : '';
+    const trackerMap = { ...(loadActiveRoomsTrackerMap() || {}) };
+
+    if (activeRoomCode && latestRoomData && String(latestRoomData.hostUid || '').trim() === ownerUid) {
+        const activeCode = String(activeRoomCode).trim().toUpperCase();
+        trackerMap[activeCode] = {
+            ...(trackerMap[activeCode] || {}),
+            roomCode: activeCode,
+            role: 'host',
+            sourceQuizKey: latestRoomData.sourceQuizKey || lastHostedQuizKey || trackerMap[activeCode]?.sourceQuizKey || null
+        };
+    }
+
+    if (getActiveAuthProvider() === 'firebase' && isAppOnline()) {
+        try {
+            await loadFirebaseConfig();
+            if (isFirebaseConfigured()) {
+                const cloudMap = await firebaseAdapter.loadActiveLiveRooms(ownerUid).catch(() => ({}));
+                if (cloudMap && typeof cloudMap === 'object') {
+                    Object.assign(trackerMap, cloudMap, { ...trackerMap });
+                }
+            }
+        } catch {}
+    }
+
+    const candidateCodes = Array.from(new Set(
+        Object.values(trackerMap)
+            .filter((entry) => entry && entry.roomCode)
+            .map((entry) => String(entry.roomCode).trim().toUpperCase())
+            .filter((code) => /^[A-Z0-9]{4,10}$/.test(code))
+    ));
+
+    if (candidateCodes.length === 0) return [];
+    if (!isAppOnline()) return [];
+
+    await loadFirebaseConfig();
+    if (!isFirebaseConfigured()) return [];
+
+    const [db, { ref, get }] = await Promise.all([getFirebaseRealtimeDb(), rtdbMod()]);
+    const now = Date.now();
+    const results = [];
+
+    await Promise.all(candidateCodes.map(async (code) => {
+        try {
+            const snap = await get(ref(db, `liveSessions/${code}`));
+            if (!snap.exists()) return;
+            const room = snap.val();
+            if (!isLiveRoomReusable(room, ownerUid, now)) return;
+
+            const roomQuizId = String(room.sourceQuizKey ?? room.quizId ?? '').trim();
+            if (targetQuizId && roomQuizId !== targetQuizId) return;
+
+            const lastActivityAt = Number(room.lastActivityAt) || Number(room.settingsUpdatedAt) || Number(room.createdAt) || 0;
+            const playersMap = room.players && typeof room.players === 'object' ? room.players : {};
+            const rematchCount = Number(room.rematchCount) || 0;
+            const roundNumber = Number(room.roundNumber) || (rematchCount + 1);
+
+            results.push({
+                ...room,
+                roomId: room.roomId || code,
+                roomCode: code,
+                quizId: roomQuizId || null,
+                sourceQuizKey: room.sourceQuizKey || null,
+                playerCount: Object.keys(playersMap).length,
+                roundNumber,
+                rematchCount,
+                lastActivityAt
+            });
+        } catch {}
+    }));
+
+    results.sort((a, b) => (Number(b.lastActivityAt) || 0) - (Number(a.lastActivityAt) || 0));
+    return results;
+}
+
+export async function reuseLiveRoom(roomIdOrCode, updatedSettings = {}) {
+    const roomCode = String(roomIdOrCode || '').trim().toUpperCase();
+    if (!roomCode || !/^[A-Z0-9]{4,10}$/.test(roomCode)) {
+        throw new Error('Invalid live room code.');
+    }
+
+    await loadFirebaseConfig();
+    if (!isFirebaseConfigured()) {
+        throw new Error('Live Multiplayer requires a configured cloud project.');
+    }
+    if (!isAppOnline()) {
+        throw new Error('Live Quiz requires an active internet connection.');
+    }
+
+    const user = await getCurrentUser();
+    if (!user?.uid) {
+        throw new Error('Please sign in with a Nodal Account.');
+    }
+
+    const [db, { ref, get, update, set }] = await Promise.all([getFirebaseRealtimeDb(), rtdbMod()]);
+    const snap = await get(ref(db, `liveSessions/${roomCode}`));
+    const room = snap.exists() ? snap.val() : null;
+
+    if (!room || typeof room !== 'object') {
+        throw new Error(`Room ${roomCode} does not exist or has already been closed.`);
+    }
+
+    if (String(room.hostUid || '').trim() !== String(user.uid)) {
+        throw new Error('Only the room host can reuse this live room.');
+    }
+
+    if (!isLiveRoomReusable(room, user.uid)) {
+        if (isLiveRoomExpired(room) || (Number(room.expiresAt) > 0 && Date.now() > Number(room.expiresAt))) {
+            throw new Error(`Room ${roomCode} has expired and cannot be reused.`);
+        }
+        throw new Error(`Room ${roomCode} is closed or archived and cannot be reused.`);
+    }
+
+    const quizKey = room.sourceQuizKey || room.quizId || lastHostedQuizKey || null;
+    const quiz = quizKey ? (state.quizHistory?.[quizKey] || null) : null;
+
+    const existingOptions = {
+        hostParticipating: Boolean(room.hostParticipating),
+        hostNickname: room.hostNickname || room.players?.[user.uid]?.nickname || user.displayName || '',
+        pacingMode: room.pacingMode,
+        timerMode: room.timerMode,
+        questionDurationSec: room.questionDurationSec,
+        quizTotalTimeSec: room.quizTotalTimeSec,
+        questionOrderMode: room.questionOrderMode,
+        shuffleChoices: room.shuffleChoices,
+        summaryOnly: room.summaryOnly,
+        secondChance: room.secondChance,
+        maxExtraChances: room.maxExtraChances,
+        allowChangeBeforeAdvance: room.allowChangeBeforeAdvance,
+        scoringMode: room.scoringMode,
+        maxPlayers: room.maxPlayers,
+        allowLateJoin: room.allowLateJoin,
+        autoAdvance: room.autoAdvance
+    };
+    const mergedInputOptions = {
+        ...existingOptions,
+        ...(updatedSettings && typeof updatedSettings === 'object' ? updatedSettings : {})
+    };
+
+    const {
+        sessionPatch: settingsPatch,
+        privateKeyPayload: settingsKeyPayload,
+        normalizedOptions
+    } = buildLobbySettingsUpdatePatch(room, mergedInputOptions, user, quiz);
+    const {
+        sessionPatch: resetPatch,
+        privateKeyPayload: resetKeyPayload
+    } = buildSameRoomResetPatch({ ...room, ...settingsPatch }, quiz);
+
+    const finalPatch = {
+        ...settingsPatch,
+        ...resetPatch,
+        hostUid: String(room.hostUid),
+        ...(room.roomId ? { roomId: room.roomId } : {}),
+        ...(room.roomCode ? { roomCode: room.roomCode } : {}),
+        createdAt: Number(room.createdAt) || Date.now()
+    };
+    const finalKeyPayload = resetKeyPayload || settingsKeyPayload;
+
+    await update(ref(db, `liveSessions/${roomCode}`), finalPatch);
+    if (finalKeyPayload) {
+        await set(ref(db, `liveSessionKeys/${roomCode}`), finalKeyPayload);
+    }
+
+    if (quizKey) {
+        lastHostedQuizKey = quizKey;
+    }
+    lastHostedOptions = normalizedOptions;
+    archivedFinishedRoomCode = null;
+    hostPrivateKeyMap = finalKeyPayload ? finalKeyPayload.answers : hostPrivateKeyMap;
+    localSelfPacedStepIndex = -1;
+    localSelfPacedStepStartedAt = 0;
+    localSelfPacedPausedRemainingMs = null;
+    localSelfPacedSelections = {};
+    lastRenderedAnswerKey = '';
+
+    trackActiveLiveRoom(roomCode, {
+        role: 'host',
+        quizTitle: room.quizTitle || 'Live Quiz',
+        status: 'lobby',
+        sourceQuizKey: quizKey || null,
+        roundNumber: finalPatch.roundNumber
+    });
+
+    await subscribeToRoom(roomCode, 'host', user.uid);
+    if (!finalKeyPayload) {
+        const keySnap = await get(ref(db, `liveSessionKeys/${roomCode}/answers`)).catch(() => null);
+        if (keySnap?.exists()) {
+            hostPrivateKeyMap = keySnap.val();
+        }
+    }
+
+    logAuditEvent('live_room_reused', {
+        roomCode,
+        roundNumber: finalPatch.roundNumber,
+        rematchCount: finalPatch.rematchCount,
+        quizTitle: room.quizTitle || 'Live Quiz'
+    }, { targetId: roomCode, targetUid: user.uid }).catch(() => {});
+
+    return {
+        roomId: room.roomId || roomCode,
+        roomCode,
+        roundNumber: finalPatch.roundNumber,
+        rematchCount: finalPatch.rematchCount,
+        settings: normalizedOptions,
+        status: 'lobby'
+    };
+}
+
 const sessionLiveHistoryCache = {};
 
 function loadLocalLiveHistoryRecords(storageKey) {
@@ -4300,6 +4620,300 @@ function renderHostPickerQuizList(filterText = '') {
     `).join('');
 }
 
+function formatLiveRoomStatusBadge(room) {
+    const status = String(room?.status || '').trim().toLowerCase();
+    if (status === 'lobby' || status === 'waiting') {
+        return { label: 'Waiting', cls: 'bg-emerald-500/20 text-emerald-200 border-emerald-500/40' };
+    }
+    if (status === 'completed' || status === 'round_completed' || status === 'reveal' || status === 'leaderboard') {
+        return { label: 'Round Completed — Active', cls: 'bg-amber-500/20 text-amber-200 border-amber-500/40' };
+    }
+    if (status === 'question' || status === 'active' || status === 'in_progress') {
+        return { label: 'In Progress', cls: 'bg-blue-500/20 text-blue-200 border-blue-500/40' };
+    }
+    return { label: 'Active', cls: 'bg-emerald-500/20 text-emerald-200 border-emerald-500/40' };
+}
+
+function formatLiveRelativeActivity(ts) {
+    const n = Number(ts) || 0;
+    if (!n) return 'Active recently';
+    const diffMs = Math.max(0, Date.now() - n);
+    const diffMin = Math.floor(diffMs / 60000);
+    if (diffMin < 1) return 'Just now';
+    if (diffMin < 60) return `${diffMin}m ago`;
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return `${diffHr}h ago`;
+    const diffDay = Math.floor(diffHr / 24);
+    if (diffDay < 7) return `${diffDay}d ago`;
+    return formatLiveSessionDate(n);
+}
+
+function setPickerActiveTab(tab = 'saved') {
+    const savedTab = document.getElementById('live-picker-tab-saved');
+    const activeTab = document.getElementById('live-picker-tab-active');
+    const createTab = document.getElementById('live-picker-tab-create');
+    const savedPanel = document.getElementById('live-picker-panel-saved');
+    const activePanel = document.getElementById('live-picker-panel-active');
+    const createPanel = document.getElementById('live-picker-panel-create');
+
+    const normalized = tab === 'active' || tab === 'create' ? tab : 'saved';
+    const activeCls = 'px-3 py-2 text-xs font-bold rounded-t-lg border-b-2 border-purple-400 text-purple-200 bg-purple-500/10 cursor-pointer shrink-0';
+    const idleCls = 'px-3 py-2 text-xs font-bold rounded-t-lg border-b-2 border-transparent text-gray-400 hover:text-gray-200 cursor-pointer shrink-0';
+
+    savedPanel?.classList.toggle('hidden', normalized !== 'saved');
+    activePanel?.classList.toggle('hidden', normalized !== 'active');
+    createPanel?.classList.toggle('hidden', normalized !== 'create');
+
+    if (savedTab) {
+        savedTab.className = normalized === 'saved' ? activeCls : idleCls;
+        savedTab.setAttribute('aria-selected', String(normalized === 'saved'));
+    }
+    if (activeTab) {
+        activeTab.className = `${normalized === 'active' ? activeCls : idleCls} inline-flex items-center gap-1.5`;
+        activeTab.setAttribute('aria-selected', String(normalized === 'active'));
+    }
+    if (createTab) {
+        createTab.className = normalized === 'create' ? activeCls : idleCls;
+        createTab.setAttribute('aria-selected', String(normalized === 'create'));
+    }
+}
+
+function updatePickerActiveCountBadge(count = 0) {
+    const badgeEl = document.getElementById('live-picker-active-count');
+    if (!badgeEl) return;
+    const safeCount = Math.max(0, Number(count) || 0);
+    badgeEl.textContent = String(safeCount);
+    badgeEl.classList.toggle('hidden', safeCount <= 0);
+}
+
+function renderPickerActiveRoomsList(rooms = [], { loading = false } = {}) {
+    const listEl = document.getElementById('live-picker-active-list');
+    if (!listEl) return;
+    if (loading) {
+        listEl.innerHTML = `<div class="bg-gray-900/50 border border-gray-700/60 rounded-xl p-4 text-center text-xs text-gray-400">Checking your active rooms...</div>`;
+        return;
+    }
+    if (!Array.isArray(rooms) || rooms.length === 0) {
+        listEl.innerHTML = `<div class="bg-gray-900/50 border border-gray-700/60 rounded-xl p-5 text-center space-y-1.5">
+            <p class="text-sm font-bold text-gray-200">No active rooms right now</p>
+            <p class="text-xs text-gray-400">Switch to My Saved Quizzes or Create / Upload New to start a live session.</p>
+        </div>`;
+        return;
+    }
+
+    listEl.innerHTML = rooms.map((room) => {
+        const badge = formatLiveRoomStatusBadge(room);
+        const safeCode = escapeHtml(room.roomCode || '');
+        const safeTitle = escapeHtml(room.quizTitle || 'Untitled Quiz');
+        const playerCount = Math.max(0, Number(room.playerCount) || 0);
+        const lastActive = escapeHtml(formatLiveRelativeActivity(room.lastActivityAt));
+        return `
+            <div class="bg-gray-900/75 border border-gray-700/80 rounded-xl p-3.5 space-y-2.5">
+                <div class="flex items-start justify-between gap-2.5">
+                    <div class="min-w-0 flex-1">
+                        <p class="text-sm font-bold text-white truncate">${safeTitle}</p>
+                        <div class="flex flex-wrap items-center gap-1.5 mt-1">
+                            <span class="px-2 py-0.5 rounded-md bg-gray-800 border border-gray-600/80 font-mono text-[11px] font-bold text-purple-200">${safeCode}</span>
+                            <span class="px-2 py-0.5 rounded-full border text-[10px] font-semibold ${badge.cls}">${escapeHtml(badge.label)}</span>
+                            <span class="text-[11px] text-gray-400">${playerCount} player${playerCount === 1 ? '' : 's'} • ${lastActive}</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button type="button" class="live-picker-reuse-room-btn w-full px-3 py-2 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-200 text-xs font-bold transition cursor-pointer" data-room-code="${safeCode}">Reuse &amp; Edit Settings</button>
+                    <button type="button" class="live-picker-resume-room-btn w-full px-3 py-2 rounded-lg bg-gray-800 hover:bg-gray-700 border border-gray-600/80 text-gray-200 text-xs font-semibold transition cursor-pointer" data-room-code="${safeCode}">Resume Lobby</button>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+async function loadAndRenderPickerActiveRooms({ showLoading = false } = {}) {
+    if (showLoading) renderPickerActiveRoomsList([], { loading: true });
+    try {
+        const identity = await resolveSignedInLiveIdentity();
+        const hostUid = identity.uid || state.currentUser?.uid || activeUid || null;
+        if (!hostUid) {
+            lastPickerActiveRooms = [];
+            updatePickerActiveCountBadge(0);
+            renderPickerActiveRoomsList([]);
+            return [];
+        }
+        const rooms = await getReusableHostedRooms({ hostUid });
+        lastPickerActiveRooms = Array.isArray(rooms) ? rooms : [];
+        updatePickerActiveCountBadge(lastPickerActiveRooms.length);
+        renderPickerActiveRoomsList(lastPickerActiveRooms);
+        return lastPickerActiveRooms;
+    } catch {
+        lastPickerActiveRooms = [];
+        updatePickerActiveCountBadge(0);
+        renderPickerActiveRoomsList([]);
+        return [];
+    }
+}
+
+export async function openReuseRoomSetupModal(room, { quizKey = null, originView = null, originScrollY = null, fromOptionsMenu = false } = {}) {
+    if (!room || !room.roomCode) return false;
+    if (!isAppOnline()) {
+        await customAlert('Live Quiz requires an active internet connection. Please reconnect and try again.', 'No Internet Connection', 'OK');
+        return false;
+    }
+    const identity = await resolveSignedInLiveIdentity();
+    const ownerUid = identity.uid || state.currentUser?.uid || activeUid || null;
+    if (!isLiveRoomReusable(room, ownerUid)) {
+        await customAlert(`Room ${escapeHtml(String(room.roomCode || ''))} is closed, archived, or expired and cannot be reused.`, 'Room Unavailable', 'OK');
+        return false;
+    }
+
+    const resolvedQuizKey = quizKey || room.sourceQuizKey || room.quizId || lastHostedQuizKey || null;
+    const resolvedOriginView = originView || getActiveViewId();
+    const resolvedScrollY = typeof originScrollY === 'number' && Number.isFinite(originScrollY)
+        ? originScrollY
+        : (window.scrollY || document.documentElement.scrollTop || 0);
+    state.preModalScrollY = resolvedScrollY;
+    if (resolvedOriginView !== 'live' && resolvedOriginView !== 'live-taken' && resolvedOriginView !== 'live-hosted') {
+        state.liveOriginView = resolvedOriginView;
+        state.liveOriginScrollY = resolvedScrollY;
+    }
+
+    hostSetupModalMode = 'reuse';
+    pendingReuseRoomCode = String(room.roomCode).trim().toUpperCase();
+    pendingReuseQuizKey = resolvedQuizKey;
+    pendingHostQuizKey = resolvedQuizKey;
+    hostSetupReturnOptionsKey = null;
+
+    const modal = document.getElementById('live-host-setup-modal');
+    const backBtn = document.getElementById('live-host-setup-back-btn');
+    if (backBtn) backBtn.classList.add('hidden');
+    const reuseBadgeEl = document.getElementById('live-host-setup-reuse-badge');
+    const reuseCodeEl = document.getElementById('live-host-setup-reuse-code');
+    if (reuseCodeEl) reuseCodeEl.textContent = pendingReuseRoomCode;
+    if (reuseBadgeEl) reuseBadgeEl.classList.remove('hidden');
+
+    const modalTitleEl = document.getElementById('live-host-setup-title');
+    const modalSubmitEl = document.getElementById('live-host-setup-submit-btn');
+    const titleEl = document.getElementById('live-host-setup-quiz-title');
+    if (modalTitleEl) modalTitleEl.textContent = 'Host Again — Reuse Room';
+    if (modalSubmitEl) modalSubmitEl.textContent = 'Save Settings & Host Again';
+    if (titleEl) {
+        const totalQ = Number(room.totalQuestions) || (Array.isArray(room.questionsPublic) ? room.questionsPublic.length : 0);
+        const quizTitle = room.quizTitle || (resolvedQuizKey ? state.quizHistory?.[resolvedQuizKey]?.fileName : '') || 'Live Quiz';
+        titleEl.textContent = totalQ > 0 ? `${quizTitle} (${totalQ} questions)` : quizTitle;
+    }
+
+    applyRoomSettingsToSetupModal(room);
+    if (modal) {
+        const shouldReplace = fromOptionsMenu
+            || ALL_LIVE_MODAL_HASH_LIST.includes(window.location.hash)
+            || window.location.hash === '#history-actions';
+        openLiveModalWithSubState(modal, LIVE_MODAL_HASHES.setup, { replace: shouldReplace && window.location.hash !== LIVE_MODAL_HASHES.setup });
+    }
+    return true;
+}
+
+function openReuseChoiceModal(quizKey, rooms = [], context = {}) {
+    const modal = document.getElementById('live-reuse-choice-modal');
+    const titleEl = document.getElementById('live-reuse-choice-quiz-title');
+    const listEl = document.getElementById('live-reuse-choice-list');
+    if (!modal || !listEl) return false;
+
+    const quiz = quizKey ? (state.quizHistory?.[quizKey] || null) : null;
+    if (titleEl) {
+        titleEl.textContent = quiz?.fileName || rooms[0]?.quizTitle || 'Selected Quiz';
+    }
+
+    pendingReuseChoiceContext = {
+        quizKey,
+        rooms: Array.isArray(rooms) ? rooms : [],
+        originView: context.originView || null,
+        originScrollY: context.originScrollY ?? null,
+        fromOptionsMenu: Boolean(context.fromOptionsMenu)
+    };
+
+    listEl.innerHTML = rooms.map((room) => {
+        const badge = formatLiveRoomStatusBadge(room);
+        const safeCode = escapeHtml(room.roomCode || '');
+        const safeTitle = escapeHtml(room.quizTitle || quiz?.fileName || 'Live Quiz');
+        const playerCount = Math.max(0, Number(room.playerCount) || 0);
+        const lastActive = escapeHtml(formatLiveRelativeActivity(room.lastActivityAt));
+        return `
+            <button type="button" class="live-reuse-choice-item w-full text-left bg-gray-900/75 hover:bg-gray-700/75 border border-gray-700/80 hover:border-emerald-500/50 rounded-xl p-3.5 transition cursor-pointer flex items-center justify-between gap-3" data-room-code="${safeCode}">
+                <div class="min-w-0 flex-1 space-y-1">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="px-2 py-0.5 rounded-md bg-gray-800 border border-gray-600/80 font-mono text-xs font-bold text-purple-200">${safeCode}</span>
+                        <span class="px-2 py-0.5 rounded-full border text-[10px] font-semibold ${badge.cls}">${escapeHtml(badge.label)}</span>
+                    </div>
+                    <p class="text-[11px] text-gray-400 truncate">${safeTitle} • ${playerCount} player${playerCount === 1 ? '' : 's'} • ${lastActive}</p>
+                </div>
+                <span class="px-2.5 py-1 rounded-lg bg-emerald-600/20 text-emerald-200 border border-emerald-500/40 text-xs font-semibold shrink-0">Reuse</span>
+            </button>
+        `;
+    }).join('');
+
+    const transitioningFromModal = (
+        ALL_LIVE_MODAL_HASH_LIST.includes(window.location.hash) ||
+        window.location.hash === '#history-actions'
+    );
+    openLiveModalWithSubState(modal, LIVE_MODAL_HASHES.reuseChoice, { replace: transitioningFromModal && window.location.hash !== LIVE_MODAL_HASHES.reuseChoice });
+    return true;
+}
+
+export async function startHostFlowForQuiz(quizKey, { originView = null, originScrollY = null, fromOptionsMenu = false, skipReuseCheck = false } = {}) {
+    if (!quizKey || !state.quizHistory?.[quizKey]) {
+        await openHostLiveSetup(quizKey, { originView, originScrollY, fromOptionsMenu });
+        return;
+    }
+    if (!isAppOnline()) {
+        await customAlert('Live Quiz requires an active internet connection. Please reconnect and try again.', 'No Internet Connection', 'OK');
+        return;
+    }
+    const gate = checkFeatureAccess('live_multiplayer_host');
+    if (!gate.allowed) {
+        await handleGateFailure(gate, () => startHostFlowForQuiz(quizKey, { originView, originScrollY, fromOptionsMenu, skipReuseCheck }));
+        return;
+    }
+
+    if (!skipReuseCheck) {
+        try {
+            const identity = await resolveSignedInLiveIdentity();
+            const hostUid = identity.uid || state.currentUser?.uid || activeUid || null;
+            if (hostUid) {
+                const reusableRooms = await getReusableHostedRooms({ hostUid, quizId: quizKey });
+                if (Array.isArray(reusableRooms) && reusableRooms.length >= 1) {
+                    const opened = openReuseChoiceModal(quizKey, reusableRooms, { originView, originScrollY, fromOptionsMenu });
+                    if (opened) return;
+                }
+            }
+        } catch {}
+    }
+
+    await openHostLiveSetup(quizKey, { originView, originScrollY, fromOptionsMenu });
+}
+
+let pickerHistoryHydrationPromise = null;
+
+async function hydrateAllSavedQuizzesForPicker() {
+    if (!state.cloudHistoryPaging?.hasMore || !isAppOnline()) return false;
+    if (pickerHistoryHydrationPromise) return pickerHistoryHydrationPromise;
+    pickerHistoryHydrationPromise = (async () => {
+        let loadedAny = false;
+        let safetySteps = 0;
+        while (state.cloudHistoryPaging?.hasMore && isAppOnline() && safetySteps < 20) {
+            safetySteps++;
+            const prevCount = Object.keys(state.quizHistory || {}).length;
+            const res = await loadMoreCloudQuizHistory(20).catch(() => ({ hasMore: false }));
+            const nextCount = Object.keys(state.quizHistory || {}).length;
+            if (nextCount > prevCount) loadedAny = true;
+            if (res && res.hasMore === false) break;
+            if (nextCount === prevCount && !res?.loadedCount) break;
+        }
+        return loadedAny;
+    })().finally(() => {
+        pickerHistoryHydrationPromise = null;
+    });
+    return pickerHistoryHydrationPromise;
+}
+
 export async function openHostQuizPickerModal(initialTab = 'saved') {
     if (!isAppOnline()) {
         await customAlert('Live Quiz requires an active internet connection. Please reconnect and try again.', 'No Internet Connection', 'OK');
@@ -4312,28 +4926,32 @@ export async function openHostQuizPickerModal(initialTab = 'saved') {
     }
 
     const modal = document.getElementById('live-host-picker-modal');
-    const savedTab = document.getElementById('live-picker-tab-saved');
-    const createTab = document.getElementById('live-picker-tab-create');
-    const savedPanel = document.getElementById('live-picker-panel-saved');
-    const createPanel = document.getElementById('live-picker-panel-create');
     const searchInput = document.getElementById('live-picker-search-input');
-
-    const activateTab = (tab) => {
-        const isSaved = tab !== 'create';
-        savedPanel?.classList.toggle('hidden', !isSaved);
-        createPanel?.classList.toggle('hidden', isSaved);
-        if (savedTab) {
-            savedTab.className = `px-3.5 py-2 text-xs font-bold rounded-t-lg border-b-2 cursor-pointer ${isSaved ? 'border-purple-400 text-purple-200 bg-purple-500/10' : 'border-transparent text-gray-400 hover:text-gray-200'}`;
-        }
-        if (createTab) {
-            createTab.className = `px-3.5 py-2 text-xs font-bold rounded-t-lg border-b-2 cursor-pointer ${!isSaved ? 'border-purple-400 text-purple-200 bg-purple-500/10' : 'border-transparent text-gray-400 hover:text-gray-200'}`;
-        }
-    };
+    const listEl = document.getElementById('live-picker-quiz-list');
 
     if (searchInput) searchInput.value = '';
     renderHostPickerQuizList('');
-    activateTab(initialTab);
+    setPickerActiveTab(initialTab);
     if (modal) openLiveModalWithSubState(modal, LIVE_MODAL_HASHES.picker);
+    loadAndRenderPickerActiveRooms({ showLoading: initialTab === 'active' }).catch(() => {});
+
+    if (state.cloudHistoryPaging?.hasMore && isAppOnline()) {
+        if (listEl && !listEl.querySelector('.live-picker-loading-row')) {
+            const loadingRow = document.createElement('div');
+            loadingRow.className = 'live-picker-loading-row text-center text-[11px] text-gray-400 py-2';
+            loadingRow.textContent = 'Loading all saved quizzes...';
+            listEl.appendChild(loadingRow);
+        }
+        hydrateAllSavedQuizzesForPicker()
+            .then(() => {
+                if (modal && !modal.classList.contains('hidden')) {
+                    renderHostPickerQuizList(searchInput?.value || '');
+                }
+            })
+            .catch(() => {
+                listEl?.querySelector('.live-picker-loading-row')?.remove();
+            });
+    }
 }
 
 export function downloadLiveRecordCsv(recordOrTakes) {
@@ -4682,8 +5300,6 @@ export function rerenderLiveViewsFromCache() {
     const joinedEl = document.getElementById('live-hub-stat-joined');
     const accEl = document.getElementById('live-hub-stat-accuracy');
     const winsEl = document.getElementById('live-hub-stat-wins');
-    const joinedBadgeEl = document.getElementById('live-hub-joined-badge');
-    const hostedBadgeEl = document.getElementById('live-hub-hosted-badge');
     const joinedListEl = document.getElementById('live-hub-joined-list');
     const joinedEmptyEl = document.getElementById('live-hub-joined-empty');
     const joinedMoreWrapEl = document.getElementById('live-hub-joined-more-card-wrap');
@@ -4704,9 +5320,6 @@ export function rerenderLiveViewsFromCache() {
     if (joinedEl) joinedEl.textContent = `${consolidatedJoined.length}${takenMoreSuffix}`;
     if (accEl) accEl.textContent = `${avgAcc}%`;
     if (winsEl) winsEl.textContent = `${winsCount}${takenMoreSuffix}`;
-
-    if (joinedBadgeEl) joinedBadgeEl.textContent = `${consolidatedJoined.length}${takenMoreSuffix} session${consolidatedJoined.length === 1 && !takenState.hasMore ? '' : 's'}`;
-    if (hostedBadgeEl) hostedBadgeEl.textContent = `${consolidatedHosted.length}${hostedMoreSuffix} session${consolidatedHosted.length === 1 && !hostedState.hasMore ? '' : 's'}`;
 
     const canViewAllTaken = joined.length >= LIVE_HUB_PREVIEW_LIMIT || Boolean(takenState.hasMore);
     const canViewAllHosted = hosted.length >= LIVE_HUB_PREVIEW_LIMIT || Boolean(hostedState.hasMore);
@@ -5434,6 +6047,12 @@ export async function renderLiveHubView({ forceCloudRefresh = false } = {}) {
     }
 
     try {
+        if (!state.isInitialAuthHydrated && state.initialAuthBootstrapPromise) {
+            await Promise.race([
+                state.initialAuthBootstrapPromise.catch(() => null),
+                new Promise((resolve) => setTimeout(resolve, 3500))
+            ]);
+        }
         const { activeTrackerMap } = await loadLiveHubPreviewSnapshot({ forceCloudRefresh: effectiveForceRefresh });
 
         // Verify tracked running rooms against RTDB and prune ended/deleted rooms
@@ -6077,14 +6696,20 @@ export function initLiveMultiplayer() {
     const hostPickerModal = document.getElementById('live-host-picker-modal');
     const closeHostPickerBtn = document.getElementById('close-live-host-picker-btn');
     const pickerTabSaved = document.getElementById('live-picker-tab-saved');
+    const pickerTabActive = document.getElementById('live-picker-tab-active');
     const pickerTabCreate = document.getElementById('live-picker-tab-create');
-    const pickerSavedPanel = document.getElementById('live-picker-panel-saved');
-    const pickerCreatePanel = document.getElementById('live-picker-panel-create');
+    const pickerActiveList = document.getElementById('live-picker-active-list');
     const pickerSearchInput = document.getElementById('live-picker-search-input');
     const pickerQuizList = document.getElementById('live-picker-quiz-list');
     const pickerUploadBtn = document.getElementById('live-picker-upload-btn');
     const pickerImportFileBtn = document.getElementById('live-picker-import-file-btn');
     const pickerPasteJsonBtn = document.getElementById('live-picker-paste-json-btn');
+
+    const reuseChoiceModal = document.getElementById('live-reuse-choice-modal');
+    const reuseChoiceBackdrop = document.getElementById('live-reuse-choice-backdrop');
+    const closeReuseChoiceBtn = document.getElementById('close-live-reuse-choice-btn');
+    const reuseChoiceList = document.getElementById('live-reuse-choice-list');
+    const reuseChoiceCreateNewBtn = document.getElementById('live-reuse-choice-create-new-btn');
 
     if (liveHubHostBtn) {
         liveHubHostBtn.onclick = () => openHostQuizPickerModal('saved');
@@ -6264,7 +6889,7 @@ export function initLiveMultiplayer() {
         }
         const againBtn = e.target.closest('.live-hub-host-again-btn');
         if (againBtn && againBtn.dataset.quizKey) {
-            await openHostLiveSetup(againBtn.dataset.quizKey);
+            await startHostFlowForQuiz(againBtn.dataset.quizKey);
         }
     };
 
@@ -6287,18 +6912,40 @@ export function initLiveMultiplayer() {
             if (isModalBackdropClick(e, hostPickerModal)) closeLiveModalWithSubState(hostPickerModal, LIVE_MODAL_HASHES.picker);
         };
     }
-    if (pickerTabSaved && pickerTabCreate && pickerSavedPanel && pickerCreatePanel) {
-        pickerTabSaved.onclick = () => {
-            pickerSavedPanel.classList.remove('hidden');
-            pickerCreatePanel.classList.add('hidden');
-            pickerTabSaved.className = 'px-3.5 py-2 text-xs font-bold rounded-t-lg border-b-2 border-purple-400 text-purple-200 bg-purple-500/10 cursor-pointer';
-            pickerTabCreate.className = 'px-3.5 py-2 text-xs font-bold rounded-t-lg border-b-2 border-transparent text-gray-400 hover:text-gray-200 cursor-pointer';
+    if (pickerTabSaved) {
+        pickerTabSaved.onclick = () => setPickerActiveTab('saved');
+    }
+    if (pickerTabActive) {
+        pickerTabActive.onclick = () => {
+            setPickerActiveTab('active');
+            loadAndRenderPickerActiveRooms({ showLoading: lastPickerActiveRooms.length === 0 }).catch(() => {});
         };
-        pickerTabCreate.onclick = () => {
-            pickerSavedPanel.classList.add('hidden');
-            pickerCreatePanel.classList.remove('hidden');
-            pickerTabSaved.className = 'px-3.5 py-2 text-xs font-bold rounded-t-lg border-b-2 border-transparent text-gray-400 hover:text-gray-200 cursor-pointer';
-            pickerTabCreate.className = 'px-3.5 py-2 text-xs font-bold rounded-t-lg border-b-2 border-purple-400 text-purple-200 bg-purple-500/10 cursor-pointer';
+    }
+    if (pickerTabCreate) {
+        pickerTabCreate.onclick = () => setPickerActiveTab('create');
+    }
+    if (pickerActiveList && hostPickerModal) {
+        pickerActiveList.onclick = async (e) => {
+            const reuseBtn = e.target.closest('.live-picker-reuse-room-btn');
+            if (reuseBtn && reuseBtn.dataset.roomCode) {
+                const code = String(reuseBtn.dataset.roomCode).trim().toUpperCase();
+                const room = lastPickerActiveRooms.find((r) => String(r.roomCode || '').trim().toUpperCase() === code);
+                if (!room) return;
+                await openReuseRoomSetupModal(room, { quizKey: room.sourceQuizKey || room.quizId || null });
+                return;
+            }
+            const resumeBtn = e.target.closest('.live-picker-resume-room-btn');
+            if (resumeBtn && resumeBtn.dataset.roomCode) {
+                const code = String(resumeBtn.dataset.roomCode).trim().toUpperCase();
+                const room = lastPickerActiveRooms.find((r) => String(r.roomCode || '').trim().toUpperCase() === code) || null;
+                closeLiveModalWithSubState(hostPickerModal, LIVE_MODAL_HASHES.picker, { skipHistoryBack: true });
+                try {
+                    await reconnectAsHost(code, room, null, room?.sourceQuizKey || room?.quizId || null);
+                } catch (err) {
+                    await customAlert(escapeHtml(err?.message || 'Unable to resume live host session.'), 'Room Unavailable', 'OK');
+                    loadAndRenderPickerActiveRooms().catch(() => {});
+                }
+            }
         };
     }
     if (pickerSearchInput) {
@@ -6309,9 +6956,62 @@ export function initLiveMultiplayer() {
             const btn = e.target.closest('.live-picker-quiz-item');
             if (!btn || !btn.dataset.quizKey) return;
             const selectedKey = btn.dataset.quizKey;
-            closeLiveModalWithSubState(hostPickerModal, LIVE_MODAL_HASHES.picker, { skipHistoryBack: true });
-            await openHostLiveSetup(selectedKey);
+            await startHostFlowForQuiz(selectedKey);
         };
+    }
+    if (reuseChoiceModal) {
+        const dismissReuseChoiceModal = () => {
+            pendingReuseChoiceContext = null;
+            closeLiveModalWithSubState(reuseChoiceModal, LIVE_MODAL_HASHES.reuseChoice);
+        };
+        if (closeReuseChoiceBtn) closeReuseChoiceBtn.onclick = dismissReuseChoiceModal;
+        if (reuseChoiceBackdrop) reuseChoiceBackdrop.onclick = dismissReuseChoiceModal;
+        reuseChoiceModal.onclick = (e) => {
+            if (isModalBackdropClick(e, reuseChoiceModal)) dismissReuseChoiceModal();
+        };
+        if (!reuseChoiceModal._sheetGesturesAttached) {
+            reuseChoiceModal._sheetGesturesAttached = true;
+            attachBottomSheetGestures({
+                modalContainer: reuseChoiceModal,
+                contentEl: reuseChoiceModal.lastElementChild,
+                backdropEl: reuseChoiceBackdrop,
+                onClose: dismissReuseChoiceModal
+            });
+        }
+        if (reuseChoiceList) {
+            reuseChoiceList.onclick = async (e) => {
+                const item = e.target.closest('.live-reuse-choice-item');
+                if (!item || !item.dataset.roomCode) return;
+                const code = String(item.dataset.roomCode).trim().toUpperCase();
+                const ctx = pendingReuseChoiceContext;
+                const room = ctx?.rooms?.find((r) => String(r.roomCode || '').trim().toUpperCase() === code);
+                if (!room) return;
+                pendingReuseChoiceContext = null;
+                closeLiveModalWithSubState(reuseChoiceModal, LIVE_MODAL_HASHES.reuseChoice, { skipHistoryBack: true });
+                await openReuseRoomSetupModal(room, {
+                    quizKey: ctx.quizKey || room.sourceQuizKey || room.quizId || null,
+                    originView: ctx.originView || null,
+                    originScrollY: ctx.originScrollY ?? null,
+                    fromOptionsMenu: Boolean(ctx.fromOptionsMenu)
+                });
+            };
+        }
+        if (reuseChoiceCreateNewBtn) {
+            reuseChoiceCreateNewBtn.onclick = async () => {
+                const ctx = pendingReuseChoiceContext;
+                pendingReuseChoiceContext = null;
+                if (!ctx?.quizKey) {
+                    dismissReuseChoiceModal();
+                    return;
+                }
+                closeLiveModalWithSubState(reuseChoiceModal, LIVE_MODAL_HASHES.reuseChoice, { skipHistoryBack: true });
+                await openHostLiveSetup(ctx.quizKey, {
+                    originView: ctx.originView || null,
+                    originScrollY: ctx.originScrollY ?? null,
+                    fromOptionsMenu: Boolean(ctx.fromOptionsMenu)
+                });
+            };
+        }
     }
     if (pickerUploadBtn && hostPickerModal) {
         pickerUploadBtn.onclick = () => {
@@ -6538,6 +7238,27 @@ export function initLiveMultiplayer() {
             }
             const options = readLiveSetupOptionsFromModal();
 
+            if (hostSetupModalMode === 'reuse') {
+                const targetCode = pendingReuseRoomCode;
+                if (!targetCode) {
+                    closeLiveModalWithSubState(hostSetupModal, LIVE_MODAL_HASHES.setup);
+                    return;
+                }
+                showLoadingOverlay('Restarting Room...', `Applying settings to room ${targetCode}...`);
+                try {
+                    closeAllHostFlowModals({ skipHistoryBack: true });
+                    await reuseLiveRoom(targetCode, options);
+                    pendingReuseRoomCode = null;
+                    pendingReuseQuizKey = null;
+                    showToast(`Room ${targetCode} restarted with updated settings!`, 3000, 'success');
+                } catch (err) {
+                    await customAlert(escapeHtml(err?.message || 'Unable to reuse live room.'), 'Reuse Room Error', 'OK');
+                } finally {
+                    hideLoadingOverlay();
+                }
+                return;
+            }
+
             if (hostSetupModalMode === 'edit_lobby') {
                 if (activeMode !== 'host' || !activeRoomCode || !latestRoomData || latestRoomData.status !== 'lobby') {
                     closeLiveModalWithSubState(hostSetupModal, LIVE_MODAL_HASHES.setup);
@@ -6585,7 +7306,7 @@ export function initLiveMultiplayer() {
 
             showLoadingOverlay('Creating Live Room...', 'Setting up your multiplayer lobby...');
             try {
-                closeLiveModalWithSubState(hostSetupModal, LIVE_MODAL_HASHES.setup, { skipHistoryBack: true });
+                closeAllHostFlowModals({ skipHistoryBack: true });
                 const roomCode = await startOrRematchSessionWithQuiz(quiz, options);
                 showToast(`Live Room ${roomCode} created!`, 3000, 'success');
             } catch (err) {
@@ -6720,9 +7441,15 @@ export function initLiveMultiplayer() {
         editSettingsBtn.onclick = () => {
             if (activeMode !== 'host' || !activeRoomCode || !latestRoomData || latestRoomData.status !== 'lobby') return;
             hostSetupModalMode = 'edit_lobby';
+            pendingReuseRoomCode = null;
+            pendingReuseQuizKey = null;
             hostSetupReturnOptionsKey = null;
             const backBtn = document.getElementById('live-host-setup-back-btn');
             if (backBtn) backBtn.classList.add('hidden');
+            const reuseBadgeEl = document.getElementById('live-host-setup-reuse-badge');
+            const reuseCodeEl = document.getElementById('live-host-setup-reuse-code');
+            if (reuseBadgeEl) reuseBadgeEl.classList.add('hidden');
+            if (reuseCodeEl) reuseCodeEl.textContent = '';
             const modalTitleEl = document.getElementById('live-host-setup-title');
             const modalSubmitEl = document.getElementById('live-host-setup-submit-btn');
             const titleEl = document.getElementById('live-host-setup-quiz-title');
@@ -7035,21 +7762,20 @@ export function initLiveMultiplayer() {
 
     if (rematchBtn) {
         rematchBtn.onclick = async () => {
-            const quiz = state.quizHistory?.[lastHostedQuizKey];
-            if (!quiz) {
-                showToast('Original quiz is no longer in local history.', 3000, 'warning');
+            if (activeMode !== 'host' || !activeRoomCode || !latestRoomData) {
+                showToast('No active room is available to reuse.', 3000, 'warning');
                 return;
             }
-            showLoadingOverlay('Starting Fresh Lobby...', 'Creating a new room with the same quiz...');
-            try {
-                await cleanupActiveLiveSession({ cancelHostRoom: true, deleteRoomNode: latestRoomData?.status !== 'finished' });
-                const newCode = await startOrRematchSessionWithQuiz(quiz, lastHostedOptions || {});
-                showToast(`New Live Room ${newCode} created!`, 3000, 'success');
-            } catch (err) {
-                await customAlert(escapeHtml(err?.message || 'Unable to host again.'), 'Rematch Error', 'OK');
-            } finally {
-                hideLoadingOverlay();
+            if (!isLiveRoomReusable(latestRoomData, activeUid)) {
+                rematchBtn.classList.add('hidden');
+                rematchBtn.disabled = true;
+                showToast('This room is closed or archived and cannot be reused.', 3000, 'warning');
+                return;
             }
+            await openReuseRoomSetupModal(
+                { ...latestRoomData, roomCode: activeRoomCode },
+                { quizKey: lastHostedQuizKey || latestRoomData.sourceQuizKey || latestRoomData.quizId || null }
+            );
         };
     }
 

@@ -1329,8 +1329,8 @@ export function attachQuizEventListeners() {
             dismissHistoryActionsImmediately();
             if (key) {
                 state.lastHistoryMenuKey = key;
-                const { openHostLiveSetup } = await import('./liveMultiplayer.js');
-                await openHostLiveSetup(key, { originView, originScrollY, fromOptionsMenu: true });
+                const { startHostFlowForQuiz } = await import('./liveMultiplayer.js');
+                await startHostFlowForQuiz(key, { originView, originScrollY, fromOptionsMenu: true });
             }
         });
     }

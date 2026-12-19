@@ -64,6 +64,11 @@ service cloud.firestore {
         allow read: if isOwner(uid) && !isAdmin();
         allow write: if false; // Enforced server-side via /api/cloud-sync
       }
+
+      match /stats/{statId} {
+        allow read: if isOwner(uid);
+        allow write: if false; // Enforced server-side via /api/cloud-sync
+      }
     }
 
     // Unique lowercase username index: guarantees no two users share a username

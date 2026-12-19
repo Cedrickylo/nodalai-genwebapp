@@ -14,10 +14,15 @@ import {
     requireAdmin as defaultRequireAdmin,
     isFirebaseServerConfigured as defaultIsFirebaseServerConfigured,
     getFirestoreDoc as defaultGetFirestoreDoc,
+    getFirestoreDocWithMeta as defaultGetFirestoreDocWithMeta,
     setFirestoreDoc as defaultSetFirestoreDoc,
     patchFirestoreDoc as defaultPatchFirestoreDoc,
     deleteFirestoreDoc as defaultDeleteFirestoreDoc,
     listFirestoreCollection as defaultListFirestoreCollection,
+    queryFirestoreCollection as defaultQueryFirestoreCollection,
+    commitFirestoreWrites as defaultCommitFirestoreWrites,
+    createFirestoreDocIfAbsent as defaultCreateFirestoreDocIfAbsent,
+    incrementFirestoreDoc as defaultIncrementFirestoreDoc,
     getAuthUser as defaultGetAuthUser,
     updateAuthUser as defaultUpdateAuthUser,
     revokeAuthUserSessions as defaultRevokeAuthUserSessions,
@@ -26,6 +31,11 @@ import {
     writeSystemAuditLog as defaultWriteSystemAuditLog
 } from './_firebaseServer.js';
 import { requestAccountDeletion as defaultRequestAccountDeletion } from './_accountDeletion.js';
+import {
+    backfillLiveQuizStats as defaultBackfillLiveQuizStats,
+    saveHostedLiveReportWithStats as defaultSaveHostedLiveReportWithStats,
+    saveJoinedLiveRecordWithStats as defaultSaveJoinedLiveRecordWithStats
+} from './_liveStats.js';
 import {
     isValidShareId,
     verifyCronSecret as defaultVerifyCronSecret,
@@ -562,10 +572,18 @@ export async function handleCloudSync(req, res, deps = {}) {
     const verifyCronSecretFn = deps.verifyCronSecret || defaultVerifyCronSecret;
     const isFirebaseServerConfiguredFn = deps.isFirebaseServerConfigured || defaultIsFirebaseServerConfigured;
     const getFirestoreDocFn = deps.getFirestoreDoc || defaultGetFirestoreDoc;
+    const getFirestoreDocWithMetaFn = deps.getFirestoreDocWithMeta || defaultGetFirestoreDocWithMeta;
     const setFirestoreDocFn = deps.setFirestoreDoc || defaultSetFirestoreDoc;
     const patchFirestoreDocFn = deps.patchFirestoreDoc || defaultPatchFirestoreDoc;
     const deleteFirestoreDocFn = deps.deleteFirestoreDoc || defaultDeleteFirestoreDoc;
     const listFirestoreCollectionFn = deps.listFirestoreCollection || defaultListFirestoreCollection;
+    const queryFirestoreCollectionFn = deps.queryFirestoreCollection || defaultQueryFirestoreCollection;
+    const commitFirestoreWritesFn = deps.commitFirestoreWrites || defaultCommitFirestoreWrites;
+    const createFirestoreDocIfAbsentFn = deps.createFirestoreDocIfAbsent || defaultCreateFirestoreDocIfAbsent;
+    const incrementFirestoreDocFn = deps.incrementFirestoreDoc || defaultIncrementFirestoreDoc;
+    const backfillLiveQuizStatsFn = deps.backfillLiveQuizStats || defaultBackfillLiveQuizStats;
+    const saveHostedLiveReportWithStatsFn = deps.saveHostedLiveReportWithStats || defaultSaveHostedLiveReportWithStats;
+    const saveJoinedLiveRecordWithStatsFn = deps.saveJoinedLiveRecordWithStats || defaultSaveJoinedLiveRecordWithStats;
     const getAuthUserFn = deps.getAuthUser || defaultGetAuthUser;
     const updateAuthUserFn = deps.updateAuthUser || defaultUpdateAuthUser;
     const revokeAuthUserSessionsFn = deps.revokeAuthUserSessions || defaultRevokeAuthUserSessions;
@@ -591,6 +609,17 @@ export async function handleCloudSync(req, res, deps = {}) {
         getFirestoreDoc: getFirestoreDocFn,
         setFirestoreDoc: setFirestoreDocFn,
         listFirestoreCollection: listFirestoreCollectionFn
+    };
+    const liveStatsDeps = {
+        getFirestoreDoc: getFirestoreDocFn,
+        getFirestoreDocWithMeta: deps.getFirestoreDocWithMeta || (deps.getFirestoreDoc ? undefined : getFirestoreDocWithMetaFn),
+        setFirestoreDoc: setFirestoreDocFn,
+        listFirestoreCollection: listFirestoreCollectionFn,
+        queryFirestoreCollection: queryFirestoreCollectionFn,
+        commitFirestoreWrites: deps.commitFirestoreWrites || (deps.setFirestoreDoc ? undefined : commitFirestoreWritesFn),
+        createFirestoreDocIfAbsent: createFirestoreDocIfAbsentFn,
+        incrementFirestoreDoc: incrementFirestoreDocFn,
+        env: req.env || process.env
     };
 
     const recordUserAuditAndTouchOnline = async (targetUid, entry, touchOnline = true) => {
@@ -1648,6 +1677,11 @@ export async function handleCloudSync(req, res, deps = {}) {
         }
 
         // Direct-to-R2 Finished/Closed Live Quiz Stats (never bulky stats in Firestore/RTDB)
+        if (action === 'backfillLiveQuizStats') {
+            const stats = await backfillLiveQuizStatsFn(uid, liveStatsDeps);
+            return res.status(200).json({ ok: true, stats });
+        }
+
         if (action === 'saveLiveStats') {
             const statsData = body.statsData;
             if (!statsData || typeof statsData !== 'object') {
@@ -1665,6 +1699,9 @@ export async function handleCloudSync(req, res, deps = {}) {
                 ...statsData,
                 sessionId: rawSessionId,
                 hostUid: String(statsData.hostUid || uid),
+                sourceQuizKey: statsData.sourceQuizKey || null,
+                liveSeriesKey: statsData.liveSeriesKey || null,
+                rematchCount: Number(statsData.rematchCount) || 0,
                 participantUids,
                 archivedAt: nowIso
             };
@@ -1684,6 +1721,9 @@ export async function handleCloudSync(req, res, deps = {}) {
                 roomCode: statsData.roomCode || null,
                 quizTitle: statsData.quizTitle || 'Live Quiz',
                 hostUid: String(statsData.hostUid || uid),
+                sourceQuizKey: statsData.sourceQuizKey || null,
+                liveSeriesKey: statsData.liveSeriesKey || null,
+                rematchCount: Number(statsData.rematchCount) || 0,
                 participantUids,
                 playerCount: Number(statsData.playerCount ?? participantUids.length) || 0,
                 totalQuestions: Number(statsData.totalQuestions) || 0,
@@ -1720,7 +1760,10 @@ export async function handleCloudSync(req, res, deps = {}) {
                     : measureUtf8Bytes(lightweightMeta);
             }
 
-            await setFirestoreDocFn(`users/${uid}/liveReports/${docId}`, lightweightMeta);
+            const statsResult = await saveHostedLiveReportWithStatsFn(uid, docId, lightweightMeta, liveStatsDeps);
+            nextDocBytes[`liveReports/${docId}`] = r2WillWrite
+                ? Math.max(measureUtf8Bytes(statsResult?.payload || lightweightMeta), r2Size)
+                : measureUtf8Bytes(statsResult?.payload || lightweightMeta);
             const updatedLedger = await checkAndCommitLedger();
             recordUserAuditAndTouchOnline(uid, {
                 category: 'live',
@@ -1877,7 +1920,10 @@ export async function handleCloudSync(req, res, deps = {}) {
                 }
             }
 
-            await setFirestoreDocFn(`users/${uid}/liveReports/${sessionId}`, payload);
+            const statsResult = await saveHostedLiveReportWithStatsFn(uid, sessionId, payload, liveStatsDeps);
+            nextDocBytes[`liveReports/${sessionId}`] = r2WillWrite
+                ? Math.max(measureUtf8Bytes(statsResult?.payload || payload), Number(payload.sizeBytes) || 0)
+                : measureUtf8Bytes(statsResult?.payload || payload);
             const updatedLedger = await checkAndCommitLedger();
             recordUserAuditAndTouchOnline(uid, {
                 category: 'live',
@@ -1913,7 +1959,8 @@ export async function handleCloudSync(req, res, deps = {}) {
             const quotaErr = assertQuotaAllowsProjected();
             if (quotaErr) return res.status(413).json(quotaErr);
 
-            await setFirestoreDocFn(`users/${uid}/liveJoinedHistory/${sessionId}`, payload);
+            const statsResult = await saveJoinedLiveRecordWithStatsFn(uid, sessionId, payload, liveStatsDeps);
+            nextDocBytes[`liveJoinedHistory/${sessionId}`] = measureUtf8Bytes(statsResult?.payload || payload);
             const updatedLedger = await checkAndCommitLedger();
             recordUserAuditAndTouchOnline(uid, {
                 category: 'live',

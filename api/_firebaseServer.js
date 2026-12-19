@@ -502,6 +502,123 @@ export async function getFirestoreDoc(docPath, env = null) {
     return unwrapFirestoreDoc(await res.json());
 }
 
+export async function getFirestoreDocWithMeta(docPath, env = null) {
+    const [base, token] = await Promise.all([firestoreBaseUrl(env), getServiceAccountAccessToken(env)]);
+    const res = await fetch(`${base}/${encodeFirestoreRestPath(docPath)}`, {
+        headers: { Authorization: `Bearer ${token}` }
+    });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`Firestore GET ${docPath} failed (${res.status})`);
+    const raw = await res.json();
+    return {
+        data: unwrapFirestoreDoc(raw),
+        updateTime: raw?.updateTime || null
+    };
+}
+
+export function buildFirestoreDocResourceName(projectId, docPath) {
+    const clean = String(docPath || '').replace(/^\/+|\/+$/g, '');
+    return `projects/${projectId}/databases/(default)/documents/${clean}`;
+}
+
+export async function commitFirestoreWrites(writes = [], env = null) {
+    if (!Array.isArray(writes) || writes.length === 0) return { writeResults: [] };
+    const creds = getServiceAccountCredentials(env);
+    if (!creds?.projectId) throw new Error('FIREBASE_PROJECT_ID is not configured.');
+    const token = await getServiceAccountAccessToken(env);
+    const url = `https://firestore.googleapis.com/v1/projects/${creds.projectId}/databases/(default)/documents:commit`;
+    const normalizedWrites = writes.map((w) => {
+        if (!w || typeof w !== 'object') return w;
+        const copy = { ...w };
+        if (copy.update?.name && !String(copy.update.name).startsWith('projects/')) {
+            copy.update = {
+                ...copy.update,
+                name: buildFirestoreDocResourceName(creds.projectId, copy.update.name)
+            };
+        }
+        if (copy.transform?.document && !String(copy.transform.document).startsWith('projects/')) {
+            copy.transform = {
+                ...copy.transform,
+                document: buildFirestoreDocResourceName(creds.projectId, copy.transform.document)
+            };
+        }
+        if (copy.delete && !String(copy.delete).startsWith('projects/')) {
+            copy.delete = buildFirestoreDocResourceName(creds.projectId, copy.delete);
+        }
+        return copy;
+    });
+    const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ writes: normalizedWrites })
+    });
+    if (!res.ok) {
+        const text = await res.text().catch(() => '');
+        const err = new Error(`Firestore COMMIT failed (${res.status}): ${text}`);
+        err.status = res.status;
+        if (text.includes('ALREADY_EXISTS')) err.code = 'ALREADY_EXISTS';
+        else if (text.includes('FAILED_PRECONDITION')) err.code = 'FAILED_PRECONDITION';
+        throw err;
+    }
+    return res.json();
+}
+
+export async function createFirestoreDocIfAbsent(docPath, dataObj, env = null) {
+    const fields = {};
+    for (const [k, v] of Object.entries(dataObj || {})) {
+        if (v !== undefined) {
+            fields[k] = toFirestoreValue(v);
+        }
+    }
+    try {
+        await commitFirestoreWrites([
+            {
+                update: { name: docPath, fields },
+                currentDocument: { exists: false }
+            }
+        ], env);
+        return { created: true };
+    } catch (err) {
+        if (err?.code === 'ALREADY_EXISTS' || err?.code === 'FAILED_PRECONDITION' || err?.status === 409) {
+            return { created: false };
+        }
+        throw err;
+    }
+}
+
+export async function incrementFirestoreDoc(docPath, increments = {}, setFields = {}, env = null) {
+    const fields = {};
+    const fieldPaths = [];
+    for (const [k, v] of Object.entries(setFields || {})) {
+        if (v !== undefined) {
+            fields[k] = toFirestoreValue(v);
+            fieldPaths.push(k);
+        }
+    }
+    const updateTransforms = [];
+    for (const [k, delta] of Object.entries(increments || {})) {
+        const n = Number(delta);
+        if (!Number.isFinite(n) || n === 0) continue;
+        updateTransforms.push({
+            fieldPath: k,
+            increment: Number.isInteger(n) ? { integerValue: String(n) } : { doubleValue: n }
+        });
+    }
+    if (fieldPaths.length === 0 && updateTransforms.length === 0) {
+        return { ok: true, noop: true };
+    }
+    const write = {
+        update: { name: docPath, fields },
+        updateMask: { fieldPaths },
+        ...(updateTransforms.length > 0 ? { updateTransforms } : {})
+    };
+    await commitFirestoreWrites([write], env);
+    return { ok: true };
+}
+
 export async function setFirestoreDoc(docPath, dataObj, env = null) {
     const [base, token] = await Promise.all([firestoreBaseUrl(env), getServiceAccountAccessToken(env)]);
     const fields = {};
@@ -740,7 +857,8 @@ export async function deleteUserFirestoreTree(uid, knownUsername = null, env = n
         `users/${uid}/takes`,
         `users/${uid}/meta`,
         `users/${uid}/liveReports`,
-        `users/${uid}/liveJoinedHistory`
+        `users/${uid}/liveJoinedHistory`,
+        `users/${uid}/stats`
     ];
     let deletedSubdocs = 0;
     for (const subPath of subcollections) {
