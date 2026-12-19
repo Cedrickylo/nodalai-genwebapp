@@ -51,6 +51,7 @@ import {
 import { deferTutorialPromptIfOpen, onViewChanged } from './tutorial.js';
 import { attachBottomSheetGestures } from './bottomSheet.js';
 import { loadMoreCloudQuizHistory } from './helpers/cloudSync.js';
+import { getLiveQuizStats, backfillLiveQuizStats } from './liveStats.js';
 
 export const LIVE_MODAL_HASHES = {
     picker: '#live-host-picker',
@@ -137,6 +138,14 @@ let liveHostedHasScrolledSinceOpen = false;
 let liveTakenScrollListenerAttached = false;
 let liveHostedScrollListenerAttached = false;
 
+let liveQuizStatsState = {
+    uid: null,
+    data: null,
+    isLoading: false,
+    loaded: false
+};
+let liveQuizStatsLoadSeq = 0;
+
 function createEmptyLiveListState(uid = null) {
     return {
         items: [],
@@ -186,6 +195,15 @@ export function resetLivePaginationState({ clearSessionCache = true, uid = null 
     hostedListState.loadingMore = false;
     cachedHubJoinedRecords = [];
     cachedHubHostedRecords = [];
+    if (clearSessionCache || liveQuizStatsState.uid !== (uid || null)) {
+        liveQuizStatsLoadSeq += 1;
+        liveQuizStatsState = {
+            uid: uid || null,
+            data: null,
+            isLoading: false,
+            loaded: false
+        };
+    }
     if (clearSessionCache) {
         delete sessionLiveHistoryCache[constants.LIVE_JOINED_HISTORY_KEY];
         delete sessionLiveHistoryCache[constants.LIVE_HOSTED_HISTORY_KEY];
@@ -203,6 +221,7 @@ function ensureLiveAuthResetListener() {
             const prevHostedUid = state.liveHosted?.uid || null;
             if (prevTakenUid !== nextUid || prevHostedUid !== nextUid) {
                 resetLivePaginationState({ clearSessionCache: true, uid: nextUid });
+                renderLiveHubKpiCards();
             }
         });
     } catch {
@@ -5281,6 +5300,106 @@ function renderLiveHubActiveSection(cards = lastLiveActiveRooms) {
     initMetadataAutoScroll(activeListEl);
 }
 
+function renderLiveHubKpiCards() {
+    const hostedEl = document.getElementById('live-hub-stat-hosted');
+    const joinedEl = document.getElementById('live-hub-stat-joined');
+    const accEl = document.getElementById('live-hub-stat-accuracy');
+    const winsEl = document.getElementById('live-hub-stat-wins');
+    const kpiEls = [hostedEl, joinedEl, accEl, winsEl].filter(Boolean);
+    if (kpiEls.length === 0) return;
+
+    const currentUid = resolveLivePaginationUid();
+    if (!currentUid) {
+        kpiEls.forEach((el) => el.classList.remove('animate-pulse', 'opacity-60'));
+        if (hostedEl) hostedEl.textContent = '0';
+        if (joinedEl) joinedEl.textContent = '0';
+        if (accEl) accEl.textContent = '—';
+        if (winsEl) winsEl.textContent = '0';
+        return;
+    }
+
+    const stats = liveQuizStatsState.uid === currentUid ? liveQuizStatsState.data : null;
+    if (liveQuizStatsState.isLoading && !stats) {
+        kpiEls.forEach((el) => {
+            el.textContent = '—';
+            el.classList.add('animate-pulse', 'opacity-60');
+        });
+        return;
+    }
+
+    kpiEls.forEach((el) => el.classList.remove('animate-pulse', 'opacity-60'));
+    if (!stats) {
+        if (hostedEl) hostedEl.textContent = '0';
+        if (joinedEl) joinedEl.textContent = '0';
+        if (accEl) accEl.textContent = '—';
+        if (winsEl) winsEl.textContent = '0';
+        return;
+    }
+
+    if (hostedEl) hostedEl.textContent = String(stats.hostedCount);
+    if (joinedEl) joinedEl.textContent = String(stats.joinedCount);
+    if (accEl) accEl.textContent = stats.totalAnswered > 0 ? `${stats.accuracy}%` : '—';
+    if (winsEl) winsEl.textContent = String(stats.firstPlaceWins);
+}
+
+async function loadLiveHubStats(uid, { forceRefresh = false } = {}) {
+    const cleanUid = String(uid || '').trim() || null;
+    if (!cleanUid || getActiveAuthProvider() !== 'firebase') {
+        liveQuizStatsLoadSeq += 1;
+        liveQuizStatsState = { uid: cleanUid, data: null, isLoading: false, loaded: false };
+        renderLiveHubKpiCards();
+        return null;
+    }
+
+    if (!forceRefresh && liveQuizStatsState.uid === cleanUid && liveQuizStatsState.loaded) {
+        renderLiveHubKpiCards();
+        return liveQuizStatsState.data;
+    }
+
+    if (!isAppOnline()) {
+        renderLiveHubKpiCards();
+        return liveQuizStatsState.uid === cleanUid ? liveQuizStatsState.data : null;
+    }
+
+    const seq = ++liveQuizStatsLoadSeq;
+    const prevData = liveQuizStatsState.uid === cleanUid ? liveQuizStatsState.data : null;
+    liveQuizStatsState = {
+        uid: cleanUid,
+        data: prevData,
+        isLoading: true,
+        loaded: false
+    };
+    renderLiveHubKpiCards();
+
+    try {
+        let stats = await getLiveQuizStats(cleanUid);
+        if (seq !== liveQuizStatsLoadSeq) return null;
+        if (stats === null) {
+            stats = await backfillLiveQuizStats(cleanUid);
+            if (seq !== liveQuizStatsLoadSeq) return null;
+        }
+        liveQuizStatsState = {
+            uid: cleanUid,
+            data: stats || null,
+            isLoading: false,
+            loaded: Boolean(stats)
+        };
+        renderLiveHubKpiCards();
+        return stats || null;
+    } catch (err) {
+        if (seq !== liveQuizStatsLoadSeq) return null;
+        console.warn('[LiveHub] Stats load warning:', err);
+        liveQuizStatsState = {
+            uid: cleanUid,
+            data: prevData,
+            isLoading: false,
+            loaded: Boolean(prevData)
+        };
+        renderLiveHubKpiCards();
+        return prevData;
+    }
+}
+
 export function rerenderLiveViewsFromCache() {
     const currentUid = ensureLivePaginationAccountScope();
     const takenState = state.liveTaken || createEmptyLiveListState(currentUid);
@@ -5296,10 +5415,6 @@ export function rerenderLiveViewsFromCache() {
     const consolidatedHosted = consolidateLiveHistorySeries(hosted, { kind: 'hosted', currentUid });
 
     // 1. Live Hub Stats, Badges & Top-3 Lists
-    const hostedEl = document.getElementById('live-hub-stat-hosted');
-    const joinedEl = document.getElementById('live-hub-stat-joined');
-    const accEl = document.getElementById('live-hub-stat-accuracy');
-    const winsEl = document.getElementById('live-hub-stat-wins');
     const joinedListEl = document.getElementById('live-hub-joined-list');
     const joinedEmptyEl = document.getElementById('live-hub-joined-empty');
     const joinedMoreWrapEl = document.getElementById('live-hub-joined-more-card-wrap');
@@ -5309,17 +5424,7 @@ export function rerenderLiveViewsFromCache() {
     const hostedMoreWrapEl = document.getElementById('live-hub-hosted-more-card-wrap');
     const showAllHostedBtn = document.getElementById('live-hub-show-all-hosted-btn');
 
-    const winsCount = joined.filter((r) => Number(r.rank) === 1).length;
-    const avgAcc = joined.length > 0
-        ? Math.round(joined.reduce((sum, r) => sum + (Number(r.accuracyPct) || 0), 0) / joined.length)
-        : 0;
-    const takenMoreSuffix = takenState.hasMore ? '+' : '';
-    const hostedMoreSuffix = hostedState.hasMore ? '+' : '';
-
-    if (hostedEl) hostedEl.textContent = `${consolidatedHosted.length}${hostedMoreSuffix}`;
-    if (joinedEl) joinedEl.textContent = `${consolidatedJoined.length}${takenMoreSuffix}`;
-    if (accEl) accEl.textContent = `${avgAcc}%`;
-    if (winsEl) winsEl.textContent = `${winsCount}${takenMoreSuffix}`;
+    renderLiveHubKpiCards();
 
     const canViewAllTaken = joined.length >= LIVE_HUB_PREVIEW_LIMIT || Boolean(takenState.hasMore);
     const canViewAllHosted = hosted.length >= LIVE_HUB_PREVIEW_LIMIT || Boolean(hostedState.hasMore);
@@ -6053,6 +6158,8 @@ export async function renderLiveHubView({ forceCloudRefresh = false } = {}) {
                 new Promise((resolve) => setTimeout(resolve, 3500))
             ]);
         }
+        const hubUid = ensureLivePaginationAccountScope();
+        loadLiveHubStats(hubUid, { forceRefresh: effectiveForceRefresh }).catch(() => {});
         const { activeTrackerMap } = await loadLiveHubPreviewSnapshot({ forceCloudRefresh: effectiveForceRefresh });
 
         // Verify tracked running rooms against RTDB and prune ended/deleted rooms
