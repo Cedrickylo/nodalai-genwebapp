@@ -2084,6 +2084,113 @@ export const firebaseAdapter = {
         return this._hydrateR2LiveReports(items);
     },
 
+    async fetchHostedLiveSeriesTakes(uid = null, { seriesKey = null, sourceQuizKey = null } = {}) {
+        const targetUid = uid || currentFirebaseUser?.uid || null;
+        if (!targetUid || !isAppOnline()) return [];
+        const cleanSeries = seriesKey ? String(seriesKey).trim() : '';
+        const cleanQuizKey = sourceQuizKey ? String(sourceQuizKey).trim() : '';
+        if (!cleanSeries && !cleanQuizKey) return [];
+
+        const [db, { collection, query, where, getDocs }] = await Promise.all([
+            getFirebaseFirestore(),
+            fsMod()
+        ]);
+        const colRef = collection(db, 'users', targetUid, 'liveReports');
+        const queries = [];
+        if (cleanSeries) {
+            queries.push(getDocs(query(colRef, where('liveSeriesKey', '==', cleanSeries))).catch(() => null));
+        }
+        if (cleanQuizKey) {
+            queries.push(getDocs(query(colRef, where('sourceQuizKey', '==', cleanQuizKey))).catch(() => null));
+        }
+        const snaps = await Promise.all(queries);
+        const byId = new Map();
+        for (const snap of snaps) {
+            if (!snap) continue;
+            for (const d of snap.docs) {
+                const data = d.data() || {};
+                if (data.hostUid && String(data.hostUid) !== String(targetUid)) continue;
+                const sid = String(data.sessionId || d.id || '');
+                if (!sid) continue;
+                const prev = byId.get(sid);
+                if (!prev || (Number(data.endedAt) || 0) >= (Number(prev.endedAt) || 0)) {
+                    byId.set(sid, { id: d.id, ...data, sessionId: sid });
+                }
+            }
+        }
+        const merged = Array.from(byId.values())
+            .sort((a, b) => (Number(b.endedAt) || Number(b.createdAt) || 0) - (Number(a.endedAt) || Number(a.createdAt) || 0));
+        return this._applyCachedR2LiveReports(merged);
+    },
+
+    async fetchTakenLiveSeriesTakes(uid = null, { seriesKey = null, sourceQuizKey = null } = {}) {
+        const targetUid = uid || currentFirebaseUser?.uid || null;
+        if (!targetUid || !isAppOnline()) return [];
+        const cleanSeries = seriesKey ? String(seriesKey).trim() : '';
+        const cleanQuizKey = sourceQuizKey ? String(sourceQuizKey).trim() : '';
+        if (!cleanSeries && !cleanQuizKey) return [];
+
+        const [db, { collection, query, where, getDocs }] = await Promise.all([
+            getFirebaseFirestore(),
+            fsMod()
+        ]);
+        const colRef = collection(db, 'users', targetUid, 'liveJoinedHistory');
+        const queries = [];
+        if (cleanSeries) {
+            queries.push(getDocs(query(colRef, where('liveSeriesKey', '==', cleanSeries))).catch(() => null));
+        }
+        if (cleanQuizKey) {
+            queries.push(getDocs(query(colRef, where('sourceQuizKey', '==', cleanQuizKey))).catch(() => null));
+        }
+        const snaps = await Promise.all(queries);
+        const byId = new Map();
+        for (const snap of snaps) {
+            if (!snap) continue;
+            for (const d of snap.docs) {
+                const data = d.data() || {};
+                if (data.didParticipate === false) continue;
+                if (data.participantUid && String(data.participantUid) !== String(targetUid)) continue;
+                const sid = String(data.sessionId || d.id || '');
+                if (!sid) continue;
+                const prev = byId.get(sid);
+                if (!prev || (Number(data.endedAt) || 0) >= (Number(prev.endedAt) || 0)) {
+                    byId.set(sid, { id: d.id, ...data, sessionId: sid });
+                }
+            }
+        }
+        return Array.from(byId.values())
+            .sort((a, b) => (Number(b.endedAt) || Number(b.createdAt) || 0) - (Number(a.endedAt) || Number(a.createdAt) || 0));
+    },
+
+    async fetchHostedRoomsForReuse(uid = null, { quizKey = null, maxDocs = 200 } = {}) {
+        const targetUid = uid || currentFirebaseUser?.uid || null;
+        if (!targetUid || !isAppOnline()) return [];
+        const cleanQuizKey = quizKey ? String(quizKey).trim() : '';
+
+        const [db, { collection, query, where, orderBy, limit, getDocs }] = await Promise.all([
+            getFirebaseFirestore(),
+            fsMod()
+        ]);
+        const colRef = collection(db, 'users', targetUid, 'liveReports');
+        let snap = null;
+        if (cleanQuizKey) {
+            snap = await getDocs(query(colRef, where('sourceQuizKey', '==', cleanQuizKey))).catch(() => null);
+        } else {
+            snap = await getDocs(query(colRef, orderBy('endedAt', 'desc'), limit(Math.max(20, Math.min(250, Number(maxDocs) || 200))))).catch(async () => {
+                return getDocs(query(colRef, limit(Math.max(20, Math.min(250, Number(maxDocs) || 200))))).catch(() => null);
+            });
+        }
+        if (!snap) return [];
+        const items = [];
+        for (const d of snap.docs) {
+            const data = d.data() || {};
+            if (data.hostUid && String(data.hostUid) !== String(targetUid)) continue;
+            items.push({ id: d.id, ...data, sessionId: String(data.sessionId || d.id || '') });
+        }
+        items.sort((a, b) => (Number(b.endedAt) || Number(b.createdAt) || 0) - (Number(a.endedAt) || Number(a.createdAt) || 0));
+        return items;
+    },
+
     async fetchLiveHostedPage({ uid = null, limitCount = 10, pageSize = null, cursor = null, hydrateR2 = false } = {}) {
         const targetUid = uid || currentFirebaseUser?.uid || null;
         if (!targetUid) {

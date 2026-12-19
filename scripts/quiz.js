@@ -1365,13 +1365,17 @@ export function attachQuizEventListeners() {
     if (elements.historySubmenuShareBtn) {
         elements.historySubmenuShareBtn.addEventListener('click', async () => {
             const key = state.activeHistoryMenuKey;
-            const { closeHistoryActionsModal, openShareModal, getActiveViewId, viewToHash } = await import('./helpers.js');
-            const originHash = state.historyMenuOriginHash || window.location.hash || '#home';
+            const { openShareModal, getActiveViewId, viewToHash, SUB_STATE_HASHES } = await import('./helpers.js');
             const originView = state.historyMenuOriginView || getActiveViewId();
+            const rawOriginHash = state.historyMenuOriginHash || window.location.hash || '#home';
+            const originHash = SUB_STATE_HASHES.includes(rawOriginHash)
+                ? (viewToHash(originView) || '#home')
+                : rawOriginHash;
             const preScrollY = state.historyMenuPreScrollY ?? (window.scrollY || 0);
 
-            // Cleanly dismiss history actions modal and clear its sub-state
-            closeHistoryActionsModal(false, false);
+            // Cleanly dismiss history actions modal immediately to prevent overlapping backdrops or close-timer races
+            clearSubState('#history-actions');
+            dismissHistoryActionsImmediately();
 
             state.shareOriginHash = originHash;
             state.shareOriginView = originView;

@@ -2135,15 +2135,12 @@
 [role="dialog"]:not(#mobile-menu-modal):not(#history-actions-modal):not(.responsive-bottom-sheet-modal),
 [role="dialog"]:not(#mobile-menu-modal):not(#history-actions-modal):not(.responsive-bottom-sheet-modal) > div,
 #account-modal-overlay,
-#share-modal,
-#share-modal > div,
 #migration-error-modal,
 #ai-choice-modal,
 #ai-prompt-modal,
 #unanswered-modal,
 #custom-confirm-modal:not(.responsive-bottom-sheet-modal),
 #welcome-modal-overlay,
-#offline-modal,
 #shared-quiz-modal,
 #loading-overlay,
 #mobile-menu-modal,
@@ -2157,14 +2154,12 @@
 /* Modal Overlays & Backdrops - Entrance */
 [role="dialog"]:not(#mobile-menu-modal):not(#history-actions-modal):not(.responsive-bottom-sheet-modal):not(.hidden):not(.modal-closing),
 #account-modal-overlay:not(.hidden):not(.modal-closing),
-#share-modal:not(.hidden):not(.modal-closing),
 #migration-error-modal:not(.hidden):not(.modal-closing),
 #ai-choice-modal:not(.hidden):not(.modal-closing),
 #ai-prompt-modal:not(.hidden):not(.modal-closing),
 #unanswered-modal:not(.hidden):not(.modal-closing),
 #custom-confirm-modal:not(.responsive-bottom-sheet-modal):not(.hidden):not(.modal-closing) > div:first-child,
 #welcome-modal-overlay:not(.hidden):not(.modal-closing),
-#offline-modal:not(.hidden):not(.modal-closing),
 #shared-quiz-modal:not(.hidden):not(.modal-closing),
 #loading-overlay:not(.hidden):not(.modal-closing),
 #remedial-setup-modal:not(.hidden):not(.modal-closing),
@@ -2175,14 +2170,12 @@
 /* Modal Content Cards - Pop-In Entrance */
 [role="dialog"]:not(#mobile-menu-modal):not(#history-actions-modal):not(.responsive-bottom-sheet-modal):not(.hidden):not(.modal-closing) > div,
 #account-modal-overlay:not(.hidden):not(.modal-closing) > #account-card,
-#share-modal:not(.hidden):not(.modal-closing) > div,
 #migration-error-modal:not(.hidden):not(.modal-closing) > div,
 #ai-choice-modal:not(.hidden):not(.modal-closing) > div,
 #ai-prompt-modal:not(.hidden):not(.modal-closing) > div,
 #unanswered-modal:not(.hidden):not(.modal-closing) > div,
 #custom-confirm-modal:not(.responsive-bottom-sheet-modal):not(.hidden):not(.modal-closing) > div:last-child,
 #welcome-modal-overlay:not(.hidden):not(.modal-closing) > div,
-#offline-modal:not(.hidden):not(.modal-closing) > div,
 #shared-quiz-modal:not(.hidden):not(.modal-closing) > div,
 #loading-overlay:not(.hidden):not(.modal-closing) > div,
 #remedial-setup-modal:not(.hidden):not(.modal-closing) > div,
@@ -2242,14 +2235,12 @@
 /* Modal Overlays & Backdrops - Exit */
 [role="dialog"]:not(#mobile-menu-modal):not(#history-actions-modal):not(.responsive-bottom-sheet-modal).modal-closing,
 #account-modal-overlay.modal-closing,
-#share-modal.modal-closing,
 #migration-error-modal.modal-closing,
 #ai-choice-modal.modal-closing,
 #ai-prompt-modal.modal-closing,
 #unanswered-modal.modal-closing,
 #custom-confirm-modal:not(.responsive-bottom-sheet-modal).modal-closing > div:first-child,
 #welcome-modal-overlay.modal-closing,
-#offline-modal.modal-closing,
 #shared-quiz-modal.modal-closing,
 #loading-overlay.modal-closing,
 #remedial-setup-modal.modal-closing,
@@ -2260,14 +2251,12 @@
 /* Modal Content Cards - Exit Pop-Out */
 [role="dialog"]:not(#mobile-menu-modal):not(#history-actions-modal):not(.responsive-bottom-sheet-modal).modal-closing > div,
 #account-modal-overlay.modal-closing > #account-card,
-#share-modal.modal-closing > div,
 #migration-error-modal.modal-closing > div,
 #ai-choice-modal.modal-closing > div,
 #ai-prompt-modal.modal-closing > div,
 #unanswered-modal.modal-closing > div,
 #custom-confirm-modal:not(.responsive-bottom-sheet-modal).modal-closing > div:last-child,
 #welcome-modal-overlay.modal-closing > div,
-#offline-modal.modal-closing > div,
 #shared-quiz-modal.modal-closing > div,
 #loading-overlay.modal-closing > div,
 #remedial-setup-modal.modal-closing > div,
@@ -2294,6 +2283,7 @@
     animation: drawerSlideDown 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards !important;
 }
 
+.responsive-bottom-sheet-modal.modal-closing > [data-modal-backdrop],
 .responsive-bottom-sheet-modal.modal-closing > div:first-child {
     animation: modalBackdropFadeOut 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards !important;
 }

@@ -126,6 +126,8 @@ let expandedFinalQuestionIndices = new Set();
 let cachedHubJoinedRecords = [];
 let cachedHubHostedRecords = [];
 let lastLiveActiveRooms = [];
+const hostedReuseQueryCache = new Map();
+const HOSTED_REUSE_CACHE_TTL_MS = 60 * 1000;
 const ACTIVE_LIVE_SESSION_STORAGE_KEY = 'nodal_active_live_session_v1';
 export const LIVE_HUB_PREVIEW_LIMIT = 3;
 export const LIVE_LIST_PAGE_SIZE = 10;
@@ -326,6 +328,7 @@ export function resetLivePaginationState({ clearSessionCache = true, uid = null 
     hostedListState.loadingMore = false;
     cachedHubJoinedRecords = [];
     cachedHubHostedRecords = [];
+    hostedReuseQueryCache.clear();
     if (clearSessionCache || liveQuizStatsState.uid !== (uid || null)) {
         liveQuizStatsLoadSeq += 1;
         liveQuizStatsState = {
@@ -3817,6 +3820,7 @@ function renderHostView(room) {
                 }
             }
             const reportRecord = buildHostedLiveReportRecord(room, activeRoomCode, leaderboard, lastHostedQuizKey || room?.sourceQuizKey, hostJoinedRecord);
+            hostedReuseQueryCache.clear();
             saveLocalLiveHistoryRecord(constants.LIVE_HOSTED_HISTORY_KEY, reportRecord);
             if (activeUid && getActiveAuthProvider() === 'firebase') {
                 firebaseAdapter.saveLiveReport(activeUid, reportRecord).catch((err) => {
@@ -4750,31 +4754,51 @@ async function collectReusablePreviousHostedRooms({
     const targetKey = quizKey ? String(quizKey).trim() : '';
     const targetTitleNorm = quizTitle ? String(quizTitle).trim().toLowerCase() : '';
 
-    // Gather hosted history from in-memory cache + local storage, and lazily fetch first cloud page if not loaded yet
+    // Gather hosted history from in-memory cache + local storage, and query Firestore specifically
+    // for this quiz (or all reusable room stubs for the Active Quizzes tab) when full hosted history isn't loaded yet.
     let hostedPool = mergeLiveHistoryLists(
         loadLocalLiveHistoryRecords(constants.LIVE_HOSTED_HISTORY_KEY),
         mergeLiveHistoryLists(state.liveHosted?.items || [], cachedHubHostedRecords || [])
+    );
+
+    const hasCompleteHostedHistory = Boolean(
+        state.liveHosted &&
+        state.liveHosted.uid === ownerUid &&
+        state.liveHosted.loadedMode === 'paginated' &&
+        !state.liveHosted.hasMore
     );
 
     if (
         ownerUid &&
         getActiveAuthProvider() === 'firebase' &&
         isAppOnline() &&
-        (!state.liveHosted || state.liveHosted.loadedMode === 'none') &&
-        hostedPool.length === 0
+        !hasCompleteHostedHistory
     ) {
-        try {
-            const page = await withTimeout(
-                firebaseAdapter.fetchLiveHostedPage({ uid: ownerUid, limitCount: 30, cursor: null }),
-                4000,
-                'firebase',
-                { reportFailure: false }
-            ).catch(() => null);
-            if (page && Array.isArray(page.items) && page.items.length > 0) {
-                hostedPool = mergeLiveHistoryLists(hostedPool, page.items);
-                cachedHubHostedRecords = mergeLiveHistoryLists(cachedHubHostedRecords, page.items);
-            }
-        } catch {}
+        const cacheKey = `${ownerUid}::${targetKey || '__ALL__'}`;
+        const cachedEntry = hostedReuseQueryCache.get(cacheKey);
+        const nowTs = Date.now();
+        if (cachedEntry && (nowTs - cachedEntry.fetchedAt) < HOSTED_REUSE_CACHE_TTL_MS) {
+            hostedPool = mergeLiveHistoryLists(hostedPool, cachedEntry.items);
+        } else {
+            try {
+                await loadFirebaseConfig();
+                if (isFirebaseConfigured()) {
+                    const cloudItems = await withTimeout(
+                        firebaseAdapter.fetchHostedRoomsForReuse(ownerUid, {
+                            quizKey: targetKey || null,
+                            maxDocs: targetKey ? 100 : 200
+                        }),
+                        4500,
+                        'firebase',
+                        { reportFailure: false }
+                    ).catch(() => null);
+                    if (Array.isArray(cloudItems)) {
+                        hostedReuseQueryCache.set(cacheKey, { items: cloudItems, fetchedAt: Date.now() });
+                        hostedPool = mergeLiveHistoryLists(hostedPool, cloudItems);
+                    }
+                }
+            } catch {}
+        }
     }
 
     const candidates = [];
@@ -4820,7 +4844,7 @@ async function collectReusablePreviousHostedRooms({
 
     if (candidates.length === 0) return { activeFromCandidates: [], previousAvailable: [] };
 
-    const capped = candidates.slice(0, targetKey ? 6 : 15);
+    const capped = candidates.slice(0, targetKey ? 15 : 30);
     if (!verifyRtdb || !isAppOnline()) {
         return { activeFromCandidates: [], previousAvailable: capped };
     }
@@ -6184,6 +6208,7 @@ export function rerenderLiveViewsFromCache() {
 }
 
 export function evictLiveHistoryRecordsLocally(kind = 'hosted', identifiers = []) {
+    if (kind === 'hosted') hostedReuseQueryCache.clear();
     const idSet = new Set((Array.isArray(identifiers) ? identifiers : [identifiers]).filter(Boolean).map(String));
     if (idSet.size === 0) return [];
     const removedMap = new Map();
@@ -6657,6 +6682,45 @@ function setupLiveListScrollObserver(kind) {
     }
 }
 
+async function fetchPreviewPagesUntilDistinctSeries(fetchPageFn, {
+    kind = 'hosted',
+    uid = null,
+    localSeed = [],
+    targetSeriesCount = LIVE_HUB_PREVIEW_LIMIT,
+    batchSize = 6,
+    maxPages = 5
+} = {}) {
+    const accumulated = [];
+    let cursor = null;
+    let hasMore = false;
+    let fetchedAnyPage = false;
+
+    for (let pageIdx = 0; pageIdx < maxPages; pageIdx++) {
+        const res = await fetchPageFn({ uid, limitCount: batchSize, cursor });
+        if (!res) break;
+        fetchedAnyPage = true;
+        const pageItems = Array.isArray(res.items) ? res.items : [];
+        if (pageItems.length > 0) {
+            accumulated.push(...pageItems);
+        }
+        cursor = res.nextCursor || null;
+        hasMore = Boolean(res.hasMore && cursor);
+
+        const combinedValid = filterValidLiveRecords(
+            kind,
+            mergeLiveHistoryLists(localSeed, accumulated),
+            uid
+        );
+        const distinctSeries = consolidateLiveHistorySeries(combinedValid, { kind, currentUid: uid });
+        if (distinctSeries.length >= targetSeriesCount || !hasMore || pageItems.length === 0) {
+            break;
+        }
+    }
+
+    if (!fetchedAnyPage) return null;
+    return { items: accumulated, nextCursor: cursor, hasMore };
+}
+
 async function loadLiveHubPreviewSnapshot({ forceCloudRefresh = false } = {}) {
     const uid = ensureLivePaginationAccountScope();
     const localJoined = filterValidLiveRecords('joined', loadLocalLiveHistoryRecords(constants.LIVE_JOINED_HISTORY_KEY), uid);
@@ -6688,10 +6752,16 @@ async function loadLiveHubPreviewSnapshot({ forceCloudRefresh = false } = {}) {
             const [takenRes, hostedRes, cloudActiveMap] = await withTimeout(
                 Promise.all([
                     needTaken
-                        ? captureCall(firebaseAdapter.fetchLiveTakenPage({ uid, limitCount: LIVE_HUB_PREVIEW_LIMIT, cursor: null }))
+                        ? captureCall(fetchPreviewPagesUntilDistinctSeries(
+                            (opts) => firebaseAdapter.fetchLiveTakenPage(opts),
+                            { kind: 'joined', uid, localSeed: localJoined, targetSeriesCount: LIVE_HUB_PREVIEW_LIMIT }
+                        ))
                         : Promise.resolve(null),
                     needHosted
-                        ? captureCall(firebaseAdapter.fetchLiveHostedPage({ uid, limitCount: LIVE_HUB_PREVIEW_LIMIT, cursor: null }))
+                        ? captureCall(fetchPreviewPagesUntilDistinctSeries(
+                            (opts) => firebaseAdapter.fetchLiveHostedPage(opts),
+                            { kind: 'hosted', uid, localSeed: localHosted, targetSeriesCount: LIVE_HUB_PREVIEW_LIMIT }
+                        ))
                         : Promise.resolve(null),
                     captureCall(firebaseAdapter.loadActiveLiveRooms(uid))
                 ]),

@@ -1087,7 +1087,7 @@ export async function handlePopState(event) {
             if (!shareModalEl || shareModalEl.classList.contains('hidden')) {
                 const shareKey = event.state?.quizKey || state.currentShareQuizKey || state.lastHistoryMenuKey || state.currentStatsQuizKey;
                 if (shareKey && state.quizHistory && state.quizHistory[shareKey]) {
-                    routerBridges.openShareModal(shareKey);
+                    routerBridges.openShareModal(shareKey, true);
                 }
             }
             const step = targetHash === '#share-config' ? 'config' : (targetHash === '#share-manage' || targetHash === '#share-live' ? 'manage' : 'menu');

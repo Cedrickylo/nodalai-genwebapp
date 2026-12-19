@@ -23,6 +23,7 @@ import {
     saveQuizToDB
 } from './cloudSync.js';
 import {
+    SUB_STATE_HASHES,
     pushSubState,
     replaceSubState,
     clearSubState,
@@ -147,7 +148,7 @@ export async function openShareModal(quizKey, replaceHash = false) {
                     preScrollY: state.historyMenuPreScrollY
                 });
             }
-            closeShareModal(true);
+            closeShareModal(false, { skipHistoryRestore: true });
         });
     }
 
@@ -157,8 +158,8 @@ export async function openShareModal(quizKey, replaceHash = false) {
     // Show the modal backdrop
     openModalWithAnimation(elements.shareModal);
     
-    // If opened from history actions modal or explicit replaceHash, replace #history-actions so it is eliminated from history
-    const shouldReplace = replaceHash || window.location.hash === '#history-actions';
+    // If opened from history actions modal, another share step, or explicit replaceHash, replace the current modal entry so no stale modal hash remains in history
+    const shouldReplace = replaceHash || window.location.hash === '#history-actions' || window.location.hash.startsWith('#share');
 
     // Check if this quiz already has an active, unexpired share link
     if (isQuizShareActive(quiz)) {
@@ -199,14 +200,18 @@ export async function openShareModal(quizKey, replaceHash = false) {
     }
 }
 
-export function closeShareModal(fromPopState = false) {
+export function closeShareModal(fromPopState = false, { skipHistoryRestore = false } = {}) {
     state.returnToOptionsKey = null;
     clearSubState('#share');
     clearSubState('#share-config');
     clearSubState('#share-live');
     clearSubState('#share-manage');
 
-    const originHash = state.shareOriginHash || viewToHash(state.shareOriginView) || '#home';
+    const safeOriginView = state.shareOriginView || 'start';
+    const rawOriginHash = state.shareOriginHash;
+    const originHash = (rawOriginHash && !SUB_STATE_HASHES.includes(rawOriginHash))
+        ? rawOriginHash
+        : (viewToHash(safeOriginView) || '#home');
     const originView = state.shareOriginView || hashToView(originHash) || 'start';
     const originScrollY = state.shareOriginScrollY;
 
@@ -215,6 +220,7 @@ export function closeShareModal(fromPopState = false) {
         if (shareOverlay) {
             shareOverlay.classList.add('hidden');
         }
+        if (skipHistoryRestore) return;
         
         if (!fromPopState && window.location.hash.startsWith('#share')) {
             window.history.replaceState({ view: originView }, '', originHash);
@@ -283,7 +289,17 @@ export function navigateToShareStep(step, pushHash = true) {
     }
 
     if (pushHash && window.location.hash !== targetHash) {
-        pushSubState(targetHash);
+        const subStateMeta = {
+            quizKey: state.currentShareQuizKey,
+            originHash: state.shareOriginHash,
+            originView: state.shareOriginView,
+            preScrollY: state.shareOriginScrollY
+        };
+        if (window.location.hash.startsWith('#share') || window.location.hash === '#history-actions') {
+            replaceSubState(targetHash, subStateMeta);
+        } else {
+            pushSubState(targetHash, subStateMeta);
+        }
     }
 }
 
@@ -327,11 +343,17 @@ export async function openHistoryActionsModal(quizKey, pushHash = true) {
     state.activeHistoryMenuKey = quizKey;
     state.lastHistoryMenuKey = quizKey;
     
-    const originView = getActiveViewId();
-    const originHash = window.location.hash || viewToHash(originView) || '#home';
+    const currentHash = window.location.hash || '';
+    const isCurrentSubState = SUB_STATE_HASHES.includes(currentHash);
+    const originView = (!pushHash && state.historyMenuOriginView) ? state.historyMenuOriginView : getActiveViewId();
+    const originHash = (!pushHash && state.historyMenuOriginHash && !SUB_STATE_HASHES.includes(state.historyMenuOriginHash))
+        ? state.historyMenuOriginHash
+        : (!isCurrentSubState && currentHash ? currentHash : (viewToHash(originView) || '#home'));
     state.historyMenuOriginView = originView;
     state.historyMenuOriginHash = originHash;
-    state.historyMenuPreScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+    if (pushHash || state.historyMenuPreScrollY === null || state.historyMenuPreScrollY === undefined) {
+        state.historyMenuPreScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+    }
 
     const db = getQuizDB();
     const item = db[quizKey];

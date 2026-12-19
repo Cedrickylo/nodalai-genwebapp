@@ -7,9 +7,11 @@ import {
     startHostFlowForQuiz,
     downloadLiveRecordCsv,
     optimisticDeleteHostedLiveReports,
-    normalizeRtdbArray
+    normalizeRtdbArray,
+    buildLiveSeriesStatsBundle
 } from '../liveMultiplayer.js';
 import { firebaseAdapter } from '../adapters/firebaseAdapter.js';
+import { isAppOnline } from '../networkStatus.js';
 
 const VALID_STATS_ORIGINS = new Set([
     'home',
@@ -590,6 +592,46 @@ export function openLiveTakenStatistics(bundleOrRecord, selectedRecord = null, o
         }, '', '#statistics');
     }
     showView('statistics', false, hasRestoreScroll ? { restoreScrollY } : {});
+
+    // Fetch all takes for THIS specific taken quiz series if full taken history isn't loaded yet
+    const uid = state.currentUser?.uid || null;
+    const hasFullTakenHistory = Boolean(
+        state.liveTaken &&
+        state.liveTaken.uid === uid &&
+        state.liveTaken.loadedMode === 'paginated' &&
+        !state.liveTaken.hasMore
+    );
+    const sourceQuizKey = anchor?.sourceQuizKey || takes.find((t) => t?.sourceQuizKey)?.sourceQuizKey || null;
+    if (uid && isAppOnline() && !hasFullTakenHistory && (context.seriesKey || sourceQuizKey)) {
+        setStatisticsLoading(true);
+        firebaseAdapter.fetchTakenLiveSeriesTakes(uid, {
+            seriesKey: context.seriesKey || null,
+            sourceQuizKey
+        })
+            .then((cloudTakes) => {
+                if (state.statsViewMode !== 'live-taken' || state.currentLiveStatsContext !== context) {
+                    return;
+                }
+                if (Array.isArray(cloudTakes) && cloudTakes.length > 0) {
+                    const mergedBundle = buildLiveSeriesStatsBundle(
+                        [...takes, ...cloudTakes],
+                        anchor,
+                        { kind: 'joined', currentUid: uid }
+                    );
+                    if (mergedBundle.takes.length > 0) {
+                        context.bundle = mergedBundle;
+                        context.selectedRecord = mergedBundle.takes[mergedBundle.takes.length - 1] || anchor;
+                        renderLiveTakenStatistics(context);
+                    }
+                }
+            })
+            .catch(() => {})
+            .finally(() => {
+                if (state.currentLiveStatsContext === context) {
+                    setStatisticsLoading(false);
+                }
+            });
+    }
 }
 
 /**
@@ -1044,15 +1086,24 @@ export function openLiveHostedStatistics(bundleOrRecord, selectedRecord = null, 
         selectedSelection: resolvedSelection
     });
 
+    const uid = state.currentUser?.uid || null;
+    const hasFullHostedHistory = Boolean(
+        state.liveHosted &&
+        state.liveHosted.uid === uid &&
+        state.liveHosted.loadedMode === 'paginated' &&
+        !state.liveHosted.hasMore
+    );
+    const sourceQuizKey = anchor?.sourceQuizKey || takes.find((t) => t?.sourceQuizKey)?.sourceQuizKey || null;
+    const needsSeriesFetch = Boolean(uid && isAppOnline() && !hasFullHostedHistory && (context.seriesKey || sourceQuizKey));
     const needsR2Hydration = takes.some((t) => (
         Boolean(t?.archivedToR2 || t?.r2Key)
         && (!Array.isArray(t.topLeaderboard) || !Array.isArray(t.questionBreakdown))
     ));
 
-    if (needsR2Hydration) {
+    renderLiveHostedStatistics(context);
+    if (needsSeriesFetch || needsR2Hydration) {
         setStatisticsLoading(true);
     }
-    renderLiveHostedStatistics(context);
 
     const hasRestoreScroll = typeof restoreScrollY === 'number' && Number.isFinite(restoreScrollY) && restoreScrollY >= 0;
     if (pushHash && window.location.hash !== '#statistics') {
@@ -1072,35 +1123,76 @@ export function openLiveHostedStatistics(bundleOrRecord, selectedRecord = null, 
         window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
-    if (needsR2Hydration) {
-        firebaseAdapter.hydrateLiveReports(takes)
-            .then((hydratedTakes) => {
-                if (!Array.isArray(hydratedTakes) || hydratedTakes.length === 0) return;
-                const hydratedById = new Map();
-                for (const ht of hydratedTakes) {
-                    const key = String(ht?.sessionId || ht?.id || '');
-                    if (key) hydratedById.set(key, ht);
+    if (needsSeriesFetch || needsR2Hydration) {
+        (async () => {
+            let workingTakes = takes;
+            if (needsSeriesFetch) {
+                const cloudSeriesTakes = await firebaseAdapter.fetchHostedLiveSeriesTakes(uid, {
+                    seriesKey: context.seriesKey || null,
+                    sourceQuizKey
+                }).catch(() => []);
+                if (Array.isArray(cloudSeriesTakes) && cloudSeriesTakes.length > 0) {
+                    const ownedCloud = cloudSeriesTakes.filter((t) => isVerifiedHostedReportOwner(t));
+                    if (ownedCloud.length > 0) {
+                        const mergedBundle = buildLiveSeriesStatsBundle(
+                            [...takes, ...ownedCloud],
+                            anchor,
+                            { kind: 'hosted', currentUid: uid }
+                        );
+                        if (mergedBundle.takes.length > 0) {
+                            workingTakes = mergedBundle.takes;
+                        }
+                    }
                 }
-                if (Array.isArray(state.liveHosted?.items)) {
-                    state.liveHosted.items = state.liveHosted.items.map((item) => {
-                        const key = String(item?.sessionId || item?.id || '');
-                        return (key && hydratedById.has(key)) ? { ...item, ...hydratedById.get(key) } : item;
-                    });
-                }
-                if (state.statsViewMode !== 'live-hosted' || state.currentLiveStatsContext !== context) {
-                    return;
-                }
-                context.bundle = {
-                    ...context.bundle,
-                    takes: hydratedTakes,
-                    summary: summarizeHostedTakes(hydratedTakes)
-                };
-                const anchorKey = String(context.selectedRecord?.sessionId || context.selectedRecord?.id || '');
-                if (anchorKey && hydratedById.has(anchorKey)) {
-                    context.selectedRecord = hydratedById.get(anchorKey);
-                }
-                renderLiveHostedStatistics(context);
-            })
+            }
+
+            const shouldHydrateWorking = workingTakes.some((t) => (
+                Boolean(t?.archivedToR2 || t?.r2Key)
+                && (!Array.isArray(t.topLeaderboard) || !Array.isArray(t.questionBreakdown))
+            ));
+            const hydratedTakes = shouldHydrateWorking
+                ? await firebaseAdapter.hydrateLiveReports(workingTakes).catch(() => workingTakes)
+                : workingTakes;
+
+            if (!Array.isArray(hydratedTakes) || hydratedTakes.length === 0) return;
+
+            const hydratedById = new Map();
+            for (const ht of hydratedTakes) {
+                const key = String(ht?.sessionId || ht?.id || '');
+                if (key) hydratedById.set(key, ht);
+            }
+            if (Array.isArray(state.liveHosted?.items)) {
+                state.liveHosted.items = state.liveHosted.items.map((item) => {
+                    const key = String(item?.sessionId || item?.id || '');
+                    return (key && hydratedById.has(key)) ? { ...item, ...hydratedById.get(key) } : item;
+                });
+            }
+            if (state.statsViewMode !== 'live-hosted' || state.currentLiveStatsContext !== context) {
+                return;
+            }
+
+            context.bundle = {
+                ...context.bundle,
+                takes: hydratedTakes,
+                summary: summarizeHostedTakes(hydratedTakes)
+            };
+            if (!selectedSelection && hydratedTakes.length > 1) {
+                context.selectedSelection = 'all';
+            }
+            const anchorKey = String(context.selectedRecord?.sessionId || context.selectedRecord?.id || '');
+            if (anchorKey && hydratedById.has(anchorKey)) {
+                context.selectedRecord = hydratedById.get(anchorKey);
+            } else {
+                context.selectedRecord = hydratedTakes[hydratedTakes.length - 1];
+            }
+            persistStatsMeta({
+                mode: 'live-hosted',
+                originView: resolvedOriginView,
+                seriesKey: context.seriesKey,
+                selectedSelection: context.selectedSelection
+            });
+            renderLiveHostedStatistics(context);
+        })()
             .catch(() => {})
             .finally(() => {
                 if (state.currentLiveStatsContext === context) {
