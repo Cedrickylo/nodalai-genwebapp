@@ -78,33 +78,33 @@ const mobileByteExpandedIds = new Set();
 
 const CATEGORY_STYLE_MAP = {
     quiz: {
-        badgeClass: 'bg-blue-500/20 text-blue-300 border-blue-500/30',
+        badgeClass: 'bg-white/[0.05] text-gray-300 border-white/[0.09]',
         barClass: 'bg-blue-500',
-        pillClass: 'bg-blue-500/15 text-blue-300 border-blue-500/30',
+        pillClass: 'bg-white/[0.03] text-gray-300 border-white/[0.08]',
         label: 'Quiz'
     },
     takes: {
-        badgeClass: 'bg-slate-400/20 text-slate-300 border-slate-400/30',
+        badgeClass: 'bg-white/[0.05] text-gray-300 border-white/[0.09]',
         barClass: 'bg-slate-400',
-        pillClass: 'bg-slate-400/15 text-slate-300 border-slate-400/30',
+        pillClass: 'bg-white/[0.03] text-gray-300 border-white/[0.08]',
         label: 'Retake History'
     },
     liveReport: {
-        badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30',
+        badgeClass: 'bg-white/[0.05] text-gray-300 border-white/[0.09]',
         barClass: 'bg-emerald-500',
-        pillClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+        pillClass: 'bg-white/[0.03] text-gray-300 border-white/[0.08]',
         label: 'Hosted Live Report'
     },
     liveJoined: {
-        badgeClass: 'bg-blue-500/15 text-blue-300 border-blue-500/25',
+        badgeClass: 'bg-white/[0.05] text-gray-300 border-white/[0.09]',
         barClass: 'bg-blue-400',
-        pillClass: 'bg-blue-500/10 text-blue-300 border-blue-500/25',
+        pillClass: 'bg-white/[0.03] text-gray-300 border-white/[0.08]',
         label: 'Joined Live Quiz'
     },
     other: {
-        badgeClass: 'bg-gray-600/40 text-gray-300 border-gray-500/40',
-        barClass: 'bg-gray-400',
-        pillClass: 'bg-gray-700/60 text-gray-300 border-gray-600/60',
+        badgeClass: 'bg-white/[0.05] text-gray-400 border-white/[0.08]',
+        barClass: 'bg-gray-500',
+        pillClass: 'bg-white/[0.03] text-gray-400 border-white/[0.08]',
         label: 'Other'
     }
 };
@@ -518,26 +518,26 @@ export function renderBreakdownData(payload) {
         : (catSummaryParts.join(' • ') || `${items.length} stored`);
 
     if (summaryEl) {
-        summaryEl.className = 'grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-4 mb-5';
+        summaryEl.className = 'grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 mb-5';
         summaryEl.innerHTML = `
             <div class="stat-metric-card">
-                <p class="text-[11px] font-semibold text-gray-400 ">Total Usage</p>
-                <p class="text-lg sm:text-xl font-bold text-blue-300 mt-1 tabular-nums">${escapeHtml(formatBytes(totalBytes))}</p>
+                <p class="text-xs font-medium text-gray-400">Total Usage</p>
+                <p class="text-lg sm:text-xl font-semibold text-white mt-1 tabular-nums">${escapeHtml(formatBytes(totalBytes))}</p>
                 <p class="text-[11px] text-gray-400 mt-0.5 font-mono tabular-nums">${totalBytes.toLocaleString()} B</p>
             </div>
             <div class="stat-metric-card">
-                <p class="text-[11px] font-semibold text-gray-400 ">Storage Quota</p>
-                <p class="text-lg sm:text-xl font-bold text-gray-100 mt-1 tabular-nums">${escapeHtml(maxStorageLabel)}</p>
+                <p class="text-xs font-medium text-gray-400">Storage Quota</p>
+                <p class="text-lg sm:text-xl font-semibold text-white mt-1 tabular-nums">${escapeHtml(maxStorageLabel)}</p>
                 <p class="text-[11px] text-gray-400 mt-0.5 tabular-nums">${percentUsed}% used</p>
             </div>
             <div class="stat-metric-card">
-                <p class="text-[11px] font-semibold text-gray-400 ">Available Space</p>
-                <p class="text-lg sm:text-xl font-bold text-emerald-300 mt-1 tabular-nums">${escapeHtml(formatBytes(remainingBytes))}</p>
+                <p class="text-xs font-medium text-gray-400">Available Space</p>
+                <p class="text-lg sm:text-xl font-semibold text-white mt-1 tabular-nums">${escapeHtml(formatBytes(remainingBytes))}</p>
                 <p class="text-[11px] text-gray-400 mt-0.5">${escapeHtml(tierLabel)} Plan</p>
             </div>
             <div class="stat-metric-card">
-                <p class="text-[11px] font-semibold text-gray-400 ">Total Files</p>
-                <p class="text-lg sm:text-xl font-bold text-gray-100 mt-1 tabular-nums">${items.length}</p>
+                <p class="text-xs font-medium text-gray-400">Total Files</p>
+                <p class="text-lg sm:text-xl font-semibold text-white mt-1 tabular-nums">${items.length}</p>
                 <p class="text-[11px] text-gray-400 mt-0.5 truncate">${escapeHtml(fileSubtext)}</p>
             </div>
         `;
@@ -551,10 +551,10 @@ export function renderBreakdownData(payload) {
         if (quotaTextEl) {
             quotaTextEl.textContent = `${formatBytes(totalBytes)} / ${maxStorageLabel} (${percentUsed}%)`;
             quotaTextEl.className = percentUsed >= 95
-                ? 'text-xs sm:text-sm font-bold text-red-400 tabular-nums'
+                ? 'text-xs sm:text-sm font-semibold text-red-400 tabular-nums'
                 : (percentUsed >= 80
-                    ? 'text-xs sm:text-sm font-bold text-amber-300 tabular-nums'
-                    : 'text-xs sm:text-sm font-bold text-blue-300 tabular-nums');
+                    ? 'text-xs sm:text-sm font-semibold text-amber-300 tabular-nums'
+                    : 'text-xs sm:text-sm font-semibold text-gray-200 tabular-nums');
         }
         const sortedCats = Array.from(categoryTotals.values()).sort((a, b) => b.bytes - a.bytes);
         if (progressFillEl) {
@@ -579,7 +579,7 @@ export function renderBreakdownData(payload) {
                 categoriesEl.innerHTML = sortedCats.map((cat) => {
                     const style = CATEGORY_STYLE_MAP[cat.category] || CATEGORY_STYLE_MAP.other;
                     const pct = totalBytes > 0 ? ((cat.bytes / totalBytes) * 100).toFixed(1) : '0.0';
-                    return `<span class="storage-breakdown-category-chip inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full border ${style.pillClass}"><span class="inline-flex items-center gap-1.5 min-w-0"><span class="w-2 h-2 rounded-full ${style.barClass} shrink-0" aria-hidden="true"></span><span class="truncate">${escapeHtml(cat.label)} (${cat.count})</span></span><span class="tabular-nums shrink-0">${escapeHtml(formatBreakdownSize(cat.bytes))} (${pct}%)</span></span>`;
+                    return `<span class="storage-breakdown-category-chip inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded-md border ${style.pillClass}"><span class="inline-flex items-center gap-1.5 min-w-0"><span class="w-2 h-2 rounded-full ${style.barClass} shrink-0" aria-hidden="true"></span><span class="truncate">${escapeHtml(cat.label)} (${cat.count})</span></span><span class="tabular-nums text-gray-400 shrink-0">${escapeHtml(formatBreakdownSize(cat.bytes))} (${pct}%)</span></span>`;
                 }).join('');
             }
         }
@@ -626,8 +626,8 @@ export function renderBreakdownData(payload) {
                 const deletable = isBreakdownItemDeletable(item);
                 const online = isAppOnline();
                 const deleteBtnHtml = deletable ? `
-                    <button type="button" class="storage-breakdown-delete-btn shrink-0 w-8 h-8 rounded-lg inline-flex items-center justify-center border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/25 text-rose-300 hover:text-rose-200 transition-colors cursor-pointer ${online ? '' : 'opacity-45 cursor-not-allowed'}" data-item-id="${escapeHtml(item.id)}" title="${online ? 'Delete from cloud storage' : 'Connect to the internet to delete'}" aria-label="Delete ${escapeHtml(item.name)}" ${online ? '' : 'disabled'}>
-                        <svg class="w-4 h-4 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <button type="button" class="storage-breakdown-delete-btn shrink-0 w-8 h-8 rounded-lg inline-flex items-center justify-center border border-white/[0.08] bg-white/[0.03] hover:bg-rose-500/15 hover:border-rose-500/30 text-gray-400 hover:text-rose-300 transition-colors cursor-pointer ${online ? '' : 'opacity-45 cursor-not-allowed'}" data-item-id="${escapeHtml(item.id)}" title="${online ? 'Delete from cloud storage' : 'Connect to the internet to delete'}" aria-label="Delete ${escapeHtml(item.name)}" ${online ? '' : 'disabled'}>
+                        <svg class="w-4 h-4 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <polyline points="3 6 5 6 21 6"></polyline>
                             <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
                             <line x1="10" y1="11" x2="10" y2="17"></line>
@@ -640,17 +640,17 @@ export function renderBreakdownData(payload) {
                 const isByteExpanded = mobileByteExpandedIds.has(item.id);
                 const mobileSizeText = isByteExpanded ? bytesLabel : formattedSize;
                 return `
-                    <div class="quiz-marquee-card p-3.5 sm:px-5 sm:py-4 hover:bg-gray-800/40 transition-colors" data-breakdown-id="${escapeHtml(item.id)}">
+                    <div class="quiz-marquee-card p-3.5 sm:px-5 sm:py-4 hover:bg-white/[0.025] transition-colors" data-breakdown-id="${escapeHtml(item.id)}">
                         <div class="flex items-center justify-between gap-2">
                             <div class="flex items-center gap-2 min-w-0">
-                                <span class="inline-flex items-center justify-center min-w-[1.85rem] px-1.5 py-0.5 rounded-md text-[11px] font-bold bg-gray-800 text-gray-300 border border-gray-700/80 tabular-nums shrink-0">#${idx + 1}</span>
-                                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${style.badgeClass}">${escapeHtml(item.categoryLabel)}</span>
+                                <span class="inline-flex items-center justify-center min-w-[1.85rem] px-1.5 py-0.5 rounded-md text-[11px] font-mono font-medium bg-white/[0.04] text-gray-400 border border-white/[0.08] tabular-nums shrink-0">#${idx + 1}</span>
+                                <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium border shrink-0 ${style.badgeClass}"><span class="w-1.5 h-1.5 rounded-full ${style.barClass}" aria-hidden="true"></span>${escapeHtml(item.categoryLabel)}</span>
                             </div>
-                            <button type="button" class="storage-breakdown-size-toggle sm:hidden shrink-0 text-right text-xs font-bold tabular-nums px-1.5 py-0.5 rounded-md hover:bg-gray-800/80 active:bg-gray-700/80 transition-colors cursor-pointer ${isByteExpanded ? 'font-mono text-blue-300' : 'text-gray-100'}" data-item-id="${escapeHtml(item.id)}" data-formatted="${escapeHtml(formattedSize)}" data-bytes="${escapeHtml(bytesLabel)}" aria-pressed="${isByteExpanded ? 'true' : 'false'}" title="Tap to toggle bytes">${escapeHtml(mobileSizeText)}</button>
+                            <button type="button" class="storage-breakdown-size-toggle sm:hidden shrink-0 text-right text-xs font-medium tabular-nums px-1.5 py-0.5 rounded-md hover:bg-white/[0.06] transition-colors cursor-pointer ${isByteExpanded ? 'font-mono text-gray-300' : 'text-gray-100'}" data-item-id="${escapeHtml(item.id)}" data-formatted="${escapeHtml(formattedSize)}" data-bytes="${escapeHtml(bytesLabel)}" aria-pressed="${isByteExpanded ? 'true' : 'false'}" title="Tap to toggle bytes">${escapeHtml(mobileSizeText)}</button>
                         </div>
                         <div class="mt-2 flex items-center justify-between gap-3 sm:gap-4">
                             <div class="min-w-0 flex-1 space-y-1">
-                                <div class="quiz-marquee-wrapper text-sm font-semibold text-gray-100 min-w-0" title="${escapeHtml(item.name)}">
+                                <div class="quiz-marquee-wrapper text-sm font-medium text-gray-100 min-w-0" title="${escapeHtml(item.name)}">
                                     <div class="quiz-marquee-track">
                                         <span class="quiz-marquee-text">${escapeHtml(item.name)}</span>
                                     </div>
@@ -659,13 +659,13 @@ export function renderBreakdownData(payload) {
                             </div>
                             <div class="flex items-center gap-2.5 sm:gap-3 shrink-0">
                                 <div class="hidden sm:block text-right shrink-0">
-                                    <p class="text-sm font-bold text-gray-100 tabular-nums">${escapeHtml(formattedSize)}</p>
+                                    <p class="text-sm font-semibold text-gray-100 tabular-nums">${escapeHtml(formattedSize)}</p>
                                     <p class="text-[11px] text-gray-400 font-mono tabular-nums">${escapeHtml(bytesLabel)}</p>
                                 </div>
                                 ${deleteBtnHtml}
                             </div>
                         </div>
-                        <div class="storage-breakdown-item-bar mt-2.5 w-full bg-gray-800 h-1.5 rounded-full overflow-hidden" aria-hidden="true">
+                        <div class="storage-breakdown-item-bar mt-2.5 w-full bg-white/[0.06] h-1 rounded-full overflow-hidden" aria-hidden="true">
                             <div class="${style.barClass} h-full rounded-full" style="width: ${barWidth.toFixed(2)}%"></div>
                         </div>
                     </div>
@@ -681,11 +681,11 @@ export function renderBreakdownData(payload) {
                     : `${items.length} ${items.length === 1 ? 'file' : 'files'} (100% of used storage)`;
                 totalRowEl.innerHTML = `
                     <div class="min-w-0">
-                        <p class="text-sm font-bold text-gray-100">${totalTitle}</p>
+                        <p class="text-sm font-semibold text-gray-100">${totalTitle}</p>
                         <p class="text-xs text-gray-400">${totalSubtitle}</p>
                     </div>
                     <div class="text-right shrink-0">
-                        <p class="text-base font-bold text-blue-300 tabular-nums">${escapeHtml(formatBytes(displayTotalBytes))}</p>
+                        <p class="text-base font-semibold text-white tabular-nums">${escapeHtml(formatBytes(displayTotalBytes))}</p>
                         <p class="text-[11px] text-gray-400 font-mono tabular-nums">${displayTotalBytes.toLocaleString()} B</p>
                     </div>
                 `;

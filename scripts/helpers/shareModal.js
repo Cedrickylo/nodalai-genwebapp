@@ -46,11 +46,8 @@ export function updateShareLinkDisplay(quiz, forceFormat = null) {
 
     if (isFirebaseShare) {
         if (input) input.value = fullUrl || 'Link unavailable. Please generate again.';
-        if (badge) {
-            badge.className = 'text-[11px] text-emerald-400 flex items-center gap-1 font-medium';
-            badge.classList.remove('hidden');
-        }
-        if (textEl) textEl.textContent = 'Nodal Share Link';
+        if (badge) badge.classList.add('hidden');
+        if (textEl) textEl.textContent = '';
         if (toggleBtn) toggleBtn.classList.add('hidden');
         return;
     }
@@ -172,7 +169,7 @@ export async function openShareModal(quizKey, replaceHash = false) {
         if (quiz.share.expiryTimestamp) {
             const daysLeft = Math.ceil((quiz.share.expiryTimestamp - Date.now()) / (1000 * 60 * 60 * 24));
             elements.shareExpiryDisplay.textContent = daysLeft > 0 ? `Active for ${daysLeft} more days` : 'Expired';
-            elements.shareExpiryDisplay.className = daysLeft > 0 ? 'text-xs text-blue-300 mt-1' : 'text-xs text-red-400 mt-1 font-bold';
+            elements.shareExpiryDisplay.className = daysLeft > 0 ? 'text-xs text-gray-400 mt-1' : 'text-xs text-red-400 mt-1 font-medium';
         }
         
         if (shouldReplace) {

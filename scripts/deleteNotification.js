@@ -39,40 +39,40 @@ export function inferNotificationGroup(title, message, explicitGroup) {
 const TYPE_META = {
     success: {
         chip: 'Success',
-        chipClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35',
-        borderClass: 'border-emerald-500/35',
-        barClass: 'bg-emerald-400',
+        chipClass: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/25',
+        borderClass: 'border-white/[0.12]',
+        barClass: 'bg-emerald-400/80',
         defaultDurationMs: 3000,
         role: 'status'
     },
     error: {
         chip: 'Error',
-        chipClass: 'bg-rose-500/15 text-rose-300 border-rose-500/40',
-        borderClass: 'border-rose-500/45',
-        barClass: 'bg-rose-400',
+        chipClass: 'bg-rose-500/10 text-rose-300 border-rose-500/25',
+        borderClass: 'border-rose-500/30',
+        barClass: 'bg-rose-400/80',
         defaultDurationMs: 5000,
         role: 'alert'
     },
     warning: {
         chip: 'Warning',
-        chipClass: 'bg-amber-500/15 text-amber-300 border-amber-500/35',
-        borderClass: 'border-amber-500/40',
-        barClass: 'bg-amber-400',
+        chipClass: 'bg-amber-500/10 text-amber-300 border-amber-500/25',
+        borderClass: 'border-white/[0.12]',
+        barClass: 'bg-amber-400/80',
         defaultDurationMs: 4500,
         role: 'status'
     },
     info: {
         chip: 'Info',
-        chipClass: 'bg-blue-500/15 text-blue-300 border-blue-500/35',
-        borderClass: 'border-blue-500/35',
-        barClass: 'bg-blue-400',
+        chipClass: 'bg-blue-500/10 text-blue-300 border-blue-500/25',
+        borderClass: 'border-white/[0.12]',
+        barClass: 'bg-blue-400/80',
         defaultDurationMs: 4000,
         role: 'status'
     },
     neutral: {
         chip: 'Notice',
-        chipClass: 'bg-gray-700/80 text-gray-200 border-gray-600/70',
-        borderClass: 'border-gray-700/80',
+        chipClass: 'bg-white/[0.06] text-gray-300 border-white/[0.1]',
+        borderClass: 'border-white/[0.12]',
         barClass: 'bg-gray-400',
         defaultDurationMs: 3500,
         role: 'status'
@@ -227,8 +227,8 @@ function watchNativeModalClose(dialogEl) {
 
 function buildCountdownIconHtml() {
     return `
-        <span class="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-300 flex items-center justify-center shrink-0" aria-hidden="true">
-            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <span class="w-5 h-5 text-amber-400 flex items-center justify-center shrink-0" aria-hidden="true">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                 <polyline points="3 6 5 6 21 6"></polyline>
                 <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
             </svg>
@@ -238,8 +238,8 @@ function buildCountdownIconHtml() {
 
 function buildSpinnerIconHtml() {
     return `
-        <span class="w-8 h-8 rounded-xl bg-blue-500/15 border border-blue-500/35 text-blue-300 flex items-center justify-center shrink-0" aria-hidden="true">
-            <svg class="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <span class="w-5 h-5 text-blue-400 flex items-center justify-center shrink-0" aria-hidden="true">
+            <svg class="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M21 12a9 9 0 1 1-6.219-8.56"></path>
             </svg>
         </span>
@@ -248,8 +248,8 @@ function buildSpinnerIconHtml() {
 
 function buildSuccessIconHtml() {
     return `
-        <span class="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 flex items-center justify-center shrink-0" aria-hidden="true">
-            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <span class="w-5 h-5 text-emerald-400 flex items-center justify-center shrink-0" aria-hidden="true">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <polyline points="20 6 9 17 4 12"></polyline>
             </svg>
         </span>
@@ -258,8 +258,8 @@ function buildSuccessIconHtml() {
 
 function buildRestoredIconHtml() {
     return `
-        <span class="w-8 h-8 rounded-xl bg-blue-500/15 border border-blue-500/35 text-blue-300 flex items-center justify-center shrink-0" aria-hidden="true">
-            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <span class="w-5 h-5 text-gray-300 flex items-center justify-center shrink-0" aria-hidden="true">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M3 7v6h6"></path>
                 <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"></path>
             </svg>
@@ -269,8 +269,8 @@ function buildRestoredIconHtml() {
 
 function buildErrorIconHtml() {
     return `
-        <span class="w-8 h-8 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-300 flex items-center justify-center shrink-0" aria-hidden="true">
-            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <span class="w-5 h-5 text-rose-400 flex items-center justify-center shrink-0" aria-hidden="true">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="12" cy="12" r="10"></circle>
                 <line x1="12" y1="8" x2="12" y2="12"></line>
                 <line x1="12" y1="16" x2="12.01" y2="16"></line>
@@ -281,8 +281,8 @@ function buildErrorIconHtml() {
 
 function buildWarningIconHtml() {
     return `
-        <span class="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-300 flex items-center justify-center shrink-0" aria-hidden="true">
-            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <span class="w-5 h-5 text-amber-400 flex items-center justify-center shrink-0" aria-hidden="true">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
                 <line x1="12" y1="9" x2="12" y2="13"></line>
                 <line x1="12" y1="17" x2="12.01" y2="17"></line>
@@ -293,8 +293,8 @@ function buildWarningIconHtml() {
 
 function buildInfoIconHtml() {
     return `
-        <span class="w-8 h-8 rounded-xl bg-blue-500/15 border border-blue-500/35 text-blue-300 flex items-center justify-center shrink-0" aria-hidden="true">
-            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <span class="w-5 h-5 text-blue-400 flex items-center justify-center shrink-0" aria-hidden="true">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="12" cy="12" r="10"></circle>
                 <line x1="12" y1="16" x2="12" y2="12"></line>
                 <line x1="12" y1="8" x2="12.01" y2="8"></line>
@@ -305,8 +305,8 @@ function buildInfoIconHtml() {
 
 function buildNeutralIconHtml() {
     return `
-        <span class="w-8 h-8 rounded-xl bg-gray-700/70 border border-gray-600/70 text-gray-300 flex items-center justify-center shrink-0" aria-hidden="true">
-            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <span class="w-5 h-5 text-gray-400 flex items-center justify-center shrink-0" aria-hidden="true">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
                 <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
             </svg>
@@ -345,12 +345,12 @@ function resolveRegularToastDuration(normType, explicitDurationMs, combinedLengt
 function buildBodyHtml(safeTitle, safeMessage) {
     if (safeTitle) {
         return `
-            <p class="optimistic-delete-title m-0 text-xs sm:text-sm font-semibold text-white leading-snug break-words line-clamp-2" title="${escapeHtml(safeTitle)}">${escapeHtml(safeTitle)}</p>
-            ${safeMessage ? `<p class="optimistic-delete-subtitle m-0 text-[11px] sm:text-xs text-gray-300 leading-relaxed break-words line-clamp-3" title="${escapeHtml(safeMessage)}">${escapeHtml(safeMessage)}</p>` : ''}
+            <p class="optimistic-delete-title m-0 text-xs sm:text-sm font-medium text-white leading-snug break-words line-clamp-2" title="${escapeHtml(safeTitle)}">${escapeHtml(safeTitle)}</p>
+            ${safeMessage ? `<p class="optimistic-delete-subtitle m-0 text-xs text-gray-400 leading-relaxed break-words line-clamp-3" title="${escapeHtml(safeMessage)}">${escapeHtml(safeMessage)}</p>` : ''}
         `;
     }
     return `
-        <p class="optimistic-delete-title m-0 text-xs sm:text-sm font-semibold text-white leading-snug break-words line-clamp-3" title="${escapeHtml(safeMessage)}">${escapeHtml(safeMessage)}</p>
+        <p class="optimistic-delete-title m-0 text-xs sm:text-sm font-medium text-white leading-snug break-words line-clamp-3" title="${escapeHtml(safeMessage)}">${escapeHtml(safeMessage)}</p>
     `;
 }
 
@@ -560,7 +560,7 @@ export function pushNotification({
 
     if (stack && typeof document.createElement === 'function') {
         cardEl = document.createElement('div');
-        cardEl.className = `optimistic-delete-toast relative overflow-hidden rounded-2xl border ${meta.borderClass} text-gray-100`;
+        cardEl.className = `optimistic-delete-toast relative overflow-hidden rounded-xl border ${meta.borderClass} text-gray-100`;
         cardEl.setAttribute('role', meta.role);
         cardEl.setAttribute('data-notif-kind', 'toast');
         cardEl.setAttribute('data-toast-type', normType);
@@ -569,7 +569,7 @@ export function pushNotification({
         const bodyHtml = buildBodyHtml(safeTitle, safeMessage);
         const progressHtml = resolvedHasActions
             ? `
-            <div class="optimistic-delete-progress-wrap h-1 w-full bg-gray-700/70 overflow-hidden" aria-hidden="true">
+            <div class="optimistic-delete-progress-wrap h-0.5 w-full bg-white/[0.06] overflow-hidden" aria-hidden="true">
                 <div class="delete-toast-progress-bar h-full w-full ${meta.barClass}" style="animation-duration: ${waitMs}ms;"></div>
             </div>`
             : '';
@@ -579,14 +579,14 @@ export function pushNotification({
             : 'optimistic-delete-body';
 
         cardEl.innerHTML = `
-            <div class="p-3.5 sm:p-4 flex items-center gap-3">
+            <div class="px-3.5 py-3 flex items-center gap-3">
                 <div class="optimistic-delete-icon shrink-0">${buildTypeIconHtml(normType)}</div>
                 <div class="min-w-0 flex-1">
                     <div class="${bodyClass}">${bodyHtml}</div>
                 </div>
-                <div class="flex items-center gap-1.5 shrink-0 self-center">
-                    <button type="button" class="optimistic-delete-dismiss-btn w-7 h-7 rounded-lg bg-gray-700/60 hover:bg-gray-700 text-gray-300 hover:text-white border border-gray-600/60 inline-flex items-center justify-center transition-colors cursor-pointer" aria-label="Dismiss notification" title="Dismiss">
-                        <svg class="w-3.5 h-3.5 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                <div class="flex items-center gap-1 shrink-0 self-center">
+                    <button type="button" class="optimistic-delete-dismiss-btn w-7 h-7 rounded-md hover:bg-white/[0.08] text-gray-400 hover:text-white inline-flex items-center justify-center transition-colors cursor-pointer" aria-label="Dismiss notification" title="Dismiss">
+                        <svg class="w-3.5 h-3.5 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                     </button>
                 </div>
             </div>${progressHtml}
@@ -950,26 +950,26 @@ export async function scheduleOptimisticDelete({
     let cardEl = null;
     if (stack && typeof document.createElement === 'function') {
         cardEl = document.createElement('div');
-        cardEl.className = 'optimistic-delete-toast relative overflow-hidden rounded-2xl border border-gray-700/80 text-gray-100';
+        cardEl.className = 'optimistic-delete-toast relative overflow-hidden rounded-xl border border-white/[0.12] text-gray-100';
         cardEl.setAttribute('role', 'status');
         cardEl.setAttribute('data-notif-kind', 'delete');
         cardEl.setAttribute('data-delete-active', 'true');
         cardEl.innerHTML = `
-            <div class="p-3.5 sm:p-4 flex items-center gap-3">
+            <div class="px-3.5 py-3 flex items-center gap-3">
                 <div class="optimistic-delete-icon shrink-0">${buildCountdownIconHtml()}</div>
                 <div class="min-w-0 flex-1 space-y-0.5">
-                    <p class="optimistic-delete-title m-0 text-xs sm:text-sm font-semibold text-white leading-snug break-words line-clamp-2" title="${escapeHtml(safeTitle)}">Deleting "${escapeHtml(safeTitle)}"</p>
-                    <p class="optimistic-delete-subtitle m-0 text-[11px] text-amber-300/95 font-medium tabular-nums">Deleting in ${initialSeconds}s...</p>
+                    <p class="optimistic-delete-title m-0 text-xs sm:text-sm font-medium text-white leading-snug break-words line-clamp-2" title="${escapeHtml(safeTitle)}">Deleting "${escapeHtml(safeTitle)}"</p>
+                    <p class="optimistic-delete-subtitle m-0 text-xs text-gray-400 font-normal tabular-nums">Deleting in ${initialSeconds}s</p>
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0 self-center">
-                    <button type="button" class="optimistic-delete-undo-btn px-3 py-1.5 rounded-xl bg-blue-600/20 hover:bg-blue-600/35 text-blue-200 hover:text-white border border-blue-500/40 text-xs font-bold transition-colors cursor-pointer">Undo</button>
-                    <button type="button" class="optimistic-delete-dismiss-btn hidden w-7 h-7 rounded-lg bg-gray-700/60 hover:bg-gray-700 text-gray-300 hover:text-white border border-gray-600/60 inline-flex items-center justify-center transition-colors cursor-pointer" aria-label="Dismiss notification" title="Dismiss">
-                        <svg class="w-3.5 h-3.5 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                    <button type="button" class="optimistic-delete-undo-btn px-2.5 py-1 rounded-md bg-white/[0.08] hover:bg-white/[0.14] text-white border border-white/[0.12] text-xs font-medium transition-colors cursor-pointer">Undo</button>
+                    <button type="button" class="optimistic-delete-dismiss-btn hidden w-7 h-7 rounded-md hover:bg-white/[0.08] text-gray-400 hover:text-white inline-flex items-center justify-center transition-colors cursor-pointer" aria-label="Dismiss notification" title="Dismiss">
+                        <svg class="w-3.5 h-3.5 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                     </button>
                 </div>
             </div>
-            <div class="optimistic-delete-progress-wrap h-1 w-full bg-gray-700/70 overflow-hidden" aria-hidden="true">
-                <div class="delete-toast-progress-bar h-full w-full bg-amber-400" style="animation-duration: ${waitMs}ms;"></div>
+            <div class="optimistic-delete-progress-wrap h-0.5 w-full bg-white/[0.06] overflow-hidden" aria-hidden="true">
+                <div class="delete-toast-progress-bar h-full w-full bg-amber-400/80" style="animation-duration: ${waitMs}ms;"></div>
             </div>
         `;
         insertCardIntoStack(stack, cardEl, { pinTop: true });
@@ -1117,14 +1117,14 @@ export async function scheduleOptimisticDelete({
         }
 
         if (cardEl) {
-            cardEl.classList.remove('border-gray-700/80');
-            cardEl.classList.add('border-blue-500/45');
+            cardEl.classList.remove('border-rose-500/30');
+            cardEl.classList.add('border-white/[0.12]');
         }
         if (iconWrap) iconWrap.innerHTML = buildRestoredIconHtml();
         if (titleEl) titleEl.textContent = `Restored "${safeTitle}"`;
         if (subtitleEl) {
             subtitleEl.textContent = 'Deletion cancelled';
-            subtitleEl.className = 'optimistic-delete-subtitle text-[11px] text-blue-300 font-medium';
+            subtitleEl.className = 'optimistic-delete-subtitle m-0 text-xs text-gray-400 font-normal';
         }
         if (dismissBtn) dismissBtn.classList.remove('hidden');
 
@@ -1142,7 +1142,7 @@ export async function scheduleOptimisticDelete({
     countdownInterval = setInterval(() => {
         if (settled || !subtitleEl) return;
         const remSec = Math.max(1, Math.ceil((deadline - Date.now()) / 1000));
-        subtitleEl.textContent = `Deleting in ${remSec}s...`;
+        subtitleEl.textContent = `Deleting in ${remSec}s`;
     }, tickIntervalMs);
 
     commitTimer = setTimeout(async () => {
@@ -1160,7 +1160,7 @@ export async function scheduleOptimisticDelete({
         if (titleEl) titleEl.textContent = `Deleting "${safeTitle}"...`;
         if (subtitleEl) {
             subtitleEl.textContent = 'Removing permanently...';
-            subtitleEl.className = 'optimistic-delete-subtitle text-[11px] text-gray-300 font-medium';
+            subtitleEl.className = 'optimistic-delete-subtitle m-0 text-xs text-gray-400 font-normal';
         }
 
         try {
@@ -1168,14 +1168,14 @@ export async function scheduleOptimisticDelete({
             cleanKeys.forEach((k) => state.pendingOptimisticDeletes.delete(k));
 
             if (cardEl) {
-                cardEl.classList.remove('border-gray-700/80');
-                cardEl.classList.add('border-emerald-500/45');
+                cardEl.classList.remove('border-rose-500/30');
+                cardEl.classList.add('border-white/[0.12]');
             }
             if (iconWrap) iconWrap.innerHTML = buildSuccessIconHtml();
             if (titleEl) titleEl.textContent = `Deleted "${safeTitle}"`;
             if (subtitleEl) {
                 subtitleEl.textContent = 'Removed permanently';
-                subtitleEl.className = 'optimistic-delete-subtitle text-[11px] text-emerald-300 font-medium';
+                subtitleEl.className = 'optimistic-delete-subtitle m-0 text-xs text-gray-400 font-normal';
             }
             if (dismissBtn) dismissBtn.classList.remove('hidden');
 
@@ -1193,14 +1193,14 @@ export async function scheduleOptimisticDelete({
             }
 
             if (cardEl) {
-                cardEl.classList.remove('border-gray-700/80');
-                cardEl.classList.add('border-rose-500/55');
+                cardEl.classList.remove('border-white/[0.12]');
+                cardEl.classList.add('border-rose-500/30');
             }
             if (iconWrap) iconWrap.innerHTML = buildErrorIconHtml();
             if (titleEl) titleEl.textContent = `Failed to delete "${safeTitle}"`;
             if (subtitleEl) {
                 subtitleEl.textContent = 'Item restored.';
-                subtitleEl.className = 'optimistic-delete-subtitle text-[11px] text-rose-300 font-medium';
+                subtitleEl.className = 'optimistic-delete-subtitle m-0 text-xs text-rose-300 font-normal';
             }
             if (dismissBtn) dismissBtn.classList.remove('hidden');
 

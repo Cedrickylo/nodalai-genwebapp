@@ -5247,27 +5247,27 @@ export function buildTakenSessionCardHtml(rec, allTakenRecords = cachedHubJoined
         ? `Best: <strong class="sem-text-neutral">${Number(rec._bestScore ?? rec.score) || 0} pts</strong> • Avg Accuracy: <strong>${Number(rec._avgAccuracyPct ?? rec.accuracyPct) || 0}%</strong>`
         : `Score: <strong class="sem-text-neutral">${Number(rec.score) || 0} pts</strong> • Accuracy: <strong>${Number(rec.accuracyPct) || 0}%</strong> (${Number(rec.correctCount) || 0}/${Number(rec.answeredCount || rec.totalQuestions) || 0})`;
     return `
-        <div class="quiz-marquee-card live-session-card bg-gray-900/70 border border-gray-700/70 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3" data-series-key="${escapeHtml(seriesKey)}">
+        <div class="quiz-marquee-card live-session-card bg-white/[0.02] border border-white/[0.08] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3" data-series-key="${escapeHtml(seriesKey)}">
             <div class="min-w-0 flex-1 space-y-1">
                 <div class="flex flex-wrap items-center gap-2">
-                    <span class="sem-pill-neutral text-xs font-mono font-bold px-2 py-0.5 rounded">${escapeHtml(rec.roomCode || 'LIVE')}</span>
-                    <span class="text-xs font-bold px-2 py-0.5 rounded ${rankBadgeCls}">${displayRank > 0 ? `#${displayRank} of ${rec.playerCount || displayRank}` : 'Completed'}</span>
+                    <span class="sem-pill-neutral text-xs font-mono font-medium px-2 py-0.5 rounded-md">${escapeHtml(rec.roomCode || 'LIVE')}</span>
+                    <span class="text-xs font-medium px-2 py-0.5 rounded-md ${rankBadgeCls}">${displayRank > 0 ? `#${displayRank} of ${rec.playerCount || displayRank}` : 'Completed'}</span>
                     ${takePill}
                     <span class="text-[11px] text-gray-400">${formatLiveSessionDate(rec.endedAt)}</span>
                 </div>
-                <div class="quiz-marquee-wrapper text-sm sm:text-base font-bold text-white" title="${escapeHtml(rec.quizTitle || 'Live Quiz')}">
+                <div class="quiz-marquee-wrapper text-sm sm:text-base font-semibold text-white" title="${escapeHtml(rec.quizTitle || 'Live Quiz')}">
                     <div class="quiz-marquee-track">
                         <span class="quiz-marquee-text">${escapeHtml(rec.quizTitle || 'Live Quiz')}</span>
                     </div>
                 </div>
-                <div class="quiz-marquee-wrapper text-xs text-gray-300">
+                <div class="quiz-marquee-wrapper text-xs text-gray-400">
                     <div class="quiz-marquee-track">
                         <span class="quiz-marquee-text">${metricsText}</span>
                     </div>
                 </div>
             </div>
             <div class="live-session-card-actions flex flex-wrap items-center gap-2 shrink-0">
-                <button type="button" class="live-hub-my-stats-btn px-3.5 py-2 rounded-xl text-xs font-bold shrink-0 cursor-pointer inline-flex items-center justify-center" data-session-id="${escapeHtml(rec.sessionId)}" data-series-key="${escapeHtml(seriesKey)}" aria-label="My Statistics" title="My Statistics">Statistics</button>
+                <button type="button" class="live-hub-my-stats-btn px-3.5 py-2 rounded-lg text-xs font-medium shrink-0 cursor-pointer inline-flex items-center justify-center" data-session-id="${escapeHtml(rec.sessionId)}" data-series-key="${escapeHtml(seriesKey)}" aria-label="My Statistics" title="My Statistics">Statistics</button>
             </div>
         </div>
     `;
@@ -5310,20 +5310,20 @@ export function buildHostedSessionCardHtml(rec, quizHistoryMap = state.quizHisto
         ? `Avg Accuracy: <strong class="${accuracyTierCls}">${accuracyPctVal}%</strong> • ${Number(rec.totalQuestions) || 0} questions`
         : `Class Accuracy: <strong class="${accuracyTierCls}">${accuracyPctVal}%</strong> • ${Number(rec.totalQuestions) || 0} questions`;
     return `
-        <div class="quiz-marquee-card live-session-card bg-gray-900/70 border border-gray-700/70 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3" data-series-key="${escapeHtml(seriesKey)}">
+        <div class="quiz-marquee-card live-session-card bg-white/[0.02] border border-white/[0.08] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3" data-series-key="${escapeHtml(seriesKey)}">
             <div class="min-w-0 flex-1 space-y-1">
                 <div class="flex flex-wrap items-center gap-2">
-                    <span class="sem-pill-neutral text-xs font-mono font-bold px-2 py-0.5 rounded">${escapeHtml(rec.roomCode || 'HOST')}</span>
-                    <span class="sem-pill-neutral text-xs font-semibold px-2 py-0.5 rounded">${Number(rec.playerCount) || 0} participant${Number(rec.playerCount) === 1 ? '' : 's'}</span>
+                    <span class="sem-pill-neutral text-xs font-mono font-medium px-2 py-0.5 rounded-md">${escapeHtml(rec.roomCode || 'HOST')}</span>
+                    <span class="sem-pill-neutral text-xs font-medium px-2 py-0.5 rounded-md">${Number(rec.playerCount) || 0} participant${Number(rec.playerCount) === 1 ? '' : 's'}</span>
                     ${takePill}
                     <span class="text-[11px] text-gray-400">${formatLiveSessionDate(rec.endedAt)}</span>
                 </div>
-                <div class="quiz-marquee-wrapper text-sm sm:text-base font-bold text-white" title="${escapeHtml(rec.quizTitle || 'Live Quiz')}">
+                <div class="quiz-marquee-wrapper text-sm sm:text-base font-semibold text-white" title="${escapeHtml(rec.quizTitle || 'Live Quiz')}">
                     <div class="quiz-marquee-track">
                         <span class="quiz-marquee-text">${escapeHtml(rec.quizTitle || 'Live Quiz')}</span>
                     </div>
                 </div>
-                <div class="quiz-marquee-wrapper text-xs text-gray-300">
+                <div class="quiz-marquee-wrapper text-xs text-gray-400">
                     <div class="quiz-marquee-track">
                         <span class="quiz-marquee-text">${accuracyDisplay}</span>
                     </div>
@@ -5332,13 +5332,13 @@ export function buildHostedSessionCardHtml(rec, quizHistoryMap = state.quizHisto
             <div class="live-session-card-actions live-hosted-card-actions flex flex-col items-stretch gap-2 w-full sm:w-auto shrink-0">
                 ${canHostAgain ? `
                     <div class="live-hosted-actions-row-1 w-full">
-                        <button type="button" class="live-hub-host-again-btn w-full px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer inline-flex items-center justify-center text-center" data-quiz-key="${escapeHtml(rec.sourceQuizKey)}">Host Again</button>
+                        <button type="button" class="live-hub-host-again-btn w-full px-3.5 py-2 rounded-lg text-xs font-medium cursor-pointer inline-flex items-center justify-center text-center" data-quiz-key="${escapeHtml(rec.sourceQuizKey)}">Host Again</button>
                     </div>
                 ` : ''}
                 <div class="live-hosted-actions-row-2 flex items-center gap-2 w-full">
-                    <button type="button" class="live-hub-host-stats-btn flex-1 px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer inline-flex items-center justify-center text-center" data-session-id="${escapeHtml(rec.sessionId)}" data-series-key="${escapeHtml(seriesKey)}" aria-label="Host Statistics" title="Host Statistics">Statistics</button>
-                    <button type="button" class="live-hub-delete-hosted-btn shrink-0 px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer" data-session-id="${escapeHtml(rec.sessionId)}" data-series-key="${escapeHtml(seriesKey)}" title="Delete hosted live quiz report" aria-label="Delete ${escapeHtml(rec.quizTitle || 'Live Quiz')}">
-                        <svg class="w-3.5 h-3.5 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <button type="button" class="live-hub-host-stats-btn flex-1 px-3.5 py-2 rounded-lg text-xs font-medium cursor-pointer inline-flex items-center justify-center text-center" data-session-id="${escapeHtml(rec.sessionId)}" data-series-key="${escapeHtml(seriesKey)}" aria-label="Host Statistics" title="Host Statistics">Statistics</button>
+                    <button type="button" class="live-hub-delete-hosted-btn shrink-0 px-3 py-2 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer" data-session-id="${escapeHtml(rec.sessionId)}" data-series-key="${escapeHtml(seriesKey)}" title="Delete hosted live quiz report" aria-label="Delete ${escapeHtml(rec.quizTitle || 'Live Quiz')}">
+                        <svg class="w-3.5 h-3.5 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <polyline points="3 6 5 6 21 6"></polyline>
                             <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
                         </svg>
@@ -5601,13 +5601,13 @@ export function rerenderLiveViewsFromCache() {
                         ? `Browse ${consolidatedJoined.length}+ sessions &amp; personal statistics`
                         : `Browse all ${consolidatedJoined.length} session${consolidatedJoined.length === 1 ? '' : 's'} &amp; personal statistics`;
                     joinedMoreWrapEl.innerHTML = `
-                        <button type="button" id="live-hub-taken-more-card-btn" class="w-full bg-gray-900/55 hover:bg-gray-800/80 border border-blue-500/30 hover:border-blue-400/50 rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3 text-left transition cursor-pointer group">
+                        <button type="button" id="live-hub-taken-more-card-btn" class="w-full bg-white/[0.02] hover:bg-white/[0.05] border border-white/[0.08] hover:border-white/[0.16] rounded-xl px-4 py-3 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer group">
                             <div class="min-w-0">
-                                <p class="text-xs sm:text-sm font-bold text-blue-200 group-hover:text-white transition">View All Recently Taken Live Quizzes</p>
-                                <p class="text-[11px] text-gray-400">${subtitleText}</p>
+                                <p class="text-xs sm:text-sm font-medium text-gray-200 group-hover:text-white transition-colors">View All Recently Taken Live Quizzes</p>
+                                <p class="text-xs text-gray-400">${subtitleText}</p>
                             </div>
-                            <span class="w-8 h-8 rounded-xl bg-blue-500/15 text-blue-300 flex items-center justify-center shrink-0">
-                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                            <span class="w-7 h-7 rounded-lg text-gray-400 group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
+                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
                             </span>
                         </button>
                     `;
@@ -5643,13 +5643,13 @@ export function rerenderLiveViewsFromCache() {
                         ? `Browse ${consolidatedHosted.length}+ hosted quizzes &amp; host reports`
                         : `Browse all ${consolidatedHosted.length} hosted quiz${consolidatedHosted.length === 1 ? '' : 'zes'} &amp; host reports`;
                     hostedMoreWrapEl.innerHTML = `
-                        <button type="button" id="live-hub-hosted-more-card-btn" class="w-full bg-gray-900/55 hover:bg-gray-800/80 border border-blue-500/30 hover:border-blue-400/50 rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3 text-left transition cursor-pointer group">
+                        <button type="button" id="live-hub-hosted-more-card-btn" class="w-full bg-white/[0.02] hover:bg-white/[0.05] border border-white/[0.08] hover:border-white/[0.16] rounded-xl px-4 py-3 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer group">
                             <div class="min-w-0">
-                                <p class="text-xs sm:text-sm font-bold text-blue-200 group-hover:text-white transition">View All Hosted Live Quizzes</p>
-                                <p class="text-[11px] text-gray-400">${subtitleText}</p>
+                                <p class="text-xs sm:text-sm font-medium text-gray-200 group-hover:text-white transition-colors">View All Hosted Live Quizzes</p>
+                                <p class="text-xs text-gray-400">${subtitleText}</p>
                             </div>
-                            <span class="w-8 h-8 rounded-xl bg-blue-500/15 text-blue-300 flex items-center justify-center shrink-0">
-                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                            <span class="w-7 h-7 rounded-lg text-gray-400 group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
+                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
                             </span>
                         </button>
                     `;

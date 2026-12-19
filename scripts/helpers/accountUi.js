@@ -1119,12 +1119,12 @@ export function openAccountDeletionActionModal(params = null) {
         if (descEl) {
             descEl.textContent = 'This link is past its 30-day expiration date, has already been used, or the account has already been recovered or permanently deleted.';
         }
-        if (iconWrap) iconWrap.className = 'w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400 shrink-0';
+        if (iconWrap) iconWrap.className = 'w-9 h-9 rounded-lg bg-white/[0.05] border border-white/[0.1] flex items-center justify-center text-rose-400 shrink-0';
         if (submitBtn) submitBtn.classList.add('hidden');
         if (signInBtn) signInBtn.classList.add('hidden');
         if (statusEl) {
             statusEl.textContent = detailMsg || 'If you need help with your account, please close this dialog or contact support.';
-            statusEl.className = 'rounded-xl px-4 py-3 text-xs sm:text-sm leading-relaxed border bg-rose-500/10 border-rose-500/30 text-rose-200';
+            statusEl.className = 'rounded-lg px-3.5 py-3 text-xs sm:text-sm leading-relaxed border bg-rose-500/[0.08] border-rose-500/25 text-rose-200';
         }
     };
 
@@ -1137,7 +1137,7 @@ export function openAccountDeletionActionModal(params = null) {
                 ? 'Your request to speed up account deletion has already been sent to the Nodal AI team. If you change your mind before it is processed, you can still use the Stop Deletion link in your email.'
                 : 'Your speed-up request has been sent to the Nodal AI team. If you change your mind before it is processed, you can still use the Stop Deletion link in your email.';
         }
-        if (iconWrap) iconWrap.className = 'w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0';
+        if (iconWrap) iconWrap.className = 'w-9 h-9 rounded-lg bg-white/[0.05] border border-white/[0.1] flex items-center justify-center text-emerald-400 shrink-0';
         if (submitBtn) submitBtn.classList.add('hidden');
         if (signInBtn) signInBtn.classList.add('hidden');
         if (closeBtn) closeBtn.textContent = 'Close';
@@ -1145,7 +1145,7 @@ export function openAccountDeletionActionModal(params = null) {
             statusEl.textContent = detailMsg || (alreadySent
                 ? 'Your expedited deletion request has already been sent to the team.'
                 : 'Your expedited deletion request has been sent to our team. You can still cancel until the deletion is executed.');
-            statusEl.className = 'rounded-xl px-4 py-3 text-xs sm:text-sm leading-relaxed border bg-emerald-500/10 border-emerald-500/30 text-emerald-200';
+            statusEl.className = 'rounded-lg px-3.5 py-3 text-xs sm:text-sm leading-relaxed border bg-emerald-500/[0.08] border-emerald-500/25 text-emerald-200';
         }
     };
 
@@ -1154,17 +1154,17 @@ export function openAccountDeletionActionModal(params = null) {
         if (descEl) {
             descEl.textContent = 'We could not verify this deletion action right now. Please try again in a moment.';
         }
-        if (iconWrap) iconWrap.className = 'w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400 shrink-0';
+        if (iconWrap) iconWrap.className = 'w-9 h-9 rounded-lg bg-white/[0.05] border border-white/[0.1] flex items-center justify-center text-rose-400 shrink-0';
         if (submitBtn) submitBtn.classList.add('hidden');
         if (signInBtn) signInBtn.classList.add('hidden');
         if (statusEl) {
             statusEl.textContent = detailMsg || 'Unable to verify this request right now. Please try again.';
-            statusEl.className = 'rounded-xl px-4 py-3 text-xs sm:text-sm leading-relaxed border bg-rose-500/10 border-rose-500/30 text-rose-200';
+            statusEl.className = 'rounded-lg px-3.5 py-3 text-xs sm:text-sm leading-relaxed border bg-rose-500/[0.08] border-rose-500/25 text-rose-200';
         }
     };
 
     if (statusEl) {
-        statusEl.className = 'hidden rounded-xl px-4 py-3 text-xs sm:text-sm leading-relaxed border';
+        statusEl.className = 'hidden rounded-lg px-3.5 py-3 text-xs sm:text-sm leading-relaxed border';
         statusEl.textContent = '';
     }
     if (closeBtn) {
@@ -1192,7 +1192,7 @@ export function openAccountDeletionActionModal(params = null) {
     // Show brief loading state while pre-checking token validity (read-only)
     if (titleEl) titleEl.textContent = 'Verifying Link...';
     if (descEl) descEl.textContent = 'Checking whether this account deletion link is still active.';
-    if (iconWrap) iconWrap.className = 'w-10 h-10 rounded-xl bg-slate-500/15 border border-slate-500/30 flex items-center justify-center text-slate-300 shrink-0';
+    if (iconWrap) iconWrap.className = 'w-9 h-9 rounded-lg bg-white/[0.05] border border-white/[0.1] flex items-center justify-center text-gray-300 shrink-0';
     if (submitBtn) {
         submitBtn.classList.add('hidden');
         submitBtn.onclick = null;
@@ -1234,18 +1234,18 @@ export function openAccountDeletionActionModal(params = null) {
         if (action === 'cancel') {
             if (titleEl) titleEl.textContent = 'Stop Account Deletion';
             if (descEl) descEl.textContent = 'Your account is currently disabled and scheduled for permanent deletion. Confirm below to cancel the 30-day countdown and re-enable your account.';
-            if (iconWrap) iconWrap.className = 'w-10 h-10 rounded-xl bg-blue-500/15 border border-blue-500/30 flex items-center justify-center text-blue-400 shrink-0';
+            if (iconWrap) iconWrap.className = 'w-9 h-9 rounded-lg bg-white/[0.05] border border-white/[0.1] flex items-center justify-center text-gray-200 shrink-0';
             if (submitBtn) {
-                submitBtn.className = 'w-full sm:w-auto px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white bg-blue-600 hover:bg-blue-500 transition shadow cursor-pointer inline-flex items-center justify-center gap-2';
+                submitBtn.className = 'w-full sm:w-auto px-4 py-2.5 rounded-lg text-xs sm:text-sm font-medium text-white bg-blue-600 hover:bg-blue-500 transition-colors cursor-pointer inline-flex items-center justify-center gap-2';
                 submitBtn.textContent = 'Cancel Deletion & Re-enable Account';
                 submitBtn.disabled = false;
             }
         } else {
             if (titleEl) titleEl.textContent = 'Request Expedited Account Deletion';
             if (descEl) descEl.textContent = 'This notifies the Nodal AI team to permanently delete your account before the 30-day timer ends.';
-            if (iconWrap) iconWrap.className = 'w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0';
+            if (iconWrap) iconWrap.className = 'w-9 h-9 rounded-lg bg-white/[0.05] border border-white/[0.1] flex items-center justify-center text-amber-400 shrink-0';
             if (submitBtn) {
-                submitBtn.className = 'w-full sm:w-auto px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white bg-red-600 hover:bg-red-500 transition shadow cursor-pointer inline-flex items-center justify-center gap-2';
+                submitBtn.className = 'w-full sm:w-auto px-4 py-2.5 rounded-lg text-xs sm:text-sm font-medium text-white bg-red-600 hover:bg-red-500 transition-colors cursor-pointer inline-flex items-center justify-center gap-2';
                 submitBtn.textContent = 'Send Speed-Up Request to Team';
                 submitBtn.disabled = false;
             }
@@ -1285,7 +1285,7 @@ export function openAccountDeletionActionModal(params = null) {
                     if (action === 'cancel') {
                         if (statusEl) {
                             statusEl.textContent = payload?.message || 'Your account deletion has been cancelled and your account has been re-enabled. You can now sign in.';
-                            statusEl.className = 'rounded-xl px-4 py-3 text-xs sm:text-sm leading-relaxed border bg-emerald-500/10 border-emerald-500/30 text-emerald-200';
+                            statusEl.className = 'rounded-lg px-3.5 py-3 text-xs sm:text-sm leading-relaxed border bg-emerald-500/[0.08] border-emerald-500/25 text-emerald-200';
                         }
                         if (signInBtn) signInBtn.classList.remove('hidden');
                     } else {
@@ -1294,7 +1294,7 @@ export function openAccountDeletionActionModal(params = null) {
                 } catch (err) {
                     if (statusEl) {
                         statusEl.textContent = err?.message || 'Unable to process this deletion action. Please check your link or try again.';
-                        statusEl.className = 'rounded-xl px-4 py-3 text-xs sm:text-sm leading-relaxed border bg-rose-500/10 border-rose-500/30 text-rose-200';
+                        statusEl.className = 'rounded-lg px-3.5 py-3 text-xs sm:text-sm leading-relaxed border bg-rose-500/[0.08] border-rose-500/25 text-rose-200';
                     }
                 } finally {
                     isDeletionActionInFlight = false;

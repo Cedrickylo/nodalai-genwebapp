@@ -175,10 +175,10 @@ function getBreadcrumbParentChain(originView) {
 
 function renderCrumbButtonHtml(crumb, idAttr = '') {
     const homeIcon = crumb.isHome
-        ? '<svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"></path></svg>'
+        ? '<svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"></path></svg>'
         : '';
     const idString = idAttr ? ` id="${escapeHtml(idAttr)}"` : '';
-    return `<button type="button"${idString} class="sem-text-primary hover:underline transition-colors inline-flex items-center gap-1 font-medium bg-transparent border-0 p-0 cursor-pointer" data-crumb-view="${escapeHtml(crumb.targetView)}">${homeIcon}<span>${escapeHtml(crumb.label)}</span></button>`;
+    return `<button type="button"${idString} class="text-gray-400 hover:text-white transition-colors inline-flex items-center gap-1 font-medium bg-transparent border-0 p-0 cursor-pointer" data-crumb-view="${escapeHtml(crumb.targetView)}">${homeIcon}<span>${escapeHtml(crumb.label)}</span></button>`;
 }
 
 /**
@@ -189,14 +189,14 @@ export function renderStatisticsBreadcrumbs() {
     if (!nav) return;
     const originView = normalizeStatsOriginView(state.statsOriginView || state.statisticsOriginView || state.statisticsOrigin);
     const chain = getBreadcrumbParentChain(originView);
-    const sep = '<span class="text-gray-500 font-semibold" aria-hidden="true">/</span>';
+    const sep = '<span class="text-gray-600" aria-hidden="true">/</span>';
 
     const itemsHtml = chain.map((crumb) => {
         const idAttr = crumb.isOrigin ? 'stats-crumb-history' : '';
         return renderCrumbButtonHtml(crumb, idAttr);
     }).join(sep);
 
-    nav.innerHTML = `${itemsHtml}${sep}<span class="text-gray-200 font-semibold" aria-current="page">Statistics</span>`;
+    nav.innerHTML = `${itemsHtml}${sep}<span class="text-gray-200 font-medium" aria-current="page">Statistics</span>`;
 }
 
 /**
@@ -207,15 +207,15 @@ export function renderReviewBreadcrumbs() {
     if (!nav) return;
     const originView = normalizeStatsOriginView(state.statsOriginView || state.statisticsOriginView || state.statisticsOrigin);
     const chain = getBreadcrumbParentChain(originView);
-    const sep = '<span class="text-gray-500 font-semibold" aria-hidden="true">/</span>';
+    const sep = '<span class="text-gray-600" aria-hidden="true">/</span>';
 
     const itemsHtml = chain.map((crumb) => {
         const idAttr = crumb.isOrigin ? 'review-crumb-history' : '';
         return renderCrumbButtonHtml(crumb, idAttr);
     }).join(sep);
 
-    const statsCrumb = '<button type="button" id="review-crumb-stats" class="sem-text-primary hover:underline transition-colors font-medium bg-transparent border-0 p-0 cursor-pointer" data-crumb-view="statistics">Statistics</button>';
-    nav.innerHTML = `${itemsHtml}${sep}${statsCrumb}${sep}<span class="text-gray-200 font-semibold" aria-current="page">Review Test</span>`;
+    const statsCrumb = '<button type="button" id="review-crumb-stats" class="text-gray-400 hover:text-white transition-colors font-medium bg-transparent border-0 p-0 cursor-pointer" data-crumb-view="statistics">Statistics</button>';
+    nav.innerHTML = `${itemsHtml}${sep}${statsCrumb}${sep}<span class="text-gray-200 font-medium" aria-current="page">Review Test</span>`;
 }
 
 /**
@@ -403,39 +403,27 @@ export function renderQuizStatistics(quizKey) {
 
         elements.statisticsSummary.innerHTML = `
             <div class="stat-metric-card">
-                <div class="flex items-center justify-between text-gray-400 text-xs mb-1">
-                    <span>Total Retakes</span>
-                    <svg class="w-4 h-4 sem-text-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
-                </div>
-                <div class="text-2xl font-bold sem-kpi-value-neutral tabular-nums">${takeCount}</div>
+                <div class="text-gray-400 text-xs font-medium mb-1.5">Total Retakes</div>
+                <div class="text-2xl font-semibold sem-kpi-value-neutral tabular-nums">${takeCount}</div>
                 <div class="text-[11px] text-gray-400 mt-1">${takeCount === 0 ? 'No takes recorded' : 'Completed sessions'}</div>
             </div>
 
             <div class="stat-metric-card">
-                <div class="flex items-center justify-between text-gray-400 text-xs mb-1">
-                    <span>Average Score</span>
-                    <svg class="w-4 h-4 sem-text-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
-                </div>
-                <div class="text-2xl font-bold tabular-nums ${avgColor}">${takeCount > 0 ? `${avgPerc}%` : '--'}</div>
+                <div class="text-gray-400 text-xs font-medium mb-1.5">Average Score</div>
+                <div class="text-2xl font-semibold tabular-nums ${avgColor}">${takeCount > 0 ? `${avgPerc}%` : '--'}</div>
                 <div class="text-[11px] text-gray-400 mt-1">Across all retakes</div>
             </div>
 
             <div class="stat-metric-card">
-                <div class="flex items-center justify-between text-gray-400 text-xs mb-1">
-                    <span>Best Score</span>
-                    <svg class="w-4 h-4 sem-text-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"></path></svg>
-                </div>
-                <div class="text-2xl font-bold tabular-nums ${bestColor}">${takeCount > 0 ? `${bestScore}%` : '--'}</div>
+                <div class="text-gray-400 text-xs font-medium mb-1.5">Best Score</div>
+                <div class="text-2xl font-semibold tabular-nums ${bestColor}">${takeCount > 0 ? `${bestScore}%` : '--'}</div>
                 <div class="text-[11px] text-gray-400 mt-1">${takeCount > 0 ? `Achieved on Take #${bestTakeNum}` : 'No takes yet'}</div>
             </div>
 
             <div class="stat-metric-card">
-                <div class="flex items-center justify-between text-gray-400 text-xs mb-1">
-                    <span>Latest Session</span>
-                    <svg class="w-4 h-4 sem-text-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
-                </div>
-                <div class="text-sm font-semibold sem-kpi-value-neutral truncate mt-1" title="${escapeHtml(latestDate)}">${escapeHtml(latestDate)}</div>
-                <div class="text-[11px] text-gray-400 mt-1">Last completed</div>
+                <div class="text-gray-400 text-xs font-medium mb-1.5">Latest Session</div>
+                <div class="text-sm font-semibold sem-kpi-value-neutral truncate mt-1.5" title="${escapeHtml(latestDate)}">${escapeHtml(latestDate)}</div>
+                <div class="text-[11px] text-gray-400 mt-1.5">Last completed</div>
             </div>
         `;
     }
@@ -443,12 +431,7 @@ export function renderQuizStatistics(quizKey) {
     if (elements.statisticsTakesList) {
         if (takeCount === 0) {
             elements.statisticsTakesList.innerHTML = `
-                <div class="p-8 text-center text-gray-400 space-y-3">
-                    <div class="sem-icon-tile-neutral w-12 h-12 rounded-full flex items-center justify-center mx-auto">
-                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
-                        </svg>
-                    </div>
+                <div class="p-8 text-center text-gray-400 space-y-2">
                     <p class="text-sm font-medium text-gray-300">No completed takes recorded yet</p>
                     <p class="text-xs text-gray-500 max-w-sm mx-auto">Complete this quiz to record your test scores and review every answer with explanations here.</p>
                 </div>
@@ -472,29 +455,29 @@ export function renderQuizStatistics(quizKey) {
             const safeTakeId = escapeHtml(take.id);
             const safeTakeNum = escapeHtml(take.takeNumber || 1);
             return `
-                <div class="p-3.5 sm:p-4 hover:bg-gray-800/60 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3" data-take-id="${safeTakeId}">
+                <div class="p-3.5 sm:p-4 hover:bg-white/[0.025] transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3" data-take-id="${safeTakeId}">
                     <div class="flex items-center gap-3 min-w-0">
-                        <div class="sem-icon-tile-primary w-10 h-10 rounded-xl flex items-center justify-center font-bold text-xs sm:text-sm flex-shrink-0">
+                        <div class="w-8 h-8 rounded-lg bg-white/[0.04] border border-white/[0.08] text-gray-300 flex items-center justify-center font-mono font-medium text-xs flex-shrink-0">
                             #${safeTakeNum}
                         </div>
                         <div class="min-w-0">
                             <div class="flex items-center gap-2">
-                                <span class="text-sm font-semibold text-white">Take #${safeTakeNum}</span>
-                                <span class="text-xs font-semibold px-2 py-0.5 rounded-full ${percBadgeClass}">${perc}%</span>
+                                <span class="text-sm font-medium text-white">Take #${safeTakeNum}</span>
+                                <span class="text-xs font-medium px-2 py-0.5 rounded-md tabular-nums ${percBadgeClass}">${perc}%</span>
                             </div>
                             <p class="text-xs text-gray-400 mt-0.5">${escapeHtml(dateDisplay)}</p>
                         </div>
                     </div>
 
-                    <div class="flex items-center justify-between sm:justify-end gap-3 sm:gap-4 pl-13 sm:pl-0">
+                    <div class="flex items-center justify-between sm:justify-end gap-3 sm:gap-4 pl-11 sm:pl-0">
                         <div class="text-right">
-                            <span class="text-xs text-gray-400 block sm:hidden">Score:</span>
-                            <span class="text-sm font-mono font-bold text-gray-200">${escapeHtml(scoreDisplay)}</span>
+                            <span class="text-xs text-gray-400 block sm:hidden">Score</span>
+                            <span class="text-sm font-mono font-medium tabular-nums text-gray-200">${escapeHtml(scoreDisplay)}</span>
                         </div>
-                        <button class="review-take-btn sem-btn-review text-xs font-bold py-1.5 px-3 rounded-lg flex items-center gap-1.5 cursor-pointer shadow-sm" data-take-id="${safeTakeId}">
+                        <button class="review-take-btn sem-btn-review text-xs font-medium py-1.5 px-3 rounded-lg flex items-center gap-1.5 cursor-pointer" data-take-id="${safeTakeId}">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path>
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path>
                             </svg>
                             <span>Review</span>
                         </button>
@@ -659,7 +642,7 @@ export function renderLiveTakenStatistics(context) {
         ].filter(Boolean).join('<span class="text-gray-600" aria-hidden="true">•</span>');
 
         liveTakenSections.innerHTML = `
-            <div class="stats-live-context-bar p-3 rounded-xl bg-gray-900/40 border border-gray-700/60 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="stats-live-context-bar p-3 rounded-xl bg-white/[0.02] border border-white/[0.08] flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div class="flex flex-wrap items-center gap-2 min-w-0">
                     ${metaChips}
                 </div>
@@ -698,38 +681,26 @@ export function renderLiveTakenStatistics(context) {
 
         elements.statisticsSummary.innerHTML = `
             <div class="stat-metric-card">
-                <div class="flex items-center justify-between text-gray-400 text-xs mb-1">
-                    <span>${escapeHtml(card1Label)}</span>
-                    <svg class="w-4 h-4 sem-text-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"></path></svg>
-                </div>
-                <div class="text-2xl font-bold sem-kpi-value-neutral tabular-nums">${escapeHtml(card1Value)}</div>
+                <div class="text-gray-400 text-xs font-medium mb-1.5">${escapeHtml(card1Label)}</div>
+                <div class="text-2xl font-semibold sem-kpi-value-neutral tabular-nums">${escapeHtml(card1Value)}</div>
                 <div class="text-[11px] text-gray-400 mt-1">${escapeHtml(card1Sub)}</div>
             </div>
 
             <div class="stat-metric-card">
-                <div class="flex items-center justify-between text-gray-400 text-xs mb-1">
-                    <span>${escapeHtml(card2Label)}</span>
-                    <svg class="w-4 h-4 sem-text-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
-                </div>
-                <div class="text-2xl font-bold tabular-nums ${accColor}">${escapeHtml(card2Value)}</div>
+                <div class="text-gray-400 text-xs font-medium mb-1.5">${escapeHtml(card2Label)}</div>
+                <div class="text-2xl font-semibold tabular-nums ${accColor}">${escapeHtml(card2Value)}</div>
                 <div class="text-[11px] text-gray-400 mt-1">${escapeHtml(card2Sub)}</div>
             </div>
 
             <div class="stat-metric-card">
-                <div class="flex items-center justify-between text-gray-400 text-xs mb-1">
-                    <span>${escapeHtml(card3Label)}</span>
-                    <svg class="w-4 h-4 sem-text-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
-                </div>
-                <div class="text-2xl font-bold sem-kpi-value-neutral tabular-nums">${escapeHtml(card3Value)}</div>
+                <div class="text-gray-400 text-xs font-medium mb-1.5">${escapeHtml(card3Label)}</div>
+                <div class="text-2xl font-semibold sem-kpi-value-neutral tabular-nums">${escapeHtml(card3Value)}</div>
                 <div class="text-[11px] text-gray-400 mt-1">${escapeHtml(card3Sub)}</div>
             </div>
 
             <div class="stat-metric-card">
-                <div class="flex items-center justify-between text-gray-400 text-xs mb-1">
-                    <span>Questions</span>
-                    <svg class="w-4 h-4 sem-text-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
-                </div>
-                <div class="text-2xl font-bold sem-kpi-value-neutral tabular-nums">${questionCount}</div>
+                <div class="text-gray-400 text-xs font-medium mb-1.5">Questions</div>
+                <div class="text-2xl font-semibold sem-kpi-value-neutral tabular-nums">${questionCount}</div>
                 <div class="text-[11px] text-gray-400 mt-1 truncate" title="${escapeHtml(latestDate)}">${escapeHtml(latestDate)}</div>
             </div>
         `;
@@ -769,31 +740,31 @@ export function renderLiveTakenStatistics(context) {
             const hostPart = take.hostName ? ` • Host: ${take.hostName}` : '';
 
             return `
-                <div class="p-3.5 sm:p-4 hover:bg-gray-800/60 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3" data-session-id="${escapeHtml(sid)}">
+                <div class="p-3.5 sm:p-4 hover:bg-white/[0.025] transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3" data-session-id="${escapeHtml(sid)}">
                     <div class="flex items-center gap-3 min-w-0">
-                        <div class="sem-icon-tile-primary w-10 h-10 rounded-xl flex items-center justify-center font-bold text-xs sm:text-sm flex-shrink-0">
+                        <div class="w-8 h-8 rounded-lg bg-white/[0.04] border border-white/[0.08] text-gray-300 flex items-center justify-center font-mono font-medium text-xs flex-shrink-0">
                             #${escapeHtml(takeNum)}
                         </div>
                         <div class="min-w-0">
                             <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                                <span class="text-sm font-semibold text-white">Session #${escapeHtml(takeNum)}</span>
-                                <span class="sem-pill-neutral text-[11px] font-mono font-bold px-2 py-0.5 rounded">Room ${escapeHtml(roomCode)}</span>
-                                <span class="text-xs font-semibold px-2 py-0.5 rounded-full ${percBadgeClass}">${acc}%</span>
-                                <span class="text-xs font-semibold ${Number(take.rank) === 1 ? 'sem-text-secondary' : 'sem-text-muted'}">${escapeHtml(rankText)}</span>
+                                <span class="text-sm font-medium text-white">Session #${escapeHtml(takeNum)}</span>
+                                <span class="sem-pill-neutral text-[11px] font-mono font-medium px-2 py-0.5 rounded-md">Room ${escapeHtml(roomCode)}</span>
+                                <span class="text-xs font-medium px-2 py-0.5 rounded-md tabular-nums ${percBadgeClass}">${acc}%</span>
+                                <span class="text-xs font-medium ${Number(take.rank) === 1 ? 'sem-text-secondary' : 'sem-text-muted'}">${escapeHtml(rankText)}</span>
                             </div>
                             <p class="text-xs text-gray-400 mt-0.5 truncate">${escapeHtml(dateDisplay + hostPart)}</p>
                         </div>
                     </div>
 
-                    <div class="flex items-center justify-between sm:justify-end gap-3 sm:gap-4 pl-13 sm:pl-0">
+                    <div class="flex items-center justify-between sm:justify-end gap-3 sm:gap-4 pl-11 sm:pl-0">
                         <div class="text-left sm:text-right">
-                            <span class="text-sm font-mono font-bold text-gray-200 block">${scorePts} pts</span>
+                            <span class="text-sm font-mono font-medium tabular-nums text-gray-200 block">${scorePts} pts</span>
                             <span class="text-[11px] text-gray-400">${correctCount} / ${totalQ} correct</span>
                         </div>
-                        <button type="button" class="review-live-take-btn sem-btn-review text-xs font-bold py-1.5 px-3 rounded-lg flex items-center gap-1.5 cursor-pointer shadow-sm disabled:opacity-50 disabled:cursor-not-allowed" data-session-id="${escapeHtml(sid)}" ${hasReview ? '' : 'title="Detailed answer review unavailable for this older session"'}>
+                        <button type="button" class="review-live-take-btn sem-btn-review text-xs font-medium py-1.5 px-3 rounded-lg flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed" data-session-id="${escapeHtml(sid)}" ${hasReview ? '' : 'title="Detailed answer review unavailable for this older session"'}>
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path>
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path>
                             </svg>
                             <span>Review Test</span>
                         </button>
@@ -1190,38 +1161,38 @@ export function renderLiveHostedStatistics(context) {
             `;
 
         liveHostSections.innerHTML = `
-            <div class="stats-live-context-bar p-3.5 sm:p-4 rounded-xl bg-gray-900/45 border border-gray-700/65 space-y-3">
+            <div class="stats-live-context-bar p-3.5 sm:p-4 rounded-xl bg-white/[0.02] border border-white/[0.08] space-y-3">
                 <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 lg:gap-3">
                     <div class="space-y-1.5 min-w-0">
                         <div class="flex items-center justify-between sm:justify-start gap-2 flex-wrap">
                             <span class="stats-live-chip sem-pill-primary inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-md shrink-0">Hosted Live Quiz</span>
-                            ${!isAllTakes ? `<span class="sem-pill-neutral text-xs font-semibold px-2 py-0.5 rounded-full shrink-0">Take #${escapeHtml(currentRec.takeNumber || 1)}</span>` : ''}
+                            ${!isAllTakes ? `<span class="sem-pill-neutral text-xs font-medium px-2 py-0.5 rounded-md shrink-0">Take #${escapeHtml(currentRec.takeNumber || 1)}</span>` : ''}
                         </div>
                         <p class="text-xs text-gray-300 leading-snug">${escapeHtml(subLine)}</p>
                     </div>
                     ${switcherHtml}
                 </div>
 
-                <div class="pt-2 border-t border-gray-700/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div class="pt-2.5 border-t border-white/[0.07] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                     <span class="text-[11px] text-gray-400">Host Session Controls</span>
-                    <div class="stats-host-action-group grid grid-cols-2 gap-2.5 w-full sm:flex sm:flex-wrap sm:items-center sm:w-auto">
+                    <div class="stats-host-action-group grid grid-cols-2 gap-2 w-full sm:flex sm:flex-wrap sm:items-center sm:w-auto">
                         ${showHostAgain ? `
-                            <button type="button" id="stats-host-again-btn" class="stats-host-action-btn stats-host-action-again col-span-2 w-full sm:w-auto min-h-[42px] sm:min-h-[36px] whitespace-nowrap px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                            <button type="button" id="stats-host-again-btn" class="stats-host-action-btn stats-host-action-again col-span-2 w-full sm:w-auto min-h-[40px] sm:min-h-[34px] whitespace-nowrap px-3.5 py-2 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer">
                                 <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                                     <polygon points="5 3 19 12 5 21 5 3"></polygon>
                                 </svg>
                                 <span>Host Again</span>
                             </button>
                         ` : ''}
-                        <button type="button" id="stats-host-export-csv-btn" class="stats-host-action-btn stats-host-action-export w-full sm:w-auto min-h-[42px] sm:min-h-[36px] whitespace-nowrap px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                        <button type="button" id="stats-host-export-csv-btn" class="stats-host-action-btn stats-host-action-export w-full sm:w-auto min-h-[40px] sm:min-h-[34px] whitespace-nowrap px-3.5 py-2 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer">
                             <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                                 <polyline points="7 10 12 15 17 10"></polyline>
                                 <line x1="12" y1="15" x2="12" y2="3"></line>
                             </svg>
                             <span>Export CSV</span>
                         </button>
-                        <button type="button" id="stats-host-delete-session-btn" class="stats-host-action-btn stats-host-action-delete w-full sm:w-auto min-h-[42px] sm:min-h-[36px] whitespace-nowrap px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                        <button type="button" id="stats-host-delete-session-btn" class="stats-host-action-btn stats-host-action-delete w-full sm:w-auto min-h-[40px] sm:min-h-[34px] whitespace-nowrap px-3.5 py-2 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer">
                             <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                                 <polyline points="3 6 5 6 21 6"></polyline>
                                 <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
@@ -1373,38 +1344,26 @@ export function renderLiveHostedStatistics(context) {
 
         elements.statisticsSummary.innerHTML = `
             <div class="stat-metric-card stats-host-kpi-card min-w-0 flex flex-col justify-between">
-                <div class="flex items-center justify-between gap-1.5 text-gray-400 text-xs mb-1 min-w-0">
-                    <span class="truncate">${isAllTakes ? 'Average Accuracy' : 'Class Accuracy'}</span>
-                    <svg class="w-4 h-4 sem-text-muted shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
-                </div>
-                <div class="text-2xl font-bold tabular-nums ${accColor}">${accVal}%</div>
+                <div class="text-gray-400 text-xs font-medium mb-1.5 truncate">${isAllTakes ? 'Average Accuracy' : 'Class Accuracy'}</div>
+                <div class="text-2xl font-semibold tabular-nums ${accColor}">${accVal}%</div>
                 <div class="text-[11px] text-gray-400 mt-1 truncate" title="${escapeHtml(isAllTakes ? `Best session: ${bundle.summary.bestClassAccuracyPct}%` : (singleGradedResponses > 0 ? `${singleGradedResponses} graded answers` : `${totalQuestions} questions`))}">${escapeHtml(isAllTakes ? `Best session: ${bundle.summary.bestClassAccuracyPct}%` : (singleGradedResponses > 0 ? `${singleGradedResponses} graded answers` : `${totalQuestions} questions`))}</div>
             </div>
 
             <div class="stat-metric-card stats-host-kpi-card min-w-0 flex flex-col justify-between">
-                <div class="flex items-center justify-between gap-1.5 text-gray-400 text-xs mb-1 min-w-0">
-                    <span class="truncate">Participants</span>
-                    <svg class="w-4 h-4 sem-text-muted shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
-                </div>
-                <div class="text-2xl font-bold sem-kpi-value-neutral tabular-nums">${participantTotal}</div>
+                <div class="text-gray-400 text-xs font-medium mb-1.5 truncate">Participants</div>
+                <div class="text-2xl font-semibold sem-kpi-value-neutral tabular-nums">${participantTotal}</div>
                 <div class="text-[11px] text-gray-400 mt-1 truncate" title="${escapeHtml(isAllTakes ? `Across ${takes.length} hosted sessions` : `${singleSubmittedCount} submitted answers`)}">${escapeHtml(isAllTakes ? `Across ${takes.length} hosted sessions` : `${singleSubmittedCount} submitted answers`)}</div>
             </div>
 
             <div class="stat-metric-card stats-host-kpi-card min-w-0 flex flex-col justify-between">
-                <div class="flex items-center justify-between gap-1.5 text-gray-400 text-xs mb-1 min-w-0">
-                    <span class="truncate">Highest Score</span>
-                    <svg class="w-4 h-4 sem-text-muted shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"></path></svg>
-                </div>
-                <div class="text-2xl font-bold sem-kpi-value-secondary tabular-nums">${highScore} pts</div>
+                <div class="text-gray-400 text-xs font-medium mb-1.5 truncate">Highest Score</div>
+                <div class="text-2xl font-semibold sem-kpi-value-secondary tabular-nums">${highScore} pts</div>
                 <div class="text-[11px] text-gray-400 mt-1 truncate" title="${escapeHtml(topPlayerName)}">${escapeHtml(topPlayerName)}</div>
             </div>
 
             <div class="stat-metric-card stats-host-kpi-card min-w-0 flex flex-col justify-between">
-                <div class="flex items-center justify-between gap-1.5 text-gray-400 text-xs mb-1 min-w-0">
-                    <span class="truncate">${isAllTakes ? 'Hosted Sessions' : 'Questions'}</span>
-                    <svg class="w-4 h-4 sem-text-muted shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
-                </div>
-                <div class="text-2xl font-bold sem-kpi-value-neutral tabular-nums">${isAllTakes ? takes.length : totalQuestions}</div>
+                <div class="text-gray-400 text-xs font-medium mb-1.5 truncate">${isAllTakes ? 'Hosted Sessions' : 'Questions'}</div>
+                <div class="text-2xl font-semibold sem-kpi-value-neutral tabular-nums">${isAllTakes ? takes.length : totalQuestions}</div>
                 <div class="text-[11px] text-gray-400 mt-1 truncate" title="${escapeHtml(isAllTakes ? `${totalQuestions} questions per run` : latestDate)}">${escapeHtml(isAllTakes ? `${totalQuestions} questions per run` : latestDate)}</div>
             </div>
         `;
@@ -1452,7 +1411,7 @@ export function renderLiveHostedStatistics(context) {
                 </div>
             `
             : `
-                <div class="divide-y divide-gray-700/60">
+                <div class="divide-y divide-white/[0.06]">
                     ${leaderboardEntries.map((entry, displayIdx) => {
                         const { sessionRec, participant: p, rankInSession, participantIdx } = entry;
                         const rankDisplay = isAllTakes ? (displayIdx + 1) : rankInSession;
@@ -1473,7 +1432,7 @@ export function renderLiveHostedStatistics(context) {
                         const canReview = hasParticipantSubmittedAnswers(sessionRec, p);
                         const sid = String(sessionRec.sessionId || sessionRec.id || '');
                         const takeTag = isAllTakes
-                            ? `<span class="sem-pill-neutral text-[10px] font-mono font-bold px-1.5 py-0.5 rounded shrink-0">Take #${escapeHtml(sessionRec.takeNumber || 1)} • ${escapeHtml(sessionRec.roomCode || 'LIVE')}</span>`
+                            ? `<span class="sem-pill-neutral text-[10px] font-mono font-medium px-1.5 py-0.5 rounded-md shrink-0">Take #${escapeHtml(sessionRec.takeNumber || 1)} • ${escapeHtml(sessionRec.roomCode || 'LIVE')}</span>`
                             : '';
 
                         return `
@@ -1484,12 +1443,12 @@ export function renderLiveHostedStatistics(context) {
                                 data-rank="${rankInSession}"
                                 aria-label="Review ${escapeHtml(pName)}'s answers">
                                 <div class="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
-                                    <span class="w-8 h-8 rounded-lg text-xs font-bold flex items-center justify-center shrink-0 ${rankBadgeCls}">#${rankDisplay}</span>
+                                    <span class="w-8 h-8 rounded-lg text-xs font-mono font-medium flex items-center justify-center shrink-0 ${rankBadgeCls}">#${rankDisplay}</span>
                                     <div class="min-w-0 flex-1">
                                         <div class="flex items-center gap-1.5 sm:gap-2 min-w-0">
-                                            <span class="text-sm font-semibold text-white truncate min-w-0">${escapeHtml(pName)}${p?.isHost ? ' (Host)' : ''}</span>
+                                            <span class="text-sm font-medium text-white truncate min-w-0">${escapeHtml(pName)}${p?.isHost ? ' (Host)' : ''}</span>
                                             ${takeTag}
-                                            <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${accBadgeCls}">${acc}%</span>
+                                            <span class="text-[11px] font-medium px-2 py-0.5 rounded-md tabular-nums shrink-0 ${accBadgeCls}">${acc}%</span>
                                         </div>
                                         <p class="text-[11px] text-gray-400 mt-0.5 truncate">
                                             ${correctCnt}/${sessionTotalQ || answeredCnt} correct${streakCnt > 0 ? ` • ${streakCnt}x best streak` : ''}${answeredCnt === 0 ? ' • No answers submitted' : ''}
@@ -1498,10 +1457,10 @@ export function renderLiveHostedStatistics(context) {
                                 </div>
                                 <div class="flex items-center gap-2.5 sm:gap-3 shrink-0">
                                     <div class="text-right">
-                                        <span class="text-sm font-mono font-bold sem-text-neutral block">${Number(p?.score) || 0} pts</span>
-                                        <span class="text-[10px] font-semibold ${canReview ? 'sem-text-primary' : 'sem-text-muted'}">${canReview ? 'Review' : 'No snapshot'}</span>
+                                        <span class="text-sm font-mono font-medium tabular-nums sem-text-neutral block">${Number(p?.score) || 0} pts</span>
+                                        <span class="text-[10px] font-medium ${canReview ? 'text-gray-300' : 'text-gray-500'}">${canReview ? 'Review' : 'No snapshot'}</span>
                                     </div>
-                                    <svg class="w-4 h-4 ${canReview ? 'text-gray-400' : 'text-gray-600'} shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <svg class="w-4 h-4 ${canReview ? 'text-gray-400' : 'text-gray-600'} shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                         <polyline points="9 18 15 12 9 6"></polyline>
                                     </svg>
                                 </div>
@@ -1518,7 +1477,7 @@ export function renderLiveHostedStatistics(context) {
                 </div>
             `
             : `
-                <div class="divide-y divide-gray-700/60">
+                <div class="divide-y divide-white/[0.06]">
                     ${breakdownRows.map((q, idx) => {
                         const pct = Math.max(0, Math.min(100, Number(q?.accuracyPct) || 0));
                         const correctCnt = Number(q?.correctCount) || 0;
@@ -1529,11 +1488,11 @@ export function renderLiveHostedStatistics(context) {
                         return `
                             <div class="p-3.5 sm:px-4 sm:py-3.5 space-y-2">
                                 <div class="flex items-center justify-between gap-2">
-                                    <span class="font-bold text-xs sm:text-sm text-white">Q${idx + 1}</span>
-                                    <span class="whitespace-nowrap font-mono font-semibold text-xs sm:text-sm ${tierTextCls} shrink-0">${correctCnt}/${totalCnt} (${pct}%)</span>
+                                    <span class="font-semibold text-xs sm:text-sm text-white">Q${idx + 1}</span>
+                                    <span class="whitespace-nowrap font-mono font-medium tabular-nums text-xs sm:text-sm ${tierTextCls} shrink-0">${correctCnt}/${totalCnt} (${pct}%)</span>
                                 </div>
                                 <p class="w-full text-sm leading-relaxed text-gray-200 break-words">${escapeHtml(promptText)}</p>
-                                <div class="stats-host-question-bar-track w-full h-2 rounded-full bg-gray-800/80 border border-gray-700/60 overflow-hidden">
+                                <div class="stats-host-question-bar-track w-full h-1.5 rounded-full bg-white/[0.06] overflow-hidden">
                                     <div class="stats-host-question-bar-fill h-full rounded-full ${tierBarCls}" data-accuracy-pct="${pct}"></div>
                                 </div>
                             </div>
@@ -1545,24 +1504,24 @@ export function renderLiveHostedStatistics(context) {
         liveHostPanels.innerHTML = `
             <section aria-labelledby="stats-host-leaderboard-heading">
                 <div class="flex items-center justify-between gap-3 mb-3 px-1">
-                    <h3 id="stats-host-leaderboard-heading" class="text-base sm:text-lg font-bold leading-snug text-gray-200 min-w-0">
+                    <h3 id="stats-host-leaderboard-heading" class="text-base sm:text-lg font-semibold leading-snug text-gray-200 min-w-0">
                         Participant Leaderboard
                     </h3>
-                    <span class="sem-pill-neutral whitespace-nowrap shrink-0 text-xs font-semibold px-2.5 py-1 rounded-full">${leaderboardEntries.length} ${leaderboardEntries.length === 1 ? 'Participant' : 'Participants'}</span>
+                    <span class="sem-pill-neutral whitespace-nowrap shrink-0 text-xs font-medium px-2.5 py-0.5 rounded-md">${leaderboardEntries.length} ${leaderboardEntries.length === 1 ? 'Participant' : 'Participants'}</span>
                 </div>
-                <div class="rounded-xl border border-gray-700/60 bg-gray-900/40 overflow-hidden shadow-inner">
+                <div class="rounded-xl border border-white/[0.08] bg-white/[0.02] overflow-hidden">
                     ${leaderboardHtml}
                 </div>
             </section>
 
             <section aria-labelledby="stats-host-breakdown-heading">
                 <div class="flex items-center justify-between gap-3 mb-3 px-1">
-                    <h3 id="stats-host-breakdown-heading" class="text-base sm:text-lg font-bold leading-snug text-gray-200 min-w-0">
+                    <h3 id="stats-host-breakdown-heading" class="text-base sm:text-lg font-semibold leading-snug text-gray-200 min-w-0">
                         Question Accuracy Breakdown
                     </h3>
-                    <span class="sem-pill-neutral whitespace-nowrap shrink-0 text-xs font-semibold px-2.5 py-1 rounded-full">${breakdownRows.length} ${breakdownRows.length === 1 ? 'Question' : 'Questions'}</span>
+                    <span class="sem-pill-neutral whitespace-nowrap shrink-0 text-xs font-medium px-2.5 py-0.5 rounded-md">${breakdownRows.length} ${breakdownRows.length === 1 ? 'Question' : 'Questions'}</span>
                 </div>
-                <div class="rounded-xl border border-gray-700/60 bg-gray-900/40 overflow-hidden shadow-inner">
+                <div class="rounded-xl border border-white/[0.08] bg-white/[0.02] overflow-hidden">
                     ${breakdownHtml}
                 </div>
             </section>
@@ -1935,7 +1894,7 @@ function buildLiveFallbackChoicesHtml(userAnsRaw, corrAnsRaw, isCorrect, isSkipp
                 </div>
             ` : `
                 <div class="review-choice review-choice-neutral">
-                    <span class="review-choice-text font-medium italic">No answer provided</span>
+                    <span class="review-choice-text font-medium text-gray-400">No answer provided</span>
                     <span class="review-badge review-badge-skipped">
                         <span>Skipped</span>
                     </span>
@@ -1998,36 +1957,31 @@ export function renderTestReview(input, options = {}) {
             : takeData.participantName;
         const contextBadgesHtml = hasOptionalContext
             ? [
-                `<span class="px-2.5 py-0.5 rounded-md bg-blue-500/20 text-blue-300 font-bold text-xs border border-blue-500/30">${escapeHtml(takeData.contextBadge || 'Live Session')}</span>`,
-                takeData.roomCode ? `<span class="px-2 py-0.5 rounded-md bg-white/[0.06] text-gray-200 font-mono font-medium text-xs border border-white/[0.1]">Room ${escapeHtml(takeData.roomCode)}</span>` : '',
-                participantBadgeText ? `<span class="px-2 py-0.5 rounded-md bg-gray-800 text-gray-200 font-semibold text-xs border border-gray-600/60">${escapeHtml(participantBadgeText)}</span>` : '',
-                takeData.rankLabel ? `<span class="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 font-bold text-xs border border-amber-500/35">${escapeHtml(takeData.rankLabel)}</span>` : '',
-                typeof takeData.livePoints === 'number' ? `<span class="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 font-mono font-bold text-xs border border-emerald-500/30">${takeData.livePoints} pts</span>` : '',
-                durationText ? `<span class="px-2 py-0.5 rounded-md bg-gray-800 text-gray-300 font-medium text-xs border border-gray-700">${escapeHtml(durationText)}</span>` : ''
+                `<span class="px-2 py-0.5 rounded-md bg-white/[0.06] text-gray-200 font-medium text-xs border border-white/[0.1]">${escapeHtml(takeData.contextBadge || 'Live Session')}</span>`,
+                takeData.roomCode ? `<span class="px-2 py-0.5 rounded-md bg-white/[0.04] text-gray-300 font-mono font-medium text-xs border border-white/[0.08]">Room ${escapeHtml(takeData.roomCode)}</span>` : '',
+                participantBadgeText ? `<span class="px-2 py-0.5 rounded-md bg-white/[0.04] text-gray-200 font-medium text-xs border border-white/[0.08]">${escapeHtml(participantBadgeText)}</span>` : '',
+                takeData.rankLabel ? `<span class="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 font-medium text-xs border border-amber-500/25">${escapeHtml(takeData.rankLabel)}</span>` : '',
+                typeof takeData.livePoints === 'number' ? `<span class="px-2 py-0.5 rounded-md bg-white/[0.04] text-gray-200 font-mono font-medium text-xs border border-white/[0.08]">${takeData.livePoints} pts</span>` : '',
+                durationText ? `<span class="px-2 py-0.5 rounded-md bg-white/[0.04] text-gray-400 font-medium text-xs border border-white/[0.08]">${escapeHtml(durationText)}</span>` : ''
             ].filter(Boolean).join('')
-            : `<span class="px-2.5 py-0.5 rounded-md bg-blue-500/20 text-blue-300 font-bold text-xs border border-blue-500/30">Take #${escapeHtml(takeNum)}</span>`;
+            : `<span class="px-2 py-0.5 rounded-md bg-white/[0.06] text-gray-300 font-mono font-medium text-xs border border-white/[0.1]">Take #${escapeHtml(takeNum)}</span>`;
 
         elements.reviewTakeSummaryBanner.innerHTML = `
             <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                 <div class="space-y-1.5 min-w-0">
                     <div class="flex items-center gap-2 flex-wrap">
                         ${contextBadgesHtml}
-                        <h3 class="text-base sm:text-lg font-bold text-white leading-tight break-words">${escapeHtml(quizName)}</h3>
+                        <h3 class="text-base sm:text-lg font-semibold text-white leading-tight break-words">${escapeHtml(quizName)}</h3>
                     </div>
                     <p class="text-xs text-gray-400 flex items-center gap-1.5">
-                        <svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                        <svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
                         <span>Completed on ${escapeHtml(dateStr)}</span>
                     </p>
                 </div>
 
-                <div class="flex items-center gap-3 bg-gray-800/80 px-4 py-2.5 rounded-xl border border-gray-700/80 self-stretch sm:self-auto justify-between sm:justify-end flex-shrink-0">
-                    <div class="text-right">
-                        <div class="text-xs text-gray-400 font-medium">${escapeHtml(msg)}</div>
-                        <div class="text-lg font-semibold tabular-nums ${percColor}">${score} / ${totalQ} (${perc}%)</div>
-                    </div>
-                    <div class="w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm ${perc >= 80 ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40' : perc >= 60 ? 'bg-amber-500/20 text-amber-400 border border-amber-500/40' : 'bg-rose-500/20 text-rose-400 border border-rose-500/40'}">
-                        ${perc >= 80 ? '✓' : perc >= 60 ? '•' : '✕'}
-                    </div>
+                <div class="bg-white/[0.03] px-4 py-2.5 rounded-lg border border-white/[0.08] self-stretch sm:self-auto flex items-center justify-between sm:block sm:text-right flex-shrink-0">
+                    <div class="text-xs text-gray-400 font-medium">${escapeHtml(msg)}</div>
+                    <div class="text-base sm:text-lg font-semibold tabular-nums ${percColor}">${score} / ${totalQ} (${perc}%)</div>
                 </div>
             </div>
         `;
@@ -2131,7 +2085,7 @@ export function renderTestReview(input, options = {}) {
                                     </div>
                                 `;
                             }).join('')}
-                            ${isSkipped && takeData.isLive ? '<p class="text-xs text-gray-400 italic pt-1">No answer submitted for this question.</p>' : ''}
+                            ${isSkipped && takeData.isLive ? '<p class="text-xs text-gray-400 pt-1">No answer submitted for this question.</p>' : ''}
                         </div>
                     `;
                 }
@@ -2143,14 +2097,14 @@ export function renderTestReview(input, options = {}) {
 
                 choicesHtml = `
                     <div class="mt-3.5 space-y-2.5">
-                        <div class="p-3 rounded-lg border ${isCorrect ? 'border-emerald-500/60 bg-emerald-950/20' : (isSkipped && takeData.isLive ? 'border-gray-600/60 bg-gray-900/40' : 'border-rose-500/60 bg-rose-950/20')}">
+                        <div class="p-3 rounded-lg border ${isCorrect ? 'border-emerald-500/30 bg-emerald-500/[0.06]' : (isSkipped && takeData.isLive ? 'border-white/[0.08] bg-white/[0.02]' : 'border-rose-500/30 bg-rose-500/[0.06]')}">
                             <span class="text-xs text-gray-400 block mb-1">${singleAnswerHeading}</span>
-                            <span class="font-mono text-sm font-semibold break-words ${isCorrect ? 'text-emerald-300' : (isSkipped && takeData.isLive ? 'text-gray-300 italic' : 'text-rose-300')}">${escapeHtml(userText)}</span>
+                            <span class="font-mono text-sm font-medium break-words ${isCorrect ? 'text-emerald-300' : (isSkipped && takeData.isLive ? 'text-gray-400' : 'text-rose-300')}">${escapeHtml(userText)}</span>
                         </div>
                         ${!isCorrect ? `
-                            <div class="p-3 rounded-lg border border-emerald-500/50 bg-emerald-950/20">
+                            <div class="p-3 rounded-lg border border-emerald-500/30 bg-emerald-500/[0.06]">
                                 <span class="text-xs text-gray-400 block mb-1">Correct Answer:</span>
-                                <span class="font-mono text-sm font-semibold break-words text-emerald-300">${escapeHtml(corrText)}</span>
+                                <span class="font-mono text-sm font-medium break-words text-emerald-300">${escapeHtml(corrText)}</span>
                             </div>
                         ` : ''}
                     </div>
@@ -2163,20 +2117,20 @@ export function renderTestReview(input, options = {}) {
 
                 choicesHtml = `
                     <div class="mt-3.5 space-y-2.5">
-                        <div class="p-3 rounded-lg border ${isCorrect ? 'border-emerald-500/60 bg-emerald-950/20' : (isSkipped && takeData.isLive ? 'border-gray-600/60 bg-gray-900/40' : 'border-rose-500/60 bg-rose-950/20')}">
+                        <div class="p-3 rounded-lg border ${isCorrect ? 'border-emerald-500/30 bg-emerald-500/[0.06]' : (isSkipped && takeData.isLive ? 'border-white/[0.08] bg-white/[0.02]' : 'border-rose-500/30 bg-rose-500/[0.06]')}">
                             <span class="text-xs text-gray-400 block mb-1">${multiAnswerHeading}</span>
                             <div class="flex flex-wrap gap-1.5 mt-1">
                                 ${userList.length > 0 ? userList.map(item => `
-                                    <span class="px-2 py-0.5 rounded text-xs font-mono font-medium ${isCorrect ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-rose-500/20 text-rose-300 border border-rose-500/30'}">${escapeHtml(item)}</span>
-                                `).join('') : '<span class="text-xs text-gray-400 italic">No answers provided</span>'}
+                                    <span class="px-2 py-0.5 rounded-md text-xs font-mono font-medium ${isCorrect ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/25' : 'bg-rose-500/15 text-rose-300 border border-rose-500/25'}">${escapeHtml(item)}</span>
+                                `).join('') : '<span class="text-xs text-gray-400">No answers provided</span>'}
                             </div>
                         </div>
                         ${!isCorrect ? `
-                            <div class="p-3 rounded-lg border border-emerald-500/50 bg-emerald-950/20">
+                            <div class="p-3 rounded-lg border border-emerald-500/30 bg-emerald-500/[0.06]">
                                 <span class="text-xs text-gray-400 block mb-1">Expected Answers:</span>
                                 <div class="flex flex-wrap gap-1.5 mt-1">
                                     ${corrList.map(item => `
-                                        <span class="px-2 py-0.5 rounded text-xs font-mono font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">${escapeHtml(item)}</span>
+                                        <span class="px-2 py-0.5 rounded-md text-xs font-mono font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">${escapeHtml(item)}</span>
                                     `).join('')}
                                 </div>
                             </div>
@@ -2186,48 +2140,45 @@ export function renderTestReview(input, options = {}) {
             }
 
             const explanationHtml = qData.explanation ? `
-                <div class="mt-3.5 sm:mt-4 p-3 sm:p-4 rounded-xl bg-gray-900/60 border border-gray-700/60">
-                    <div class="flex items-center gap-1.5 text-xs font-semibold text-blue-400 mb-1">
-                        <svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
-                        <span>Explanation</span>
-                    </div>
+                <div class="mt-3.5 sm:mt-4 p-3 sm:p-3.5 rounded-lg bg-white/[0.02] border border-white/[0.07] border-l-2 border-l-white/25">
+                    <div class="text-xs font-medium text-gray-400 mb-1">Explanation</div>
                     <p class="text-xs sm:text-sm text-gray-300 leading-relaxed break-words">${escapeHtml(qData.explanation)}</p>
                 </div>
             ` : '';
 
             const statusBadgeHtml = isCorrect
                 ? `
-                    <span class="inline-flex items-center gap-1 text-xs font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 rounded-full">
+                    <span class="inline-flex items-center gap-1 text-xs font-medium text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 px-2 py-0.5 rounded-md">
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"></polyline></svg>
                         <span>Correct (+1)</span>
                     </span>
                 `
                 : (isSkipped && takeData.isLive
                     ? `
-                        <span class="inline-flex items-center gap-1 text-xs font-bold text-gray-300 bg-gray-700/50 border border-gray-600/60 px-2 py-0.5 rounded-full">
+                        <span class="inline-flex items-center gap-1 text-xs font-medium text-gray-300 bg-white/[0.05] border border-white/[0.1] px-2 py-0.5 rounded-md">
                             <span>Skipped (0/1)</span>
                         </span>
                     `
                     : `
-                        <span class="inline-flex items-center gap-1 text-xs font-bold text-rose-400 bg-rose-500/10 border border-rose-500/30 px-2 py-0.5 rounded-full">
+                        <span class="inline-flex items-center gap-1 text-xs font-medium text-rose-400 bg-rose-500/10 border border-rose-500/25 px-2 py-0.5 rounded-md">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                             <span>Incorrect (0/1)</span>
                         </span>
                     `);
 
             return `
-                <div class="bg-gray-800/80 border ${isCorrect ? 'border-emerald-500/30' : (isSkipped && takeData.isLive ? 'border-gray-700/80' : 'border-rose-500/30')} rounded-2xl p-3.5 sm:p-5 shadow-md">
-                    <div class="flex flex-wrap items-center justify-between gap-2 mb-2 pb-2 border-b border-gray-700/50">
+                <div class="bg-white/[0.02] border border-white/[0.08] rounded-xl p-4 sm:p-5">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5 pb-2.5 border-b border-white/[0.06]">
                         <div class="flex items-center gap-2 flex-wrap">
-                            <span class="font-bold text-sm sm:text-base text-white">Q${displayIdx + 1}</span>
-                            <span class="text-[11px] font-medium px-2 py-0.5 rounded-md bg-gray-700 text-gray-300 border border-gray-600/60">${typeLabel}</span>
+                            <span class="font-semibold text-sm sm:text-base text-white tabular-nums">Q${displayIdx + 1}</span>
+                            <span class="text-[11px] font-medium px-2 py-0.5 rounded-md bg-white/[0.05] text-gray-400 border border-white/[0.08]">${typeLabel}</span>
                         </div>
                         <div class="flex items-center">
                             ${statusBadgeHtml}
                         </div>
                     </div>
 
-                    <p class="text-sm sm:text-base font-semibold text-gray-200 mt-2 break-words">${escapeHtml(qData.question)}</p>
+                    <p class="text-sm sm:text-base font-medium text-gray-100 mt-2 break-words leading-relaxed">${escapeHtml(qData.question)}</p>
 
                     ${choicesHtml}
                     ${explanationHtml}

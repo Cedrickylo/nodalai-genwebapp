@@ -1,5 +1,5 @@
 // Incremented to v137 to drop cached Puter SDK and adapter assets
-const CACHE_NAME = 'nodal-ai-cache-v213';
+const CACHE_NAME = 'nodal-ai-cache-v214';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode
@@ -8,6 +8,7 @@ const LOCAL_ASSETS_TO_CACHE = [
     '/index.html',
     '/404.html',
     '/manifest.json',
+    '/manifest.json?v=2',
     '/robots.txt',
     '/styles.css',
     '/scripts/main.js',
@@ -55,6 +56,12 @@ const LOCAL_ASSETS_TO_CACHE = [
     '/scripts/quiz/quizStatistics.js',
     '/scripts/quiz/quizOffline.js',
     '/scripts/quiz/quizMigration.js',
+    '/icons/icon.svg?v=2',
+    '/icons/icon-192.png?v=2',
+    '/icons/icon-512.png?v=2',
+    '/icons/icon-maskable-192.png?v=2',
+    '/icons/icon-maskable-512.png?v=2',
+    '/icons/icon-180.png?v=2',
     '/icons/icon.svg',
     '/icons/icon-192.png',
     '/icons/icon-512.png',
@@ -246,10 +253,15 @@ async function handleLocalRequest(request, event) {
         });
     }
 
-    // 2. Application scripts & styles: Network-First with fast 2000ms timeout -> Cache fallback
-    // Prevents ES module named-export SyntaxErrors caused by mixed cached/fresh JS files
+    // 2. Application scripts, styles, manifest, and icons: Network-First with fast 2000ms timeout -> Cache fallback
+    // Ensures installed PWAs pick up manifest/icon updates and prevents ES module mismatch errors
     const reqUrl = new URL(request.url);
-    if (reqUrl.pathname.startsWith('/scripts/') || reqUrl.pathname === '/styles.css') {
+    if (
+        reqUrl.pathname.startsWith('/scripts/') ||
+        reqUrl.pathname === '/styles.css' ||
+        reqUrl.pathname === '/manifest.json' ||
+        reqUrl.pathname.startsWith('/icons/')
+    ) {
         try {
             const networkResponse = await fetchWithTimeout(new Request(request.url, { cache: 'no-cache' }), 2000);
             if (networkResponse && networkResponse.status === 200) {
