@@ -290,10 +290,11 @@ export function hasValidAgeConsent(record) {
     return false;
 }
 
-export function syncAgeConsentPanelVisibility(record) {
+export function syncAgeConsentPanelVisibility() {
     const panel = document.getElementById('age-consent-panel');
     if (!panel) return;
-    panel.classList.toggle('hidden', hasValidAgeConsent(record));
+    // Account Age & Guardian Consent card stays visible (locked/read-only once verified).
+    panel.classList.remove('hidden');
 }
 
 const PENDING_DELETION_REQUESTS_KEY = 'nodal_pending_deletion_requests_v1';

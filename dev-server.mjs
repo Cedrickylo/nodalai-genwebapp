@@ -162,7 +162,11 @@ async function handleApiRequest(req, res, pathname) {
     } catch (err) {
         console.error(`[dev-server] API error in ${pathname}:`, err);
         if (!res.writableEnded) {
-            res.status(500).json({ error: err?.message || 'Internal Server Error' });
+            res.status(500).json({
+                ok: false,
+                code: 'INTERNAL_ERROR',
+                error: 'Something went wrong. Please try again in a moment.'
+            });
         }
     }
 }

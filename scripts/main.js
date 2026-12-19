@@ -1,4 +1,4 @@
-import { initializeAudio, initializeAppState, attachAuthHandlers, updateAuthUI, prepareSavedProgress, initWelcomeModal, initRouter, isCustomizingQuizGeneration, initComplianceAndGovernance, refreshHistory, populateAccountData, getActiveViewId, initAutoReduceMotionCheck, initAutoReduceTransparencyCheck, shouldBypassServiceWorker, cleanupWebsiteServiceWorkerCacheOnly, shouldReloadOnServiceWorkerControllerChange, capturePendingDeepLinkFromUrl, extractDeepLinkFromSearch, getPendingDeepLink, persistPendingDeepLink, clearPendingDeepLink, setActiveDeepLink, captureAccountDeletionFromUrl, openAccountDeletionActionModal } from './helpers.js';
+import { initializeAudio, initializeAppState, attachAuthHandlers, updateAuthUI, prepareSavedProgress, initWelcomeModal, initRouter, isCustomizingQuizGeneration, initComplianceAndGovernance, refreshHistory, populateAccountData, getActiveViewId, initAutoReduceMotionCheck, initAutoReduceTransparencyCheck, shouldBypassServiceWorker, cleanupWebsiteServiceWorkerCacheOnly, shouldReloadOnServiceWorkerControllerChange, capturePendingDeepLinkFromUrl, extractDeepLinkFromSearch, getPendingDeepLink, persistPendingDeepLink, clearPendingDeepLink, setActiveDeepLink, captureAccountDeletionFromUrl, openAccountDeletionActionModal, captureGuardianConsentFromUrl, openGuardianConsentModal } from './helpers.js';
 import { attachQuizEventListeners, loadSharedQuiz } from './quiz.js';
 import { showToast, syncHistoryWithCloud, validateAllInputs, setSyncing, cleanupExpiredSharedQuizzes, flushPendingDataDeletionRequests, customAlert, openAccountAsModal, openFirstLaunchLoginScreen, closeFirstLaunchLoginScreen, isFirstLaunchScreenVisible, showView } from './helpers.js';
 import { flushPendingAuditLogs } from './auditLogger.js';
@@ -103,6 +103,7 @@ async function initApp() {
         capturePendingDeepLinkFromUrl();
         const pendingMigrationCode = captureAndClearMigrationHash();
         const pendingDeletionAction = captureAccountDeletionFromUrl();
+        const pendingGuardianConsent = captureGuardianConsentFromUrl();
 
         // Bind user gesture to initialize and resume AudioContext (Tone.js)
         function bindUserGestureToStartAudio() {
@@ -135,7 +136,9 @@ async function initApp() {
             }
 
             if (online) {
-                syncHistoryWithCloud(false).catch(() => {});
+                if (isAnyCloudAccountSignedIn() && state.currentUser?.isAnonymous !== true) {
+                    syncHistoryWithCloud(false).catch(() => {});
+                }
                 flushPendingDataDeletionRequests().catch(() => {});
                 flushPendingAuditLogs().catch(() => {});
                 validateAllInputs();
@@ -224,6 +227,9 @@ initAutoReduceTransparencyCheck();
 
         if (pendingDeletionAction) {
             openAccountDeletionActionModal(pendingDeletionAction);
+        }
+        if (pendingGuardianConsent) {
+            openGuardianConsentModal(pendingGuardianConsent);
         }
 
         // Start Background Auth & Cloud Hydration BEFORE initRouter so direct #account refreshes
@@ -557,7 +563,7 @@ initAutoReduceTransparencyCheck();
                             }
                             showAppLoader('Updating Nodal AI', 'Syncing unsaved data...', 25000);
                             Promise.race([
-                                Promise.resolve().then(() => (isAnyCloudAccountSignedIn() && isAppOnline()) ? syncHistoryWithCloud(false) : null),
+                                Promise.resolve().then(() => (isAnyCloudAccountSignedIn() && state.currentUser?.isAnonymous !== true && isAppOnline()) ? syncHistoryWithCloud(false) : null),
                                 new Promise((resolve) => setTimeout(resolve, 10000))
                             ]).catch(() => {}).finally(() => {
                                 showAppLoader('Updating Nodal AI', 'Applying the latest updates...', 15000);
@@ -762,7 +768,7 @@ initAutoReduceTransparencyCheck();
         const AUTO_SYNC_COOLDOWN_MS = 30000; // 30-second cooldown prevents spamming cloud sync
 
         const triggerAutoBackgroundSync = () => {
-            if (!isAnyCloudAccountSignedIn() || !isAppOnline()) {
+            if (!isAnyCloudAccountSignedIn() || state.currentUser?.isAnonymous === true || !isAppOnline()) {
                 return;
             }
             // Do not disrupt active quiz taking, customization, or AI generation

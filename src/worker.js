@@ -6,6 +6,10 @@ import otpHandler from "../api/otp.js";
 
 import accountRequestDeletionHandler from "../api/account/request-deletion.js";
 import accountDeletionActionHandler from "../api/account/deletion-action.js";
+import complianceVerifyAgeHandler from "../api/compliance/verify-age.js";
+import complianceResendGuardianEmailHandler from "../api/compliance/resend-guardian-email.js";
+import complianceGuardianActionHandler from "../api/compliance/guardian-action.js";
+import complianceUpgradeGuestHandler from "../api/compliance/upgrade-guest.js";
 import { processExpiredAccountDeletions } from "../api/_accountDeletion.js";
 
 import adminAuditLogsHandler from "../api/admin/audit-logs.js";
@@ -29,6 +33,10 @@ const ROUTES = {
   "/api/data-deletion-request": dataDeletionHandler,
   "/api/account/request-deletion": accountRequestDeletionHandler,
   "/api/account/deletion-action": accountDeletionActionHandler,
+  "/api/compliance/verify-age": complianceVerifyAgeHandler,
+  "/api/compliance/resend-guardian-email": complianceResendGuardianEmailHandler,
+  "/api/compliance/guardian-action": complianceGuardianActionHandler,
+  "/api/compliance/upgrade-guest": complianceUpgradeGuestHandler,
   "/api/otp": otpHandler,
   "/api/auth-otp": otpHandler,
   "/api/admin/audit-logs": adminAuditLogsHandler,

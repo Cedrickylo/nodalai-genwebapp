@@ -224,7 +224,8 @@ export function hashToView(hash) {
         case 'review': return 'review';
         case 'whats-new': return 'whats-new';
         case 'storage-breakdown': return 'storage-breakdown';
-        case 'account-deletion': return getActiveViewId() || 'start';
+        case 'account-deletion':
+        case 'guardian-consent': return getActiveViewId() || 'start';
         case 'live': return 'live';
         case 'history-actions': return 'history-fullscreen';
         case 'offline-modal': return (getActiveViewId() === 'downloads' ? 'downloads' : 'history-fullscreen');
@@ -625,6 +626,20 @@ export async function handlePopState(event) {
             window.history.pushState(event.state || { view: currentViewId }, '', window.location.hash);
             const { closeAccountDeletionActionModal } = await import('./accountUi.js');
             closeAccountDeletionActionModal();
+            return;
+        }
+        const guardianConsentModal = document.getElementById('guardian-consent-modal');
+        if (guardianConsentModal && !guardianConsentModal.classList.contains('hidden')) {
+            window.history.pushState(event.state || { view: currentViewId }, '', window.location.hash);
+            const { closeGuardianConsentModal } = await import('./accountUi.js');
+            closeGuardianConsentModal();
+            return;
+        }
+        const guestAgeGateModal = document.getElementById('guest-age-gate-modal');
+        if (guestAgeGateModal && !guestAgeGateModal.classList.contains('hidden')) {
+            window.history.pushState(event.state || { view: currentViewId }, '', window.location.hash);
+            const { closeGuestAgeGateModal } = await import('./accountUi.js');
+            closeGuestAgeGateModal();
             return;
         }
 
@@ -1493,6 +1508,14 @@ export async function restoreRouteFromHash(hash) {
             updateNavHighlights('home');
         }
         openAccountDeletionActionModal(captured);
+    } else if (clean === 'guardian-consent') {
+        const { captureGuardianConsentFromUrl, openGuardianConsentModal } = await import('./accountUi.js');
+        const captured = captureGuardianConsentFromUrl(hash);
+        if (!getActiveViewId()) {
+            showView('start', false);
+            updateNavHighlights('home');
+        }
+        openGuardianConsentModal(captured);
     } else if (clean === 'account-modal') {
         showView('start', false);
         await routerBridges.openAccountAsModal(false);
@@ -1681,6 +1704,12 @@ export async function initRouter() {
             const captured = captureAccountDeletionFromUrl();
             if (captured) {
                 openAccountDeletionActionModal(captured);
+            }
+        } else if (rawHash === 'guardian-consent') {
+            const { captureGuardianConsentFromUrl, openGuardianConsentModal } = await import('./accountUi.js');
+            const captured = captureGuardianConsentFromUrl();
+            if (captured) {
+                openGuardianConsentModal(captured);
             }
         }
     });

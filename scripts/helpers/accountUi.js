@@ -80,9 +80,30 @@ import {
 } from './router.js';
 import { refreshHistory, confirmLeaveCustomizeIfActive } from './quizCustomize.js';
 import {
-    clearInProgressQuiz,
-    syncAgeConsentPanelVisibility
+    clearInProgressQuiz
 } from './appBootstrap.js';
+import {
+    AGE_BLOCKED_MESSAGE,
+    GUARDIAN_RESEND_COOLDOWN_SECONDS,
+    isAgeGateBlocked,
+    setAgeGateBlocked,
+    isValidEmail,
+    computeAgeFromBirthMonthYear,
+    formatAgeBracketLabel,
+    formatComplianceDate,
+    readCachedAgeVerification,
+    getAgeVerificationState,
+    refreshVerificationClaim,
+    getCurrentFirebaseClaims,
+    submitVerifyAge,
+    performGuestVerification,
+    upgradeGuestWithEmail,
+    captureGuardianConsentFromUrl,
+    callGuardianActionApi,
+    openPendingGuardianModal
+} from './compliance.js';
+
+export { captureGuardianConsentFromUrl };
 
 const {
     authBtn,
@@ -304,6 +325,7 @@ export async function handleLogout() {
         state.authProvider = 'guest';
         state.currentUser = null;
         state.pendingEmailVerification = null;
+        state.pendingGuardianApproval = null;
         syncAccountProBadge(false);
 
         refreshHistory();
@@ -547,6 +569,482 @@ export function closeAccountDeletionActionModal() {
     const modal = document.getElementById('account-deletion-action-modal');
     if (modal) {
         closeModalWithAnimation(modal);
+    }
+}
+
+let inMemoryGuardianConsentState = { token: '', completed: false };
+let isGuardianActionInFlight = false;
+let guardianConsentVerifySeq = 0;
+let isGuestGateInFlight = false;
+let lastAgeConsentState = null;
+
+export function closeGuardianConsentModal() {
+    const modal = document.getElementById('guardian-consent-modal');
+    if (modal) {
+        closeModalWithAnimation(modal);
+    }
+}
+
+function ensureGuardianConsentModalWired() {
+    const modal = document.getElementById('guardian-consent-modal');
+    if (!modal || modal.dataset.guardianSheetWired === '1') return;
+    modal.dataset.guardianSheetWired = '1';
+
+    const topCloseBtn = document.getElementById('close-guardian-consent-modal-btn');
+    const footerCloseBtn = document.getElementById('guardian-consent-close-btn');
+    if (topCloseBtn) {
+        topCloseBtn.onclick = () => {
+            if (!isGuardianActionInFlight) closeGuardianConsentModal();
+        };
+    }
+    if (footerCloseBtn) {
+        footerCloseBtn.onclick = () => {
+            if (!isGuardianActionInFlight) closeGuardianConsentModal();
+        };
+    }
+
+    modal.onclick = (e) => {
+        if (!isGuardianActionInFlight && isModalBackdropClick(e, modal)) {
+            closeGuardianConsentModal();
+        }
+    };
+
+    attachBottomSheetGestures({
+        modalContainer: modal,
+        contentEl: modal.lastElementChild,
+        backdropEl: modal.firstElementChild,
+        canDismiss: () => !isGuardianActionInFlight,
+        onClose: () => {
+            if (!modal.classList.contains('hidden')) {
+                closeGuardianConsentModal();
+            }
+        }
+    });
+}
+
+export function openGuardianConsentModal(params = null) {
+    if (params && typeof params.token === 'string') {
+        inMemoryGuardianConsentState = {
+            token: params.token.trim(),
+            completed: false
+        };
+    }
+
+    const modal = document.getElementById('guardian-consent-modal');
+    if (!modal) return;
+    ensureGuardianConsentModalWired();
+
+    const titleEl = document.getElementById('guardian-consent-modal-title');
+    const descEl = document.getElementById('guardian-consent-modal-desc');
+    const summaryEl = document.getElementById('guardian-consent-summary');
+    const minorHintEl = document.getElementById('guardian-consent-minor-hint');
+    const statusEl = document.getElementById('guardian-consent-modal-status');
+    const approveBtn = document.getElementById('guardian-consent-approve-btn');
+    const declineBtn = document.getElementById('guardian-consent-decline-btn');
+    const closeBtn = document.getElementById('guardian-consent-close-btn');
+    const iconWrap = document.getElementById('guardian-consent-icon-wrap');
+
+    const { token } = inMemoryGuardianConsentState;
+    const verifySeq = ++guardianConsentVerifySeq;
+
+    const showExpiredState = (detailMsg = '') => {
+        inMemoryGuardianConsentState.token = '';
+        inMemoryGuardianConsentState.completed = true;
+        if (titleEl) titleEl.textContent = 'Approval Link Expired or Already Used';
+        if (descEl) descEl.textContent = 'This parent/guardian approval link has expired, has already been used, or is no longer valid.';
+        if (summaryEl) summaryEl.classList.add('hidden');
+        if (approveBtn) approveBtn.classList.add('hidden');
+        if (declineBtn) declineBtn.classList.add('hidden');
+        if (iconWrap) iconWrap.className = 'w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400 shrink-0';
+        if (closeBtn) closeBtn.textContent = 'Close';
+        if (statusEl) {
+            statusEl.textContent = detailMsg || 'Ask the account holder to resend a new approval email from their Account page.';
+            statusEl.className = 'rounded-xl px-4 py-3 text-xs sm:text-sm leading-relaxed border bg-rose-500/10 border-rose-500/30 text-rose-200';
+        }
+    };
+
+    const showErrorState = (detailMsg = '') => {
+        if (summaryEl) summaryEl.classList.add('hidden');
+        if (approveBtn) approveBtn.classList.add('hidden');
+        if (declineBtn) declineBtn.classList.add('hidden');
+        if (iconWrap) iconWrap.className = 'w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400 shrink-0';
+        if (titleEl) titleEl.textContent = 'Unable to Verify Link';
+        if (descEl) descEl.textContent = 'We could not check this approval link right now. Please try again in a moment.';
+        if (statusEl) {
+            statusEl.textContent = detailMsg || 'Unable to verify this approval link right now.';
+            statusEl.className = 'rounded-xl px-4 py-3 text-xs sm:text-sm leading-relaxed border bg-rose-500/10 border-rose-500/30 text-rose-200';
+        }
+    };
+
+    if (statusEl) {
+        statusEl.className = 'hidden rounded-xl px-4 py-3 text-xs sm:text-sm leading-relaxed border';
+        statusEl.textContent = '';
+    }
+    if (summaryEl) summaryEl.classList.add('hidden');
+    if (approveBtn) {
+        approveBtn.classList.add('hidden');
+        approveBtn.onclick = null;
+        approveBtn.disabled = false;
+    }
+    if (declineBtn) {
+        declineBtn.classList.add('hidden');
+        declineBtn.onclick = null;
+        declineBtn.disabled = false;
+    }
+    if (closeBtn) closeBtn.textContent = 'Close';
+
+    if (!token) {
+        showExpiredState('This approval link is missing required verification details.');
+        openModalWithAnimation(modal);
+        return;
+    }
+
+    if (titleEl) titleEl.textContent = 'Checking Approval Link...';
+    if (descEl) descEl.textContent = 'Verifying whether this parent/guardian approval link is still active.';
+    if (iconWrap) iconWrap.className = 'w-10 h-10 rounded-xl bg-slate-500/15 border border-slate-500/30 flex items-center justify-center text-slate-300 shrink-0';
+
+    openModalWithAnimation(modal);
+
+    const submitDecision = async (action) => {
+        const activeToken = inMemoryGuardianConsentState.token;
+        if (!activeToken || inMemoryGuardianConsentState.completed || isGuardianActionInFlight) return;
+        isGuardianActionInFlight = true;
+        const activeBtn = action === 'approve' ? approveBtn : declineBtn;
+        const otherBtn = action === 'approve' ? declineBtn : approveBtn;
+        if (otherBtn) otherBtn.disabled = true;
+        if (activeBtn) setButtonLoading(activeBtn, true, action === 'approve' ? 'Approving...' : 'Declining...');
+        if (statusEl) statusEl.className = 'hidden';
+
+        try {
+            const { res, payload } = await callGuardianActionApi({ token: activeToken, action });
+            if (!res.ok) {
+                if (res.status === 410 || payload?.code === 'LINK_INVALID_OR_EXPIRED') {
+                    showExpiredState(payload?.error || payload?.message || 'This approval link has expired or has already been used.');
+                    return;
+                }
+                throw new Error(payload?.message || payload?.error || 'Unable to process your response. Please try again.');
+            }
+
+            inMemoryGuardianConsentState.completed = true;
+            inMemoryGuardianConsentState.token = '';
+            if (approveBtn) approveBtn.classList.add('hidden');
+            if (declineBtn) declineBtn.classList.add('hidden');
+            if (summaryEl) summaryEl.classList.add('hidden');
+
+            if (action === 'approve') {
+                if (titleEl) titleEl.textContent = 'Account Approved';
+                if (descEl) descEl.textContent = 'Thank you. Your approval has been recorded and the Nodal AI account is now unlocked.';
+                if (iconWrap) iconWrap.className = 'w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0';
+                if (statusEl) {
+                    statusEl.textContent = payload?.message || 'Parent/guardian approval confirmed. The student can now use full Nodal AI features.';
+                    statusEl.className = 'rounded-xl px-4 py-3 text-xs sm:text-sm leading-relaxed border bg-emerald-500/10 border-emerald-500/30 text-emerald-200';
+                }
+            } else {
+                if (titleEl) titleEl.textContent = 'Request Declined';
+                if (descEl) descEl.textContent = 'No problem. Approval has been declined and the account will remain locked.';
+                if (iconWrap) iconWrap.className = 'w-10 h-10 rounded-xl bg-slate-500/15 border border-slate-500/30 flex items-center justify-center text-slate-300 shrink-0';
+                if (statusEl) {
+                    statusEl.textContent = payload?.message || 'Your decision has been recorded. You can close this window.';
+                    statusEl.className = 'rounded-xl px-4 py-3 text-xs sm:text-sm leading-relaxed border bg-slate-500/10 border-slate-500/30 text-slate-200';
+                }
+            }
+        } catch (err) {
+            if (statusEl) {
+                statusEl.textContent = err?.message || 'Unable to process your response right now. Please try again.';
+                statusEl.className = 'rounded-xl px-4 py-3 text-xs sm:text-sm leading-relaxed border bg-rose-500/10 border-rose-500/30 text-rose-200';
+            }
+        } finally {
+            isGuardianActionInFlight = false;
+            if (activeBtn) setButtonLoading(activeBtn, false);
+            if (otherBtn) otherBtn.disabled = false;
+        }
+    };
+
+    (async () => {
+        try {
+            const { res, payload } = await callGuardianActionApi({ token, verifyOnly: true });
+            if (verifySeq !== guardianConsentVerifySeq) return;
+            if (!res.ok || payload?.valid === false) {
+                if (res.status === 410 || payload?.code === 'LINK_INVALID_OR_EXPIRED') {
+                    showExpiredState(payload?.error || payload?.message || 'This approval link has expired or has already been used.');
+                } else {
+                    showErrorState(payload?.error || payload?.message);
+                }
+                return;
+            }
+
+            if (titleEl) titleEl.textContent = 'Parent / Guardian Approval';
+            if (descEl) descEl.textContent = 'A minor has requested to create a Nodal AI educational account and listed you as their parent or guardian.';
+            if (minorHintEl) {
+                const hint = payload?.minorHint || payload?.accountHint || payload?.maskedEmail || payload?.accountEmail || payload?.displayName || 'Minor Nodal AI Account';
+                minorHintEl.textContent = String(hint);
+            }
+            if (summaryEl) summaryEl.classList.remove('hidden');
+            if (approveBtn) {
+                approveBtn.classList.remove('hidden');
+                approveBtn.onclick = () => submitDecision('approve');
+            }
+            if (declineBtn) {
+                declineBtn.classList.remove('hidden');
+                declineBtn.onclick = () => submitDecision('decline');
+            }
+        } catch {
+            if (verifySeq !== guardianConsentVerifySeq) return;
+            showErrorState('Unable to reach the server to verify this approval link. Please try again.');
+        }
+    })();
+}
+
+export function closeGuestAgeGateModal() {
+    const modal = document.getElementById('guest-age-gate-modal');
+    if (modal) {
+        closeModalWithAnimation(modal);
+    }
+}
+
+function syncMinorFieldVisibility(monthEl, yearEl, guardianGroupEl) {
+    if (!guardianGroupEl) return;
+    const m = String(monthEl?.value || '').trim();
+    const y = String(yearEl?.value || '').trim();
+    if (!m || y.length !== 4) {
+        guardianGroupEl.classList.add('hidden');
+        return;
+    }
+    const check = computeAgeFromBirthMonthYear(m, y);
+    guardianGroupEl.classList.toggle('hidden', !(check.valid && check.bracket === 'minor'));
+}
+
+function setInlineConsentMessage(el, msg, tone = 'error') {
+    if (!el) return;
+    if (!msg) {
+        el.className = 'hidden rounded-lg px-3 py-2 text-[11px] leading-relaxed border';
+        el.textContent = '';
+        return;
+    }
+    const toneClass = tone === 'success'
+        ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
+        : tone === 'warning'
+            ? 'bg-amber-500/10 border-amber-500/30 text-amber-200'
+            : tone === 'neutral'
+                ? 'age-consent-notice'
+                : 'bg-rose-500/10 border-rose-500/30 text-rose-200';
+    el.textContent = msg;
+    el.className = `rounded-xl px-3.5 py-2.5 text-xs leading-relaxed border ${toneClass}`;
+}
+
+function renderAccountAgeConsentCard(verification) {
+    const panel = document.getElementById('age-consent-panel');
+    if (!panel) return;
+    panel.classList.remove('hidden');
+
+    const badge = document.getElementById('age-consent-badge');
+    const verifiedState = document.getElementById('age-consent-verified-state');
+    const pendingState = document.getElementById('age-consent-pending-state');
+    const unverifiedState = document.getElementById('age-consent-unverified-state');
+    const declinedBanner = document.getElementById('age-consent-declined-banner');
+
+    const verifiedBracketEl = document.getElementById('age-consent-verified-bracket');
+    const verifiedYearEl = document.getElementById('age-consent-verified-year');
+    const verifiedDateEl = document.getElementById('age-consent-verified-date');
+    const pendingEmailEl = document.getElementById('age-consent-pending-email');
+    const updateDetailsEl = document.getElementById('age-consent-update-guardian-details');
+    const updateEmailInput = document.getElementById('age-consent-update-guardian-email');
+
+    const stateObj = verification || { status: 'unverified', ageVerified: false, ageBracket: null };
+    lastAgeConsentState = stateObj;
+
+    const status = String(stateObj.status || 'unverified').toLowerCase();
+    const isVerified = status === 'verified' || (stateObj.ageVerified === true && status !== 'pending_guardian' && status !== 'guardian_declined');
+
+    if (verifiedState) verifiedState.classList.toggle('hidden', !isVerified);
+    if (pendingState) pendingState.classList.toggle('hidden', status !== 'pending_guardian' || isVerified);
+    if (unverifiedState) unverifiedState.classList.toggle('hidden', isVerified || status === 'pending_guardian');
+    if (declinedBanner) declinedBanner.classList.toggle('hidden', status !== 'guardian_declined');
+
+    if (badge) {
+        if (isVerified) {
+            badge.textContent = 'Verified';
+            badge.className = 'age-consent-pill age-consent-pill--verified';
+        } else if (status === 'pending_guardian') {
+            badge.textContent = 'Pending Approval';
+            badge.className = 'age-consent-pill age-consent-pill--pending';
+        } else if (status === 'guardian_declined') {
+            badge.textContent = 'Declined';
+            badge.className = 'age-consent-pill age-consent-pill--declined';
+        } else {
+            badge.textContent = 'Unverified';
+            badge.className = 'age-consent-pill age-consent-pill--neutral';
+        }
+    }
+
+    if (isVerified) {
+        if (verifiedBracketEl) verifiedBracketEl.textContent = formatAgeBracketLabel(stateObj.ageBracket);
+        if (verifiedYearEl) verifiedYearEl.textContent = stateObj.birthYear ? String(stateObj.birthYear) : '—';
+        if (verifiedDateEl) verifiedDateEl.textContent = formatComplianceDate(stateObj.verifiedAt);
+    } else if (status === 'pending_guardian') {
+        if (pendingEmailEl) pendingEmailEl.textContent = stateObj.guardianEmail || '—';
+        if (updateEmailInput && !updateEmailInput.value && stateObj.guardianEmail) {
+            updateEmailInput.value = stateObj.guardianEmail;
+        }
+        if (updateDetailsEl && !updateDetailsEl.open) {
+            updateDetailsEl.open = false;
+        }
+    }
+}
+
+export function openGuestAgeGateModal() {
+    const modal = document.getElementById('guest-age-gate-modal');
+    if (!modal) return;
+    ensureGuestAgeGateModalWired();
+
+    const promptEl = document.getElementById('guest-age-gate-prompt');
+    const inputsEl = document.getElementById('guest-age-gate-inputs');
+    const statusEl = document.getElementById('guest-age-gate-status');
+    const submitBtn = document.getElementById('guest-age-gate-submit-btn');
+    const monthEl = document.getElementById('guest-birth-month-input');
+    const yearEl = document.getElementById('guest-birth-year-input');
+    const minorGroup = document.getElementById('guest-minor-consent-group');
+    const consentCb = document.getElementById('guest-guardian-consent-checkbox');
+    const guardianNameEl = document.getElementById('guest-guardian-name-input');
+
+    const currentYear = String(new Date().getFullYear());
+    if (yearEl) yearEl.max = currentYear;
+    if (monthEl) monthEl.value = '';
+    if (yearEl) yearEl.value = '';
+    if (consentCb) consentCb.checked = false;
+    if (guardianNameEl) guardianNameEl.value = '';
+    if (minorGroup) minorGroup.classList.add('hidden');
+
+    if (isAgeGateBlocked()) {
+        if (promptEl) promptEl.classList.add('hidden');
+        if (inputsEl) inputsEl.classList.add('hidden');
+        if (submitBtn) submitBtn.classList.add('hidden');
+        setInlineConsentMessage(statusEl, AGE_BLOCKED_MESSAGE, 'neutral');
+    } else {
+        if (promptEl) promptEl.classList.remove('hidden');
+        if (inputsEl) inputsEl.classList.remove('hidden');
+        if (submitBtn) {
+            submitBtn.classList.remove('hidden');
+            submitBtn.disabled = false;
+        }
+        setInlineConsentMessage(statusEl, '');
+    }
+
+    openModalWithAnimation(modal);
+}
+
+function ensureGuestAgeGateModalWired() {
+    const modal = document.getElementById('guest-age-gate-modal');
+    if (!modal || modal.dataset.guestGateWired === '1') return;
+    modal.dataset.guestGateWired = '1';
+
+    const closeBtn = document.getElementById('close-guest-age-gate-btn');
+    const cancelBtn = document.getElementById('guest-age-gate-cancel-btn');
+    const form = document.getElementById('guest-age-gate-form');
+    const monthEl = document.getElementById('guest-birth-month-input');
+    const yearEl = document.getElementById('guest-birth-year-input');
+    const minorGroup = document.getElementById('guest-minor-consent-group');
+    const consentCb = document.getElementById('guest-guardian-consent-checkbox');
+    const guardianNameEl = document.getElementById('guest-guardian-name-input');
+    const statusEl = document.getElementById('guest-age-gate-status');
+    const submitBtn = document.getElementById('guest-age-gate-submit-btn');
+    const inputsEl = document.getElementById('guest-age-gate-inputs');
+    const promptEl = document.getElementById('guest-age-gate-prompt');
+
+    const close = () => {
+        if (!isGuestGateInFlight) closeGuestAgeGateModal();
+    };
+    if (closeBtn) closeBtn.onclick = close;
+    if (cancelBtn) cancelBtn.onclick = close;
+    modal.onclick = (e) => {
+        if (!isGuestGateInFlight && isModalBackdropClick(e, modal)) close();
+    };
+
+    attachBottomSheetGestures({
+        modalContainer: modal,
+        contentEl: modal.lastElementChild,
+        backdropEl: modal.firstElementChild,
+        canDismiss: () => !isGuestGateInFlight,
+        onClose: () => {
+            if (!modal.classList.contains('hidden')) closeGuestAgeGateModal();
+        }
+    });
+
+    const onDobChange = () => syncMinorFieldVisibility(monthEl, yearEl, minorGroup);
+    if (monthEl) monthEl.addEventListener('change', onDobChange);
+    if (yearEl) yearEl.addEventListener('input', onDobChange);
+
+    if (form) {
+        form.onsubmit = async (e) => {
+            e.preventDefault();
+            if (isGuestGateInFlight) return;
+            setInlineConsentMessage(statusEl, '');
+
+            if (isAgeGateBlocked()) {
+                if (promptEl) promptEl.classList.add('hidden');
+                if (inputsEl) inputsEl.classList.add('hidden');
+                if (submitBtn) submitBtn.classList.add('hidden');
+                setInlineConsentMessage(statusEl, AGE_BLOCKED_MESSAGE, 'neutral');
+                return;
+            }
+
+            const dobCheck = computeAgeFromBirthMonthYear(monthEl?.value, yearEl?.value);
+            if (!dobCheck.valid) {
+                setInlineConsentMessage(statusEl, dobCheck.error, 'warning');
+                return;
+            }
+            if (dobCheck.bracket === 'under13') {
+                setAgeGateBlocked();
+                if (promptEl) promptEl.classList.add('hidden');
+                if (inputsEl) inputsEl.classList.add('hidden');
+                if (submitBtn) submitBtn.classList.add('hidden');
+                setInlineConsentMessage(statusEl, AGE_BLOCKED_MESSAGE, 'neutral');
+                return;
+            }
+            if (dobCheck.bracket === 'minor') {
+                if (minorGroup) minorGroup.classList.remove('hidden');
+                if (!consentCb?.checked) {
+                    setInlineConsentMessage(statusEl, 'Please confirm that a parent or guardian has approved guest access.', 'warning');
+                    return;
+                }
+            }
+
+            isGuestGateInFlight = true;
+            if (submitBtn) setButtonLoading(submitBtn, true, 'Continuing...');
+            try {
+                const result = await performGuestVerification({
+                    birthMonth: dobCheck.birthMonth,
+                    birthYear: dobCheck.birthYear,
+                    guardianConsent: dobCheck.bracket === 'minor' ? Boolean(consentCb?.checked) : false,
+                    guardianName: dobCheck.bracket === 'minor' ? (guardianNameEl?.value || '').trim() : ''
+                });
+
+                if (result.blocked) {
+                    if (promptEl) promptEl.classList.add('hidden');
+                    if (inputsEl) inputsEl.classList.add('hidden');
+                    if (submitBtn) submitBtn.classList.add('hidden');
+                    setInlineConsentMessage(statusEl, result.message || AGE_BLOCKED_MESSAGE, 'neutral');
+                    return;
+                }
+                if (!result.ok) {
+                    setInlineConsentMessage(statusEl, result.message || 'Unable to continue as guest.', 'warning');
+                    return;
+                }
+
+                try { sessionStorage.setItem('nodal_guest_session', 'true'); } catch {}
+                closeGuestAgeGateModal();
+                closeFirstLaunchLoginScreen();
+                await updateAuthUI().catch(() => {});
+            } catch (err) {
+                const msg = err?.code === 'auth/too-many-requests'
+                    ? 'Too many guest sign-ins from this network right now. Please wait a minute and try again, or sign in with an account.'
+                    : (err?.message || formatFirebaseAuthError(err) || 'Unable to continue as guest right now.');
+                setInlineConsentMessage(statusEl, msg, 'error');
+            } finally {
+                isGuestGateInFlight = false;
+                if (submitBtn) setButtonLoading(submitBtn, false);
+            }
+        };
     }
 }
 
@@ -880,16 +1378,24 @@ export function clearAllAuthInputs() {
         'firebase-confirm-password-input',
         'firebase-username-input',
         'firebase-display-name-input',
+        'firebase-birth-month-input',
+        'firebase-birth-year-input',
+        'firebase-guardian-email-input',
         'first-launch-email-input',
         'first-launch-password-input',
         'first-launch-confirm-password-input',
         'first-launch-username-input',
-        'first-launch-display-name-input'
+        'first-launch-display-name-input',
+        'first-launch-birth-month-input',
+        'first-launch-birth-year-input',
+        'first-launch-guardian-email-input'
     ];
     ids.forEach((id) => {
         const input = document.getElementById(id);
         if (input) input.value = '';
     });
+    document.getElementById('firebase-guardian-email-group')?.classList.add('hidden');
+    document.getElementById('first-launch-guardian-email-group')?.classList.add('hidden');
     const pwdTargets = [
         'firebase-password-input',
         'firebase-confirm-password-input',
@@ -1406,6 +1912,7 @@ export async function populateAccountData({ progressive = false } = {}) {
     const legacySection = document.getElementById('legacy-account-migration-section');
     const authCardBody = document.getElementById('firebase-auth-card-body');
     const verifyEmailSection = document.getElementById('firebase-verify-email-section');
+    const guardianPendingSection = document.getElementById('firebase-guardian-pending-section');
     const verifyEmailTarget = document.getElementById('firebase-verify-email-target');
     const changeEmailBtn = document.getElementById('change-email-btn');
     const googleEmailNote = document.getElementById('firebase-google-email-note');
@@ -1444,6 +1951,7 @@ export async function populateAccountData({ progressive = false } = {}) {
             if (loggedOutContent) loggedOutContent.classList.add('hidden');
             if (authCardBody) authCardBody.classList.remove('hidden');
             if (verifyEmailSection) verifyEmailSection.classList.add('hidden');
+            if (guardianPendingSection) guardianPendingSection.classList.add('hidden');
             if (accountCard) {
                 accountCard.classList.remove('account-card-compact');
                 accountCard.classList.add('account-card-wide');
@@ -1454,6 +1962,19 @@ export async function populateAccountData({ progressive = false } = {}) {
             if (loggedOutContent) loggedOutContent.classList.remove('hidden');
             if (authCardBody) authCardBody.classList.add('hidden');
             if (verifyEmailSection) verifyEmailSection.classList.remove('hidden');
+            if (guardianPendingSection) guardianPendingSection.classList.add('hidden');
+            if (legacySection) legacySection.classList.add('hidden');
+            if (accountCard) {
+                accountCard.classList.remove('account-card-wide');
+                accountCard.classList.add('account-card-compact');
+            }
+        } else if (mode === 'guardian-pending') {
+            syncAccountProBadge(false);
+            if (loggedInContent) loggedInContent.classList.add('hidden');
+            if (loggedOutContent) loggedOutContent.classList.remove('hidden');
+            if (authCardBody) authCardBody.classList.add('hidden');
+            if (verifyEmailSection) verifyEmailSection.classList.add('hidden');
+            if (guardianPendingSection) guardianPendingSection.classList.remove('hidden');
             if (legacySection) legacySection.classList.add('hidden');
             if (accountCard) {
                 accountCard.classList.remove('account-card-wide');
@@ -1465,6 +1986,7 @@ export async function populateAccountData({ progressive = false } = {}) {
             if (loggedOutContent) loggedOutContent.classList.remove('hidden');
             if (authCardBody) authCardBody.classList.remove('hidden');
             if (verifyEmailSection) verifyEmailSection.classList.add('hidden');
+            if (guardianPendingSection) guardianPendingSection.classList.add('hidden');
             if (accountCard) {
                 accountCard.classList.remove('account-card-wide');
                 accountCard.classList.add('account-card-compact');
@@ -1507,10 +2029,7 @@ export async function populateAccountData({ progressive = false } = {}) {
 
         if (quickProvider === 'firebase' && quickUser && !(state.pendingEmailVerification && !quickUser.emailVerified)) {
             applyFirebaseImmediateProfileUI(quickUser);
-            try {
-                const localRaw = localStorage.getItem('nodal_age_consent_v1');
-                if (localRaw) syncAgeConsentPanelVisibility(JSON.parse(localRaw));
-            } catch {}
+            renderAccountAgeConsentCard(readCachedAgeVerification());
             if (document.getElementById('modal-storage-panel')) {
                 document.getElementById('modal-storage-panel').classList.remove('hidden');
             }
@@ -1553,13 +2072,9 @@ export async function populateAccountData({ progressive = false } = {}) {
 
                     const consentPromise = (async () => {
                         try {
-                            const uid = quickUser.uid;
-                            if (!localStorage.getItem('nodal_age_consent_v1') && uid) {
-                                const cloudConsent = await withTimeout(firebaseAdapter.loadMeta(uid, 'consent'), 3500, 'firebase').catch(() => null);
-                                if (cloudConsent && reqId === accountPopulateSeq) {
-                                    localStorage.setItem('nodal_age_consent_v1', JSON.stringify(cloudConsent));
-                                    syncAgeConsentPanelVisibility(cloudConsent);
-                                }
+                            const verification = await getAgeVerificationState({ forceRefresh: false });
+                            if (reqId === accountPopulateSeq) {
+                                renderAccountAgeConsentCard(verification);
                             }
                         } catch {}
                     })();
@@ -1583,6 +2098,21 @@ export async function populateAccountData({ progressive = false } = {}) {
 
     const { provider, user: activeUser } = await syncActiveProviderState();
     if (reqId !== accountPopulateSeq) return;
+
+    // Post-signup Guardian Approval pending card (shown when a 13-17 account awaits parent approval)
+    if (provider === 'firebase' && state.pendingGuardianApproval) {
+        const pendingTargetEl = document.getElementById('firebase-guardian-pending-target');
+        const pendingFeedbackEl = document.getElementById('firebase-guardian-pending-feedback');
+        if (pendingTargetEl) {
+            pendingTargetEl.textContent = state.pendingGuardianApproval.guardianEmail || '---';
+        }
+        if (state.pendingGuardianApproval.emailWarning && pendingFeedbackEl) {
+            setInlineConsentMessage(pendingFeedbackEl, state.pendingGuardianApproval.emailWarning, 'warning');
+        }
+        if (!revealPanelAtomically('guardian-pending')) return;
+        try { window.dispatchEvent(new CustomEvent('nodal:auth-changed')); } catch {}
+        return;
+    }
 
     // Post-signup verification step keeps user inside compact verification panel until verified or reset
     if (provider === 'firebase' && state.pendingEmailVerification && !activeUser?.emailVerified) {
@@ -1623,18 +2153,11 @@ export async function populateAccountData({ progressive = false } = {}) {
             refreshCloudStorageQuotaUI({ providerLabel: 'Nodal Cloud' });
 
             try {
-                let consentRecord = null;
-                const localRaw = localStorage.getItem('nodal_age_consent_v1');
-                if (localRaw) consentRecord = JSON.parse(localRaw);
-                if (!consentRecord && isAppOnline() && activeUser?.uid) {
-                    const cloudConsent = await withTimeout(firebaseAdapter.loadMeta(activeUser.uid, 'consent'), 3500, 'firebase').catch(() => null);
-                    if (cloudConsent) {
-                        consentRecord = cloudConsent;
-                        localStorage.setItem('nodal_age_consent_v1', JSON.stringify(consentRecord));
-                    }
-                }
-                syncAgeConsentPanelVisibility(consentRecord);
-            } catch (e) {}
+                const verification = await getAgeVerificationState({ forceRefresh: false });
+                renderAccountAgeConsentCard(verification);
+            } catch (e) {
+                renderAccountAgeConsentCard(readCachedAgeVerification());
+            }
 
             await refreshCooldownPanel({ skipFetch: true });
         } catch (fbPanelErr) {
@@ -1706,9 +2229,30 @@ export function attachAuthHandlers() {
     if (firstLaunchGuestBtn && !firstLaunchGuestBtn.dataset.bound) {
         firstLaunchGuestBtn.dataset.bound = 'true';
         firstLaunchGuestBtn.addEventListener('click', async () => {
-            try { sessionStorage.setItem('nodal_guest_session', 'true'); } catch {}
-            closeFirstLaunchLoginScreen();
-            await updateAuthUI().catch(() => {});
+            if (isGuestGateInFlight) return;
+            try {
+                const auth = await getFirebaseAuth().catch(() => null);
+                if (auth?.currentUser) {
+                    const verification = await getAgeVerificationState();
+                    if (verification?.ageVerified === true) {
+                        try { sessionStorage.setItem('nodal_guest_session', 'true'); } catch {}
+                        closeGuestAgeGateModal();
+                        closeFirstLaunchLoginScreen();
+                        await updateAuthUI().catch(() => {});
+                        return;
+                    }
+                    if (verification?.status === 'pending_guardian') {
+                        openPendingGuardianModal(verification, 'guest_entry', async () => {
+                            try { sessionStorage.setItem('nodal_guest_session', 'true'); } catch {}
+                            closeGuestAgeGateModal();
+                            closeFirstLaunchLoginScreen();
+                            await updateAuthUI().catch(() => {});
+                        });
+                        return;
+                    }
+                }
+            } catch {}
+            openGuestAgeGateModal();
         });
     }
     // 1. Home Screen Auth Button (Opens unified Account modal)
@@ -1769,6 +2313,11 @@ export function attachAuthHandlers() {
     const passwordInput = document.getElementById('firebase-password-input');
     const confirmPasswordGroup = document.getElementById('firebase-confirm-password-group');
     const confirmPasswordInput = document.getElementById('firebase-confirm-password-input');
+    const ageGateGroup = document.getElementById('firebase-age-gate-group');
+    const birthMonthInput = document.getElementById('firebase-birth-month-input');
+    const birthYearInput = document.getElementById('firebase-birth-year-input');
+    const guardianEmailGroup = document.getElementById('firebase-guardian-email-group');
+    const guardianEmailInput = document.getElementById('firebase-guardian-email-input');
     const forgotBtn = document.getElementById('firebase-forgot-password-btn');
     const submitBtn = document.getElementById('firebase-auth-submit-btn');
 
@@ -1782,9 +2331,37 @@ export function attachAuthHandlers() {
     const flPasswordInput = document.getElementById('first-launch-password-input');
     const flConfirmPasswordGroup = document.getElementById('first-launch-confirm-password-group');
     const flConfirmPasswordInput = document.getElementById('first-launch-confirm-password-input');
+    const flAgeGateGroup = document.getElementById('first-launch-age-gate-group');
+    const flBirthMonthInput = document.getElementById('first-launch-birth-month-input');
+    const flBirthYearInput = document.getElementById('first-launch-birth-year-input');
+    const flGuardianEmailGroup = document.getElementById('first-launch-guardian-email-group');
+    const flGuardianEmailInput = document.getElementById('first-launch-guardian-email-input');
     const flForgotBtn = document.getElementById('first-launch-forgot-password-btn');
     const flSubmitBtn = document.getElementById('first-launch-auth-submit-btn');
     const flAuthForm = document.getElementById('first-launch-auth-form');
+
+    const currentYearStr = String(new Date().getFullYear());
+    [birthYearInput, flBirthYearInput, document.getElementById('age-consent-birth-year')].forEach((el) => {
+        if (el) el.max = currentYearStr;
+    });
+    const wireDobMirror = (mEl, yEl, gEl) => {
+        const update = () => syncMinorFieldVisibility(mEl, yEl, gEl);
+        if (mEl && !mEl.dataset.dobBound) {
+            mEl.dataset.dobBound = '1';
+            mEl.addEventListener('change', update);
+        }
+        if (yEl && !yEl.dataset.dobBound) {
+            yEl.dataset.dobBound = '1';
+            yEl.addEventListener('input', update);
+        }
+    };
+    wireDobMirror(birthMonthInput, birthYearInput, guardianEmailGroup);
+    wireDobMirror(flBirthMonthInput, flBirthYearInput, flGuardianEmailGroup);
+    wireDobMirror(
+        document.getElementById('age-consent-birth-month'),
+        document.getElementById('age-consent-birth-year'),
+        document.getElementById('age-consent-guardian-group')
+    );
 
     const googleBtn = document.getElementById('firebase-google-btn');
     const githubBtn = document.getElementById('firebase-github-btn');
@@ -1801,6 +2378,187 @@ export function attachAuthHandlers() {
     // Logged-in unverified banner controls
     const accountResendVerifyBtn = document.getElementById('account-resend-verify-btn');
     const accountRefreshVerifyBtn = document.getElementById('account-refresh-verify-btn');
+
+    // Post-signup Guardian Approval card controls
+    const guardianCheckBtn = document.getElementById('firebase-guardian-check-btn');
+    const guardianResendBtn = document.getElementById('firebase-guardian-resend-btn');
+    const guardianContinueBtn = document.getElementById('firebase-guardian-continue-btn');
+    const guardianFeedbackEl = document.getElementById('firebase-guardian-pending-feedback');
+
+    // Account page Age & Guardian Consent card controls
+    const acctCheckStatusBtn = document.getElementById('age-consent-check-status-btn');
+    const acctResendBtn = document.getElementById('age-consent-resend-btn');
+    const acctUpdateEmailInput = document.getElementById('age-consent-update-guardian-email');
+    const acctUpdateEmailBtn = document.getElementById('age-consent-update-guardian-btn');
+    const acctPendingFeedback = document.getElementById('age-consent-pending-feedback');
+    const acctBirthMonth = document.getElementById('age-consent-birth-month');
+    const acctBirthYear = document.getElementById('age-consent-birth-year');
+    const acctGuardianEmail = document.getElementById('age-consent-guardian-email');
+    const acctUnverifiedFeedback = document.getElementById('age-consent-unverified-feedback');
+    const acctSubmitBtn = document.getElementById('save-age-consent-btn');
+
+    const handleCheckGuardianApproval = async (btn, feedbackTarget, fromSignupCard = false) => {
+        if (!btn) return;
+        setInlineConsentMessage(feedbackTarget, '');
+        setButtonLoading(btn, true, 'Checking...');
+        try {
+            const refreshed = await refreshVerificationClaim();
+            renderAccountAgeConsentCard(refreshed);
+            if (refreshed.status === 'verified' || refreshed.ageVerified) {
+                state.pendingGuardianApproval = null;
+                showToast('Approval confirmed! Your account is now unlocked.', 3500, 'success');
+                if (fromSignupCard) {
+                    await populateAccountData();
+                }
+            } else if (refreshed.status === 'guardian_declined') {
+                state.pendingGuardianApproval = null;
+                setInlineConsentMessage(feedbackTarget, 'This approval request was declined. You can submit a new parent or guardian email in Account settings.', 'warning');
+                if (fromSignupCard) await populateAccountData();
+            } else {
+                setInlineConsentMessage(feedbackTarget, 'Still waiting for parent or guardian approval. Ask them to check their inbox and spam folder.', 'neutral');
+            }
+        } catch (err) {
+            setInlineConsentMessage(feedbackTarget, err?.message || 'Unable to check approval status right now.', 'error');
+        } finally {
+            setButtonLoading(btn, false);
+        }
+    };
+
+    const handleResendGuardianEmail = async (btn, feedbackTarget, overrideEmail = '') => {
+        if (!btn || btn.dataset.cooldownActive) return;
+        setInlineConsentMessage(feedbackTarget, '');
+
+        const currentEmail = (state.currentUser?.email || firebaseAdapter.getCurrentUserSync()?.email || '').trim().toLowerCase();
+        const birthMonth = state.pendingGuardianApproval?.birthMonth || lastAgeConsentState?.birthMonth;
+        const birthYear = state.pendingGuardianApproval?.birthYear || lastAgeConsentState?.birthYear;
+        const targetEmail = (overrideEmail || state.pendingGuardianApproval?.guardianEmail || lastAgeConsentState?.guardianEmail || '').trim().toLowerCase();
+
+        if (!birthMonth || !birthYear) {
+            setInlineConsentMessage(feedbackTarget, 'Missing birth month/year details. Please refresh the page and try again.', 'error');
+            return;
+        }
+        if (!isValidEmail(targetEmail)) {
+            setInlineConsentMessage(feedbackTarget, 'Please enter a valid parent or guardian email address.', 'warning');
+            return;
+        }
+        if (currentEmail && targetEmail === currentEmail) {
+            setInlineConsentMessage(feedbackTarget, 'Parent or guardian email must be different from your account email.', 'warning');
+            return;
+        }
+
+        setButtonLoading(btn, true, 'Sending...');
+        try {
+            const res = await submitVerifyAge({
+                birthMonth,
+                birthYear,
+                guardianEmail: targetEmail,
+                isGuest: false
+            });
+            if (state.pendingGuardianApproval) {
+                state.pendingGuardianApproval.guardianEmail = targetEmail;
+            }
+            const targetDisplay = document.getElementById('firebase-guardian-pending-target');
+            if (targetDisplay) targetDisplay.textContent = targetEmail;
+            renderAccountAgeConsentCard(res);
+            startCooldownButton(btn, GUARDIAN_RESEND_COOLDOWN_SECONDS, 'Resend Approval Email');
+            if (res.emailWarning) {
+                setInlineConsentMessage(feedbackTarget, res.emailWarning, 'warning');
+            } else {
+                setInlineConsentMessage(feedbackTarget, `Approval email sent to ${targetEmail}.`, 'success');
+            }
+        } catch (err) {
+            const msg = formatEmailServiceError(err?.payload || err, err?.message || 'Unable to send approval email right now.');
+            setInlineConsentMessage(feedbackTarget, msg, 'error');
+        } finally {
+            setButtonLoading(btn, false);
+        }
+    };
+
+    if (guardianCheckBtn && !guardianCheckBtn.dataset.bound) {
+        guardianCheckBtn.dataset.bound = '1';
+        guardianCheckBtn.onclick = () => handleCheckGuardianApproval(guardianCheckBtn, guardianFeedbackEl, true);
+    }
+    if (guardianResendBtn && !guardianResendBtn.dataset.bound) {
+        guardianResendBtn.dataset.bound = '1';
+        guardianResendBtn.onclick = () => handleResendGuardianEmail(guardianResendBtn, guardianFeedbackEl);
+    }
+    if (guardianContinueBtn && !guardianContinueBtn.dataset.bound) {
+        guardianContinueBtn.dataset.bound = '1';
+        guardianContinueBtn.onclick = async () => {
+            state.pendingGuardianApproval = null;
+            await populateAccountData();
+        };
+    }
+    if (acctCheckStatusBtn && !acctCheckStatusBtn.dataset.bound) {
+        acctCheckStatusBtn.dataset.bound = '1';
+        acctCheckStatusBtn.onclick = () => handleCheckGuardianApproval(acctCheckStatusBtn, acctPendingFeedback, false);
+    }
+    if (acctResendBtn && !acctResendBtn.dataset.bound) {
+        acctResendBtn.dataset.bound = '1';
+        acctResendBtn.onclick = () => handleResendGuardianEmail(acctResendBtn, acctPendingFeedback);
+    }
+    if (acctUpdateEmailBtn && !acctUpdateEmailBtn.dataset.bound) {
+        acctUpdateEmailBtn.dataset.bound = '1';
+        acctUpdateEmailBtn.onclick = () => handleResendGuardianEmail(acctUpdateEmailBtn, acctPendingFeedback, acctUpdateEmailInput?.value || '');
+    }
+    if (acctSubmitBtn && !acctSubmitBtn.dataset.bound) {
+        acctSubmitBtn.dataset.bound = '1';
+        acctSubmitBtn.onclick = async () => {
+            setInlineConsentMessage(acctUnverifiedFeedback, '');
+            if (isAgeGateBlocked()) {
+                setInlineConsentMessage(acctUnverifiedFeedback, AGE_BLOCKED_MESSAGE, 'neutral');
+                return;
+            }
+            const dobCheck = computeAgeFromBirthMonthYear(acctBirthMonth?.value, acctBirthYear?.value);
+            if (!dobCheck.valid) {
+                setInlineConsentMessage(acctUnverifiedFeedback, dobCheck.error, 'warning');
+                return;
+            }
+            if (dobCheck.bracket === 'under13') {
+                setAgeGateBlocked();
+                setInlineConsentMessage(acctUnverifiedFeedback, AGE_BLOCKED_MESSAGE, 'neutral');
+                return;
+            }
+            const currentEmail = (state.currentUser?.email || firebaseAdapter.getCurrentUserSync()?.email || '').trim().toLowerCase();
+            const gEmail = (acctGuardianEmail?.value || '').trim().toLowerCase();
+            if (dobCheck.bracket === 'minor') {
+                document.getElementById('age-consent-guardian-group')?.classList.remove('hidden');
+                if (!isValidEmail(gEmail)) {
+                    setInlineConsentMessage(acctUnverifiedFeedback, 'Please enter a valid parent or guardian email address.', 'warning');
+                    return;
+                }
+                if (currentEmail && gEmail === currentEmail) {
+                    setInlineConsentMessage(acctUnverifiedFeedback, 'Parent or guardian email must be different from your account email.', 'warning');
+                    return;
+                }
+            }
+            setButtonLoading(acctSubmitBtn, true, 'Submitting...');
+            try {
+                const res = await submitVerifyAge({
+                    birthMonth: dobCheck.birthMonth,
+                    birthYear: dobCheck.birthYear,
+                    guardianEmail: dobCheck.bracket === 'minor' ? gEmail : '',
+                    isGuest: false
+                });
+                renderAccountAgeConsentCard(res);
+                if (res.status === 'pending_guardian') {
+                    if (acctResendBtn) startCooldownButton(acctResendBtn, GUARDIAN_RESEND_COOLDOWN_SECONDS, 'Resend Approval Email');
+                    if (res.emailWarning) {
+                        setInlineConsentMessage(acctPendingFeedback, res.emailWarning, 'warning');
+                    } else {
+                        showToast('Parent/guardian approval email sent.', 4000, 'info');
+                    }
+                } else {
+                    showToast('Age verification saved and locked.', 3500, 'success');
+                }
+            } catch (err) {
+                const msg = formatEmailServiceError(err?.payload || err, err?.message || 'Unable to verify age right now.');
+                setInlineConsentMessage(acctUnverifiedFeedback, msg, 'error');
+            } finally {
+                setButtonLoading(acctSubmitBtn, false);
+            }
+        };
+    }
 
     let authMode = 'signin';
 
@@ -1899,11 +2657,13 @@ export function attachAuthHandlers() {
         if (usernameGroup) usernameGroup.classList.toggle('hidden', !isSignUp);
         if (displayNameGroup) displayNameGroup.classList.toggle('hidden', !isSignUp);
         if (confirmPasswordGroup) confirmPasswordGroup.classList.toggle('hidden', !isSignUp);
+        if (ageGateGroup) ageGateGroup.classList.toggle('hidden', !isSignUp);
         if (forgotBtn) forgotBtn.classList.toggle('hidden', isSignUp);
 
         if (flUsernameGroup) flUsernameGroup.classList.toggle('hidden', !isSignUp);
         if (flDisplayNameGroup) flDisplayNameGroup.classList.toggle('hidden', !isSignUp);
         if (flConfirmPasswordGroup) flConfirmPasswordGroup.classList.toggle('hidden', !isSignUp);
+        if (flAgeGateGroup) flAgeGateGroup.classList.toggle('hidden', !isSignUp);
         if (flForgotBtn) flForgotBtn.classList.toggle('hidden', isSignUp);
 
         clearAllAuthInputs();
@@ -1937,6 +2697,7 @@ export function attachAuthHandlers() {
 
     const completeFirebaseAuthFlow = async (message) => {
         state.pendingEmailVerification = null;
+        state.pendingGuardianApproval = null;
         const verifiedUser = await firebaseAdapter.getCurrentUser(true).catch(() => null);
         if (verifiedUser?.role === 'admin') {
             await firebaseAdapter.signOut().catch(() => {});
@@ -1987,6 +2748,10 @@ export function attachAuthHandlers() {
         const activeConfirmEl = isFirstLaunch ? flConfirmPasswordInput : confirmPasswordInput;
         const activeUsernameEl = isFirstLaunch ? flUsernameRegInput : usernameRegInput;
         const activeDisplayNameEl = isFirstLaunch ? flDisplayNameRegInput : displayNameRegInput;
+        const activeBirthMonthEl = isFirstLaunch ? flBirthMonthInput : birthMonthInput;
+        const activeBirthYearEl = isFirstLaunch ? flBirthYearInput : birthYearInput;
+        const activeGuardianEmailEl = isFirstLaunch ? flGuardianEmailInput : guardianEmailInput;
+        const activeGuardianGroupEl = isFirstLaunch ? flGuardianEmailGroup : guardianEmailGroup;
         const activeSubmitBtn = isFirstLaunch ? flSubmitBtn : submitBtn;
 
         const email = (activeEmailEl?.value || '').trim();
@@ -1994,6 +2759,7 @@ export function attachAuthHandlers() {
         const confirmPassword = activeConfirmEl?.value || '';
         const rawUsername = (activeUsernameEl?.value || '').trim();
         const displayName = (activeDisplayNameEl?.value || '').trim();
+        const guardianEmail = (activeGuardianEmailEl?.value || '').trim().toLowerCase();
 
         let normalizedUsername = '';
         if (authMode === 'signup' && rawUsername) {
@@ -2020,6 +2786,39 @@ export function attachAuthHandlers() {
             await showAuthFeedback('Passwords do not match. Please re-enter your password.', 'error', 'Password Mismatch');
             focusWithoutScroll(activeConfirmEl);
             return;
+        }
+
+        let signupDob = null;
+        if (authMode === 'signup') {
+            if (isAgeGateBlocked()) {
+                await showAuthFeedback(AGE_BLOCKED_MESSAGE, 'info', 'Notice');
+                return;
+            }
+            const dobCheck = computeAgeFromBirthMonthYear(activeBirthMonthEl?.value, activeBirthYearEl?.value);
+            if (!dobCheck.valid) {
+                await showAuthFeedback(dobCheck.error, 'warning', 'Age Check Required');
+                focusWithoutScroll(!activeBirthMonthEl?.value ? activeBirthMonthEl : activeBirthYearEl);
+                return;
+            }
+            if (dobCheck.bracket === 'under13') {
+                setAgeGateBlocked();
+                await showAuthFeedback(AGE_BLOCKED_MESSAGE, 'info', 'Notice');
+                return;
+            }
+            if (dobCheck.bracket === 'minor') {
+                if (activeGuardianGroupEl) activeGuardianGroupEl.classList.remove('hidden');
+                if (!isValidEmail(guardianEmail)) {
+                    await showAuthFeedback('Please enter a valid parent or guardian email address.', 'warning', 'Parent / Guardian Email');
+                    focusWithoutScroll(activeGuardianEmailEl);
+                    return;
+                }
+                if (guardianEmail === email.toLowerCase()) {
+                    await showAuthFeedback('Parent or guardian email must be different from your account email.', 'warning', 'Parent / Guardian Email');
+                    focusWithoutScroll(activeGuardianEmailEl);
+                    return;
+                }
+            }
+            signupDob = dobCheck;
         }
 
         const isSignUp = authMode === 'signup';
@@ -2051,17 +2850,81 @@ export function attachAuthHandlers() {
                         });
                     }
                 }
-                await firebaseAdapter.signUpWithEmail(email, password, displayName, normalizedUsername);
+                const existingClaims = await getCurrentFirebaseClaims(false).catch(() => null);
+                const wasAnonGuest = Boolean(existingClaims?.isAnonymous);
+                const priorGuestBracket = existingClaims?.claims?.ageBracket || null;
+                let upgradedFromGuest = false;
+
+                if (wasAnonGuest) {
+                    const upgradeRes = await upgradeGuestWithEmail({
+                        email,
+                        password,
+                        displayName,
+                        username: normalizedUsername,
+                        ensureProfileDoc: (u, uname) => firebaseAdapter.ensureUserProfileDoc(u, uname)
+                    });
+                    upgradedFromGuest = Boolean(upgradeRes?.upgraded);
+                    if (upgradedFromGuest) {
+                        try { sessionStorage.removeItem('nodal_guest_session'); } catch {}
+                    }
+                }
+                if (!upgradedFromGuest) {
+                    await firebaseAdapter.signUpWithEmail(email, password, displayName, normalizedUsername);
+                }
+
+                // Automatically submit age verification & refresh ID token claims
+                let verifyResult = null;
+                let verifyErrWarning = null;
+                const needsGuardianApproval = signupDob?.bracket === 'minor' || priorGuestBracket === 'minor_guest_consented';
+                if (signupDob) {
+                    try {
+                        verifyResult = await submitVerifyAge({
+                            birthMonth: signupDob.birthMonth,
+                            birthYear: signupDob.birthYear,
+                            guardianEmail: needsGuardianApproval ? guardianEmail : '',
+                            isGuest: false
+                        });
+                        verifyErrWarning = verifyResult?.emailWarning || null;
+                    } catch (verifyErr) {
+                        verifyErrWarning = formatEmailServiceError(
+                            verifyErr?.payload || verifyErr,
+                            verifyErr?.message || 'Unable to send parent/guardian approval email right now.'
+                        );
+                    }
+                }
+
                 clearAllAuthInputs();
                 showVerifyFeedback('');
                 startCooldownButton(verifyResendBtn, 60, 'Resend Verification Link');
                 closeFirstLaunchLoginScreen();
-                await populateAccountData();
-                showToast('Verification link sent! Check your inbox.', 3500, 'success');
+
+                if (needsGuardianApproval && verifyResult?.status !== 'verified') {
+                    state.pendingGuardianApproval = {
+                        guardianEmail,
+                        birthMonth: signupDob?.birthMonth || null,
+                        birthYear: signupDob?.birthYear || null,
+                        emailWarning: verifyErrWarning
+                    };
+                    const resendGuardianBtn = document.getElementById('firebase-guardian-resend-btn');
+                    if (resendGuardianBtn) {
+                        startCooldownButton(resendGuardianBtn, GUARDIAN_RESEND_COOLDOWN_SECONDS, 'Resend Approval Email');
+                    }
+                    await populateAccountData();
+                    if (verifyErrWarning) {
+                        showToast(verifyErrWarning, 5000, 'warning');
+                    } else {
+                        showToast('Parent/guardian approval email sent.', 4000, 'info');
+                    }
+                } else {
+                    state.pendingGuardianApproval = null;
+                    await populateAccountData();
+                    showToast('Verification link sent! Check your inbox.', 3500, 'success');
+                }
                 logAuditEvent('user_signup', {
-                    method: 'email',
+                    method: upgradedFromGuest ? 'guest_upgrade_email' : 'email',
                     hasUsername: Boolean(normalizedUsername),
-                    username: normalizedUsername || null
+                    username: normalizedUsername || null,
+                    ageBracket: verifyResult?.ageBracket || signupDob?.bracket || null
                 }).catch(() => {});
             } else {
                 // Block onAuthStateChange listeners from granting app access until OTP passes

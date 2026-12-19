@@ -2207,8 +2207,13 @@ export async function checkLiveRoomAvailability(rawCode) {
     }
 }
 
-export async function openJoinLiveModal(prefillCode = '', { validateRoomFirst = false, lockRoomCode = false } = {}) {
+export async function openJoinLiveModal(prefillCode = '', { validateRoomFirst = false, lockRoomCode = false } = {}, _ageVerifiedBypass = false) {
     deferTutorialPromptIfOpen();
+    if (!_ageVerifiedBypass) {
+        const { requireAgeVerification } = await import('./helpers/compliance.js');
+        await requireAgeVerification('join_live_quiz', () => openJoinLiveModal(prefillCode, { validateRoomFirst, lockRoomCode }, true));
+        return;
+    }
     if (!isAppOnline()) {
         clearActiveDeepLink();
         await customAlert('Joining a Live Quiz requires an active internet connection. Please reconnect and try again.', 'No Internet Connection', 'OK');
@@ -7606,7 +7611,10 @@ export function initLiveMultiplayer() {
             }
 
             try {
-                await executeJoinRoomAsPlayer(roomCode, nickname, identity.uid || null);
+                const { requireAgeVerification } = await import('./helpers/compliance.js');
+                await requireAgeVerification('join_live_quiz', async () => {
+                    await executeJoinRoomAsPlayer(roomCode, nickname, identity.uid || null);
+                });
             } catch (err) {
                 await customAlert(escapeHtml(err?.message || 'Unable to join room.'), err?.alertTitle || 'Join Failed', 'OK');
             }

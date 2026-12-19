@@ -5,6 +5,7 @@
 import {
     deleteAuthUser as defaultDeleteAuthUser,
     deleteFirestoreDoc as defaultDeleteFirestoreDoc,
+    deleteFirestoreSubcollection as defaultDeleteFirestoreSubcollection,
     deleteUserFirestoreTree as defaultDeleteUserFirestoreTree,
     getAuthUser as defaultGetAuthUser,
     getFirestoreDoc as defaultGetFirestoreDoc,
@@ -393,6 +394,7 @@ export async function permanentlyDeleteUserAccount(env, uid, opts = {}) {
     const getFirestoreDocFn = deps.getFirestoreDoc || defaultGetFirestoreDoc;
     const listFirestoreCollectionFn = deps.listFirestoreCollection || defaultListFirestoreCollection;
     const deleteFirestoreDocFn = deps.deleteFirestoreDoc || defaultDeleteFirestoreDoc;
+    const deleteFirestoreSubcollectionFn = deps.deleteFirestoreSubcollection || defaultDeleteFirestoreSubcollection;
     const deleteUserFirestoreTreeFn = deps.deleteUserFirestoreTree || defaultDeleteUserFirestoreTree;
     const deleteAuthUserFn = deps.deleteAuthUser || defaultDeleteAuthUser;
     const deleteR2ByPrefixFn = deps.deleteR2ByPrefix || defaultDeleteR2ByPrefix;
@@ -427,6 +429,9 @@ export async function permanentlyDeleteUserAccount(env, uid, opts = {}) {
     ]);
 
     await deleteFirestoreDocFn(`${DELETION_COLLECTION}/${cleanUid}`, env).catch(() => null);
+    await deleteFirestoreDocFn(`users/${cleanUid}/compliance/age`, env).catch(() => null);
+    await deleteFirestoreDocFn(`pendingGuardianConsents/${cleanUid}`, env).catch(() => null);
+    await deleteFirestoreSubcollectionFn(`users/${cleanUid}/guestActivity`, env).catch(() => null);
 
     try {
         await deleteAuthUserFn(cleanUid, env);

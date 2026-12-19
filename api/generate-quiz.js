@@ -39,6 +39,9 @@ import {
     hashClientIp
 } from './_quotas.js';
 import {
+    buildAgeVerificationRequiredBody
+} from './_compliance.js';
+import {
     ALLOWED_GEMINI_MODELS,
     DEFAULT_GEMINI_MODEL,
     normalizeAllowedModel,
@@ -715,6 +718,21 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
     const tier = caller.tier;
     const tierInfo = caller.tierInfo;
     const windowLimit = tierInfo.maxGenerationsPerWindow;
+
+    // 3a. Option A COPPA & Minor Protection enforcement (require ageVerified === true; admins exempt)
+    if (caller.role !== 'admin') {
+        let verifiedDecoded = caller.decoded;
+        if (!verifiedDecoded) {
+            try {
+                verifiedDecoded = await verifyIdTokenFn(req, req.env || null, { checkRevoked: true });
+            } catch {
+                verifiedDecoded = null;
+            }
+        }
+        if (!verifiedDecoded || verifiedDecoded.ageVerified !== true) {
+            return res.status(403).json(buildAgeVerificationRequiredBody(verifiedDecoded));
+        }
+    }
 
     // 3b. Server-enforced tier question limit — enforced BEFORE reserving quota or calling Gemini.
     // Never rely solely on frontend max attributes.

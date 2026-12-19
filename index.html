@@ -4328,53 +4328,93 @@
                 <span>Sign Out</span>
             </button>
 
-            <!-- Age Verification & Compliance Consent Panel (Hidden automatically once saved) -->
-            <div id="age-consent-panel" class="bg-gray-900/50 p-4 rounded-xl border border-gray-700 shadow-inner space-y-3">
-                <div class="flex items-center justify-between">
-                    <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider flex items-center gap-1.5">
-                        <svg class="w-3.5 h-3.5 text-blue-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <!-- Age Verification & Guardian Consent Panel (Always visible when signed in; locked when verified) -->
+            <div id="age-consent-panel" class="age-consent-card p-4 rounded-xl space-y-3">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                    <div class="text-xs font-semibold age-consent-heading uppercase tracking-wider flex items-center gap-1.5">
+                        <svg class="w-3.5 h-3.5 age-consent-icon shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
                         <span>Age &amp; Guardian Consent</span>
-                    </label>
-                    <span id="age-consent-badge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-400 border border-blue-500/30">Status: Unverified</span>
-                </div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                    <div>
-                        <label for="user-age-bracket" class="block text-gray-400 mb-1">Age Bracket</label>
-                        <select id="user-age-bracket" class="w-full bg-gray-700 border border-gray-500 rounded-lg px-2.5 py-1.5 text-white outline-none focus:border-blue-500">
-                            <option value="">Select your age...</option>
-                            <option value="under13">Under 13 (Requires Parental Consent)</option>
-                            <option value="minor">13 to 17 (Minor Consent)</option>
-                            <option value="adult">18 or older (Adult)</option>
-                        </select>
                     </div>
-                    <div>
-                        <label for="user-birth-year" class="block text-gray-400 mb-1">Birth Year (Optional)</label>
-                        <input type="number" id="user-birth-year" min="1920" max="2026" placeholder="e.g. 2008" class="w-full bg-gray-700 border border-gray-500 rounded-lg px-2.5 py-1.5 text-white outline-none focus:border-blue-500">
-                    </div>
+                    <span id="age-consent-badge" class="age-consent-pill age-consent-pill--neutral">Unverified</span>
                 </div>
 
-                <!-- COPPA Under-13 Parental Consent Section -->
-                <div id="coppa-parental-section" class="hidden bg-amber-500/10 border border-amber-500/30 rounded-lg p-3 space-y-2 text-xs">
-                    <p class="font-semibold text-amber-300">COPPA Notice: Users under 13 require parental or legal guardian consent before using account features.</p>
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <input type="text" id="parent-guardian-name" placeholder="Parent/Guardian Full Name" class="bg-gray-800 border border-gray-500 rounded px-2.5 py-1.5 text-white outline-none">
-                        <input type="email" id="parent-guardian-email" placeholder="Parent/Guardian Email" class="bg-gray-800 border border-gray-500 rounded px-2.5 py-1.5 text-white outline-none">
+                <!-- State 1: Verified (Locked / Read-Only) -->
+                <div id="age-consent-verified-state" class="hidden space-y-2.5 text-xs">
+                    <div class="age-consent-readonly-grid grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <div class="age-consent-meta-item">
+                            <span class="age-consent-meta-label">Age Bracket</span>
+                            <span id="age-consent-verified-bracket" class="age-consent-meta-value">—</span>
+                        </div>
+                        <div class="age-consent-meta-item">
+                            <span class="age-consent-meta-label">Birth Year</span>
+                            <span id="age-consent-verified-year" class="age-consent-meta-value">—</span>
+                        </div>
+                        <div class="age-consent-meta-item">
+                            <span class="age-consent-meta-label">Verified Date</span>
+                            <span id="age-consent-verified-date" class="age-consent-meta-value">—</span>
+                        </div>
                     </div>
-                    <label class="flex items-start gap-2 text-gray-300 cursor-pointer pt-1">
-                        <input type="checkbox" id="parent-consent-checkbox" class="mt-0.5 rounded bg-gray-800 border-gray-500 text-blue-600 focus:ring-blue-500">
-                        <span>I confirm I am the parent/guardian and grant permission for my child to use Nodal AI for educational purposes under the <button type="button" class="text-blue-400 underline open-privacy-btn">Privacy Policy</button>.</span>
-                    </label>
+                    <p class="age-consent-subtext text-[11px] leading-relaxed">This verification is locked. Need to correct this? <a href="#help" class="age-consent-link underline">Contact support</a>.</p>
                 </div>
 
-                <!-- Minor Consent Section (13-17) -->
-                <div id="minor-consent-section" class="hidden bg-blue-500/10 border border-blue-500/30 rounded-lg p-3 space-y-2 text-xs">
-                    <label class="flex items-start gap-2 text-gray-300 cursor-pointer">
-                        <input type="checkbox" id="minor-consent-checkbox" class="mt-0.5 rounded bg-gray-800 border-gray-500 text-blue-600 focus:ring-blue-500">
-                        <span>I am between 13 and 17 years old and confirm I have parent or guardian guidance to use Nodal AI.</span>
-                    </label>
+                <!-- State 2: Pending Parent / Guardian Approval -->
+                <div id="age-consent-pending-state" class="hidden space-y-3 text-xs">
+                    <p class="age-consent-subtext leading-relaxed">
+                        Waiting for parent or guardian approval before full account features unlock. Approval email sent to
+                        <strong id="age-consent-pending-email" class="age-consent-meta-value break-all">—</strong>.
+                    </p>
+                    <div id="age-consent-pending-feedback" class="hidden rounded-lg px-3 py-2 text-[11px] leading-relaxed border" role="status"></div>
+                    <div class="flex flex-col sm:flex-row gap-2">
+                        <button id="age-consent-check-status-btn" type="button" class="age-consent-btn age-consent-btn--primary flex-1 py-2 px-3 rounded-lg text-xs font-semibold cursor-pointer">Check Approval Status</button>
+                        <button id="age-consent-resend-btn" type="button" class="age-consent-btn flex-1 py-2 px-3 rounded-lg text-xs font-semibold cursor-pointer">Resend Approval Email</button>
+                    </div>
+                    <details id="age-consent-update-guardian-details" class="age-consent-subdetails pt-1">
+                        <summary class="age-consent-link text-[11px] font-medium cursor-pointer select-none">Wrong email? Update guardian email</summary>
+                        <div class="flex flex-col sm:flex-row gap-2 pt-2">
+                            <input id="age-consent-update-guardian-email" type="email" autocomplete="email" placeholder="parent@example.com" class="age-consent-input flex-1 rounded-lg px-2.5 py-1.5 text-xs outline-none">
+                            <button id="age-consent-update-guardian-btn" type="button" class="age-consent-btn py-1.5 px-3 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap">Update &amp; Resend</button>
+                        </div>
+                    </details>
                 </div>
 
-                <button id="save-age-consent-btn" type="button" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-semibold py-2 px-4 rounded-lg text-xs transition shadow-sm">Save Consent Information</button>
+                <!-- State 3: Unverified / Legacy Account (and Declined retry) -->
+                <div id="age-consent-unverified-state" class="space-y-2.5 text-xs">
+                    <div id="age-consent-declined-banner" class="hidden age-consent-notice age-consent-notice--warning rounded-lg px-3 py-2 text-[11px] leading-relaxed">
+                        Your previous guardian approval request was declined. You can submit a new parent or guardian email below to request approval again.
+                    </div>
+                    <p class="age-consent-subtext text-[11px] leading-relaxed">Enter your birth month and year to continue.</p>
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label for="age-consent-birth-month" class="block age-consent-meta-label mb-1">Birth Month</label>
+                            <select id="age-consent-birth-month" class="age-consent-input w-full rounded-lg px-2.5 py-1.5 text-xs outline-none">
+                                <option value="">Month</option>
+                                <option value="1">January</option>
+                                <option value="2">February</option>
+                                <option value="3">March</option>
+                                <option value="4">April</option>
+                                <option value="5">May</option>
+                                <option value="6">June</option>
+                                <option value="7">July</option>
+                                <option value="8">August</option>
+                                <option value="9">September</option>
+                                <option value="10">October</option>
+                                <option value="11">November</option>
+                                <option value="12">December</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="age-consent-birth-year" class="block age-consent-meta-label mb-1">Birth Year</label>
+                            <input id="age-consent-birth-year" type="number" inputmode="numeric" min="1900" max="2026" placeholder="YYYY" class="age-consent-input w-full rounded-lg px-2.5 py-1.5 text-xs outline-none">
+                        </div>
+                    </div>
+                    <div id="age-consent-guardian-group" class="hidden age-consent-notice rounded-lg p-3 space-y-2">
+                        <label for="age-consent-guardian-email" class="block age-consent-meta-label">Parent / Guardian Email</label>
+                        <input id="age-consent-guardian-email" type="email" autocomplete="email" placeholder="parent@example.com" class="age-consent-input w-full rounded-lg px-2.5 py-1.5 text-xs outline-none">
+                        <p class="age-consent-subtext text-[11px] leading-relaxed">A parent or guardian approval email will be sent before account features unlock.</p>
+                    </div>
+                    <div id="age-consent-unverified-feedback" class="hidden rounded-lg px-3 py-2 text-[11px] leading-relaxed border" role="alert"></div>
+                    <button id="save-age-consent-btn" type="button" class="age-consent-btn age-consent-btn--primary w-full py-2 px-4 rounded-lg text-xs font-semibold cursor-pointer">Submit Verification</button>
+                </div>
             </div>
 
             <!-- Collapsible Advanced Options Menu -->
@@ -4521,6 +4561,39 @@
                         </div>
                     </div>
 
+                    <div id="firebase-age-gate-group" class="hidden space-y-2 pt-0.5">
+                        <p class="text-[11px] text-gray-400">Enter your birth month and year to continue.</p>
+                        <div class="grid grid-cols-2 gap-2">
+                            <div class="space-y-1">
+                                <label for="firebase-birth-month-input" class="block text-xs font-semibold text-gray-300">Birth Month</label>
+                                <select id="firebase-birth-month-input" class="w-full bg-gray-800 border border-gray-500/80 focus:border-blue-500 rounded-xl px-3 py-2.5 text-sm text-white outline-none transition">
+                                    <option value="">Month</option>
+                                    <option value="1">January</option>
+                                    <option value="2">February</option>
+                                    <option value="3">March</option>
+                                    <option value="4">April</option>
+                                    <option value="5">May</option>
+                                    <option value="6">June</option>
+                                    <option value="7">July</option>
+                                    <option value="8">August</option>
+                                    <option value="9">September</option>
+                                    <option value="10">October</option>
+                                    <option value="11">November</option>
+                                    <option value="12">December</option>
+                                </select>
+                            </div>
+                            <div class="space-y-1">
+                                <label for="firebase-birth-year-input" class="block text-xs font-semibold text-gray-300">Birth Year</label>
+                                <input id="firebase-birth-year-input" type="number" inputmode="numeric" min="1900" max="2026" placeholder="YYYY" class="w-full bg-gray-800 border border-gray-500/80 focus:border-blue-500 rounded-xl px-3 py-2.5 text-sm text-white placeholder-gray-400 outline-none transition">
+                            </div>
+                        </div>
+                        <div id="firebase-guardian-email-group" class="hidden space-y-1 rounded-xl border border-gray-600/70 bg-gray-800/60 p-3">
+                            <label for="firebase-guardian-email-input" class="block text-xs font-semibold text-gray-200">Parent / Guardian Email</label>
+                            <input id="firebase-guardian-email-input" type="email" autocomplete="email" placeholder="parent@example.com" class="w-full bg-gray-900/70 border border-gray-500/80 focus:border-blue-500 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-400 outline-none transition">
+                            <p class="text-[11px] text-gray-400 leading-relaxed">We'll email your parent or guardian an approval link before account features unlock.</p>
+                        </div>
+                    </div>
+
                     <div id="firebase-auth-feedback" class="hidden text-xs rounded-xl px-3 py-2.5 border leading-relaxed" role="alert"></div>
 
                     <button id="firebase-auth-submit-btn" type="submit" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl transition shadow-md text-sm cursor-pointer flex items-center justify-center gap-2">Sign In</button>
@@ -4589,6 +4662,29 @@
                     <button id="firebase-verify-check-btn" type="button" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl transition shadow-md text-sm cursor-pointer flex items-center justify-center gap-2">I've Verified — Continue</button>
                     <button id="firebase-verify-resend-btn" type="button" class="w-full bg-gray-800 hover:bg-gray-700 text-gray-200 border border-gray-600/80 font-semibold py-2.5 px-4 rounded-xl transition text-xs sm:text-sm cursor-pointer flex items-center justify-center gap-2">Resend Verification Link</button>
                     <button id="firebase-verify-wrong-email-btn" type="button" class="w-full text-xs text-amber-300 hover:text-amber-200 hover:underline py-1.5 bg-transparent border-0 cursor-pointer">Wrong email? Delete &amp; start over</button>
+                </div>
+            </div>
+            <!-- Post-Signup Waiting for Parent/Guardian Approval Status Card -->
+            <div id="firebase-guardian-pending-section" class="hidden space-y-4 text-center py-2">
+                <div class="mx-auto w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex items-center justify-center text-amber-300">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                    </svg>
+                </div>
+                <div class="space-y-1">
+                    <h5 class="text-base font-bold text-white">Waiting for Parent/Guardian Approval</h5>
+                    <p class="text-xs text-gray-300 leading-relaxed">
+                        We sent an approval request to <strong id="firebase-guardian-pending-target" class="text-gray-100 break-all">---</strong>.
+                        Once your parent or guardian approves it, your account features will unlock immediately.
+                    </p>
+                </div>
+
+                <div id="firebase-guardian-pending-feedback" class="hidden text-xs rounded-xl px-3 py-2.5 border leading-relaxed text-left" role="status"></div>
+
+                <div class="space-y-2.5 pt-1">
+                    <button id="firebase-guardian-check-btn" type="button" class="age-consent-btn age-consent-btn--primary w-full font-bold py-2.5 px-4 rounded-xl transition text-sm cursor-pointer flex items-center justify-center gap-2">Check Approval Status</button>
+                    <button id="firebase-guardian-resend-btn" type="button" class="age-consent-btn w-full font-semibold py-2.5 px-4 rounded-xl transition text-xs sm:text-sm cursor-pointer flex items-center justify-center gap-2">Resend Approval Email</button>
+                    <button id="firebase-guardian-continue-btn" type="button" class="w-full text-xs text-gray-300 hover:text-white hover:underline py-1.5 bg-transparent border-0 cursor-pointer">Continue to Account</button>
                 </div>
             </div>
         </div>
@@ -4734,6 +4830,39 @@
                         </div>
                     </div>
 
+                    <div id="first-launch-age-gate-group" class="hidden space-y-2 pt-0.5">
+                        <p class="text-[11px] text-gray-400">Enter your birth month and year to continue.</p>
+                        <div class="grid grid-cols-2 gap-2">
+                            <div class="space-y-1">
+                                <label for="first-launch-birth-month-input" class="block text-xs font-semibold text-gray-300">Birth Month</label>
+                                <select id="first-launch-birth-month-input" class="w-full bg-gray-800 border border-gray-500/80 focus:border-blue-500 rounded-xl px-3 py-2.5 text-sm text-white outline-none transition">
+                                    <option value="">Month</option>
+                                    <option value="1">January</option>
+                                    <option value="2">February</option>
+                                    <option value="3">March</option>
+                                    <option value="4">April</option>
+                                    <option value="5">May</option>
+                                    <option value="6">June</option>
+                                    <option value="7">July</option>
+                                    <option value="8">August</option>
+                                    <option value="9">September</option>
+                                    <option value="10">October</option>
+                                    <option value="11">November</option>
+                                    <option value="12">December</option>
+                                </select>
+                            </div>
+                            <div class="space-y-1">
+                                <label for="first-launch-birth-year-input" class="block text-xs font-semibold text-gray-300">Birth Year</label>
+                                <input id="first-launch-birth-year-input" type="number" inputmode="numeric" min="1900" max="2026" placeholder="YYYY" class="w-full bg-gray-800 border border-gray-500/80 focus:border-blue-500 rounded-xl px-3 py-2.5 text-sm text-white placeholder-gray-400 outline-none transition">
+                            </div>
+                        </div>
+                        <div id="first-launch-guardian-email-group" class="hidden space-y-1 rounded-xl border border-gray-600/70 bg-gray-800/60 p-3">
+                            <label for="first-launch-guardian-email-input" class="block text-xs font-semibold text-gray-200">Parent / Guardian Email</label>
+                            <input id="first-launch-guardian-email-input" type="email" autocomplete="email" placeholder="parent@example.com" class="w-full bg-gray-900/70 border border-gray-500/80 focus:border-blue-500 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-400 outline-none transition">
+                            <p class="text-[11px] text-gray-400 leading-relaxed">We'll email your parent or guardian an approval link before account features unlock.</p>
+                        </div>
+                    </div>
+
                     <button id="first-launch-auth-submit-btn" type="submit" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl transition shadow-md text-sm cursor-pointer flex items-center justify-center gap-2">Sign In</button>
                 </form>
 
@@ -4831,6 +4960,100 @@
                 <button id="account-deletion-action-close-btn" type="button" class="w-full sm:w-auto px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-gray-200 bg-gray-700/70 hover:bg-gray-700 border border-gray-600/60 transition cursor-pointer inline-flex items-center justify-center gap-2">Close</button>
             </div>
         </div>
+    </div>
+</div>
+<!-- Top-Level Guardian Consent Approval Modal (Wave 31d pattern) -->
+<div id="guardian-consent-modal" role="dialog" aria-modal="true" aria-labelledby="guardian-consent-modal-title" class="responsive-bottom-sheet-modal hidden fixed inset-0 z-[220] flex flex-col justify-end md:justify-center md:items-center p-0 md:p-4">
+    <div id="guardian-consent-backdrop" data-modal-backdrop class="fixed inset-0 z-0 bg-black/65 backdrop-blur-sm"></div>
+    <div class="relative z-10 mt-auto md:mt-0 bg-gray-800 w-full max-w-none md:max-w-lg rounded-t-2xl rounded-b-none md:rounded-2xl shadow-2xl border-t md:border border-gray-700 overflow-hidden flex flex-col max-h-[88dvh] md:max-h-[90vh]">
+        <div class="w-12 h-1.5 bg-gray-600 rounded-full mx-auto mt-3 mb-1 md:hidden cursor-grab sheet-drag-handle" aria-hidden="true"></div>
+        <div class="p-4 sm:p-5 border-b border-gray-700 flex items-center justify-between gap-3 sheet-header md:!mt-0 shrink-0">
+            <div class="flex items-center gap-3 min-w-0">
+                <div id="guardian-consent-icon-wrap" class="w-10 h-10 rounded-xl bg-slate-500/15 border border-slate-500/30 flex items-center justify-center text-slate-300 shrink-0">
+                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                    </svg>
+                </div>
+                <h3 id="guardian-consent-modal-title" class="text-base sm:text-lg font-bold text-white break-words">Parent / Guardian Approval</h3>
+            </div>
+            <button id="close-guardian-consent-modal-btn" type="button" class="text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-700/60 transition cursor-pointer shrink-0" aria-label="Close">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+            </button>
+        </div>
+        <div class="p-4 sm:p-6 space-y-4 overflow-y-auto overscroll-contain">
+            <p id="guardian-consent-modal-desc" class="text-xs sm:text-sm text-gray-300 leading-relaxed"></p>
+            <div id="guardian-consent-summary" class="hidden age-consent-card rounded-xl p-3.5 space-y-2 text-xs leading-relaxed">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                    <span class="age-consent-meta-label">Requested Account</span>
+                    <strong id="guardian-consent-minor-hint" class="age-consent-meta-value break-all">—</strong>
+                </div>
+                <p class="age-consent-subtext">Nodal AI is an educational quiz and study tool that helps students create and review study quizzes from their own notes.</p>
+                <p class="age-consent-subtext">Privacy &amp; Deletion: You may request deletion at any time. Approved deletion requests include a 30-day recovery window before permanent removal.</p>
+            </div>
+            <div id="guardian-consent-modal-status" class="hidden rounded-xl px-4 py-3 text-xs sm:text-sm leading-relaxed border" role="status"></div>
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 pt-1">
+                <button id="guardian-consent-approve-btn" type="button" class="hidden w-full sm:w-auto px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-500 transition shadow cursor-pointer inline-flex items-center justify-center gap-2">Approve Account</button>
+                <button id="guardian-consent-decline-btn" type="button" class="hidden w-full sm:w-auto px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-gray-200 bg-rose-600/80 hover:bg-rose-600 border border-rose-500/40 transition shadow cursor-pointer inline-flex items-center justify-center gap-2">Decline</button>
+                <button id="guardian-consent-close-btn" type="button" class="w-full sm:w-auto px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-gray-200 bg-gray-700/70 hover:bg-gray-700 border border-gray-600/60 transition cursor-pointer inline-flex items-center justify-center gap-2">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+<!-- Neutral Guest Age-Gate Modal -->
+<div id="guest-age-gate-modal" role="dialog" aria-modal="true" aria-labelledby="guest-age-gate-title" class="responsive-bottom-sheet-modal hidden fixed inset-0 z-[220] flex flex-col justify-end md:justify-center md:items-center p-0 md:p-4">
+    <div id="guest-age-gate-backdrop" data-modal-backdrop class="fixed inset-0 z-0 bg-black/65 backdrop-blur-sm"></div>
+    <div class="relative z-10 mt-auto md:mt-0 bg-gray-800 w-full max-w-none md:max-w-md rounded-t-2xl rounded-b-none md:rounded-2xl shadow-2xl border-t md:border border-gray-700 overflow-hidden flex flex-col max-h-[88dvh] md:max-h-[90vh]">
+        <div class="w-12 h-1.5 bg-gray-600 rounded-full mx-auto mt-3 mb-1 md:hidden cursor-grab sheet-drag-handle" aria-hidden="true"></div>
+        <div class="p-4 sm:p-5 border-b border-gray-700 flex items-center justify-between gap-3 sheet-header md:!mt-0 shrink-0">
+            <h3 id="guest-age-gate-title" class="text-base sm:text-lg font-bold text-white">Continue as Guest</h3>
+            <button id="close-guest-age-gate-btn" type="button" class="text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-700/60 transition cursor-pointer shrink-0" aria-label="Close">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+            </button>
+        </div>
+        <form id="guest-age-gate-form" class="p-4 sm:p-6 space-y-4 overflow-y-auto overscroll-contain" novalidate>
+            <p id="guest-age-gate-prompt" class="text-xs sm:text-sm text-gray-300 leading-relaxed">Enter your birth month and year to continue.</p>
+            <div id="guest-age-gate-inputs" class="space-y-3">
+                <div class="grid grid-cols-2 gap-2.5">
+                    <div class="space-y-1">
+                        <label for="guest-birth-month-input" class="block text-xs font-semibold text-gray-300">Birth Month</label>
+                        <select id="guest-birth-month-input" class="w-full bg-gray-900/70 border border-gray-500/80 focus:border-blue-500 rounded-xl px-3 py-2.5 text-sm text-white outline-none transition">
+                            <option value="">Month</option>
+                            <option value="1">January</option>
+                            <option value="2">February</option>
+                            <option value="3">March</option>
+                            <option value="4">April</option>
+                            <option value="5">May</option>
+                            <option value="6">June</option>
+                            <option value="7">July</option>
+                            <option value="8">August</option>
+                            <option value="9">September</option>
+                            <option value="10">October</option>
+                            <option value="11">November</option>
+                            <option value="12">December</option>
+                        </select>
+                    </div>
+                    <div class="space-y-1">
+                        <label for="guest-birth-year-input" class="block text-xs font-semibold text-gray-300">Birth Year</label>
+                        <input id="guest-birth-year-input" type="number" inputmode="numeric" min="1900" max="2026" placeholder="YYYY" class="w-full bg-gray-900/70 border border-gray-500/80 focus:border-blue-500 rounded-xl px-3 py-2.5 text-sm text-white placeholder-gray-400 outline-none transition">
+                    </div>
+                </div>
+                <div id="guest-minor-consent-group" class="hidden space-y-2.5 rounded-xl border border-gray-600/70 bg-gray-900/50 p-3 text-xs">
+                    <label class="flex items-start gap-2.5 text-gray-200 cursor-pointer">
+                        <input id="guest-guardian-consent-checkbox" type="checkbox" class="mt-0.5 h-4 w-4 rounded bg-gray-800 border-gray-500 text-blue-600 focus:ring-blue-500 shrink-0">
+                        <span class="leading-relaxed">A parent or guardian has approved my use of Nodal AI as a guest.</span>
+                    </label>
+                    <div class="space-y-1">
+                        <label for="guest-guardian-name-input" class="block text-[11px] font-medium text-gray-400">Parent / Guardian Name (Optional)</label>
+                        <input id="guest-guardian-name-input" type="text" maxlength="80" placeholder="Optional" class="w-full bg-gray-800 border border-gray-600/80 focus:border-blue-500 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-gray-500 outline-none transition">
+                    </div>
+                </div>
+            </div>
+            <div id="guest-age-gate-status" class="hidden rounded-xl px-3.5 py-2.5 text-xs leading-relaxed border" role="alert"></div>
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 pt-1">
+                <button id="guest-age-gate-submit-btn" type="submit" class="w-full sm:flex-1 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white bg-blue-600 hover:bg-blue-500 transition shadow cursor-pointer inline-flex items-center justify-center gap-2">Continue</button>
+                <button id="guest-age-gate-cancel-btn" type="button" class="w-full sm:w-auto px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-gray-200 bg-gray-700/70 hover:bg-gray-700 border border-gray-600/60 transition cursor-pointer inline-flex items-center justify-center gap-2">Cancel</button>
+            </div>
+        </form>
     </div>
 </div>
 <!-- 2-Step Change Email Modal (Firebase Email/Password Users) -->

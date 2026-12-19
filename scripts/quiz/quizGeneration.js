@@ -27,7 +27,17 @@ const {
     editQuizNameInput
 } = elements;
 
-export async function handleQuizGeneration(isRemedial = false, skipStart = false) {
+export async function handleQuizGeneration(isRemedial = false, skipStart = false, _ageVerifiedBypass = false) {
+    if (!_ageVerifiedBypass) {
+        const { requireAgeVerification } = await import('../helpers/compliance.js');
+        let allowed = false;
+        await requireAgeVerification('generate_quiz', async () => {
+            allowed = true;
+            await handleQuizGeneration(isRemedial, skipStart, true);
+        });
+        if (!allowed) return;
+        return;
+    }
     if (!state.isCustomizingHistory || isRemedial) {
     }
 
@@ -832,6 +842,14 @@ ${activeSourceText}`;
 
         const isDeprecation = error.isDeprecated || 
             /deprecated|no longer available|shut down|retired|models\/.*is not found/i.test(error.message || '');
+
+        if (error.status === 403 && error.code === 'AGE_VERIFICATION_REQUIRED') {
+            hideLoadingOverlay();
+            showView('start', false);
+            const { handleAgeVerificationRequiredResponse } = await import('../helpers/compliance.js');
+            await handleAgeVerificationRequiredResponse('generate_quiz', () => handleQuizGeneration(isRemedial, skipStart, true));
+            return;
+        }
 
         if (error.code === 'QUESTION_LIMIT_EXCEEDED') {
             const { showQuestionLimitModal } = await import('../helpers.js');

@@ -1419,10 +1419,17 @@ export function resetAppFiles() {
     updateResumeButtonVisibility();
 }
 
-export async function handleQuizImport(event) {
+export async function handleQuizImport(event, _ageVerifiedBypass = false) {
 
     const file = event.target.files[0];
     if (!file) return;
+
+    if (!_ageVerifiedBypass) {
+        const { requireAgeVerification } = await import('../helpers/compliance.js');
+        const allowed = await requireAgeVerification('import_quiz', () => handleQuizImport(event, true));
+        if (!allowed) return;
+        return;
+    }
 
     const lowerName = file.name.toLowerCase();
     const isValidExt = lowerName.endsWith('.json') || lowerName.endsWith('.txt') || lowerName.endsWith('.nodal');
@@ -1625,11 +1632,20 @@ export async function handleQuizImport(event) {
     reader.readAsText(file);
 }
 
-export async function importQuizFromText(rawText) {
+export async function importQuizFromText(rawText, _ageVerifiedBypass = false) {
 
     if (!rawText || typeof rawText !== 'string' || !rawText.trim()) {
         showToast('Please paste valid quiz JSON text.', 3000, 'warning');
         return false;
+    }
+
+    if (!_ageVerifiedBypass) {
+        const { requireAgeVerification } = await import('../helpers/compliance.js');
+        let result = false;
+        const allowed = await requireAgeVerification('import_quiz', async () => {
+            result = await importQuizFromText(rawText, true);
+        });
+        return allowed ? result : false;
     }
 
     showLoadingOverlay('Importing Quiz...', 'Parsing pasted quiz JSON text...');
@@ -1885,7 +1901,13 @@ export async function resumeQuiz(savedData) {
     }
 }
 
-export async function loadSharedQuiz(shareRef, forcedSource = 'auto') {
+export async function loadSharedQuiz(shareRef, forcedSource = 'auto', _ageVerifiedBypass = false) {
+
+    if (!_ageVerifiedBypass) {
+        const { requireAgeVerification } = await import('../helpers/compliance.js');
+        await requireAgeVerification('open_shared_quiz', () => loadSharedQuiz(shareRef, forcedSource, true));
+        return;
+    }
 
     try {
         const {

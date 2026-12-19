@@ -282,7 +282,10 @@ export async function verifyIdToken(tokenOrReq, env = null, options = {}) {
             ...payload,
             uid: payload.sub,
             role: liveClaims.role || 'user',
-            plan: liveClaims.plan || 'free'
+            plan: liveClaims.plan || 'free',
+            ...(liveClaims.ageVerified !== undefined ? { ageVerified: liveClaims.ageVerified } : {}),
+            ...(liveClaims.ageBracket !== undefined ? { ageBracket: liveClaims.ageBracket } : {}),
+            ...(liveClaims.consentVersion !== undefined ? { consentVersion: liveClaims.consentVersion } : {})
         };
     }
 
@@ -856,6 +859,8 @@ export async function deleteUserFirestoreTree(uid, knownUsername = null, env = n
         `users/${uid}/quizzes`,
         `users/${uid}/takes`,
         `users/${uid}/meta`,
+        `users/${uid}/compliance`,
+        `users/${uid}/guestActivity`,
         `users/${uid}/liveReports`,
         `users/${uid}/liveJoinedHistory`,
         `users/${uid}/stats`

@@ -866,8 +866,14 @@ export function resetImportStaging() {
  * Validates and decrypts the uploaded .nodal file with lazy skeleton feedback.
  * @param {File} file 
  */
-export async function handleFileSelectionForImport(file) {
+export async function handleFileSelectionForImport(file, _ageVerifiedBypass = false) {
     if (!file) return;
+
+    if (!_ageVerifiedBypass) {
+        const { requireAgeVerification } = await import('../helpers/compliance.js');
+        await requireAgeVerification('import_quiz_backup', () => handleFileSelectionForImport(file, true));
+        return;
+    }
 
 
     // 1. Strict extension & file size check
@@ -1050,7 +1056,7 @@ function renderImportSummary(fileName, exportedAt, payload) {
     if (startImportBtn) startImportBtn.disabled = false;
 }
 
-export async function executeImport() {
+export async function executeImport(_ageVerifiedBypass = false) {
     if (!stagedImportPayload) {
         showToast('Please select a valid .nodal file first.', 3000, 'warning');
         return;
@@ -1064,6 +1070,18 @@ export async function executeImport() {
 
     if (!importQuizzes && !importTakes && !importLive && !importOffline && !importSettings) {
         showToast('Please select at least one category to restore.', 3000, 'warning');
+        return;
+    }
+
+    if (!_ageVerifiedBypass) {
+        const { requireAgeVerification, logVerifiedGuestAction } = await import('../helpers/compliance.js');
+        const primaryAction = (importLive && !importQuizzes) ? 'import_live_quiz_backup' : 'import_quiz_backup';
+        await requireAgeVerification(primaryAction, async () => {
+            if (importLive && importQuizzes) {
+                logVerifiedGuestAction('import_live_quiz_backup');
+            }
+            await executeImport(true);
+        });
         return;
     }
 

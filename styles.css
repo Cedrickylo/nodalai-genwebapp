@@ -2584,6 +2584,8 @@ html.reduce-transparency #live-join-modal-backdrop,
 html.reduce-transparency #live-reuse-choice-backdrop,
 html.reduce-transparency #otp-modal-backdrop,
 html.reduce-transparency #account-deletion-action-backdrop,
+html.reduce-transparency #guardian-consent-backdrop,
+html.reduce-transparency #guest-age-gate-backdrop,
 html.reduce-transparency #share-modal-backdrop,
 html.reduce-transparency #migration-backdrop,
 html.reduce-transparency #import-choice-backdrop,
@@ -3623,6 +3625,177 @@ html.reduce-motion input[type="checkbox"]:not(.sr-only):not(.peer)::after {
 .account-adv-btn:focus-visible {
     outline: 2px solid var(--focus-ring, #60a5fa);
     outline-offset: 2px;
+}
+
+/* Wave 36a Neutral Age & Guardian Consent Card (all 4 themes: classic, editorial, studio, paper) */
+.age-consent-card {
+    background: var(--sem-neutral-surface-muted, color-mix(in srgb, var(--surface-elevated, #1e293b) 56%, transparent));
+    border: 1px solid var(--sem-neutral-border, rgba(148, 163, 184, 0.24));
+    color: var(--sem-neutral-text, #f3f4f6);
+}
+
+.age-consent-heading {
+    color: var(--sem-neutral-text-secondary, #cbd5e1);
+}
+
+.age-consent-icon {
+    color: var(--sem-neutral-text-muted, #94a3b8);
+}
+
+.age-consent-subtext {
+    color: var(--sem-neutral-text-muted, #94a3b8);
+}
+
+.age-consent-link {
+    color: var(--sem-neutral-text-secondary, #cbd5e1);
+    transition: color 150ms ease;
+}
+
+.age-consent-link:hover,
+.age-consent-link:focus-visible {
+    color: var(--sem-neutral-text, #f8fafc);
+}
+
+.age-consent-pill {
+    display: inline-flex;
+    align-items: center;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1;
+    padding: 0.3rem 0.6rem;
+    border-radius: 9999px;
+    border: 1px solid var(--sem-neutral-border, rgba(148, 163, 184, 0.28));
+    background: var(--sem-neutral-hover, rgba(148, 163, 184, 0.14));
+    color: var(--sem-neutral-text-secondary, #cbd5e1);
+    white-space: nowrap;
+}
+
+.age-consent-pill--verified {
+    background: var(--sem-secondary-soft, rgba(16, 185, 129, 0.14));
+    border-color: var(--sem-secondary-border, rgba(16, 185, 129, 0.36));
+    color: var(--sem-secondary-text, #6ee7b7);
+}
+
+.age-consent-pill--pending {
+    background: var(--sem-tertiary-soft, rgba(245, 158, 11, 0.13));
+    border-color: var(--sem-tertiary-border, rgba(245, 158, 11, 0.35));
+    color: var(--sem-tertiary-text, #fcd34d);
+}
+
+.age-consent-pill--declined {
+    background: color-mix(in srgb, var(--admin-danger, #ef4444) 12%, transparent);
+    border-color: color-mix(in srgb, var(--admin-danger, #ef4444) 32%, transparent);
+    color: var(--admin-danger-text, #fca5a5);
+}
+
+.age-consent-meta-item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    padding: 0.5rem 0.65rem;
+    border-radius: 0.625rem;
+    background: var(--sem-neutral-surface, rgba(15, 23, 42, 0.45));
+    border: 1px solid var(--sem-neutral-border, rgba(148, 163, 184, 0.2));
+    min-width: 0;
+}
+
+.age-consent-meta-label {
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--sem-neutral-text-muted, #94a3b8);
+}
+
+.age-consent-meta-value {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--sem-neutral-text, #f3f4f6);
+    word-break: break-word;
+}
+
+.age-consent-input {
+    background: var(--sem-neutral-surface, rgba(15, 23, 42, 0.6));
+    border: 1px solid var(--sem-neutral-border, rgba(148, 163, 184, 0.3));
+    color: var(--sem-neutral-text, #f3f4f6);
+    transition: border-color 150ms ease;
+}
+
+.age-consent-input:focus {
+    border-color: var(--sem-primary, #64748b);
+}
+
+.age-consent-notice {
+    background: var(--sem-neutral-surface, rgba(15, 23, 42, 0.4));
+    border: 1px solid var(--sem-neutral-border, rgba(148, 163, 184, 0.24));
+    color: var(--sem-neutral-text-secondary, #cbd5e1);
+}
+
+.age-consent-notice--warning {
+    background: var(--sem-tertiary-soft, rgba(245, 158, 11, 0.13));
+    border-color: var(--sem-tertiary-border, rgba(245, 158, 11, 0.35));
+    color: var(--sem-tertiary-text, #fcd34d);
+}
+
+.age-consent-btn {
+    background: var(--sem-neutral-hover, rgba(51, 65, 85, 0.72));
+    border: 1px solid var(--sem-neutral-border, rgba(148, 163, 184, 0.32));
+    color: var(--sem-neutral-text, #f3f4f6);
+    transition: background-color 150ms ease, border-color 150ms ease, opacity 150ms ease;
+}
+
+.age-consent-btn:hover:not(:disabled),
+.age-consent-btn:focus-visible:not(:disabled) {
+    background: color-mix(in srgb, var(--sem-neutral-hover, #334155) 85%, var(--sem-neutral-text, #fff) 10%);
+    border-color: color-mix(in srgb, var(--sem-neutral-border, #94a3b8) 70%, var(--sem-neutral-text, #fff) 25%);
+}
+
+.age-consent-btn--primary {
+    background: color-mix(in srgb, var(--sem-neutral-text, #f3f4f6) 14%, var(--sem-neutral-surface-muted, #1e293b));
+    border-color: color-mix(in srgb, var(--sem-neutral-border, rgba(148, 163, 184, 0.3)) 70%, var(--sem-neutral-text, #fff) 24%);
+    color: var(--sem-neutral-text, #f8fafc);
+}
+
+.age-consent-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.age-consent-btn:focus-visible {
+    outline: 2px solid var(--focus-ring, #60a5fa);
+    outline-offset: 2px;
+}
+
+html[data-theme="paper"] .age-consent-card {
+    background: #f8fafc;
+}
+
+html[data-theme="paper"] .age-consent-btn--primary {
+    background: #e2e8f0;
+    border-color: rgba(15, 23, 42, 0.24);
+    color: #0f172a;
+}
+
+html[data-theme="paper"] #guardian-consent-modal > div:last-child,
+html[data-theme="paper"] #guest-age-gate-modal > div:last-child {
+    background: #ffffff;
+    border-color: rgba(15, 23, 42, 0.16);
+    color: #0f172a;
+}
+
+html[data-theme="paper"] #guardian-consent-modal .text-white,
+html[data-theme="paper"] #guest-age-gate-modal .text-white {
+    color: #0f172a;
+}
+
+html[data-theme="paper"] #guardian-consent-modal .text-gray-300,
+html[data-theme="paper"] #guest-age-gate-modal .text-gray-300 {
+    color: #334155;
+}
+
+html[data-theme="paper"] #guardian-consent-modal .text-gray-400,
+html[data-theme="paper"] #guest-age-gate-modal .text-gray-400 {
+    color: #475569;
 }
 
 html[data-theme="paper"] .account-field-action-btn,
@@ -5711,6 +5884,8 @@ html.reduce-transparency #live-join-modal-backdrop,
 html.reduce-transparency #live-reuse-choice-backdrop,
 html.reduce-transparency #otp-modal-backdrop,
 html.reduce-transparency #account-deletion-action-backdrop,
+html.reduce-transparency #guardian-consent-backdrop,
+html.reduce-transparency #guest-age-gate-backdrop,
 html.reduce-transparency #share-modal-backdrop,
 html.reduce-transparency #migration-backdrop,
 html.reduce-transparency #import-choice-backdrop,

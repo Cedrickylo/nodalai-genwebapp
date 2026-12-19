@@ -58,6 +58,9 @@ import {
     archiveAndDeleteSource as defaultArchiveAndDeleteR2Source
 } from './_r2Storage.js';
 import {
+    buildAgeVerificationRequiredBody
+} from './_compliance.js';
+import {
     ALLOWED_CLIENT_AUDIT_ACTIONS,
     sanitizeAuditDetails
 } from './_audit.js';
@@ -706,6 +709,15 @@ export async function handleCloudSync(req, res, deps = {}) {
             if (!serverConfigured) {
                 return res.status(503).json({ error: 'Server shared quiz lookup unavailable.' });
             }
+            let sharedDecoded = null;
+            try {
+                sharedDecoded = await verifyIdTokenFn(req, req.env || null, { checkRevoked: true });
+            } catch {
+                sharedDecoded = null;
+            }
+            if (!sharedDecoded || (sharedDecoded.role !== 'admin' && sharedDecoded.ageVerified !== true)) {
+                return res.status(403).json(buildAgeVerificationRequiredBody(sharedDecoded));
+            }
             const result = await resolveOrExpireSharedQuiz(rawShareId, {
                 getFirestoreDoc: getFirestoreDocFn,
                 deleteFirestoreDoc: deleteFirestoreDocFn,
@@ -734,6 +746,9 @@ export async function handleCloudSync(req, res, deps = {}) {
         if (req.query?.quizId !== undefined && String(req.query?.quizStats || '') !== '1') {
             if (!caller.uid) {
                 return res.status(401).json({ error: 'Unauthorized: Sign in required to read saved quizzes.' });
+            }
+            if (caller.role !== 'admin' && caller.decoded?.ageVerified !== true) {
+                return res.status(403).json(buildAgeVerificationRequiredBody(caller.decoded));
             }
             if (!serverConfigured) {
                 return res.status(503).json({ error: 'Cloud storage unavailable.' });
@@ -770,6 +785,9 @@ export async function handleCloudSync(req, res, deps = {}) {
             if (!caller.uid) {
                 return res.status(401).json({ error: 'Unauthorized: Sign in required to read quiz statistics.' });
             }
+            if (caller.role !== 'admin' && caller.decoded?.ageVerified !== true) {
+                return res.status(403).json(buildAgeVerificationRequiredBody(caller.decoded));
+            }
             const targetUid = String(req.query?.uid || caller.uid).trim();
             if (targetUid !== caller.uid) {
                 return res.status(403).json({ error: 'Forbidden: Only the quiz owner can access these statistics.' });
@@ -795,6 +813,9 @@ export async function handleCloudSync(req, res, deps = {}) {
         if (String(req.query?.liveStats || '') === '1') {
             if (!caller.uid) {
                 return res.status(401).json({ error: 'Unauthorized: Sign in required to read live statistics.' });
+            }
+            if (caller.role !== 'admin' && caller.decoded?.ageVerified !== true) {
+                return res.status(403).json(buildAgeVerificationRequiredBody(caller.decoded));
             }
             const sessionId = String(req.query?.sessionId || '').trim();
             if (!sessionId) {
@@ -826,6 +847,9 @@ export async function handleCloudSync(req, res, deps = {}) {
         if (String(req.query?.liveQuiz || '') === '1') {
             if (!caller.uid) {
                 return res.status(401).json({ error: 'Unauthorized: Sign in required to read archived live quizzes.' });
+            }
+            if (caller.role !== 'admin' && caller.decoded?.ageVerified !== true) {
+                return res.status(403).json(buildAgeVerificationRequiredBody(caller.decoded));
             }
             const sessionId = String(req.query?.sessionId || '').trim();
             if (!sessionId) {
@@ -1137,6 +1161,12 @@ export async function handleCloudSync(req, res, deps = {}) {
                 error: status < 500 ? delErr.message : 'Failed to schedule account deletion.'
             });
         }
+    }
+
+    // Enforce Option A age verification on all protected cloud-sync POST mutations
+    // (account deletion and audit logging remain permitted above)
+    if (decoded.ageVerified !== true) {
+        return res.status(403).json(buildAgeVerificationRequiredBody(decoded));
     }
 
     const ledger = await getOrReconcileUserStorageLedger(uid, quotaDeps);

@@ -365,11 +365,14 @@ export function attachQuizEventListeners() {
         }
     });
 
-    elements.aiPromptImportBtn?.addEventListener('click', () => {
-        const importInput = elements.importQuizInput || document.getElementById('import-quiz-input');
-        if (importInput) {
-            importInput.click();
-        }
+    elements.aiPromptImportBtn?.addEventListener('click', async () => {
+        const { requireAgeVerification } = await import('./helpers/compliance.js');
+        await requireAgeVerification('import_quiz', () => {
+            const importInput = elements.importQuizInput || document.getElementById('import-quiz-input');
+            if (importInput) {
+                importInput.click();
+            }
+        });
     });
 
     // Import Choice Modal Event Listeners
@@ -403,16 +406,22 @@ export function attachQuizEventListeners() {
     });
 
     importChoiceFileBtn?.addEventListener('click', async () => {
-        const { closeImportChoiceModal } = await import('./helpers.js');
-        closeImportChoiceModal(true);
-        const importInput = elements.importQuizInput || document.getElementById('import-quiz-input');
-        importInput?.click();
+        const { requireAgeVerification } = await import('./helpers/compliance.js');
+        await requireAgeVerification('import_quiz', async () => {
+            const { closeImportChoiceModal } = await import('./helpers.js');
+            closeImportChoiceModal(true);
+            const importInput = elements.importQuizInput || document.getElementById('import-quiz-input');
+            importInput?.click();
+        });
     });
 
     importChoicePasteBtn?.addEventListener('click', async () => {
-        const { closeImportChoiceModal, openPasteJsonModal } = await import('./helpers.js');
-        closeImportChoiceModal(true);
-        openPasteJsonModal();
+        const { requireAgeVerification } = await import('./helpers/compliance.js');
+        await requireAgeVerification('import_quiz', async () => {
+            const { closeImportChoiceModal, openPasteJsonModal } = await import('./helpers.js');
+            closeImportChoiceModal(true);
+            openPasteJsonModal();
+        });
     });
 
     // Paste Quiz JSON Modal Event Listeners
@@ -962,12 +971,14 @@ export function attachQuizEventListeners() {
             const selectImportFileBtn = document.getElementById('select-import-file-btn');
             const migrationDropZone = document.getElementById('migration-drop-zone');
 
-            selectImportFileBtn?.addEventListener('click', (e) => {
+            selectImportFileBtn?.addEventListener('click', async (e) => {
                 e.stopPropagation();
-                migrationFileInput?.click();
+                const { requireAgeVerification } = await import('./helpers/compliance.js');
+                await requireAgeVerification('import_quiz_backup', () => migrationFileInput?.click());
             });
-            migrationDropZone?.addEventListener('click', () => {
-                migrationFileInput?.click();
+            migrationDropZone?.addEventListener('click', async () => {
+                const { requireAgeVerification } = await import('./helpers/compliance.js');
+                await requireAgeVerification('import_quiz_backup', () => migrationFileInput?.click());
             });
             migrationDropZone?.addEventListener('dragover', (e) => {
                 e.preventDefault();

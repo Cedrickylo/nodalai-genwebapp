@@ -34,6 +34,14 @@ let inFlightCloudSync = null;
 let lastFirebaseSyncTimeoutAt = 0;
 const FIREBASE_SYNC_TIMEOUT_BACKOFF_MS = 45000;
 
+function isAnonymousSession(user = state.currentUser) {
+    return Boolean(user?.isAnonymous === true);
+}
+
+function isCloudSyncEligibleUser(user = state.currentUser) {
+    return Boolean(isAnyCloudAccountSignedIn() && !isAnonymousSession(user));
+}
+
 const cloudSyncBridges = {
     refreshHistory: () => {}
 };
@@ -148,7 +156,7 @@ export async function clearHistory() {
 export function setSyncing(status) {
     // Determine if user is physically offline / servers unreachable vs. unauthenticated
     const isOffline = !isAppOnline();
-    const isLoggedOut = !isAnyCloudAccountSignedIn();
+    const isLoggedOut = !isCloudSyncEligibleUser();
     const isUnsynced = isOffline || isLoggedOut;
     const finalStatus = isUnsynced ? 'offline' : status;
 
@@ -203,9 +211,9 @@ export function setSyncing(status) {
 }
 
 export async function syncHistoryWithCloud(manual = false, options = {}) {
-    // 1. Authentication check
+    // 1. Authentication check (skip anonymous guest sessions completely)
     const provider = getActiveAuthProvider();
-    if (provider === 'guest') {
+    if (provider === 'guest' || isAnonymousSession()) {
         state.cloudHistoryPaging = { cursor: null, hasMore: false, loadedCount: 0, loadingMore: false, fullLoaded: false };
         setSyncing('offline');
         if (manual) showToast('Sign in to sync your quiz history.', { type: 'warning', duration: 4000, group: 'cloud-sync' });
@@ -299,7 +307,13 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
             let isPartialFirebaseSync = false;
 
             if (provider === 'firebase') {
-                firebaseUid = state.currentUser?.uid || (await firebaseAdapter.getCurrentUser())?.uid;
+                const firebaseUser = state.currentUser?.uid ? state.currentUser : await firebaseAdapter.getCurrentUser();
+                if (!firebaseUser || firebaseUser.isAnonymous === true) {
+                    state.cloudHistoryPaging = { cursor: null, hasMore: false, loadedCount: 0, loadingMore: false, fullLoaded: false };
+                    setSyncing('offline');
+                    return;
+                }
+                firebaseUid = firebaseUser.uid;
                 if (!firebaseUid) throw new Error('Missing Firebase user ID during sync.');
 
                 const activeView = getActiveViewId();
@@ -702,7 +716,7 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
 
 export async function loadMoreCloudQuizHistory(pageSize = 10) {
     const provider = getActiveAuthProvider();
-    if (provider !== 'firebase' || !isAppOnline()) {
+    if (provider !== 'firebase' || isAnonymousSession() || !isAppOnline()) {
         return { addedCount: 0, hasMore: Boolean(state.cloudHistoryPaging?.hasMore) };
     }
     const paging = state.cloudHistoryPaging || {};
@@ -710,10 +724,11 @@ export async function loadMoreCloudQuizHistory(pageSize = 10) {
         return { addedCount: 0, hasMore: Boolean(paging.hasMore) };
     }
 
-    const uid = state.currentUser?.uid || (await firebaseAdapter.getCurrentUser())?.uid;
-    if (!uid) {
+    const currentUser = state.currentUser?.uid ? state.currentUser : await firebaseAdapter.getCurrentUser();
+    if (!currentUser || currentUser.isAnonymous === true || !currentUser.uid) {
         return { addedCount: 0, hasMore: false };
     }
+    const uid = currentUser.uid;
 
     state.cloudHistoryPaging = { ...paging, loadingMore: true };
     try {
@@ -844,7 +859,7 @@ export function saveCloudHistoryTotalCount(totalCount, uid = null) {
  */
 export function persistQuizHistoryState() {
     const historyMap = state.quizHistory || {};
-    if (!isAnyCloudAccountSignedIn()) {
+    if (!isCloudSyncEligibleUser()) {
         setEncryptedStorageItem(constants.DB_NAME, historyMap);
         localStorage.setItem(`${constants.DB_NAME}_ts`, Date.now().toString());
         return;
@@ -869,7 +884,7 @@ export function persistQuizHistoryState() {
 
 export function getAllQuizTakesDb() {
     try {
-        if (!isAnyCloudAccountSignedIn()) {
+        if (!isCloudSyncEligibleUser()) {
             const dbKey = constants.QUIZ_ATTEMPTS_DB_KEY || 'nodal_quiz_takes_v1';
             return getEncryptedStorageItem(dbKey, {}) || {};
         }
@@ -887,7 +902,7 @@ export function getAllQuizTakesDb() {
 
 export function persistQuizTakesDb(takesDb = {}) {
     const safeDb = (takesDb && typeof takesDb === 'object') ? takesDb : {};
-    if (!isAnyCloudAccountSignedIn()) {
+    if (!isCloudSyncEligibleUser()) {
         const dbKey = constants.QUIZ_ATTEMPTS_DB_KEY || 'nodal_quiz_takes_v1';
         setEncryptedStorageItem(dbKey, safeDb);
         return;
@@ -1045,7 +1060,8 @@ export async function deleteQuizOptimistically(key) {
         },
         commit: async () => {
             const provider = getActiveAuthProvider();
-            if (provider === 'firebase' && !isAppOnline()) {
+            const eligibleForCloud = provider === 'firebase' && !isAnonymousSession();
+            if (eligibleForCloud && !isAppOnline()) {
 
                 throw new Error('Offline — unable to delete quiz from cloud.');
             }
@@ -1079,9 +1095,12 @@ export async function deleteQuizOptimistically(key) {
             persistQuizHistoryState();
             removeQuizFromOffline(key).catch(() => {});
 
-            if (provider === 'firebase') {
-                const uid = state.currentUser?.uid || (await firebaseAdapter.getCurrentUser())?.uid;
-                if (!uid) throw new Error('Missing Firebase user ID.');
+            if (eligibleForCloud) {
+                const currentUser = state.currentUser?.uid ? state.currentUser : await firebaseAdapter.getCurrentUser();
+                if (!currentUser || currentUser.isAnonymous === true || !currentUser.uid) {
+                    return;
+                }
+                const uid = currentUser.uid;
                 await withTimeout(firebaseAdapter.deleteQuiz(uid, key), 15000, 'firebase', { reportFailure: false });
                 if (prevQuiz?.share?.shareId && (prevQuiz.share.provider === 'firebase' || !String(prevQuiz.share.shareId).endsWith('.json'))) {
                     await firebaseAdapter.deleteSharedQuiz(prevQuiz.share.shareId).catch(() => {});
@@ -1190,7 +1209,7 @@ export async function deleteQuizPermanently(key) {
     localStorage.setItem('nodal_deleted_quiz_keys', JSON.stringify(state.deletedQuizKeys));
 
     if (quiz && quiz.share && quiz.share.shareId) {
-        if (quiz.share.provider === 'firebase' || (getActiveAuthProvider() === 'firebase' && !String(quiz.share.shareId).endsWith('.json'))) {
+        if (quiz.share.provider === 'firebase' || (getActiveAuthProvider() === 'firebase' && !isAnonymousSession() && !String(quiz.share.shareId).endsWith('.json'))) {
             try {
                 await firebaseAdapter.deleteSharedQuiz(quiz.share.shareId);
             } catch (e) {
@@ -1227,7 +1246,7 @@ export async function deleteQuizPermanently(key) {
 
 export function getQuizDB() {
     try {
-        if (isAnyCloudAccountSignedIn()) {
+        if (isCloudSyncEligibleUser()) {
             return { ...(getOfflineDownloadedQuizzes() || {}), ...(state.quizHistory || {}) };
         }
         return getEncryptedStorageItem(DB_NAME, {});
@@ -1320,7 +1339,7 @@ export function saveQuizToDB(key, data) {
  */
 export function isQuizSyncedToCloud(data) {
     if (!data || typeof data !== 'object') return false;
-    if (!isAnyCloudAccountSignedIn()) {
+    if (!isCloudSyncEligibleUser()) {
         return false;
     }
     const modTime = Math.max(data.timestamp || 0, data.lastModified || 0, data.config?.lastModified || 0);
@@ -1343,7 +1362,7 @@ export async function cleanupExpiredSharedQuizzes() {
             quiz.share = { isShared: false };
             quiz.timestamp = now;
 
-            if (getActiveAuthProvider() === 'firebase' && shareProvider === 'firebase' && shareIdToDelete && isAppOnline()) {
+            if (getActiveAuthProvider() === 'firebase' && !isAnonymousSession() && shareProvider === 'firebase' && shareIdToDelete && isAppOnline()) {
                 deletePromises.push(
                     firebaseAdapter.deleteSharedQuiz(shareIdToDelete).catch((delErr) => {
                         console.warn(`[Cleanup] Failed to delete expired Firestore share ${shareIdToDelete}:`, delErr);
@@ -1365,7 +1384,7 @@ export async function cleanupExpiredSharedQuizzes() {
         if (deletePromises.length > 0) {
             Promise.all(deletePromises).catch(() => {});
         }
-        if (getActiveAuthProvider() !== 'guest' && isAppOnline()) {
+        if (getActiveAuthProvider() !== 'guest' && !isAnonymousSession() && isAppOnline()) {
             syncHistoryWithCloud().catch(() => {});
         }
     }

@@ -14,6 +14,17 @@ service cloud.firestore {
       return isSignedIn() && 'role' in request.auth.token && request.auth.token.role == 'admin';
     }
 
+    function isAgeVerified() {
+      return isSignedIn() && 'ageVerified' in request.auth.token && request.auth.token.ageVerified == true;
+    }
+
+    function isAnonymous() {
+      return isSignedIn()
+        && 'firebase' in request.auth.token
+        && 'sign_in_provider' in request.auth.token.firebase
+        && request.auth.token.firebase.sign_in_provider == 'anonymous';
+    }
+
     // Root user profile: users can read/manage safe profile fields only.
     // Privileged fields (`role`, `status`, `subscription`) are server-managed.
     match /users/{uid} {
@@ -35,33 +46,44 @@ service cloud.firestore {
       allow delete: if false; // Enforced server-side via /api/cloud-sync deleteAccountData
 
       match /quizzes/{docId} {
-        allow read: if isOwner(uid) && !isAdmin();
+        allow read: if isOwner(uid) && !isAdmin() && !isAnonymous();
         allow write: if false; // Enforced server-side via /api/cloud-sync
       }
 
       match /takes/{docId} {
-        allow read: if isOwner(uid) && !isAdmin();
+        allow read: if isOwner(uid) && !isAdmin() && !isAnonymous();
         allow write: if false; // Enforced server-side via /api/cloud-sync
+      }
+
+      match /compliance/{docId} {
+        allow read: if isOwner(uid);
+        allow write: if false; // Strictly server-managed via Cloudflare Worker
+      }
+
+      match /guestActivity/{logId} {
+        allow create, read: if isOwner(uid) && isAgeVerified();
       }
 
       match /meta/{docId} {
         allow read: if isOwner(uid) && !isAdmin();
         allow create, update: if isOwner(uid) && !isAdmin()
           && docId in ['consent', 'tutorial', 'liveActiveRooms'] // cooldown, storageQuota, deletedKeys are strictly server-managed
+          && (docId != 'liveActiveRooms' || isAgeVerified())
           && request.resource.data.keys().size() <= 20
           && (!('rooms' in request.resource.data) || (request.resource.data.rooms is list && request.resource.data.rooms.size() <= 50) || (request.resource.data.rooms is map && request.resource.data.rooms.size() <= 50))
           && (!('activeRooms' in request.resource.data) || (request.resource.data.activeRooms is list && request.resource.data.activeRooms.size() <= 50) || (request.resource.data.activeRooms is map && request.resource.data.activeRooms.size() <= 50));
         allow delete: if isOwner(uid) && !isAdmin()
-          && docId in ['consent', 'tutorial', 'liveActiveRooms'];
+          && docId in ['consent', 'tutorial', 'liveActiveRooms']
+          && (docId != 'liveActiveRooms' || isAgeVerified());
       }
 
       match /liveReports/{docId} {
-        allow read: if isOwner(uid) && !isAdmin();
+        allow read: if isOwner(uid) && !isAdmin() && isAgeVerified();
         allow write: if false; // Enforced server-side via /api/cloud-sync
       }
 
       match /liveJoinedHistory/{docId} {
-        allow read: if isOwner(uid) && !isAdmin();
+        allow read: if isOwner(uid) && !isAdmin() && isAgeVerified();
         allow write: if false; // Enforced server-side via /api/cloud-sync
       }
 
@@ -87,23 +109,24 @@ service cloud.firestore {
     // Public shared quiz links readable by exact document ID (cannot list all shares)
     // Enforces server-clock expiration so expired links cannot be read directly via Firestore REST/SDK.
     match /sharedQuizzes/{shareId} {
-      allow get: if !('expiryTimestamp' in resource.data)
-        || resource.data.expiryTimestamp == null
-        || (resource.data.expiryTimestamp is int && resource.data.expiryTimestamp > request.time.toMillis())
-        || (resource.data.expiryTimestamp is float && resource.data.expiryTimestamp > request.time.toMillis())
-        || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow get: if (isAgeVerified() || isAdmin())
+        && (!('expiryTimestamp' in resource.data)
+          || resource.data.expiryTimestamp == null
+          || (resource.data.expiryTimestamp is int && resource.data.expiryTimestamp > request.time.toMillis())
+          || (resource.data.expiryTimestamp is float && resource.data.expiryTimestamp > request.time.toMillis())
+          || (isSignedIn() && resource.data.ownerUid == request.auth.uid));
       allow list: if false;
-      allow create: if isSignedIn() && !isAdmin()
+      allow create: if isAgeVerified() && !isAdmin()
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.expiryTimestamp is int
         && request.resource.data.expiryTimestamp > request.time.toMillis()
         && request.resource.data.expiryTimestamp <= request.time.toMillis() + 31 * 86400 * 1000;
-      allow update: if isSignedIn() && resource.data.ownerUid == request.auth.uid
+      allow update: if isAgeVerified() && resource.data.ownerUid == request.auth.uid
         && request.resource.data.ownerUid == resource.data.ownerUid
         && request.resource.data.expiryTimestamp is int
         && request.resource.data.expiryTimestamp > request.time.toMillis()
         && request.resource.data.expiryTimestamp <= request.time.toMillis() + 31 * 86400 * 1000;
-      allow delete: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+      allow delete: if isAgeVerified() && resource.data.ownerUid == request.auth.uid;
     }
 
     // Immutable admin audit log: admins may inspect, only backend Admin APIs may write
@@ -120,6 +143,11 @@ service cloud.firestore {
 
     // Server-only 30-day scheduled account deletion queue (hashed tokens & countdown)
     match /pendingAccountDeletions/{uid} {
+      allow read, write: if false;
+    }
+
+    // Worker-only parent/guardian approval consents (SHA-256 hashed tokens)
+    match /pendingGuardianConsents/{uid} {
       allow read, write: if false;
     }
 
