@@ -181,28 +181,18 @@ export async function confirmLeaveCustomizeIfActive() {
 
 export function buildOfflinePlaceholderCard(slotKey = 'locked') {
     const item = document.createElement('div');
-    item.className = 'quiz-marquee-card relative overflow-hidden p-2 sm:p-3 bg-gray-800/60 border border-gray-700/70 rounded-lg';
+    item.className = 'quiz-marquee-card';
     item.innerHTML = `
-        <div class="flex justify-between items-center gap-2 w-full min-w-0 opacity-40 select-none" inert>
-            <div class="flex-grow min-w-0 mr-4 space-y-2">
-                <div class="h-4 bg-gray-600/50 rounded w-3/5"></div>
-                <div class="h-3 bg-gray-600/35 rounded w-2/5"></div>
-            </div>
-            <div class="flex flex-shrink-0 gap-1.5 sm:gap-2 items-center">
-                <div class="h-8 w-8 bg-gray-600/40 rounded-lg"></div>
-                <div class="hidden md:block h-8 w-8 bg-gray-600/40 rounded-lg"></div>
-                <div class="h-10 w-10 bg-blue-600/35 rounded-xl"></div>
-            </div>
-        </div>
-        <button type="button" data-key="${escapeHtml(slotKey)}" data-action="offline-locked" class="absolute inset-0 z-10 w-full h-full rounded-lg bg-gray-900/65 backdrop-blur-[1.5px] hover:bg-gray-900/55 border border-gray-600/50 flex items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400" aria-label="Unavailable Offline">
-            <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gray-900/90 border border-gray-600/80 text-xs font-semibold text-gray-200 shadow-md">
-                <svg class="w-3.5 h-3.5 text-amber-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <button type="button" data-key="${escapeHtml(slotKey)}" data-action="offline-locked" class="w-full px-3 py-2.5 rounded-lg bg-white/[0.015] hover:bg-white/[0.035] border border-dashed border-white/[0.08] flex items-center justify-between gap-3 text-left transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400" aria-label="Cloud quiz — unavailable offline">
+            <span class="text-xs sm:text-sm text-gray-500 truncate">Cloud quiz</span>
+            <span class="inline-flex items-center gap-1.5 text-[11px] font-medium text-gray-500 shrink-0">
+                <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="m2 2 20 20"></path>
                     <path d="M5.782 5.782A7 7 0 0 0 4 14.9"></path>
                     <path d="M21.5 13a4.5 4.5 0 0 0-4-5h-1.8a7 7 0 0 0-8.2-3.8"></path>
                     <path d="M17.5 19H9a7 7 0 0 1-5-2.1"></path>
                 </svg>
-                <span>Unavailable Offline</span>
+                <span>Not downloaded</span>
             </span>
         </button>
     `;
@@ -218,19 +208,13 @@ export function refreshHistory() {
         setHistoryVisibility(true);
     }
 
-    // Hide lazy skeletons and reveal history lists atomically via [data-loading]
     const homeRegion = document.getElementById('history-home-region');
-    if (homeRegion) homeRegion.setAttribute('data-loading', 'false');
     const fullRegion = document.getElementById('history-full-region');
-    if (fullRegion) fullRegion.setAttribute('data-loading', 'false');
     const skeleton = elements.historySkeleton || document.getElementById('history-skeleton');
-    if (skeleton) skeleton.classList.add('hidden');
-    if (elements.historyList) elements.historyList.classList.remove('hidden');
     const fullSkeleton = elements.historyFullSkeleton || document.getElementById('history-full-skeleton');
-    if (fullSkeleton) fullSkeleton.classList.add('hidden');
+    const fullContainer = elements.historyFullList || document.getElementById('history-full-list');
 
     const signedIn = isAnyCloudAccountSignedIn();
-
     const online = isAppOnline();
     const cachedDownloads = signedIn ? getOfflineDownloads() : null;
 
@@ -245,6 +229,47 @@ export function refreshHistory() {
 
     const db = state.quizHistory || {};
     const sorted = Object.entries(db).sort(([, a], [, b]) => (b?.timestamp || 0) - (a?.timestamp || 0));
+    const isFullHistoryActive = getActiveViewId() === 'history-fullscreen';
+
+    // Always keep lazy skeleton visible while cloud auth/sync is still hydrating with no local cards yet
+    const isAwaitingCloudHistory = Boolean(
+        signedIn &&
+        online &&
+        sorted.length === 0 &&
+        (!state.isInitialAuthHydrated || state.isCloudHistorySyncing)
+    );
+    if (isAwaitingCloudHistory) {
+        if (homeRegion) {
+            homeRegion.setAttribute('data-loading', 'true');
+            homeRegion.setAttribute('aria-busy', 'true');
+        }
+        if (skeleton) skeleton.classList.remove('hidden');
+        if (elements.historyList) elements.historyList.classList.add('hidden');
+        if (isFullHistoryActive) {
+            if (fullRegion) {
+                fullRegion.setAttribute('data-loading', 'true');
+                fullRegion.setAttribute('aria-busy', 'true');
+            }
+            if (fullSkeleton) fullSkeleton.classList.remove('hidden');
+            if (fullContainer) fullContainer.classList.add('hidden');
+        }
+        return;
+    }
+
+    // Hide lazy skeletons and reveal history lists atomically via [data-loading]
+    if (homeRegion) {
+        homeRegion.setAttribute('data-loading', 'false');
+        homeRegion.setAttribute('aria-busy', 'false');
+    }
+    if (fullRegion) {
+        fullRegion.setAttribute('data-loading', 'false');
+        fullRegion.setAttribute('aria-busy', 'false');
+    }
+    if (skeleton) skeleton.classList.add('hidden');
+    if (elements.historyList) elements.historyList.classList.remove('hidden');
+    if (fullSkeleton) fullSkeleton.classList.add('hidden');
+    if (fullContainer) fullContainer.classList.remove('hidden');
+
     const savedTotalCount = signedIn
         ? Math.max(sorted.length, Number(state.cloudHistoryTotalCount) || 0)
         : sorted.length;
@@ -252,11 +277,9 @@ export function refreshHistory() {
     // 1. CLEAR HOME CONTAINER & REFRESH CLOUD QUOTA BAR
     // Preserve #history-full-list while history-fullscreen is active so it isn't left blank;
     // step 4 coalesces an in-place re-render below when needed.
-    const isFullHistoryActive = getActiveViewId() === 'history-fullscreen';
     refreshCloudStorageQuotaUI();
     if (elements.historyList) elements.historyList.innerHTML = '';
 
-    const fullContainer = elements.historyFullList || document.getElementById('history-full-list');
     if (fullContainer && (savedTotalCount === 0 || !isFullHistoryActive)) {
         fullContainer.innerHTML = '';
     }
@@ -387,20 +410,22 @@ export function refreshHistory() {
 
         const item = document.createElement('div');
         if (isLockedOffline) {
-            item.className = 'quiz-marquee-card relative overflow-hidden p-2 sm:p-3 bg-gray-800/60 border border-gray-700/70 rounded-lg';
+            item.className = 'quiz-marquee-card';
             item.innerHTML = `
-                <div class="flex justify-between items-center gap-2 w-full min-w-0 opacity-45 select-none" inert>
-                    ${innerHtml}
-                </div>
-                <button type="button" data-key="${safeKey}" data-action="offline-locked" class="absolute inset-0 z-10 w-full h-full rounded-lg bg-gray-900/65 backdrop-blur-[1.5px] hover:bg-gray-900/55 border border-gray-600/50 flex items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400" aria-label="Unavailable Offline — ${safeTitle}">
-                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gray-900/90 border border-gray-600/80 text-xs font-semibold text-gray-200 shadow-md">
-                        <svg class="w-3.5 h-3.5 text-amber-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <button type="button" data-key="${safeKey}" data-action="offline-locked" class="w-full p-2.5 sm:p-3 rounded-lg bg-white/[0.015] hover:bg-white/[0.035] border border-white/[0.07] flex items-center justify-between gap-3 text-left transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400" aria-label="Unavailable offline — ${safeTitle}">
+                    <div class="min-w-0 flex-1 opacity-60">
+                        <p class="text-sm font-medium text-gray-200 truncate">${safeTitle}</p>
+                        <p class="text-[11px] text-gray-400 truncate mt-0.5">${formatQuizMetadata(config, data.questions)}</p>
+                    </div>
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/[0.04] border border-white/[0.08] text-[11px] font-medium text-gray-400 shrink-0">
+                        <svg class="w-3.5 h-3.5 text-gray-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="m2 2 20 20"></path>
                             <path d="M5.782 5.782A7 7 0 0 0 4 14.9"></path>
                             <path d="M21.5 13a4.5 4.5 0 0 0-4-5h-1.8a7 7 0 0 0-8.2-3.8"></path>
                             <path d="M17.5 19H9a7 7 0 0 1-5-2.1"></path>
                         </svg>
-                        <span>Unavailable Offline</span>
+                        <span class="hidden sm:inline">Unavailable offline</span>
+                        <span class="sm:hidden">Offline</span>
                     </span>
                 </button>
             `;
@@ -427,16 +452,16 @@ export function refreshHistory() {
                 const dlHeader = document.createElement('div');
                 dlHeader.className = 'flex items-center justify-between gap-2 pb-1';
                 dlHeader.innerHTML = `
-                    <div class="flex items-center gap-1.5 text-xs font-bold  text-cyan-300">
-                        <svg class="w-3.5 h-3.5 text-cyan-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <div class="flex items-center gap-1.5 text-xs font-medium text-gray-200">
+                        <svg class="w-3.5 h-3.5 text-gray-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
                             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                             <polyline points="7 10 12 15 17 10"></polyline>
                             <line x1="12" y1="15" x2="12" y2="3"></line>
                         </svg>
                         <span>Downloaded</span>
-                        <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/35">${allDownloaded.length}</span>
+                        <span class="px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-white/[0.05] text-gray-300 border border-white/[0.09] tabular-nums">${allDownloaded.length}</span>
                     </div>
-                    <span class="text-[11px] text-gray-400">Offline mode</span>
+                    <span class="text-[11px] text-gray-400">Available offline</span>
                 `;
                 elements.historyList.appendChild(dlHeader);
                 homeDownloaded.forEach(([key, data]) => {

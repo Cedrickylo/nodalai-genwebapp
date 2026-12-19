@@ -5,7 +5,14 @@
 import { elements, state, constants } from './state.js';
 import { getActiveAuthProvider, isAnyCloudAccountSignedIn } from './authProvider.js';
 import { firebaseAdapter } from './adapters/firebaseAdapter.js';
-import { isAppOnline } from './networkStatus.js';
+import {
+    isAppOnline,
+    withTimeout,
+    checkServerReachability,
+    reportNetworkFailure,
+    isLikelyNetworkError,
+    LAZY_LOAD_TIMEOUT_MS
+} from './networkStatus.js';
 import { logAuditEvent } from './auditLogger.js';
 import { scheduleOptimisticDelete } from './deleteNotification.js';
 import {
@@ -304,7 +311,7 @@ function setBreakdownLoadingState(isLoading) {
     }
 }
 
-function setBreakdownNotice(type, messageHtml, { showAccountBtn = false } = {}) {
+function setBreakdownNotice(type, messageHtml, { showAccountBtn = false, title = '' } = {}) {
     const noticeEl = getEl(elements.storageBreakdownNotice, 'storage-breakdown-notice');
     if (!noticeEl) return;
     if (!messageHtml) {
@@ -314,15 +321,25 @@ function setBreakdownNotice(type, messageHtml, { showAccountBtn = false } = {}) 
     }
 
     const palette = type === 'error'
-        ? 'bg-red-950/40 border-red-500/40 text-red-200'
-        : (type === 'warning'
-            ? 'bg-amber-950/35 border-amber-500/40 text-amber-200'
-            : 'bg-blue-950/35 border-blue-500/40 text-blue-200');
+        ? 'bg-rose-500/[0.06] border-rose-500/25 text-rose-200'
+        : 'bg-white/[0.02] border-white/[0.08] text-gray-300';
+
+    const iconHtml = type === 'warning'
+        ? '<svg class="w-4 h-4 text-gray-400 shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="2" y1="2" x2="22" y2="22"></line><path d="M8.5 16.5a5 5 0 0 1 7 0"></path><path d="M2 8.82a15 15 0 0 1 4.17-2.65"></path><path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76"></path><path d="M16.85 11.25a10 10 0 0 1 2.22 1.68"></path><path d="M5 13a10 10 0 0 1 5.24-2.76"></path><line x1="12" y1="20" x2="12.01" y2="20"></line></svg>'
+        : (type === 'error'
+            ? '<svg class="w-4 h-4 text-rose-400 shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>'
+            : '<svg class="w-4 h-4 text-gray-400 shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>');
 
     noticeEl.className = `mb-5 rounded-xl border p-4 text-xs sm:text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${palette}`;
     noticeEl.innerHTML = `
-        <p class="leading-relaxed">${messageHtml}</p>
-        ${showAccountBtn ? '<button type="button" id="storage-breakdown-notice-account-btn" class="shrink-0 bg-blue-600 hover:bg-blue-500 text-white font-semibold px-3.5 py-2 rounded-lg text-xs transition cursor-pointer">Go to Account</button>' : ''}
+        <div class="flex items-start gap-2.5 min-w-0">
+            ${iconHtml}
+            <div class="min-w-0 space-y-0.5">
+                ${title ? `<p class="font-medium text-white">${escapeHtml(title)}</p>` : ''}
+                <p class="leading-relaxed text-gray-300">${messageHtml}</p>
+            </div>
+        </div>
+        ${showAccountBtn ? '<button type="button" id="storage-breakdown-notice-account-btn" class="shrink-0 bg-blue-600 hover:bg-blue-500 text-white font-medium px-3.5 py-2 rounded-lg text-xs transition-colors cursor-pointer">Go to Account</button>' : ''}
     `;
     noticeEl.classList.remove('hidden');
 
@@ -705,11 +722,21 @@ export function renderBreakdownData(payload) {
 
 export async function renderStorageBreakdownView({ forceRefresh = false } = {}) {
     const reqId = ++breakdownRequestSeq;
+    setBreakdownNotice(null, '');
+
+    if (!state.isInitialAuthHydrated && state.initialAuthBootstrapPromise) {
+        setBreakdownLoadingState(true);
+        await withTimeout(
+            state.initialAuthBootstrapPromise.catch(() => null),
+            LAZY_LOAD_TIMEOUT_MS,
+            'firebase',
+            { reportFailure: true }
+        ).catch(() => null);
+        if (reqId !== breakdownRequestSeq) return;
+    }
+
     const provider = getActiveAuthProvider();
     const tierInfo = getActiveUserQuotaTier();
-    const online = isAppOnline();
-
-    setBreakdownNotice(null, '');
 
     if (!tierInfo.hasCloudStorage || provider === 'guest') {
         setBreakdownLoadingState(false);
@@ -730,18 +757,35 @@ export async function renderStorageBreakdownView({ forceRefresh = false } = {}) 
         cached.uid === currentUid
     );
 
-    if (!online) {
+    let online = isAppOnline();
+    if (!online && forceRefresh) {
+        setBreakdownLoadingState(true);
+        online = await withTimeout(
+            checkServerReachability({ force: true, silent: true }),
+            LAZY_LOAD_TIMEOUT_MS,
+            'firebase',
+            { reportFailure: true }
+        ).catch(() => false);
+        if (reqId !== breakdownRequestSeq) return;
+    }
+
+    const showOfflineFallback = () => {
         setBreakdownLoadingState(false);
         if (hasMatchingCache) {
-            setBreakdownNotice('warning', 'Offline — showing your last synced storage breakdown.');
+            setBreakdownNotice('warning', 'Showing your last synced storage breakdown.', { title: 'Offline' });
             renderBreakdownData(cached);
         } else {
             hideBreakdownContentSections();
             setBreakdownNotice(
                 'warning',
-                'You are currently offline. Connect to the internet to inspect your cloud storage breakdown.'
+                'Connect to the internet to inspect your cloud storage breakdown.',
+                { title: 'Unavailable offline' }
             );
         }
+    };
+
+    if (!online) {
+        showOfflineFallback();
         return;
     }
 
@@ -749,7 +793,12 @@ export async function renderStorageBreakdownView({ forceRefresh = false } = {}) 
 
     try {
         if (provider === 'firebase') {
-            const res = await firebaseAdapter.fetchStorageBreakdown();
+            const res = await withTimeout(
+                firebaseAdapter.fetchStorageBreakdown(),
+                LAZY_LOAD_TIMEOUT_MS,
+                'firebase',
+                { reportFailure: true }
+            );
             if (reqId !== breakdownRequestSeq) return;
 
             let payload;
@@ -783,6 +832,13 @@ export async function renderStorageBreakdownView({ forceRefresh = false } = {}) 
 
     } catch (err) {
         if (reqId !== breakdownRequestSeq) return;
+
+        if (isLikelyNetworkError(err) || !isAppOnline()) {
+            reportNetworkFailure('firebase', err?.isTimeout ? 'timeout' : 'breakdown_failed');
+            showOfflineFallback();
+            return;
+        }
+
         setBreakdownLoadingState(false);
 
         if (err?.status === 503 || err?.code === 'SERVER_NOT_CONFIGURED') {

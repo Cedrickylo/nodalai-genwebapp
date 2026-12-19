@@ -87,6 +87,7 @@ export function setStatisticsLoading(isLoading) {
     const skeleton = document.getElementById('statistics-skeleton');
     if (region) {
         region.setAttribute('data-loading', isLoading ? 'true' : 'false');
+        region.setAttribute('aria-busy', isLoading ? 'true' : 'false');
     }
     if (skeleton) {
         skeleton.classList.toggle('hidden', !isLoading);

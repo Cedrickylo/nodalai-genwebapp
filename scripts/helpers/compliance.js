@@ -9,7 +9,7 @@ import {
     getFirebaseFirestore
 } from '../firebaseConfig.js';
 import { formatEmailServiceError } from '../authOtp.js';
-import { withTimeout } from '../networkStatus.js';
+import { isAppOnline, withTimeout } from '../networkStatus.js';
 
 export const AGE_GATE_BLOCKED_KEY = 'nodal_age_gate_blocked_until';
 export const AGE_GATE_BLOCK_DURATION_MS = 24 * 60 * 60 * 1000;
@@ -167,25 +167,30 @@ export function formatComplianceDate(value) {
     }
 }
 
-export function readCachedAgeVerification() {
+export function readCachedAgeVerification(expectedUid = null) {
     try {
         const raw = localStorage.getItem(AGE_CONSENT_CACHE_KEY);
         if (!raw) return null;
         const parsed = JSON.parse(raw);
         if (!parsed || typeof parsed !== 'object') return null;
+        if (expectedUid && parsed.uid && parsed.uid !== expectedUid) {
+            return null;
+        }
         return parsed;
     } catch {
         return null;
     }
 }
 
-export function writeCachedAgeVerification(record) {
+export function writeCachedAgeVerification(record, uid = null) {
     try {
         if (!record || typeof record !== 'object') {
             localStorage.removeItem(AGE_CONSENT_CACHE_KEY);
             return;
         }
+        const resolvedUid = uid || record.uid || null;
         localStorage.setItem(AGE_CONSENT_CACHE_KEY, JSON.stringify({
+            uid: resolvedUid,
             status: record.status || 'unverified',
             ageVerified: Boolean(record.ageVerified),
             ageBracket: record.ageBracket || null,
@@ -256,9 +261,20 @@ export async function getAgeVerificationState({ forceRefresh = false } = {}) {
         };
     }
 
+    const online = isAppOnline();
     const auth = await getFirebaseAuth().catch(() => null);
     const user = auth?.currentUser || null;
     if (!user) {
+        if (!online) {
+            const cachedOffline = readCachedAgeVerification();
+            if (cachedOffline && (cachedOffline.ageVerified || (cachedOffline.status && cachedOffline.status !== 'unverified'))) {
+                return normalizeVerificationStatus({
+                    claims: {},
+                    docData: cachedOffline,
+                    isAnonymous: false
+                });
+            }
+        }
         return {
             status: 'unverified',
             ageVerified: false,
@@ -275,22 +291,49 @@ export async function getAgeVerificationState({ forceRefresh = false } = {}) {
     }
 
     let claims = {};
-    try {
-        const tokenRes = await user.getIdTokenResult(Boolean(forceRefresh));
-        claims = tokenRes?.claims || {};
-    } catch {}
+    if (online) {
+        try {
+            const tokenRes = await user.getIdTokenResult(Boolean(forceRefresh));
+            claims = tokenRes?.claims || {};
+        } catch {
+            try {
+                const fallbackRes = await user.getIdTokenResult(false);
+                claims = fallbackRes?.claims || {};
+            } catch {}
+        }
+    } else {
+        try {
+            const rawToken = user?.stsTokenManager?.accessToken;
+            if (rawToken && typeof rawToken === 'string') {
+                const parts = rawToken.split('.');
+                if (parts.length >= 2) {
+                    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+                    const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+                    claims = JSON.parse(atob(padded)) || {};
+                }
+            }
+        } catch {}
+    }
 
+    const cachedForUser = readCachedAgeVerification(user.uid);
     let docData = null;
-    const online = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
-    // Fast-path: 0 extra Firestore reads for already-verified users unless forceRefresh is requested
-    if (!forceRefresh && claims?.ageVerified === true) {
+    const hasCompleteCachedDetails = Boolean(
+        cachedForUser &&
+        cachedForUser.status === 'verified' &&
+        (cachedForUser.birthYear || cachedForUser.verifiedAt)
+    );
+
+    // Fast-path: 0 extra Firestore reads for already-verified users with cached metadata (or anytime offline)
+    if (!forceRefresh && claims?.ageVerified === true && (!online || hasCompleteCachedDetails)) {
         const fastNormalized = normalizeVerificationStatus({
             claims,
-            docData: readCachedAgeVerification(),
+            docData: cachedForUser,
             isAnonymous: Boolean(user.isAnonymous)
         });
+        writeCachedAgeVerification(fastNormalized, user.uid);
         return fastNormalized;
     }
+
     if (online) {
         try {
             const [db, { doc, getDoc }] = await Promise.all([getFirebaseFirestore(), loadFsMod()]);
@@ -307,14 +350,13 @@ export async function getAgeVerificationState({ forceRefresh = false } = {}) {
     }
 
     if (!docData) {
-        const cached = readCachedAgeVerification();
-        if (cached && cached.status && cached.status !== 'unverified') {
-            docData = cached;
+        if (cachedForUser && (cachedForUser.ageVerified || (cachedForUser.status && cachedForUser.status !== 'unverified'))) {
+            docData = cachedForUser;
         }
     }
 
     const docStatusRaw = String(docData?.status || '').trim().toLowerCase();
-    if (!forceRefresh && claims?.ageVerified !== true && (docStatusRaw === 'verified' || docStatusRaw === 'approved')) {
+    if (online && !forceRefresh && claims?.ageVerified !== true && (docStatusRaw === 'verified' || docStatusRaw === 'approved')) {
         try {
             const refreshedTokenRes = await user.getIdTokenResult(true);
             claims = refreshedTokenRes?.claims || claims;
@@ -328,7 +370,7 @@ export async function getAgeVerificationState({ forceRefresh = false } = {}) {
     });
 
     if (normalized.status !== 'unverified' || normalized.ageVerified) {
-        writeCachedAgeVerification(normalized);
+        writeCachedAgeVerification(normalized, user.uid);
     }
 
     return normalized;

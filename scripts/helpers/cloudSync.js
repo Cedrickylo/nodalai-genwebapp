@@ -16,7 +16,7 @@ import {
     removeQuizFromOffline
 } from '../quiz/quizOffline.js';
 import { logAuditEvent } from '../auditLogger.js';
-import { isAppOnline, withTimeout, reportNetworkFailure, checkServerReachability } from '../networkStatus.js';
+import { isAppOnline, withTimeout, reportNetworkFailure, checkServerReachability, isLikelyNetworkError, LAZY_LOAD_TIMEOUT_MS } from '../networkStatus.js';
 import { scheduleOptimisticDelete, cancelPendingNotification } from '../deleteNotification.js';
 import { isStorageCacheAllowed } from './deviceAndSw.js';
 import { customConfirm, ensureStorageCacheAllowed, showToast } from './modals.js';
@@ -268,13 +268,19 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
         const fullList = elements.historyFullList || document.getElementById('history-full-list');
         const hasNoLocalQuizzes = !state.quizHistory || Object.keys(state.quizHistory).length === 0;
         if (hasNoLocalQuizzes) {
-            if (homeRegion) homeRegion.setAttribute('data-loading', 'true');
+            if (homeRegion) {
+                homeRegion.setAttribute('data-loading', 'true');
+                homeRegion.setAttribute('aria-busy', 'true');
+            }
             if (skeleton) {
                 skeleton.classList.remove('hidden');
                 elements.historyList?.classList.add('hidden');
             }
             if (getActiveViewId() === 'history-fullscreen') {
-                if (fullRegion) fullRegion.setAttribute('data-loading', 'true');
+                if (fullRegion) {
+                    fullRegion.setAttribute('data-loading', 'true');
+                    fullRegion.setAttribute('aria-busy', 'true');
+                }
                 if (fullSkeleton) {
                     fullSkeleton.classList.remove('hidden');
                     fullList?.classList.add('hidden');
@@ -324,9 +330,9 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
 
                 const pageRes = await withTimeout(
                     firebaseAdapter.loadUserLibraryPage(firebaseUid, { pageSize: targetLimit, cursor: null }),
-                    12000,
+                    LAZY_LOAD_TIMEOUT_MS,
                     'firebase',
-                    { reportFailure: false }
+                    { reportFailure: true }
                 );
 
                 const pageKeys = Array.isArray(pageRes?.orderedKeys) ? pageRes.orderedKeys : [];
@@ -352,9 +358,9 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
                             ? firebaseAdapter.loadTakesForKeys(firebaseUid, extraSyncKeys).catch(() => ({}))
                             : Promise.resolve({})
                     ]),
-                    14000,
+                    LAZY_LOAD_TIMEOUT_MS,
                     'firebase',
-                    { reportFailure: false }
+                    { reportFailure: true }
                 );
                 if (typeof fbLibraryCount === 'number' && Number.isFinite(fbLibraryCount)) {
                     state.cloudHistoryTotalCount = Math.max(0, fbLibraryCount);
@@ -568,9 +574,9 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
                             writeDeletedMeta: firebaseDiff.deletedKeysChanged,
                             deleteKeys: firebaseDiff.deleteKeys
                         }),
-                        20000,
+                        15000,
                         'firebase',
-                        { reportFailure: false }
+                        { reportFailure: true }
                     );
                 }
                 lastFirebaseSyncTimeoutAt = 0;
@@ -663,25 +669,21 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
                 return;
             }
 
-            if (provider === 'firebase' && e?.isTimeout) {
-                const stillReachable = (typeof navigator === 'undefined' || navigator.onLine !== false) &&
-                    await checkServerReachability({ force: true, silent: true }).catch(() => false);
-                if (stillReachable) {
-                    lastFirebaseSyncTimeoutAt = Date.now();
-                    setSyncing('offline');
-                    console.warn('Cloud sync timed out while network remained reachable; pausing automatic retries briefly.', e);
-                    if (manual) {
-                        showToast('Your data is safely saved locally and will retry automatically.', {
-                            title: 'Cloud sync timed out',
-                            type: 'warning',
-                            duration: 4500,
-                            group: 'cloud-sync'
-                        });
-                    }
-                    cloudSyncBridges.refreshHistory();
-                    if (options?.throwOnError) throw e;
-                    return;
+            if (provider === 'firebase' && (e?.isTimeout || isLikelyNetworkError(e))) {
+                lastFirebaseSyncTimeoutAt = Date.now();
+                reportNetworkFailure('firebase', e?.isTimeout ? 'timeout' : 'sync_failed');
+                setSyncing('offline');
+                if (manual && !options?.throwOnError) {
+                    showToast('Servers took too long to respond — switched to Offline Mode.', {
+                        title: 'Offline Mode',
+                        type: 'warning',
+                        duration: 4000,
+                        group: 'network-status'
+                    });
                 }
+                cloudSyncBridges.refreshHistory();
+                if (options?.throwOnError) throw e;
+                return;
             }
 
             reportNetworkFailure('firebase', 'sync_failed');
@@ -704,8 +706,21 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
         return await runSync;
     } finally {
         state.isCloudHistorySyncing = false;
+        const homeRegion = document.getElementById('history-home-region');
+        const fullRegion = document.getElementById('history-full-region');
+        const homeSkeleton = elements.historySkeleton || document.getElementById('history-skeleton');
         const fullSkeleton = elements.historyFullSkeleton || document.getElementById('history-full-skeleton');
         const fullList = elements.historyFullList || document.getElementById('history-full-list');
+        if (homeRegion) {
+            homeRegion.setAttribute('data-loading', 'false');
+            homeRegion.setAttribute('aria-busy', 'false');
+        }
+        if (fullRegion) {
+            fullRegion.setAttribute('data-loading', 'false');
+            fullRegion.setAttribute('aria-busy', 'false');
+        }
+        if (homeSkeleton) homeSkeleton.classList.add('hidden');
+        if (elements.historyList) elements.historyList.classList.remove('hidden');
         if (fullSkeleton) fullSkeleton.classList.add('hidden');
         if (fullList) fullList.classList.remove('hidden');
         if (inFlightCloudSync === runSync) {
@@ -734,18 +749,18 @@ export async function loadMoreCloudQuizHistory(pageSize = 10) {
     try {
         const pageRes = await withTimeout(
             firebaseAdapter.loadUserLibraryPage(uid, { pageSize, cursor: paging.cursor ?? null }),
-            12000,
+            LAZY_LOAD_TIMEOUT_MS,
             'firebase',
-            { reportFailure: false }
+            { reportFailure: true }
         );
         const pageItems = pageRes?.items && typeof pageRes.items === 'object' ? pageRes.items : {};
         const pageKeys = Array.isArray(pageRes?.orderedKeys) ? pageRes.orderedKeys : Object.keys(pageItems);
         const pageTakes = pageKeys.length > 0
             ? await withTimeout(
                 firebaseAdapter.loadTakesForKeys(uid, pageKeys),
-                12000,
+                LAZY_LOAD_TIMEOUT_MS,
                 'firebase',
-                { reportFailure: false }
+                { reportFailure: true }
             ).catch(() => ({}))
             : {};
 

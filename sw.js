@@ -1,5 +1,5 @@
 // Incremented to v137 to drop cached Puter SDK and adapter assets
-const CACHE_NAME = 'nodal-ai-cache-v214';
+const CACHE_NAME = 'nodal-ai-cache-v216';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode
@@ -384,7 +384,20 @@ self.addEventListener('fetch', (event) => {
     }
 
     const isLocal = requestUrl.origin === self.location.origin;
-    const isAllowedCDN = ALLOWED_CDN_ORIGINS.some(origin => requestUrl.hostname === origin);
+
+    // Never intercept or cache connectivity probes (e.g. www.gstatic.com/generate_204).
+    // Caching or synthesizing a 503 response breaks no-cors reachability checks when offline.
+    if (requestUrl.pathname === '/generate_204' || requestUrl.pathname.endsWith('/generate_204')) {
+        return;
+    }
+
+    const isAllowedCDN = ALLOWED_CDN_ORIGINS.some((origin) => {
+        if (requestUrl.hostname !== origin) return false;
+        if (origin === 'www.gstatic.com') {
+            return requestUrl.pathname.startsWith('/firebasejs/');
+        }
+        return true;
+    });
 
     // Local files: Stale-While-Revalidate with Fast Timeout (instant load, never hang if blocked by modem)
     if (isLocal) {

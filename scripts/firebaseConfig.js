@@ -50,10 +50,17 @@ let hasRefreshedRemoteConfig = false;
 let inFlightConfigLoad = null;
 let inFlightAppInit = null;
 let inFlightAuthInit = null;
+let inFlightDbInit = null;
 let cachedApp = null;
 let cachedAuth = null;
 let cachedDb = null;
 let cachedRtdb = null;
+let cachedFirestoreMod = null;
+let cachedRtdbMod = null;
+let desiredFirestoreOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+let currentFirestoreOnline = null;
+let desiredRtdbOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+let currentRtdbOnline = null;
 
 /**
  * Returns the merged Firebase Web App config (defaults < /api/firebase-config < runtime override).
@@ -90,7 +97,7 @@ export function isFirebaseConfigured() {
  */
 export async function loadFirebaseConfig({ force = false } = {}) {
     if (!force && isFirebaseConfigured()) {
-        if (!hasRefreshedRemoteConfig && typeof fetch === 'function') {
+        if (!hasRefreshedRemoteConfig && typeof fetch === 'function' && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
             hasRefreshedRemoteConfig = true;
             // Refresh cached public config silently in the background without blocking startup
             fetch('/api/firebase-config', {
@@ -226,33 +233,101 @@ export async function getFirebaseAuth() {
 
 export async function getFirebaseFirestore() {
     if (cachedDb) return cachedDb;
-    const app = await getFirebaseApp();
-    const {
-        initializeFirestore,
-        getFirestore,
-        memoryLocalCache
-    } = await import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-firestore.js`);
-    try {
-        cachedDb = initializeFirestore(app, {
-            experimentalAutoDetectLongPolling: true,
-            localCache: memoryLocalCache()
-        });
-    } catch {
+    if (inFlightDbInit) return inFlightDbInit;
+
+    inFlightDbInit = (async () => {
+        const app = await getFirebaseApp();
+        const mod = await import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-firestore.js`);
+        cachedFirestoreMod = mod;
+        const {
+            initializeFirestore,
+            getFirestore,
+            memoryLocalCache,
+            setLogLevel,
+            disableNetwork
+        } = mod;
+        try {
+            if (typeof setLogLevel === 'function') {
+                setLogLevel('error');
+            }
+        } catch {}
         try {
             cachedDb = initializeFirestore(app, {
-                experimentalAutoDetectLongPolling: true
+                experimentalAutoDetectLongPolling: true,
+                localCache: memoryLocalCache()
             });
         } catch {
-            cachedDb = getFirestore(app);
+            try {
+                cachedDb = initializeFirestore(app, {
+                    experimentalAutoDetectLongPolling: true
+                });
+            } catch {
+                cachedDb = getFirestore(app);
+            }
         }
+        if (!desiredFirestoreOnline && typeof disableNetwork === 'function') {
+            currentFirestoreOnline = false;
+            await disableNetwork(cachedDb).catch(() => {});
+        } else {
+            currentFirestoreOnline = true;
+        }
+        return cachedDb;
+    })().finally(() => {
+        inFlightDbInit = null;
+    });
+
+    return inFlightDbInit;
+}
+
+export async function setFirestoreNetworkEnabled(enabled) {
+    const next = Boolean(enabled);
+    desiredFirestoreOnline = next;
+    if (!cachedDb || !cachedFirestoreMod) return;
+    if (currentFirestoreOnline === next) return;
+    currentFirestoreOnline = next;
+    try {
+        if (next && typeof cachedFirestoreMod.enableNetwork === 'function') {
+            await cachedFirestoreMod.enableNetwork(cachedDb);
+        } else if (!next && typeof cachedFirestoreMod.disableNetwork === 'function') {
+            await cachedFirestoreMod.disableNetwork(cachedDb);
+        }
+    } catch {
+        // Ignore transient SDK toggle errors during shutdown/offline transitions
     }
-    return cachedDb;
+}
+
+export function isFirestoreNetworkEnabled() {
+    return desiredFirestoreOnline;
 }
 
 export async function getFirebaseRealtimeDb() {
     if (cachedRtdb) return cachedRtdb;
     const app = await getFirebaseApp();
-    const { getDatabase } = await import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-database.js`);
-    cachedRtdb = getDatabase(app);
+    const mod = await import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-database.js`);
+    cachedRtdbMod = mod;
+    cachedRtdb = mod.getDatabase(app);
+    if (!desiredRtdbOnline && typeof mod.goOffline === 'function') {
+        currentRtdbOnline = false;
+        try { mod.goOffline(cachedRtdb); } catch {}
+    } else {
+        currentRtdbOnline = true;
+    }
     return cachedRtdb;
+}
+
+export function setRealtimeDbNetworkEnabled(enabled) {
+    const next = Boolean(enabled);
+    desiredRtdbOnline = next;
+    if (!cachedRtdb || !cachedRtdbMod) return;
+    if (currentRtdbOnline === next) return;
+    currentRtdbOnline = next;
+    try {
+        if (next && typeof cachedRtdbMod.goOnline === 'function') {
+            cachedRtdbMod.goOnline(cachedRtdb);
+        } else if (!next && typeof cachedRtdbMod.goOffline === 'function') {
+            cachedRtdbMod.goOffline(cachedRtdb);
+        }
+    } catch {
+        // Ignore transient RTDB toggle errors
+    }
 }

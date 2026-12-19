@@ -20,7 +20,7 @@ import {
     NODAL_STORAGE_AES_KEY
 } from '../quiz/quizCrypto.js';
 import { logAuditEvent } from '../auditLogger.js';
-import { isAppOnline, withTimeout, checkServerReachability } from '../networkStatus.js';
+import { isAppOnline, withTimeout, checkServerReachability, reportNetworkFailure, isLikelyNetworkError, LAZY_LOAD_TIMEOUT_MS } from '../networkStatus.js';
 import { deferTutorialPromptIfOpen } from '../tutorial.js';
 import { formatEmailServiceError, promptOtpVerification } from '../authOtp.js';
 import { attachBottomSheetGestures } from '../bottomSheet.js';
@@ -1937,6 +1937,7 @@ export async function populateAccountData({ progressive = false } = {}) {
         if (loggedOutContent) loggedOutContent.classList.add('hidden');
         if (accountCard) {
             accountCard.setAttribute('data-loading', 'true');
+            accountCard.setAttribute('aria-busy', 'true');
             accountCard.classList.remove('account-card-compact');
             accountCard.classList.add('account-card-wide');
         }
@@ -1944,7 +1945,10 @@ export async function populateAccountData({ progressive = false } = {}) {
 
     const revealPanelAtomically = (mode) => {
         if (reqId !== accountPopulateSeq) return false;
-        if (accountCard) accountCard.setAttribute('data-loading', 'false');
+        if (accountCard) {
+            accountCard.setAttribute('data-loading', 'false');
+            accountCard.setAttribute('aria-busy', 'false');
+        }
         if (accountSkeleton) accountSkeleton.classList.add('hidden');
         if (mode === 'logged-in') {
             if (loggedInContent) loggedInContent.classList.remove('hidden');
@@ -1998,13 +2002,14 @@ export async function populateAccountData({ progressive = false } = {}) {
     if (state.initialAuthBootstrapPromise && !state.isInitialAuthHydrated) {
         if (accountCard) {
             accountCard.setAttribute('data-loading', 'true');
+            accountCard.setAttribute('aria-busy', 'true');
             accountCard.classList.remove('account-card-compact');
             accountCard.classList.add('account-card-wide');
         }
         if (accountSkeleton) accountSkeleton.classList.remove('hidden');
         if (loggedInContent) loggedInContent.classList.add('hidden');
         if (loggedOutContent) loggedOutContent.classList.add('hidden');
-        await withTimeout(state.initialAuthBootstrapPromise, 7000, 'firebase', { reportFailure: false }).catch(() => null);
+        await withTimeout(state.initialAuthBootstrapPromise, LAZY_LOAD_TIMEOUT_MS, 'firebase', { reportFailure: true }).catch(() => null);
         if (reqId !== accountPopulateSeq) return;
     }
 
@@ -2029,7 +2034,8 @@ export async function populateAccountData({ progressive = false } = {}) {
 
         if (quickProvider === 'firebase' && quickUser && !(state.pendingEmailVerification && !quickUser.emailVerified)) {
             applyFirebaseImmediateProfileUI(quickUser);
-            renderAccountAgeConsentCard(readCachedAgeVerification());
+            const immediateCachedConsent = readCachedAgeVerification(quickUser?.uid) || lastAgeConsentState;
+            renderAccountAgeConsentCard(immediateCachedConsent);
             if (document.getElementById('modal-storage-panel')) {
                 document.getElementById('modal-storage-panel').classList.remove('hidden');
             }
@@ -2079,9 +2085,22 @@ export async function populateAccountData({ progressive = false } = {}) {
                         } catch {}
                     })();
 
-                    await Promise.all([syncProfilePromise, quotaPromise, consentPromise]);
+                    await withTimeout(
+                        Promise.all([syncProfilePromise, quotaPromise, consentPromise]),
+                        LAZY_LOAD_TIMEOUT_MS,
+                        'firebase',
+                        { reportFailure: true }
+                    ).catch((err) => {
+                        if (isLikelyNetworkError(err)) {
+                            reportNetworkFailure('firebase', 'account_load_timeout');
+                        }
+                    });
                 } finally {
                     if (reqId === accountPopulateSeq) {
+                        if (!isAppOnline()) {
+                            refreshCloudStorageQuotaUI({ providerLabel: 'Nodal Cloud', isOffline: true });
+                            await refreshCooldownPanel({ skipFetch: true }).catch(() => {});
+                        }
                         setAccountCardSkeleton('storage', false);
                         setAccountCardSkeleton('cooldown', false);
                     }
@@ -2089,6 +2108,13 @@ export async function populateAccountData({ progressive = false } = {}) {
             } else {
                 refreshCloudStorageQuotaUI({ providerLabel: 'Nodal Cloud', isOffline: true });
                 await refreshCooldownPanel({ skipFetch: true }).catch(() => {});
+                // Hydrate verified status offline from cached Firebase JWT claims / localStorage without network calls
+                getAgeVerificationState({ forceRefresh: false }).then((verification) => {
+                    if (reqId !== accountPopulateSeq) return;
+                    if (verification && (verification.ageVerified || verification.status !== 'unverified')) {
+                        renderAccountAgeConsentCard(verification);
+                    }
+                }).catch(() => {});
             }
             if (reqId !== accountPopulateSeq) return;
             try { window.dispatchEvent(new CustomEvent('nodal:auth-changed')); } catch {}
@@ -2147,21 +2173,40 @@ export async function populateAccountData({ progressive = false } = {}) {
         applyFirebaseImmediateProfileUI(activeUser);
         try {
             if (isAppOnline()) {
-                await fetchServerQuotaStatus({ reconcile: false });
+                await withTimeout(
+                    fetchServerQuotaStatus({ reconcile: false }),
+                    LAZY_LOAD_TIMEOUT_MS,
+                    'firebase',
+                    { reportFailure: true }
+                ).catch(() => null);
             }
             syncAccountProBadge();
-            refreshCloudStorageQuotaUI({ providerLabel: 'Nodal Cloud' });
+            refreshCloudStorageQuotaUI({ providerLabel: 'Nodal Cloud', isOffline: !isAppOnline() });
 
             try {
-                const verification = await getAgeVerificationState({ forceRefresh: false });
-                renderAccountAgeConsentCard(verification);
+                const verification = await withTimeout(
+                    getAgeVerificationState({ forceRefresh: false }),
+                    LAZY_LOAD_TIMEOUT_MS,
+                    'firebase',
+                    { reportFailure: true }
+                );
+                if (verification && (verification.ageVerified || verification.status !== 'unverified' || isAppOnline())) {
+                    renderAccountAgeConsentCard(verification);
+                } else {
+                    renderAccountAgeConsentCard(readCachedAgeVerification(activeUser?.uid) || lastAgeConsentState || verification);
+                }
             } catch (e) {
-                renderAccountAgeConsentCard(readCachedAgeVerification());
+                renderAccountAgeConsentCard(readCachedAgeVerification(activeUser?.uid) || lastAgeConsentState);
             }
 
             await refreshCooldownPanel({ skipFetch: true });
         } catch (fbPanelErr) {
-            console.error('Error populating Firebase account panel:', fbPanelErr);
+            if (isLikelyNetworkError(fbPanelErr)) {
+                reportNetworkFailure('firebase', 'account_panel_failed');
+                refreshCloudStorageQuotaUI({ providerLabel: 'Nodal Cloud', isOffline: true });
+            } else {
+                console.error('Error populating Firebase account panel:', fbPanelErr);
+            }
         }
         if (!revealPanelAtomically('logged-in')) return;
         try { window.dispatchEvent(new CustomEvent('nodal:auth-changed')); } catch {}

@@ -1,7 +1,7 @@
 import { elements, state, constants } from '../state.js';
 import { getActiveAuthProvider } from '../authProvider.js';
 import { firebaseAdapter } from '../adapters/firebaseAdapter.js';
-import { isAppOnline, withTimeout } from '../networkStatus.js';
+import { isAppOnline, withTimeout, reportNetworkFailure, isLikelyNetworkError, LAZY_LOAD_TIMEOUT_MS } from '../networkStatus.js';
 import { formatBytes, formatMsDuration } from './formatters.js';
 import { customConfirm } from './modals.js';
 
@@ -81,7 +81,12 @@ export function saveLocalGenerationLog(log = []) {
 export async function fetchServerQuotaStatus({ reconcile = false } = {}) {
     if (!isAppOnline()) return null;
     try {
-        const data = await withTimeout(firebaseAdapter.fetchServerQuota(reconcile), 4500, 'firebase', { reportFailure: false });
+        const data = await withTimeout(
+            firebaseAdapter.fetchServerQuota(reconcile),
+            LAZY_LOAD_TIMEOUT_MS,
+            'firebase',
+            { reportFailure: true }
+        );
         if (data && typeof data === 'object') {
             state.serverQuota = { ...data, updatedAt: Date.now() };
             if (data.serverAuthoritative && Array.isArray(data?.generation?.timestamps)) {
@@ -92,7 +97,11 @@ export async function fetchServerQuotaStatus({ reconcile = false } = {}) {
             refreshCloudStorageQuotaUI();
             return data;
         }
-    } catch {}
+    } catch (err) {
+        if (isLikelyNetworkError(err)) {
+            reportNetworkFailure('firebase', 'quota_failed');
+        }
+    }
     return null;
 }
 

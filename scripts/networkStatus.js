@@ -1,6 +1,11 @@
 import { state } from './state.js';
-import { isFirebaseConfigured } from './firebaseConfig.js';
+import {
+    isFirebaseConfigured,
+    setFirestoreNetworkEnabled,
+    setRealtimeDbNetworkEnabled
+} from './firebaseConfig.js';
 
+export const LAZY_LOAD_TIMEOUT_MS = 6000;
 const PROBE_TIMEOUT_MS = 4000;
 const PROBE_RETRY_DELAY_MS = 350;
 const MIN_PROBE_INTERVAL_MS = 4000;
@@ -13,9 +18,83 @@ function isFirebaseSignedIn() {
 
 const connectivityListeners = new Set();
 let inFlightProbe = null;
+let initialProbePromise = null;
 let monitorInitialized = false;
 let heartbeatTimerId = null;
 let lastVisibilityProbeAt = 0;
+
+/**
+ * Returns true if the initial startup connectivity probe has completed at least once.
+ * @returns {boolean}
+ */
+export function isInitialConnectivityChecked() {
+    return Boolean(state.networkStatus?.lastCheckedAt > 0);
+}
+
+/**
+ * Waits for the initial startup connectivity probe (bounded by maxWaitMs) so startup
+ * cloud hydration doesn't fire doomed Firestore requests on a dead network.
+ * @param {number} [maxWaitMs=3000]
+ * @returns {Promise<boolean>}
+ */
+export async function waitForInitialConnectivityCheck(maxWaitMs = 3000) {
+    if (isInitialConnectivityChecked()) {
+        return isAppOnline();
+    }
+    const browserOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+    if (!browserOnline) {
+        return false;
+    }
+    const pending = initialProbePromise || checkServerReachability({ force: true, silent: true });
+    let timerId = null;
+    try {
+        const result = await Promise.race([
+            pending.catch(() => false),
+            new Promise((resolve) => {
+                timerId = setTimeout(() => resolve(null), maxWaitMs);
+            })
+        ]);
+        if (result === null) {
+            return isAppOnline();
+        }
+        return Boolean(result);
+    } finally {
+        if (timerId !== null) clearTimeout(timerId);
+    }
+}
+
+/**
+ * Detects whether an error is a network/connectivity/offline timeout error.
+ * @param {any} err
+ * @returns {boolean}
+ */
+export function isLikelyNetworkError(err) {
+    if (!err) return false;
+    if (err.isTimeout || err.isOffline) return true;
+    const code = String(err.code || '').toLowerCase();
+    if (
+        code === 'unavailable' ||
+        code === 'deadline-exceeded' ||
+        code === 'auth/network-request-failed' ||
+        code === 'network-offline'
+    ) {
+        return true;
+    }
+    if (err.name === 'AbortError' || err instanceof TypeError) {
+        return true;
+    }
+    const msg = String(err.message || err || '').toLowerCase();
+    return (
+        msg.includes('failed to fetch') ||
+        msg.includes('networkerror') ||
+        msg.includes('network request failed') ||
+        msg.includes('err_name_not_resolved') ||
+        msg.includes('err_internet_disconnected') ||
+        msg.includes('client is offline') ||
+        msg.includes('could not reach cloud firestore') ||
+        msg.includes('timed out')
+    );
+}
 
 /**
  * Returns true only when the browser reports network connectivity AND
@@ -101,6 +180,11 @@ function applyReachabilityState({
     };
     state.isServerReachable = nextOnline;
 
+    // Immediately pause or resume Firebase persistent streams so Firestore/RTDB never
+    // keep retrying WebChannel streams in the background when offline/unreachable.
+    setFirestoreNetworkEnabled(nextOnline).catch(() => {});
+    setRealtimeDbNetworkEnabled(nextOnline);
+
     if (previousOnline !== nextOnline) {
         emitConnectivityChange({
             online: nextOnline,
@@ -119,15 +203,22 @@ function applyReachabilityState({
  * fail fast and switch the app into Offline Mode instead of hanging.
  * @template T
  * @param {Promise<T>} promise
- * @param {number} [ms=4500]
+ * @param {number} [ms=LAZY_LOAD_TIMEOUT_MS]
  * @param {string} [source='network']
  * @param {{ reportFailure?: boolean }} [options]
  * @returns {Promise<T>}
  */
-export function withTimeout(promise, ms = 4500, source = 'network', { reportFailure = true } = {}) {
+export function withTimeout(promise, ms = LAZY_LOAD_TIMEOUT_MS, source = 'network', { reportFailure = true } = {}) {
     let timerId = null;
+    let settled = false;
+    const safePromise = Promise.resolve(promise);
+    // Attach a quiet rejection sink when timeout wins so late Firestore rejections never become unhandled
+    safePromise.catch(() => {});
+
     const timeoutPromise = new Promise((_, reject) => {
         timerId = setTimeout(() => {
+            if (settled) return;
+            settled = true;
             if (reportFailure) {
                 reportNetworkFailure(source, 'timeout');
             }
@@ -137,7 +228,19 @@ export function withTimeout(promise, ms = 4500, source = 'network', { reportFail
         }, ms);
     });
 
-    return Promise.race([promise, timeoutPromise]).finally(() => {
+    return Promise.race([
+        safePromise.then(
+            (val) => {
+                settled = true;
+                return val;
+            },
+            (err) => {
+                settled = true;
+                throw err;
+            }
+        ),
+        timeoutPromise
+    ]).finally(() => {
         if (timerId !== null) clearTimeout(timerId);
     });
 }
@@ -170,6 +273,9 @@ async function probeApiServer(timeoutMs = PROBE_TIMEOUT_MS) {
 }
 
 async function probeFirebaseServer(timeoutMs = PROBE_TIMEOUT_MS) {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return false;
+    }
     if (!isFirebaseConfigured()) {
         return true;
     }
@@ -177,13 +283,15 @@ async function probeFirebaseServer(timeoutMs = PROBE_TIMEOUT_MS) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-        await fetch('https://www.gstatic.com/generate_204', {
+        const res = await fetch(`https://www.gstatic.com/generate_204?t=${Date.now()}`, {
             method: 'GET',
             mode: 'no-cors',
             cache: 'no-store',
             signal: controller.signal
         });
-        return true;
+        // Real cross-origin no-cors 204 returns an opaque response (status 0).
+        // A synthetic 503 from an older Service Worker or proxy returns non-opaque with res.ok === false.
+        return res.type === 'opaque' || res.ok;
     } catch (err) {
         return false;
     } finally {
@@ -386,5 +494,5 @@ export function initNetworkMonitor() {
     scheduleHeartbeat();
 
     // Non-blocking startup probe to detect blocked servers immediately
-    checkServerReachability({ force: true, silent: false }).catch(() => {});
+    initialProbePromise = checkServerReachability({ force: true, silent: false }).catch(() => false);
 }

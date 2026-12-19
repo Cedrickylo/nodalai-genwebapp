@@ -9,6 +9,13 @@ import {
     getFirebaseFirestore
 } from './firebaseConfig.js';
 import { firebaseAdapter } from './adapters/firebaseAdapter.js';
+import {
+    isAppOnline,
+    withTimeout,
+    reportNetworkFailure,
+    isLikelyNetworkError,
+    LAZY_LOAD_TIMEOUT_MS
+} from './networkStatus.js';
 
 export const LIVE_QUIZ_STATS_SCHEMA_VERSION = 1;
 
@@ -48,17 +55,29 @@ export function parseLiveQuizStats(doc) {
  */
 export async function getLiveQuizStats(uid) {
     const cleanUid = String(uid || '').trim();
-    if (!cleanUid) return null;
+    if (!cleanUid || !isAppOnline()) return null;
     await loadFirebaseConfig();
-    if (!isFirebaseConfigured()) return null;
+    if (!isFirebaseConfigured() || !isAppOnline()) return null;
 
     const [db, fsMod] = await Promise.all([
         getFirebaseFirestore(),
         import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-firestore.js`)
     ]);
-    const snap = await fsMod.getDoc(fsMod.doc(db, 'users', cleanUid, 'stats', 'liveQuiz'));
-    if (!snap.exists()) return null;
-    return parseLiveQuizStats(snap.data());
+    try {
+        const snap = await withTimeout(
+            fsMod.getDoc(fsMod.doc(db, 'users', cleanUid, 'stats', 'liveQuiz')),
+            LAZY_LOAD_TIMEOUT_MS,
+            'firebase',
+            { reportFailure: true }
+        );
+        if (!snap.exists()) return null;
+        return parseLiveQuizStats(snap.data());
+    } catch (err) {
+        if (isLikelyNetworkError(err)) {
+            reportNetworkFailure('firebase', 'live_stats_failed');
+        }
+        throw err;
+    }
 }
 
 /**
@@ -67,7 +86,7 @@ export async function getLiveQuizStats(uid) {
  */
 export async function backfillLiveQuizStats(uid) {
     const cleanUid = String(uid || '').trim();
-    if (!cleanUid) return null;
+    if (!cleanUid || !isAppOnline()) return null;
 
     if (inFlightBackfills.has(cleanUid)) {
         return inFlightBackfills.get(cleanUid);
@@ -75,17 +94,30 @@ export async function backfillLiveQuizStats(uid) {
 
     const promise = (async () => {
         const token = await firebaseAdapter.getIdToken?.().catch(() => null);
-        if (!token) return null;
+        if (!token || !isAppOnline()) return null;
 
-        const response = await fetch('/api/cloud-sync', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'x-csrf-token': 'nodal-cloud-sync',
-                Authorization: `Bearer ${token}`
-            },
-            body: JSON.stringify({ action: 'backfillLiveQuizStats' })
-        });
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), LAZY_LOAD_TIMEOUT_MS) : null;
+        let response;
+        try {
+            response = await fetch('/api/cloud-sync', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'x-csrf-token': 'nodal-cloud-sync',
+                    Authorization: `Bearer ${token}`
+                },
+                body: JSON.stringify({ action: 'backfillLiveQuizStats' }),
+                ...(controller ? { signal: controller.signal } : {})
+            });
+        } catch (fetchErr) {
+            if (fetchErr?.name === 'AbortError' || isLikelyNetworkError(fetchErr)) {
+                reportNetworkFailure('firebase', 'live_stats_backfill_failed');
+            }
+            throw fetchErr;
+        } finally {
+            if (timer !== null) clearTimeout(timer);
+        }
         if (!response.ok) {
             const errData = await response.json().catch(() => ({}));
             throw new Error(errData?.error || `Failed to backfill live quiz stats (${response.status})`);

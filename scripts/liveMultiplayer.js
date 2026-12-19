@@ -18,7 +18,15 @@ import {
 } from './authProvider.js';
 import { firebaseAdapter, encodeFirestoreDocId } from './adapters/firebaseAdapter.js';
 import { getEncryptedStorageItem, setEncryptedStorageItem } from './quiz/quizCrypto.js';
-import { isAppOnline, checkServerReachability } from './networkStatus.js';
+import {
+    isAppOnline,
+    checkServerReachability,
+    withTimeout,
+    reportNetworkFailure,
+    isLikelyNetworkError,
+    isInitialConnectivityChecked,
+    LAZY_LOAD_TIMEOUT_MS
+} from './networkStatus.js';
 import { playTone, resumeAudioContext } from './quizAudio.js';
 import { generateQrSvg } from './liveQr.js';
 import { logAuditEvent } from './auditLogger.js';
@@ -223,6 +231,7 @@ function setRegionLoading(regionId, isLoading, skeletonEl = null) {
     const region = regionId ? document.getElementById(regionId) : null;
     if (region) {
         region.setAttribute('data-loading', isLoading ? 'true' : 'false');
+        region.setAttribute('aria-busy', isLoading ? 'true' : 'false');
     }
     if (skeletonEl) {
         skeletonEl.classList.toggle('hidden', !isLoading);
@@ -1638,8 +1647,11 @@ function readLiveSetupOptionsFromModal() {
     });
 }
 
-export function syncLiveOfflineOverlays({ refreshIfOnline = false } = {}) {
+export function syncLiveOfflineOverlays({ refreshIfOnline = false, forceHideForProbe = false } = {}) {
+    const browserOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+    const probingInitial = !isInitialConnectivityChecked() && browserOnline;
     const online = isAppOnline();
+    const showOfflineOverlay = !forceHideForProbe && !online && !probingInitial;
     const viewIds = ['live-hub-view', 'live-taken-view', 'live-hosted-view', 'live-view'];
 
     for (const viewId of viewIds) {
@@ -1649,13 +1661,13 @@ export function syncLiveOfflineOverlays({ refreshIfOnline = false } = {}) {
         const contentWrap = viewEl.querySelector('.live-offline-content-wrap');
         const overlayEl = viewEl.querySelector('.live-offline-overlay');
         if (pageShell) {
-            pageShell.classList.toggle('live-offline-active', !online);
+            pageShell.classList.toggle('live-offline-active', showOfflineOverlay);
         }
         if (overlayEl) {
-            overlayEl.classList.toggle('hidden', online);
+            overlayEl.classList.toggle('hidden', !showOfflineOverlay);
         }
         if (contentWrap) {
-            contentWrap.inert = !online;
+            contentWrap.inert = showOfflineOverlay;
         }
     }
 
@@ -5514,10 +5526,20 @@ async function loadLiveHubStats(uid, { forceRefresh = false } = {}) {
     renderLiveHubKpiCards();
 
     try {
-        let stats = await getLiveQuizStats(cleanUid);
+        let stats = await withTimeout(
+            getLiveQuizStats(cleanUid),
+            LAZY_LOAD_TIMEOUT_MS,
+            'firebase',
+            { reportFailure: true }
+        );
         if (seq !== liveQuizStatsLoadSeq) return null;
-        if (stats === null) {
-            stats = await backfillLiveQuizStats(cleanUid);
+        if (stats === null && isAppOnline()) {
+            stats = await withTimeout(
+                backfillLiveQuizStats(cleanUid),
+                LAZY_LOAD_TIMEOUT_MS,
+                'firebase',
+                { reportFailure: true }
+            );
             if (seq !== liveQuizStatsLoadSeq) return null;
         }
         liveQuizStatsState = {
@@ -5530,7 +5552,11 @@ async function loadLiveHubStats(uid, { forceRefresh = false } = {}) {
         return stats || null;
     } catch (err) {
         if (seq !== liveQuizStatsLoadSeq) return null;
-        console.warn('[LiveHub] Stats load warning:', err);
+        if (isLikelyNetworkError(err)) {
+            reportNetworkFailure('firebase', 'live_hub_stats_failed');
+        } else {
+            console.warn('[LiveHub] Stats load warning:', err);
+        }
         liveQuizStatsState = {
             uid: cleanUid,
             data: prevData,
@@ -6199,24 +6225,31 @@ async function loadLiveHubPreviewSnapshot({ forceCloudRefresh = false } = {}) {
     if (canFetchCloud) {
         try {
             await loadFirebaseConfig();
-            const [takenRes, hostedRes, cloudActiveMap] = await Promise.all([
-                needTaken
-                    ? firebaseAdapter.fetchLiveTakenPage({ uid, limitCount: LIVE_HUB_PREVIEW_LIMIT, cursor: null })
-                        .catch(() => ({ items: [], nextCursor: null, hasMore: false }))
-                    : Promise.resolve(null),
-                needHosted
-                    ? firebaseAdapter.fetchLiveHostedPage({ uid, limitCount: LIVE_HUB_PREVIEW_LIMIT, cursor: null })
-                        .catch(() => ({ items: [], nextCursor: null, hasMore: false }))
-                    : Promise.resolve(null),
-                firebaseAdapter.loadActiveLiveRooms(uid).catch(() => ({}))
-            ]);
+            const [takenRes, hostedRes, cloudActiveMap] = await withTimeout(
+                Promise.all([
+                    needTaken
+                        ? firebaseAdapter.fetchLiveTakenPage({ uid, limitCount: LIVE_HUB_PREVIEW_LIMIT, cursor: null })
+                        : Promise.resolve(null),
+                    needHosted
+                        ? firebaseAdapter.fetchLiveHostedPage({ uid, limitCount: LIVE_HUB_PREVIEW_LIMIT, cursor: null })
+                        : Promise.resolve(null),
+                    firebaseAdapter.loadActiveLiveRooms(uid)
+                ]),
+                LAZY_LOAD_TIMEOUT_MS,
+                'firebase',
+                { reportFailure: true }
+            );
             jPage = takenRes;
             hPage = hostedRes;
             if (cloudActiveMap && typeof cloudActiveMap === 'object') {
                 activeTrackerMap = { ...cloudActiveMap, ...activeTrackerMap };
             }
         } catch (err) {
-            console.warn('[LiveHub] Cloud history sync warning:', err);
+            if (isLikelyNetworkError(err)) {
+                reportNetworkFailure('firebase', 'live_hub_preview_failed');
+            } else {
+                console.warn('[LiveHub] Cloud history sync warning:', err);
+            }
         }
     }
 
@@ -6274,6 +6307,7 @@ export async function renderLiveHubView({ forceCloudRefresh = false } = {}) {
 
     const activeSectionEl = document.getElementById('live-hub-active-section');
     const activeListEl = document.getElementById('live-hub-active-list');
+    const kpiSkeletonEl = document.getElementById('live-hub-kpi-skeleton');
     const joinedSkeletonEl = document.getElementById('live-hub-joined-skeleton');
     const joinedListEl = document.getElementById('live-hub-joined-list');
     const joinedEmptyEl = document.getElementById('live-hub-joined-empty');
@@ -6283,9 +6317,13 @@ export async function renderLiveHubView({ forceCloudRefresh = false } = {}) {
     const hostedEmptyEl = document.getElementById('live-hub-hosted-empty');
     const hostedMoreWrapEl = document.getElementById('live-hub-hosted-more-card-wrap');
 
+    const showKpiSkeleton = isAppOnline() && (effectiveForceRefresh || !liveQuizStatsState.loaded);
     const showTakenSkeleton = effectiveForceRefresh || state.liveTaken.loadedMode === 'none';
     const showHostedSkeleton = effectiveForceRefresh || state.liveHosted.loadedMode === 'none';
 
+    if (showKpiSkeleton) {
+        setRegionLoading('live-hub-kpi-region', true, kpiSkeletonEl);
+    }
     if (showTakenSkeleton) {
         populateLiveSkeleton(joinedSkeletonEl, 'taken', getLiveSkeletonHintCount(LIVE_SKELETON_HINTS.hubTaken, { max: LIVE_HUB_PREVIEW_LIMIT, fallback: LIVE_HUB_PREVIEW_LIMIT }));
         setRegionLoading('live-hub-joined-section', true, joinedSkeletonEl);
@@ -6303,10 +6341,12 @@ export async function renderLiveHubView({ forceCloudRefresh = false } = {}) {
 
     try {
         if (!state.isInitialAuthHydrated && state.initialAuthBootstrapPromise) {
-            await Promise.race([
+            await withTimeout(
                 state.initialAuthBootstrapPromise.catch(() => null),
-                new Promise((resolve) => setTimeout(resolve, 3500))
-            ]);
+                LAZY_LOAD_TIMEOUT_MS,
+                'firebase',
+                { reportFailure: true }
+            ).catch(() => null);
         }
         const hubUid = ensureLivePaginationAccountScope();
         loadLiveHubStats(hubUid, { forceRefresh: effectiveForceRefresh }).catch(() => {});
@@ -6319,55 +6359,65 @@ export async function renderLiveHubView({ forceCloudRefresh = false } = {}) {
             if (trackedEntries.length > 0 && isAppOnline()) {
                 try {
                     await loadFirebaseConfig();
-                    if (isFirebaseConfigured()) {
+                    if (isFirebaseConfigured() && isAppOnline()) {
                         const identity = await resolveSignedInLiveIdentity();
                         let checkUid = identity.uid || state.currentUser?.uid || null;
                         if (!checkUid) {
-                            const anon = await firebaseAdapter.signInAnonymouslyForGuest().catch(() => null);
+                            const anon = await withTimeout(
+                                firebaseAdapter.signInAnonymouslyForGuest(),
+                                LAZY_LOAD_TIMEOUT_MS,
+                                'firebase',
+                                { reportFailure: true }
+                            ).catch(() => null);
                             checkUid = anon?.uid || null;
                         }
-                        if (checkUid) {
+                        if (checkUid && isAppOnline()) {
                             const [db, rtdb] = await Promise.all([getFirebaseRealtimeDb(), rtdbMod()]);
                             const { ref, get } = rtdb;
                             let prunedAny = false;
-                            await Promise.all(trackedEntries.map(async (entry) => {
-                                const code = String(entry.roomCode).toUpperCase();
-                                try {
-                                    const snap = await get(ref(db, `liveSessions/${code}`));
-                                    if (!snap.exists()) {
-                                        delete activeTrackerMap[code];
-                                        prunedAny = true;
-                                        return;
-                                    }
-                                    const room = snap.val();
-                                    if (!room || room.status === 'finished' || room.kicked?.[checkUid]) {
-                                        delete activeTrackerMap[code];
-                                        prunedAny = true;
-                                        return;
-                                    }
-                                    if (isLiveRoomExpired(room)) {
-                                        await pruneExpiredRoomIfOwned(db, rtdb, code, room, checkUid);
-                                        delete activeTrackerMap[code];
-                                        prunedAny = true;
-                                        return;
-                                    }
-                                    const isHostOwner = Boolean(checkUid && room.hostUid === checkUid);
-                                    const pCount = room.players && typeof room.players === 'object' ? Object.keys(room.players).length : 0;
-                                    liveRunningCards.push({
-                                        roomCode: code,
-                                        quizTitle: room.quizTitle || entry.quizTitle || 'Live Quiz',
-                                        status: String(room.status || 'lobby'),
-                                        isHost: isHostOwner,
-                                        playerCount: pCount,
-                                        maxPlayers: Number(room.maxPlayers) || 50,
-                                        sourceQuizKey: entry.sourceQuizKey || null,
-                                        updatedAt: Number(entry.updatedAt) || Number(room.lastActivityAt) || Number(room.createdAt) || Date.now()
-                                    });
-                                } catch {}
-                            }));
+                            await withTimeout(
+                                Promise.all(trackedEntries.map(async (entry) => {
+                                    const code = String(entry.roomCode).toUpperCase();
+                                    try {
+                                        const snap = await get(ref(db, `liveSessions/${code}`));
+                                        if (!snap.exists()) {
+                                            delete activeTrackerMap[code];
+                                            prunedAny = true;
+                                            return;
+                                        }
+                                        const room = snap.val();
+                                        if (!room || room.status === 'finished' || room.kicked?.[checkUid]) {
+                                            delete activeTrackerMap[code];
+                                            prunedAny = true;
+                                            return;
+                                        }
+                                        if (isLiveRoomExpired(room)) {
+                                            await pruneExpiredRoomIfOwned(db, rtdb, code, room, checkUid);
+                                            delete activeTrackerMap[code];
+                                            prunedAny = true;
+                                            return;
+                                        }
+                                        const isHostOwner = Boolean(checkUid && room.hostUid === checkUid);
+                                        const pCount = room.players && typeof room.players === 'object' ? Object.keys(room.players).length : 0;
+                                        liveRunningCards.push({
+                                            roomCode: code,
+                                            quizTitle: room.quizTitle || entry.quizTitle || 'Live Quiz',
+                                            status: String(room.status || 'lobby'),
+                                            isHost: isHostOwner,
+                                            playerCount: pCount,
+                                            maxPlayers: Number(room.maxPlayers) || 50,
+                                            sourceQuizKey: entry.sourceQuizKey || null,
+                                            updatedAt: Number(entry.updatedAt) || Number(room.lastActivityAt) || Number(room.createdAt) || Date.now()
+                                        });
+                                    } catch {}
+                                })),
+                                LAZY_LOAD_TIMEOUT_MS,
+                                'firebase',
+                                { reportFailure: true }
+                            );
                             if (prunedAny) {
                                 saveActiveRoomsTrackerMap(activeTrackerMap);
-                                if (getActiveAuthProvider() === 'firebase' && state.currentUser?.uid) {
+                                if (getActiveAuthProvider() === 'firebase' && state.currentUser?.uid && isAppOnline()) {
                                     firebaseAdapter.saveActiveLiveRooms(state.currentUser.uid, activeTrackerMap).catch(() => {});
                                 }
                             }
@@ -6383,9 +6433,16 @@ export async function renderLiveHubView({ forceCloudRefresh = false } = {}) {
         rerenderLiveViewsFromCache();
         setRegionLoading('live-hub-joined-section', false, joinedSkeletonEl);
         setRegionLoading('live-hub-hosted-section', false, hostedSkeletonEl);
+        if (!liveQuizStatsState.isLoading) {
+            setRegionLoading('live-hub-kpi-region', false, kpiSkeletonEl);
+        }
     } finally {
         setRegionLoading('live-hub-joined-section', false, joinedSkeletonEl);
         setRegionLoading('live-hub-hosted-section', false, hostedSkeletonEl);
+        if (!liveQuizStatsState.isLoading) {
+            setRegionLoading('live-hub-kpi-region', false, kpiSkeletonEl);
+        }
+        syncLiveOfflineOverlays({ refreshIfOnline: false });
         if (state._pendingLiveReturnScroll?.view === 'live-hub') {
             const targetY = state._pendingLiveReturnScroll.y;
             state._pendingLiveReturnScroll = null;
@@ -6464,11 +6521,23 @@ export async function renderLiveTakenView({ forceCloudRefresh = false } = {}) {
                     ? Math.max(1, LIVE_LIST_PAGE_SIZE - state.liveTaken.items.length)
                     : LIVE_LIST_PAGE_SIZE;
                 const fetchCursor = needPreviewUpgrade ? (state.liveTaken.cursor || null) : null;
-                const page = await firebaseAdapter.fetchLiveTakenPage({
-                    uid,
-                    limitCount: fetchLimit,
-                    cursor: fetchCursor
-                }).catch(() => ({ items: [], nextCursor: null, hasMore: false }));
+                let page = { items: [], nextCursor: null, hasMore: false };
+                try {
+                    page = await withTimeout(
+                        firebaseAdapter.fetchLiveTakenPage({
+                            uid,
+                            limitCount: fetchLimit,
+                            cursor: fetchCursor
+                        }),
+                        LAZY_LOAD_TIMEOUT_MS,
+                        'firebase',
+                        { reportFailure: true }
+                    );
+                } catch (err) {
+                    if (isLikelyNetworkError(err)) {
+                        reportNetworkFailure('firebase', 'live_taken_load_failed');
+                    }
+                }
                 const cloudItems = filterValidLiveRecords('joined', page?.items || [], uid);
                 if (forceCloudRefresh) {
                     cloudItems.forEach((rec) => saveLocalLiveHistoryRecord(constants.LIVE_JOINED_HISTORY_KEY, rec));
@@ -6584,11 +6653,23 @@ export async function loadNextLiveTakenPage({ limitCount = LIVE_LIST_PAGE_SIZE, 
     let addedCount = 0;
     try {
         await loadFirebaseConfig();
-        const page = await firebaseAdapter.fetchLiveTakenPage({
-            uid,
-            limitCount,
-            cursor: state.liveTaken.cursor
-        }).catch(() => ({ items: [], nextCursor: null, hasMore: false }));
+        let page = { items: [], nextCursor: null, hasMore: false };
+        try {
+            page = await withTimeout(
+                firebaseAdapter.fetchLiveTakenPage({
+                    uid,
+                    limitCount,
+                    cursor: state.liveTaken.cursor
+                }),
+                LAZY_LOAD_TIMEOUT_MS,
+                'firebase',
+                { reportFailure: true }
+            );
+        } catch (err) {
+            if (isLikelyNetworkError(err)) {
+                reportNetworkFailure('firebase', 'live_taken_page_failed');
+            }
+        }
 
         const existingKeys = new Set(state.liveTaken.items.map((r) => getLiveRecordDedupKey(r)).filter(Boolean));
         nextCloud = filterValidLiveRecords('joined', page?.items || [], uid);
@@ -6672,11 +6753,23 @@ export async function renderLiveHostedView({ forceCloudRefresh = false } = {}) {
                     ? Math.max(1, LIVE_LIST_PAGE_SIZE - state.liveHosted.items.length)
                     : LIVE_LIST_PAGE_SIZE;
                 const fetchCursor = needPreviewUpgrade ? (state.liveHosted.cursor || null) : null;
-                const page = await firebaseAdapter.fetchLiveHostedPage({
-                    uid,
-                    limitCount: fetchLimit,
-                    cursor: fetchCursor
-                }).catch(() => ({ items: [], nextCursor: null, hasMore: false }));
+                let page = { items: [], nextCursor: null, hasMore: false };
+                try {
+                    page = await withTimeout(
+                        firebaseAdapter.fetchLiveHostedPage({
+                            uid,
+                            limitCount: fetchLimit,
+                            cursor: fetchCursor
+                        }),
+                        LAZY_LOAD_TIMEOUT_MS,
+                        'firebase',
+                        { reportFailure: true }
+                    );
+                } catch (err) {
+                    if (isLikelyNetworkError(err)) {
+                        reportNetworkFailure('firebase', 'live_hosted_load_failed');
+                    }
+                }
                 const cloudItems = filterValidLiveRecords('hosted', page?.items || [], uid);
                 if (forceCloudRefresh) {
                     cloudItems.forEach((rec) => saveLocalLiveHistoryRecord(constants.LIVE_HOSTED_HISTORY_KEY, rec));
@@ -6792,11 +6885,23 @@ export async function loadNextLiveHostedPage({ limitCount = LIVE_LIST_PAGE_SIZE,
     let addedCount = 0;
     try {
         await loadFirebaseConfig();
-        const page = await firebaseAdapter.fetchLiveHostedPage({
-            uid,
-            limitCount,
-            cursor: state.liveHosted.cursor
-        }).catch(() => ({ items: [], nextCursor: null, hasMore: false }));
+        let page = { items: [], nextCursor: null, hasMore: false };
+        try {
+            page = await withTimeout(
+                firebaseAdapter.fetchLiveHostedPage({
+                    uid,
+                    limitCount,
+                    cursor: state.liveHosted.cursor
+                }),
+                LAZY_LOAD_TIMEOUT_MS,
+                'firebase',
+                { reportFailure: true }
+            );
+        } catch (err) {
+            if (isLikelyNetworkError(err)) {
+                reportNetworkFailure('firebase', 'live_hosted_page_failed');
+            }
+        }
 
         const existingKeys = new Set(state.liveHosted.items.map((r) => getLiveRecordDedupKey(r)).filter(Boolean));
         nextCloud = filterValidLiveRecords('hosted', page?.items || [], uid);
@@ -7051,8 +7156,31 @@ export function initLiveMultiplayer() {
             btn.disabled = true;
             const prevText = btn.textContent;
             btn.textContent = 'Checking...';
+            const activeView = getActiveViewId();
+            const restoreLoadingSkeletons = (show) => {
+                if (activeView === 'live-hub') {
+                    setRegionLoading('live-hub-kpi-region', show, document.getElementById('live-hub-kpi-skeleton'));
+                    setRegionLoading('live-hub-joined-section', show, document.getElementById('live-hub-joined-skeleton'));
+                    setRegionLoading('live-hub-hosted-section', show, document.getElementById('live-hub-hosted-skeleton'));
+                } else if (activeView === 'live-taken') {
+                    setRegionLoading('live-taken-region', show, document.getElementById('live-taken-skeleton'));
+                } else if (activeView === 'live-hosted') {
+                    setRegionLoading('live-hosted-region', show, document.getElementById('live-hosted-skeleton'));
+                }
+            };
             try {
-                const online = await checkServerReachability({ force: true, silent: true }).catch(() => false);
+                // Show lazy skeletons while re-checking connectivity; switch back to offline if still unreachable/timed out
+                syncLiveOfflineOverlays({ refreshIfOnline: false, forceHideForProbe: true });
+                restoreLoadingSkeletons(true);
+                const online = await withTimeout(
+                    checkServerReachability({ force: true, silent: true }),
+                    LAZY_LOAD_TIMEOUT_MS,
+                    'firebase',
+                    { reportFailure: true }
+                ).catch(() => false);
+                if (!online) {
+                    restoreLoadingSkeletons(false);
+                }
                 syncLiveOfflineOverlays({ refreshIfOnline: online });
                 if (!online) {
                     showToast('No internet available, offline mode.', {

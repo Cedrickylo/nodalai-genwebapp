@@ -3,7 +3,7 @@ import { attachBottomSheetGestures } from '../bottomSheet.js';
 import { isAnyCloudAccountSignedIn, getActiveAuthProvider } from '../authProvider.js';
 import { getEncryptedStorageItem, setEncryptedStorageItem } from './quizCrypto.js';
 import { firebaseAdapter } from '../adapters/firebaseAdapter.js';
-import { isAppOnline, withTimeout } from '../networkStatus.js';
+import { isAppOnline, withTimeout, LAZY_LOAD_TIMEOUT_MS } from '../networkStatus.js';
 import {
     showView,
     showToast,
@@ -648,9 +648,9 @@ async function syncSingleQuizWithCloudBeforeRenew(quizKey) {
                     firebaseAdapter.loadTakesForKeys(uid, [quizKey]).catch(() => ({})),
                     firebaseAdapter.loadMeta(uid, 'deletedKeys').catch(() => null)
                 ]),
-                10000,
+                LAZY_LOAD_TIMEOUT_MS,
                 'firebase',
-                { reportFailure: false }
+                { reportFailure: true }
             );
             const cloudDeletedAt = deletedMeta?.map?.[quizKey] || 0;
             const localQuiz = state.quizHistory?.[quizKey];
@@ -1076,13 +1076,15 @@ export async function renderDownloadsView(pushHash = true, options = {}) {
     if (!container) return;
 
     showView('downloads', pushHash, { restoreScrollY });
+    showDownloadsSkeleton();
 
     if (!state.isInitialAuthHydrated && state.initialAuthBootstrapPromise) {
-        showDownloadsSkeleton();
-        await Promise.race([
+        await withTimeout(
             state.initialAuthBootstrapPromise.catch(() => null),
-            new Promise((resolve) => setTimeout(resolve, 3500))
-        ]);
+            LAZY_LOAD_TIMEOUT_MS,
+            'firebase',
+            { reportFailure: true }
+        ).catch(() => null);
         if (isStaleRender()) return;
     }
 

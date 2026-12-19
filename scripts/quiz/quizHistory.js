@@ -48,7 +48,7 @@ import {
     pruneExpiredOfflineDownloads,
     hydrateDownloadedQuizzesFromServiceWorker
 } from './quizOffline.js';
-import { isAppOnline, withTimeout, reportNetworkFailure } from '../networkStatus.js';
+import { isAppOnline, withTimeout, reportNetworkFailure, LAZY_LOAD_TIMEOUT_MS } from '../networkStatus.js';
 import { getActiveAuthProvider, isAnyCloudAccountSignedIn } from '../authProvider.js';
 import { firebaseAdapter } from '../adapters/firebaseAdapter.js';
 
@@ -404,6 +404,7 @@ function setHistoryFullLoading(isLoading, countHint = null) {
     }
     if (region) {
         region.setAttribute('data-loading', isLoading ? 'true' : 'false');
+        region.setAttribute('aria-busy', isLoading ? 'true' : 'false');
     }
     if (fullSkeleton) fullSkeleton.classList.toggle('hidden', !isLoading);
     if (container) container.classList.toggle('hidden', isLoading);
@@ -543,20 +544,22 @@ export function buildHistoryQuizRow(key, data, { signedIn, online, cachedDownloa
     `;
 
     if (isLockedOffline) {
-        item.className = 'quiz-marquee-card relative overflow-hidden p-2 sm:p-3 bg-gray-800/60 border border-gray-700/70 rounded-lg';
+        item.className = 'quiz-marquee-card';
         item.innerHTML = `
-            <div class="flex justify-between items-center gap-2 w-full min-w-0 opacity-45 select-none" inert>
-                ${rowInnerHtml}
-            </div>
-            <button type="button" data-key="${safeKey}" data-action="offline-locked" class="absolute inset-0 z-10 w-full h-full rounded-lg bg-gray-900/65 backdrop-blur-[1.5px] hover:bg-gray-900/55 border border-gray-600/50 flex items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400" aria-label="Unavailable Offline — ${safeTitle}">
-                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gray-900/90 border border-gray-600/80 text-xs font-semibold text-gray-200 shadow-md">
-                    <svg class="w-3.5 h-3.5 text-amber-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <button type="button" data-key="${safeKey}" data-action="offline-locked" class="w-full p-2.5 sm:p-3 rounded-lg bg-white/[0.015] hover:bg-white/[0.035] border border-white/[0.07] flex items-center justify-between gap-3 text-left transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400" aria-label="Unavailable offline — ${safeTitle}">
+                <div class="min-w-0 flex-1 opacity-60">
+                    <p class="text-sm font-medium text-gray-200 truncate">${safeTitle}</p>
+                    <p class="text-[11px] text-gray-400 truncate mt-0.5">${formatQuizMetadata(config, data.questions)}</p>
+                </div>
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/[0.04] border border-white/[0.08] text-[11px] font-medium text-gray-400 shrink-0">
+                    <svg class="w-3.5 h-3.5 text-gray-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="m2 2 20 20"></path>
                         <path d="M5.782 5.782A7 7 0 0 0 4 14.9"></path>
                         <path d="M21.5 13a4.5 4.5 0 0 0-4-5h-1.8a7 7 0 0 0-8.2-3.8"></path>
                         <path d="M17.5 19H9a7 7 0 0 1-5-2.1"></path>
                     </svg>
-                    <span>Unavailable Offline</span>
+                    <span class="hidden sm:inline">Unavailable offline</span>
+                    <span class="sm:hidden">Offline</span>
                 </span>
             </button>
         `;
@@ -584,6 +587,10 @@ export async function showAllHistoryFullScreen(pushHash = true, { resetPaginatio
 
     const container = elements.historyFullList || document.getElementById('history-full-list');
     if (!container) return;
+    const hasInitialLocalEntries = Object.keys(state.quizHistory || {}).length > 0;
+    if (!state.isInitialAuthHydrated || (isCloudSignedIn() && isAppOnline() && (!hasInitialLocalEntries || state.isCloudHistorySyncing))) {
+        setHistoryFullLoading(true);
+    }
     container.innerHTML = '';
     showView('history-fullscreen', pushHash, { restoreScrollY });
 
@@ -599,10 +606,12 @@ export async function showAllHistoryFullScreen(pushHash = true, { resetPaginatio
 
     if (!state.isInitialAuthHydrated && state.initialAuthBootstrapPromise) {
         setHistoryFullLoading(true);
-        await Promise.race([
+        await withTimeout(
             state.initialAuthBootstrapPromise.catch(() => null),
-            new Promise((resolve) => setTimeout(resolve, 3500))
-        ]);
+            LAZY_LOAD_TIMEOUT_MS,
+            'firebase',
+            { reportFailure: true }
+        ).catch(() => null);
         if (isStaleRender()) return;
     }
 
@@ -626,10 +635,28 @@ export async function showAllHistoryFullScreen(pushHash = true, { resetPaginatio
     const getSortedHistory = () => Object.entries(state.quizHistory || {}).sort(([, a], [, b]) => (b?.timestamp || 0) - (a?.timestamp || 0));
     let sorted = getSortedHistory();
 
+    // If signed-in and online with empty session history and cloud has not synced yet, show skeleton and sync (auto-offline on timeout)
+    if (isCloudSignedIn() && isAppOnline() && sorted.length === 0 && !state.cloudHistoryPaging?.fullLoaded) {
+        setHistoryFullLoading(true);
+        await withTimeout(
+            syncHistoryWithCloud(false),
+            LAZY_LOAD_TIMEOUT_MS + 1000,
+            'firebase',
+            { reportFailure: true }
+        ).catch(() => {});
+        if (isStaleRender()) return;
+        sorted = getSortedHistory();
+    }
+
     // Top up initial page to HISTORY_PAGE_SIZE (10) from cloud if Home only fetched recent 3
     if (sorted.length < historyVisibleCount && state.cloudHistoryPaging?.hasMore && isAppOnline()) {
         setHistoryFullLoading(true);
-        await loadMoreCloudQuizHistory(HISTORY_PAGE_SIZE).catch(() => {});
+        await withTimeout(
+            loadMoreCloudQuizHistory(HISTORY_PAGE_SIZE),
+            LAZY_LOAD_TIMEOUT_MS,
+            'firebase',
+            { reportFailure: true }
+        ).catch(() => {});
         if (isStaleRender()) return;
         sorted = getSortedHistory();
     }
@@ -721,17 +748,17 @@ export async function showAllHistoryFullScreen(pushHash = true, { resetPaginatio
     if (!online && signedIn && initialPart.downloaded.length > 0) {
         const dlSection = document.createElement('div');
         dlSection.id = 'history-offline-downloaded-section';
-        dlSection.className = 'mb-4 pb-4 border-b border-gray-700/70 space-y-2.5';
+        dlSection.className = 'mb-4 pb-4 border-b border-white/[0.08] space-y-2.5';
         dlSection.innerHTML = `
             <div class="flex items-center justify-between gap-2 px-1">
-                <div class="flex items-center gap-2 text-xs sm:text-sm font-bold text-cyan-300">
-                    <svg class="w-4 h-4 text-cyan-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <div class="flex items-center gap-2 text-xs sm:text-sm font-medium text-gray-200">
+                    <svg class="w-4 h-4 text-gray-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
                         <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                         <polyline points="7 10 12 15 17 10"></polyline>
                         <line x1="12" y1="15" x2="12" y2="3"></line>
                     </svg>
                     <span>Downloaded</span>
-                    <span id="history-offline-downloaded-count" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/35">${initialPart.downloaded.length}</span>
+                    <span id="history-offline-downloaded-count" class="px-2 py-0.5 rounded-md text-[11px] font-medium bg-white/[0.05] text-gray-300 border border-white/[0.09] tabular-nums">${initialPart.downloaded.length}</span>
                 </div>
                 <span class="text-[11px] text-gray-400">Available offline</span>
             </div>

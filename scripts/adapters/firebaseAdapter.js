@@ -10,6 +10,40 @@ import {
     getFirebaseFirestore
 } from '../firebaseConfig.js';
 import { state } from '../state.js';
+import {
+    isAppOnline,
+    reportNetworkFailure,
+    isLikelyNetworkError,
+    LAZY_LOAD_TIMEOUT_MS
+} from '../networkStatus.js';
+
+function createOfflineError(opName = 'firestore') {
+    const err = new Error(`Offline: skipped ${opName} while servers are unreachable.`);
+    err.code = 'unavailable';
+    err.isOffline = true;
+    return err;
+}
+
+function assertOnlineForCloud(opName = 'firestore') {
+    if (!isAppOnline()) {
+        throw createOfflineError(opName);
+    }
+}
+
+function decodeJwtPayloadClaimsSafe(tokenStr) {
+    try {
+        if (!tokenStr || typeof tokenStr !== 'string') return null;
+        const parts = tokenStr.split('.');
+        if (parts.length < 2) return null;
+        const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+        const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+        const decoded = atob(padded);
+        const parsed = JSON.parse(decoded);
+        return (parsed && typeof parsed === 'object') ? parsed : null;
+    } catch {
+        return null;
+    }
+}
 
 function applyServerQuotaPayload(payload) {
     if (!payload || typeof payload !== 'object') return;
@@ -26,7 +60,8 @@ function applyServerQuotaPayload(payload) {
     }
 }
 
-async function callCloudSyncApi(adapter, method = 'POST', body = null, { requireAuth = true, query = '' } = {}) {
+async function callCloudSyncApi(adapter, method = 'POST', body = null, { requireAuth = true, query = '', timeoutMs = LAZY_LOAD_TIMEOUT_MS } = {}) {
+    assertOnlineForCloud('cloud-sync');
     const token = await adapter.getIdToken().catch(() => null);
     if (requireAuth && !token) {
         throw Object.assign(new Error('Valid Firebase session required for cloud storage sync.'), {
@@ -42,11 +77,29 @@ async function callCloudSyncApi(adapter, method = 'POST', body = null, { require
         headers.Authorization = `Bearer ${token}`;
     }
     const url = `/api/cloud-sync${query || ''}`;
-    const opts = { method, headers };
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller && timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    const opts = { method, headers, ...(controller ? { signal: controller.signal } : {}) };
     if (body !== null && method !== 'GET') {
         opts.body = JSON.stringify(body);
     }
-    const response = await fetch(url, opts);
+    let response;
+    try {
+        response = await fetch(url, opts);
+    } catch (fetchErr) {
+        if (fetchErr?.name === 'AbortError') {
+            const timeoutErr = new Error(`Cloud sync request timed out after ${timeoutMs}ms.`);
+            timeoutErr.isTimeout = true;
+            reportNetworkFailure('firebase', 'timeout');
+            throw timeoutErr;
+        }
+        if (isLikelyNetworkError(fetchErr)) {
+            reportNetworkFailure('firebase', 'request_failed');
+        }
+        throw fetchErr;
+    } finally {
+        if (timer !== null) clearTimeout(timer);
+    }
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
         const err = new Error(data?.message || data?.error || `Cloud sync failed (${response.status})`);
@@ -706,14 +759,29 @@ export const firebaseAdapter = {
             cachedProfile = { username: null, displayName: null };
             return null;
         }
-        try {
-            const tokenRes = await currentFirebaseUser.getIdTokenResult(Boolean(forceRefresh));
-            cachedClaims = {
-                role: tokenRes?.claims?.role || 'user',
-                plan: tokenRes?.claims?.plan || 'free'
-            };
-        } catch {
-            cachedClaims = { role: 'user', plan: 'free' };
+        const online = isAppOnline();
+        if (online) {
+            try {
+                const tokenRes = await currentFirebaseUser.getIdTokenResult(Boolean(forceRefresh));
+                cachedClaims = {
+                    role: tokenRes?.claims?.role || 'user',
+                    plan: tokenRes?.claims?.plan || 'free'
+                };
+            } catch {
+                const jwtClaims = decodeJwtPayloadClaimsSafe(currentFirebaseUser?.stsTokenManager?.accessToken);
+                cachedClaims = {
+                    role: jwtClaims?.role || cachedClaims?.role || 'user',
+                    plan: jwtClaims?.plan || cachedClaims?.plan || 'free'
+                };
+            }
+        } else {
+            const jwtClaims = decodeJwtPayloadClaimsSafe(currentFirebaseUser?.stsTokenManager?.accessToken);
+            if (jwtClaims) {
+                cachedClaims = {
+                    role: jwtClaims.role || cachedClaims?.role || 'user',
+                    plan: jwtClaims.plan || cachedClaims?.plan || 'free'
+                };
+            }
         }
         if (!currentFirebaseUser.isAnonymous && (!cachedProfile.username || !cachedProfile.displayName)) {
             const localCached = readCachedFirebaseProfile(currentFirebaseUser.uid);
@@ -724,8 +792,7 @@ export const firebaseAdapter = {
                 };
             }
         }
-        const isBrowserOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
-        if (!currentFirebaseUser.isAnonymous && !isBrowserOffline && (!cachedProfile.username || !cachedProfile.displayName)) {
+        if (!currentFirebaseUser.isAnonymous && online && (!cachedProfile.username || !cachedProfile.displayName)) {
             try {
                 const [db, { doc, getDoc }] = await Promise.all([getFirebaseFirestore(), fsMod()]);
                 const snap = await Promise.race([
@@ -750,7 +817,7 @@ export const firebaseAdapter = {
     },
 
     async getIdToken(forceRefresh = false) {
-        if (!isFirebaseConfigured()) return null;
+        if (!isFirebaseConfigured() || !isAppOnline()) return null;
         const auth = await getFirebaseAuth();
         if (!auth.currentUser) return null;
         return auth.currentUser.getIdToken(forceRefresh);
@@ -1256,7 +1323,7 @@ export const firebaseAdapter = {
 
     async getUserLibraryCount(uid) {
         const targetUid = uid || currentFirebaseUser?.uid;
-        if (!targetUid) return null;
+        if (!targetUid || !isAppOnline()) return null;
         try {
             const [db, mod] = await Promise.all([getFirebaseFirestore(), fsMod()]);
             const { collection, getCountFromServer, getDocs } = mod;
@@ -1270,7 +1337,10 @@ export const firebaseAdapter = {
             }
             const snap = await getDocs(colRef);
             return snap.size;
-        } catch {
+        } catch (err) {
+            if (isLikelyNetworkError(err)) {
+                reportNetworkFailure('firebase', 'library_count_failed');
+            }
             return null;
         }
     },
@@ -1280,6 +1350,7 @@ export const firebaseAdapter = {
         if (!targetUid) {
             return { items: {}, orderedKeys: [], nextCursor: null, hasMore: false };
         }
+        assertOnlineForCloud('loadUserLibraryPage');
         const safePageSize = Math.max(1, Math.min(50, Number(pageSize) || 10));
         const [db, { collection, getDocs, query, orderBy, limit, startAfter }] = await Promise.all([
             getFirebaseFirestore(),
@@ -1312,7 +1383,14 @@ export const firebaseAdapter = {
                     nextCursor: hasMore ? pageDocs[pageDocs.length - 1] : null,
                     hasMore
                 };
-            } catch {
+            } catch (err) {
+                const isIndexOrSchemaErr = err?.code === 'failed-precondition' || err?.code === 'invalid-argument';
+                if (!isIndexOrSchemaErr) {
+                    if (isLikelyNetworkError(err)) {
+                        reportNetworkFailure('firebase', 'library_page_failed');
+                    }
+                    throw err;
+                }
                 // Fallback for legacy documents missing numeric timestamp ordering index
             }
         }
@@ -1341,7 +1419,7 @@ export const firebaseAdapter = {
     async loadQuizzesByKeys(uid, quizKeys = []) {
         const targetUid = uid || currentFirebaseUser?.uid;
         const keys = Array.isArray(quizKeys) ? Array.from(new Set(quizKeys.filter(Boolean))) : [];
-        if (!targetUid || keys.length === 0) return { items: {}, missingKeys: [] };
+        if (!targetUid || keys.length === 0 || !isAppOnline()) return { items: {}, missingKeys: [] };
         const [db, { doc, getDoc }] = await Promise.all([getFirebaseFirestore(), fsMod()]);
         const items = {};
         const missingKeys = [];
@@ -1365,7 +1443,7 @@ export const firebaseAdapter = {
     async loadTakesForKeys(uid, quizKeys = []) {
         const targetUid = uid || currentFirebaseUser?.uid;
         const keys = Array.isArray(quizKeys) ? Array.from(new Set(quizKeys.filter(Boolean))) : [];
-        if (!targetUid || keys.length === 0) return {};
+        if (!targetUid || keys.length === 0 || !isAppOnline()) return {};
         const [db, { doc, getDoc }] = await Promise.all([getFirebaseFirestore(), fsMod()]);
         const takes = {};
         await Promise.all(keys.map(async (quizKey) => {
@@ -1384,6 +1462,7 @@ export const firebaseAdapter = {
     async loadUserLibrary(uid) {
         const targetUid = uid || currentFirebaseUser?.uid;
         if (!targetUid) return {};
+        assertOnlineForCloud('loadUserLibrary');
         const [db, { collection, getDocs }] = await Promise.all([getFirebaseFirestore(), fsMod()]);
         const snap = await getDocs(collection(db, 'users', targetUid, 'quizzes'));
         const result = {};
@@ -1447,6 +1526,7 @@ export const firebaseAdapter = {
     async loadTakes(uid) {
         const targetUid = uid || currentFirebaseUser?.uid;
         if (!targetUid) return {};
+        assertOnlineForCloud('loadTakes');
         const [db, { collection, getDocs }] = await Promise.all([getFirebaseFirestore(), fsMod()]);
         const snap = await getDocs(collection(db, 'users', targetUid, 'takes'));
         const takes = {};
@@ -1473,6 +1553,7 @@ export const firebaseAdapter = {
     async loadMeta(uid, docName) {
         const targetUid = uid || currentFirebaseUser?.uid;
         if (!targetUid) return null;
+        assertOnlineForCloud(`loadMeta:${docName}`);
         const [db, { doc, getDoc }] = await Promise.all([getFirebaseFirestore(), fsMod()]);
         const snap = await getDoc(doc(db, 'users', targetUid, 'meta', String(docName)));
         if (!snap.exists()) return null;
@@ -1488,6 +1569,7 @@ export const firebaseAdapter = {
         if (!['consent', 'tutorial', 'liveActiveRooms'].includes(safeDocName)) {
             return false;
         }
+        assertOnlineForCloud(`saveMeta:${safeDocName}`);
         const [db, { doc, setDoc, serverTimestamp }] = await Promise.all([getFirebaseFirestore(), fsMod()]);
         const cleanData = sanitizeForFirestore(data) || {};
         await setDoc(
@@ -1849,6 +1931,7 @@ export const firebaseAdapter = {
         if (!uid || !subcollectionName) {
             return { items: [], nextCursor: null, hasMore: false };
         }
+        assertOnlineForCloud(`livePage:${subcollectionName}`);
         const safePageSize = Math.max(1, Math.min(50, Number(pageSize) || 10));
         const [db, { collection, getDocs, query, where, orderBy, limit, startAfter }] = await Promise.all([
             getFirebaseFirestore(),
@@ -1889,6 +1972,10 @@ export const firebaseAdapter = {
             const snap = await getDocs(query(colRef, ...constraints));
             return buildItemsAndCursor(snap);
         } catch (err) {
+            if (isLikelyNetworkError(err)) {
+                reportNetworkFailure('firebase', `live_page_${subcollectionName}_failed`);
+                throw err;
+            }
             const isMissingIndex = err?.code === 'failed-precondition'
                 || String(err?.message || '').toLowerCase().includes('index');
             if (isMissingIndex) {
@@ -1913,6 +2000,10 @@ export const firebaseAdapter = {
                     const fallbackSnap = await getDocs(query(colRef, ...fallbackConstraints));
                     return buildItemsAndCursor(fallbackSnap, hostUidFilter);
                 } catch (fallbackErr) {
+                    if (isLikelyNetworkError(fallbackErr)) {
+                        reportNetworkFailure('firebase', `live_page_${subcollectionName}_fallback_failed`);
+                        throw fallbackErr;
+                    }
                     console.warn(`[FirebaseAdapter] Bounded fallback query failed for ${subcollectionName}:`, fallbackErr);
                 }
             }
@@ -2036,7 +2127,7 @@ export const firebaseAdapter = {
     },
 
     async saveActiveLiveRooms(uid, roomsMap = {}) {
-        if (!uid) return;
+        if (!uid || !isAppOnline()) return;
         const [db, { doc, setDoc, serverTimestamp }] = await Promise.all([
             getFirebaseFirestore(),
             fsMod()
@@ -2049,6 +2140,7 @@ export const firebaseAdapter = {
 
     async loadActiveLiveRooms(uid) {
         if (!uid) return {};
+        assertOnlineForCloud('loadActiveLiveRooms');
         const [db, { doc, getDoc }] = await Promise.all([
             getFirebaseFirestore(),
             fsMod()

@@ -30,7 +30,7 @@ import {
     escapeHtml,
     clearActiveDeepLink
 } from '../helpers.js';
-import { isAppOnline, withTimeout, reportNetworkFailure } from '../networkStatus.js';
+import { isAppOnline, withTimeout, reportNetworkFailure, isLikelyNetworkError, LAZY_LOAD_TIMEOUT_MS } from '../networkStatus.js';
 import { getActiveAuthProvider, isAnyCloudAccountSignedIn } from '../authProvider.js';
 import { firebaseAdapter } from '../adapters/firebaseAdapter.js';
 import { logAuditEvent } from '../auditLogger.js';
@@ -1958,20 +1958,27 @@ export async function loadSharedQuiz(shareRef, forcedSource = 'auto', _ageVerifi
         let data = null;
         try {
             if (source === 'firebase') {
-                data = await withTimeout(firebaseAdapter.getSharedQuiz(shareId), 6000, 'firebase');
+                data = await withTimeout(firebaseAdapter.getSharedQuiz(shareId), LAZY_LOAD_TIMEOUT_MS, 'firebase', { reportFailure: true });
                 if (!data) throw new Error('Link is invalid or has been removed.');
             } else {
                 throw new Error('Legacy shared links are no longer supported.');
             }
         } catch (fetchErr) {
-            if (fetchErr?.isTimeout || fetchErr instanceof TypeError) {
-                if (source === 'firebase') {
-                    reportNetworkFailure('firebase', 'shared_quiz_fetch_failed');
-                }
+            const isNetErr = isLikelyNetworkError(fetchErr) || !isAppOnline();
+            if (isNetErr && source === 'firebase') {
+                reportNetworkFailure('firebase', 'shared_quiz_fetch_failed');
             }
             hideLoadingOverlay();
             clearActiveDeepLink();
-            await customAlert('The link you opened is either incorrect or expired.', 'Link Expired or Invalid', 'OK');
+            if (isNetErr) {
+                await customAlert(
+                    'Unable to reach servers in time. Switched to Offline Mode — please reconnect and open the link again.',
+                    'Offline Mode',
+                    'OK'
+                );
+            } else {
+                await customAlert('The link you opened is either incorrect or expired.', 'Link Expired or Invalid', 'OK');
+            }
             return;
         }
 

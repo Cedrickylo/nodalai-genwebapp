@@ -3351,6 +3351,14 @@ html[data-theme="paper"] .nodal-skeleton-card {
     border-color: var(--sem-neutral-border) !important;
 }
 
+@media (forced-colors: active) {
+    .nodal-skeleton {
+        forced-color-adjust: none;
+        background: GrayText !important;
+        animation: none !important;
+    }
+}
+
 /* Neutral Admin shimmer bars (match Wave 32a light/dark neutral tokens) */
 .admin-skeleton-bar {
     background: var(--admin-surface-hover, rgba(148, 163, 184, 0.16));

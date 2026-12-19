@@ -13,7 +13,7 @@ import { executeDatabaseMigration } from './quiz/quizCrypto.js';
 import { loadFirebaseConfig, isFirebaseConfigured } from './firebaseConfig.js';
 import { firebaseAdapter } from './adapters/firebaseAdapter.js';
 import { syncActiveProviderState, isAnyCloudAccountSignedIn } from './authProvider.js';
-import { initNetworkMonitor, onConnectivityChange, isAppOnline, checkServerReachability, withTimeout } from './networkStatus.js';
+import { initNetworkMonitor, onConnectivityChange, isAppOnline, checkServerReachability, withTimeout, waitForInitialConnectivityCheck, LAZY_LOAD_TIMEOUT_MS } from './networkStatus.js';
 import { cancelPendingNotification } from './deleteNotification.js';
 import { initHistorySearch, openHistorySearchView, clearLocalSearchHistory } from './quiz/quizHistorySearch.js';
 import { hasOpenModal } from './helpers/modals.js';
@@ -265,7 +265,7 @@ initAutoReduceTransparencyCheck();
                     }
                     if (user) {
                         closeFirstLaunchLoginScreen();
-                        await checkServerReachability({ force: true, silent: true }).catch(() => {});
+                        await checkServerReachability({ force: false, silent: true }).catch(() => {});
                     } else if (sessionStorage.getItem('nodal_guest_session') !== 'true') {
                         openFirstLaunchLoginScreen().catch(() => {});
                     }
@@ -284,8 +284,8 @@ initAutoReduceTransparencyCheck();
                 if (firebaseAdapter.isSignedIn()) {
                     await syncActiveProviderState();
                     const bootUid = firebaseAdapter.getCurrentUserSync()?.uid;
-                    if (bootUid) {
-                        await withTimeout(syncTutorialStateFromCloud(bootUid), 600, 'firebase', { reportFailure: false }).catch(() => {});
+                    if (bootUid && isAppOnline()) {
+                        await withTimeout(syncTutorialStateFromCloud(bootUid), 1200, 'firebase', { reportFailure: false }).catch(() => {});
                     }
                     await updateAuthUI().catch(() => {});
                     const activeView = getActiveViewId();
@@ -309,11 +309,15 @@ initAutoReduceTransparencyCheck();
                     console.warn('[Startup] Database migration error handled gracefully:', migErr);
                 }
 
+                // Wait briefly for initial reachability check while views display lazy skeletons.
+                // Prevents firing doomed Firestore/token streams when starting up on a dead network.
+                await waitForInitialConnectivityCheck(2500).catch(() => false);
+
                 const configLoadPromise = loadFirebaseConfig();
                 await withTimeout(configLoadPromise, 4000, 'firebase', { reportFailure: false }).catch(() => null);
                 if (isFirebaseConfigured()) {
-                    await withTimeout(initFirebaseAuthSession(), 5000, 'firebase', { reportFailure: false }).catch(() => null);
-                } else {
+                    await withTimeout(initFirebaseAuthSession(), LAZY_LOAD_TIMEOUT_MS, 'firebase', { reportFailure: false }).catch(() => null);
+                } else if (isAppOnline()) {
                     configLoadPromise
                         .then(() => {
                             if (isFirebaseConfigured()) {
@@ -337,19 +341,19 @@ initAutoReduceTransparencyCheck();
                 if (isAppOnline()) {
                     flushPendingDataDeletionRequests().catch(() => {});
                     flushPendingAuditLogs().catch(() => {});
+                    cleanupExpiredSharedQuizzes().catch((cleanupErr) => {
+                        console.warn('Non-fatal expired share link cleanup error:', cleanupErr);
+                    });
+                    liveMultiplayerModule.attemptAutoReconnectLiveSession?.().catch(() => false);
                 }
-
-                cleanupExpiredSharedQuizzes().catch((cleanupErr) => {
-                    console.warn('Non-fatal expired share link cleanup error:', cleanupErr);
-                });
-
-                liveMultiplayerModule.attemptAutoReconnectLiveSession?.().catch(() => false);
             } finally {
                 state.isInitialAuthHydrated = true;
                 refreshHistory();
+                liveMultiplayerModule.syncLiveOfflineOverlays?.({ refreshIfOnline: false });
                 const hydratedView = getActiveViewId();
+                const onlineAfterBoot = isAppOnline();
                 if (hydratedView === 'account' || (elements.accountModalOverlay && !elements.accountModalOverlay.classList.contains('hidden'))) {
-                    populateAccountData().catch(() => {});
+                    populateAccountData({ progressive: true }).catch(() => {});
                 } else if (hydratedView === 'storage-breakdown') {
                     import('./storageBreakdown.js')
                         .then((m) => m.renderStorageBreakdownView?.({ forceRefresh: false }))
@@ -363,11 +367,11 @@ initAutoReduceTransparencyCheck();
                         .then(({ renderDownloadsView }) => renderDownloadsView(false))
                         .catch(() => {});
                 } else if (hydratedView === 'live-hub') {
-                    liveMultiplayerModule.renderLiveHubView?.({ forceCloudRefresh: true }).catch(() => {});
+                    liveMultiplayerModule.renderLiveHubView?.({ forceCloudRefresh: onlineAfterBoot }).catch(() => {});
                 } else if (hydratedView === 'live-taken') {
-                    liveMultiplayerModule.renderLiveTakenView?.({ forceCloudRefresh: true }).catch(() => {});
+                    liveMultiplayerModule.renderLiveTakenView?.({ forceCloudRefresh: onlineAfterBoot }).catch(() => {});
                 } else if (hydratedView === 'live-hosted') {
-                    liveMultiplayerModule.renderLiveHostedView?.({ forceCloudRefresh: true }).catch(() => {});
+                    liveMultiplayerModule.renderLiveHostedView?.({ forceCloudRefresh: onlineAfterBoot }).catch(() => {});
                 }
                 const earlyUpdating = (sessionStorage.getItem('nodal_is_updating') === 'true');
                 if (!earlyUpdating) {

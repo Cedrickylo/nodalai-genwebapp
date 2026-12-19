@@ -1,6 +1,7 @@
 import { state, elements } from './state.js';
 import { isAnyCloudAccountSignedIn, getActiveAuthProvider } from './authProvider.js';
 import { firebaseAdapter } from './adapters/firebaseAdapter.js';
+import { isAppOnline, withTimeout } from './networkStatus.js';
 
 function isCloudSignedIn() {
     return isAnyCloudAccountSignedIn();
@@ -123,6 +124,7 @@ export function shouldAutoShowTutorialPrompt({
 
 function saveTutorialStateToCloud(explicitState = null) {
     try {
+        if (!isAppOnline()) return;
         if (getActiveAuthProvider() !== 'firebase') return;
         const user = firebaseAdapter.getCurrentUserSync();
         if (!user || user.isAnonymous || !user.uid) return;
@@ -138,9 +140,21 @@ function saveTutorialStateToCloud(explicitState = null) {
 
 export async function syncTutorialStateFromCloud(uid = null) {
     try {
+        if (!isAppOnline()) return;
         const targetUid = uid || firebaseAdapter.getCurrentUserSync()?.uid;
         if (!targetUid || getActiveAuthProvider() !== 'firebase') return;
-        const cloud = await firebaseAdapter.loadMeta(targetUid, 'tutorial').catch(() => null);
+        let loadFailed = false;
+        const cloud = await withTimeout(
+            firebaseAdapter.loadMeta(targetUid, 'tutorial'),
+            4000,
+            'firebase',
+            { reportFailure: false }
+        ).catch(() => {
+            loadFailed = true;
+            return null;
+        });
+        // Never write back to Firestore if the read failed/timed out (prevents infinite offline Write stream retries)
+        if (loadFailed || !isAppOnline()) return;
         const localDismissed = isNeverShow() || isPromptDismissed();
 
         if (localDismissed) {
