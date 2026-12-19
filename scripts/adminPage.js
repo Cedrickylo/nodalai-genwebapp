@@ -2092,37 +2092,37 @@ async function openUserDetailDialog(uid) {
             ${disabledReasonHtml}
             <div class="grid grid-cols-2 gap-2.5 text-xs">
                 <div class="admin-surface-elevated rounded-xl p-3">
-                    <p class="text-[10px] uppercase tracking-wider admin-text-muted font-semibold">Last Online</p>
+                    <p class="text-xs admin-text-muted font-medium">Last Online</p>
                     <p class="mt-1 font-medium">${formatLastOnline(user.lastOnlineAt, user.lastOnlineAtMs)}</p>
                 </div>
                 <div class="admin-surface-elevated rounded-xl p-3">
-                    <p class="text-[10px] uppercase tracking-wider admin-text-muted font-semibold">Last Sign-In</p>
+                    <p class="text-xs admin-text-muted font-medium">Last Sign-In</p>
                     <p class="mt-1 admin-text-primary admin-tabular">${escapeHtml(formatDateTime(user.lastSignInAt))}</p>
                 </div>
                 <div class="admin-surface-elevated rounded-xl p-3">
-                    <p class="text-[10px] uppercase tracking-wider admin-text-muted font-semibold">Synced Quizzes</p>
+                    <p class="text-xs admin-text-muted font-medium">Synced Quizzes</p>
                     <p class="mt-1 font-bold text-sm admin-text-primary admin-tabular">${Number(storage.firestoreQuizCount) || 0}</p>
                 </div>
                 <div class="admin-surface-elevated rounded-xl p-3">
-                    <p class="text-[10px] uppercase tracking-wider admin-text-muted font-semibold">R2 Cloud Storage</p>
+                    <p class="text-xs admin-text-muted font-medium">R2 Cloud Storage</p>
                     <p class="mt-1 font-medium admin-text-primary admin-tabular">${escapeHtml(r2Text)}</p>
                 </div>
                 <div class="admin-surface-elevated rounded-xl p-3">
-                    <p class="text-[10px] uppercase tracking-wider admin-text-muted font-semibold">Effective Quota</p>
+                    <p class="text-xs admin-text-muted font-medium">Effective Quota</p>
                     <p class="mt-1 admin-text-primary admin-tabular">${escapeHtml(effQuota.maxStorageLabel)} · ${effQuota.maxGenerationsPerWindow}/3h</p>
                 </div>
                 <div class="admin-surface-elevated rounded-xl p-3">
-                    <p class="text-[10px] uppercase tracking-wider admin-text-muted font-semibold">Joined</p>
+                    <p class="text-xs admin-text-muted font-medium">Joined</p>
                     <p class="mt-1 admin-text-primary admin-tabular">${escapeHtml(formatDateTime(user.createdAt))}</p>
                 </div>
             </div>
             <div class="space-y-1.5">
-                <p class="text-[11px] uppercase tracking-wider admin-text-muted font-semibold">Linked Sign-In Providers</p>
+                <p class="text-xs admin-text-muted font-medium">Linked Sign-In Providers</p>
                 <div class="flex flex-wrap gap-1.5">${providersHtml}</div>
             </div>
             <div class="space-y-2">
                 <div class="flex items-center justify-between gap-2">
-                    <p class="text-[11px] uppercase tracking-wider admin-text-muted font-semibold">Recent Audit Entries</p>
+                    <p class="text-xs admin-text-muted font-medium">Recent Audit Entries</p>
                     <button type="button" id="admin-detail-view-logs-btn" class="admin-btn px-2 py-1 text-[11px]">View All Logs</button>
                 </div>
                 <div class="space-y-1.5">${logsHtml}</div>

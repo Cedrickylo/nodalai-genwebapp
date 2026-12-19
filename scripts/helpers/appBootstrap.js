@@ -717,7 +717,7 @@ export function initComplianceAndGovernance() {
             ageConsentBadge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-400 border border-blue-500/30';
         } else {
             ageConsentBadge.textContent = 'Verified: Adult (18+)';
-            ageConsentBadge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-400 border border-purple-500/30';
+            ageConsentBadge.className = 'text-[11px] font-medium px-2 py-0.5 rounded-md bg-white/[0.06] text-gray-300 border border-white/[0.1]';
         }
     };
 

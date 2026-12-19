@@ -163,7 +163,7 @@ export function resetStartViewUI(preserveFileName = false) {
         state.currentFileName = '';
     }
 
-    if (startSubtitle) startSubtitle.textContent = 'Transform your documents into tailored assessments instantly.';
+    if (startSubtitle) startSubtitle.textContent = 'Turn notes, PDFs, DOCX, and slides into practice quizzes, live classroom sessions, and mastery tracking';
     
     renameContainer?.classList.add('hidden');
     selectedFilesContainer?.classList.add('hidden');

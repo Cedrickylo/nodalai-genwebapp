@@ -317,7 +317,7 @@ export function refreshHistory() {
         const isAvailableOffline = signedIn && isQuizAvailableOffline(key, cachedDownloads).available;
         const isLockedOffline = !online && signedIn && !isAvailableOffline;
         const downloadIconHTML = isAvailableOffline ? `
-            <span class="text-cyan-400 bg-cyan-500/10 p-1 rounded inline-flex items-center flex-shrink-0" title="Available offline (Downloaded)">
+            <span class="text-gray-300 bg-white/[0.06] p-1 rounded inline-flex items-center flex-shrink-0" title="Available offline (Downloaded)">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
             </span>
         ` : '';
@@ -427,7 +427,7 @@ export function refreshHistory() {
                 const dlHeader = document.createElement('div');
                 dlHeader.className = 'flex items-center justify-between gap-2 pb-1';
                 dlHeader.innerHTML = `
-                    <div class="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-cyan-300">
+                    <div class="flex items-center gap-1.5 text-xs font-bold  text-cyan-300">
                         <svg class="w-3.5 h-3.5 text-cyan-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                             <polyline points="7 10 12 15 17 10"></polyline>
@@ -448,7 +448,7 @@ export function refreshHistory() {
                 if (homeDownloaded.length > 0) {
                     const recentDivider = document.createElement('div');
                     recentDivider.className = 'flex items-center justify-between gap-2 pt-2 pb-0.5 border-t border-gray-700/60';
-                    recentDivider.innerHTML = `<span class="text-[11px] font-semibold uppercase tracking-wider text-gray-400">Recent</span>`;
+                    recentDivider.innerHTML = `<span class="text-[11px] font-semibold  text-gray-400">Recent</span>`;
                     elements.historyList.appendChild(recentDivider);
                 }
                 homeRecentSession.forEach(([key, data]) => {
@@ -607,7 +607,7 @@ export function syncEditQuizModeUI(isEditMode) {
         quizTypeGroup?.classList.remove('hidden');
         customInstGroup?.classList.remove('hidden');
         if (startSubtitle && startSubtitle.textContent.startsWith('Customizing:')) {
-            startSubtitle.textContent = 'Transform your documents into tailored assessments instantly.';
+            startSubtitle.textContent = 'Turn notes, PDFs, DOCX, and slides into practice quizzes, live classroom sessions, and mastery tracking';
         }
     }
 }
@@ -701,18 +701,18 @@ export function setupCustomizeView(config, name) {
     summaryBanner.className = 'w-full bg-gray-800/80 border border-gray-700/60 rounded-xl p-4 mb-5 flex flex-wrap gap-4 items-center justify-around text-center shadow-md animate-fade-in';
     summaryBanner.innerHTML = `
         <div class="flex flex-col px-2">
-            <span class="text-xs text-gray-400 font-medium tracking-wide uppercase">Questions Count</span>
+            <span class="text-xs text-gray-400 font-medium ">Questions Count</span>
             <span class="text-base font-bold text-blue-400 mt-0.5">${escapeHtml(qCount)} Items</span>
         </div>
         <div class="h-8 w-px bg-gray-700/50 hidden sm:block"></div>
         <div class="flex flex-col px-2">
-            <span class="text-xs text-gray-400 font-medium tracking-wide uppercase">Difficulty Mode</span>
-            <span class="text-base font-bold text-indigo-400 mt-0.5">${escapeHtml(capitalizedDiff)}</span>
+            <span class="text-xs text-gray-400 font-medium ">Difficulty Mode</span>
+            <span class="text-base font-bold text-slate-400 mt-0.5">${escapeHtml(capitalizedDiff)}</span>
         </div>
         <div class="h-8 w-px bg-gray-700/50 hidden sm:block"></div>
         <div class="flex flex-col px-2">
-            <span class="text-xs text-gray-400 font-medium tracking-wide uppercase">Question Structure</span>
-            <span class="text-base font-bold text-purple-400 mt-0.5">${escapeHtml(typeText)}</span>
+            <span class="text-xs text-gray-400 font-medium ">Question Structure</span>
+            <span class="text-base font-bold text-blue-400 mt-0.5">${escapeHtml(typeText)}</span>
         </div>
     `;
 
@@ -1333,11 +1333,11 @@ export async function openAiChoiceModal(config, fileName) {
         const safeFileName = escapeHtml(fileName || 'Quiz');
         elements.aiChoiceSummaryBadges.innerHTML = `
             <span class="px-2.5 py-1 bg-blue-500/20 text-blue-300 border border-blue-500/30 rounded-lg font-semibold">${escapeHtml(config.count || 10)} Questions</span>
-            <span class="px-2.5 py-1 bg-purple-500/20 text-purple-300 border border-purple-500/30 rounded-lg font-medium">${escapeHtml(typeBadge)}</span>
+            <span class="px-2.5 py-1 bg-blue-500/20 text-blue-300 border border-blue-500/30 rounded-lg font-medium">${escapeHtml(typeBadge)}</span>
             <span class="px-2.5 py-1 bg-gray-700 text-gray-300 border border-gray-600 rounded-lg">${escapeHtml(mcCount)} MC • ${escapeHtml(tfCount)} T/F • ${escapeHtml(idCount)} ID • ${escapeHtml(enCount)} EN</span>
             <span class="px-2.5 py-1 bg-gray-700 text-gray-300 border border-gray-600 rounded-lg">${escapeHtml(timeBadge)}</span>
             <span class="px-2.5 py-1 bg-gray-700 text-gray-300 border border-gray-600 rounded-lg">${escapeHtml(attemptsBadge)}</span>
-            <span class="px-2.5 py-1 bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 rounded-lg truncate max-w-[200px]" title="${safeFileName}">${safeFileName}</span>
+            <span class="px-2.5 py-1 bg-slate-400/20 text-slate-300 border border-slate-400/30 rounded-lg truncate max-w-[200px]" title="${safeFileName}">${safeFileName}</span>
             ${(config.customInstructions && config.customInstructions.trim()) ? `<span class="px-2.5 py-1 bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-lg truncate max-w-[220px]" title="Focus: ${escapeHtml(config.customInstructions)}">Focus: ${escapeHtml(config.customInstructions)}</span>` : ''}
         `;
     }
@@ -1402,11 +1402,11 @@ export async function openAiPromptModal(config, fileName, showNotice = false) {
         const safeFileName = escapeHtml(fileName || 'Quiz');
         elements.aiPromptSummaryBadges.innerHTML = `
             <span class="px-2.5 py-1 bg-blue-500/20 text-blue-300 border border-blue-500/30 rounded-lg font-semibold">${escapeHtml(config.count || 10)} Questions</span>
-            <span class="px-2.5 py-1 bg-purple-500/20 text-purple-300 border border-purple-500/30 rounded-lg font-medium">${escapeHtml(typeBadge)}</span>
+            <span class="px-2.5 py-1 bg-blue-500/20 text-blue-300 border border-blue-500/30 rounded-lg font-medium">${escapeHtml(typeBadge)}</span>
             <span class="px-2.5 py-1 bg-gray-700 text-gray-300 border border-gray-600 rounded-lg">${escapeHtml(mcCount)} MC • ${escapeHtml(tfCount)} T/F • ${escapeHtml(idCount)} ID • ${escapeHtml(enCount)} EN</span>
             <span class="px-2.5 py-1 bg-gray-700 text-gray-300 border border-gray-600 rounded-lg">${escapeHtml(timeBadge)}</span>
             <span class="px-2.5 py-1 bg-gray-700 text-gray-300 border border-gray-600 rounded-lg">${escapeHtml(attemptsBadge)}</span>
-            <span class="px-2.5 py-1 bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 rounded-lg truncate max-w-[200px]" title="${safeFileName}">${safeFileName}</span>
+            <span class="px-2.5 py-1 bg-slate-400/20 text-slate-300 border border-slate-400/30 rounded-lg truncate max-w-[200px]" title="${safeFileName}">${safeFileName}</span>
             ${(config.customInstructions && config.customInstructions.trim()) ? `<span class="px-2.5 py-1 bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-lg truncate max-w-[220px]" title="Focus: ${escapeHtml(config.customInstructions)}">Focus: ${escapeHtml(config.customInstructions)}</span>` : ''}
         `;
     }

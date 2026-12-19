@@ -2644,7 +2644,7 @@ function renderAlwaysAccessibleLeaderboardModal(room) {
                 <div class="flex items-center gap-2.5 min-w-0">
                     <span class="w-6 text-center font-bold ${idx === 0 ? 'text-yellow-300' : idx === 1 ? 'text-gray-200' : idx === 2 ? 'text-amber-400' : 'text-gray-400'}">#${idx + 1}</span>
                     <span class="font-semibold text-white truncate">${escapeHtml(p.nickname)}${isMe ? ' (You)' : ''}</span>
-                    ${p.isHost ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/25 text-purple-200 border border-purple-500/40 shrink-0">Host</span>' : ''}
+                    ${p.isHost ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/25 text-blue-200 border border-blue-500/40 shrink-0">Host</span>' : ''}
                     ${!hideScoresUntilFinish && p.streak > 1 ? `<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-orange-500/20 text-orange-300 border border-orange-500/30 shrink-0">${p.streak}x</span>` : ''}
                 </div>
                 <div class="flex items-center gap-2 shrink-0">
@@ -2738,9 +2738,9 @@ function renderPodiumAndStandings(top3El, listEl, leaderboard, hideScores = fals
         ];
         top3El.innerHTML = top3.map((p, idx) => `
             <div class="rounded-2xl border p-3.5 ${styles[idx] || styles[2]} space-y-1">
-                <p class="text-xs font-extrabold uppercase tracking-wider">#${idx + 1} Place</p>
+                <p class="text-xs font-medium text-gray-400">#${idx + 1} Place</p>
                 <p class="text-sm font-bold text-white truncate">${escapeHtml(p.nickname)}${p.isHost ? ' (Host)' : ''}</p>
-                <p class="font-mono text-sm font-extrabold text-emerald-300">${hideScores ? `${p.answeredCount} answered` : `${p.score} pts`}</p>
+                <p class="font-mono text-sm font-semibold tabular-nums text-emerald-300">${hideScores ? `${p.answeredCount} answered` : `${p.score} pts`}</p>
                 ${!hideScores ? `<p class="text-[11px] text-gray-300">${p.accuracyPct}% acc • ${p.bestStreak}x streak</p>` : ''}
             </div>
         `).join('');
@@ -2751,7 +2751,7 @@ function renderPodiumAndStandings(top3El, listEl, leaderboard, hideScores = fals
                 <div class="flex items-center gap-2.5 min-w-0">
                     <span class="font-bold text-blue-300 w-6">#${idx + 1}</span>
                     <span class="font-semibold text-white truncate">${escapeHtml(p.nickname)}${p.uid === activeUid ? ' (You)' : ''}</span>
-                    ${p.isHost ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/25 text-purple-200 border border-purple-500/40 shrink-0">Host</span>' : ''}
+                    ${p.isHost ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/25 text-blue-200 border border-blue-500/40 shrink-0">Host</span>' : ''}
                 </div>
                 <div class="flex items-center gap-3 shrink-0">
                     <span class="text-[11px] text-gray-400 hidden sm:inline">${p.accuracyPct}% acc • ${p.bestStreak}x</span>
@@ -3268,11 +3268,11 @@ function renderHostView(room) {
                 playersGrid.innerHTML = '<div class="col-span-full text-center py-6 text-xs sm:text-sm text-gray-400">Waiting for participants to join with the room code or QR above...</div>';
             } else {
                 playersGrid.innerHTML = leaderboard.map((p) => `
-                    <div class="flex items-center justify-between gap-2 bg-gray-900/70 border ${p.isHost ? 'border-purple-500/45' : 'border-gray-700/70'} rounded-xl px-3 py-2 text-xs">
+                    <div class="flex items-center justify-between gap-2 bg-gray-900/70 border ${p.isHost ? 'border-blue-500/45' : 'border-gray-700/70'} rounded-xl px-3 py-2 text-xs">
                         <div class="flex items-center gap-2 min-w-0">
                             <span class="w-2 h-2 rounded-full shrink-0 ${p.connected ? 'bg-emerald-400' : 'bg-gray-500'}" title="${p.connected ? 'Connected' : 'Offline'}" aria-hidden="true"></span><span class="sr-only">${p.connected ? 'Connected' : 'Offline'}</span>
                             <span class="font-semibold text-white truncate">${escapeHtml(p.nickname)}</span>
-                            ${p.isHost ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/25 text-purple-200 border border-purple-500/40 shrink-0">Host</span>' : ''}
+                            ${p.isHost ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/25 text-blue-200 border border-blue-500/40 shrink-0">Host</span>' : ''}
                         </div>
                         ${p.isHost ? '' : `<button type="button" class="live-kick-player-btn text-red-300 hover:text-red-200 text-[11px] font-semibold bg-transparent border-0 cursor-pointer shrink-0" data-player-uid="${escapeHtml(p.uid)}">Remove</button>`}
                     </div>
@@ -3368,7 +3368,7 @@ function renderHostView(room) {
                                 <span class="text-gray-300">${done ? 'Finished' : `Q ${Math.min(totalQ, p.currentStep + 1)}/${totalQ}`} • <strong class="text-emerald-300">${p.score} pts</strong></span>
                             </div>
                             <div class="w-full h-1.5 bg-gray-800 rounded-full overflow-hidden">
-                                <div class="h-full ${done ? 'bg-emerald-400' : 'bg-purple-500'}" style="width: ${pct}%"></div>
+                                <div class="h-full ${done ? 'bg-emerald-400' : 'bg-blue-500'}" style="width: ${pct}%"></div>
                             </div>
                         </div>
                     `;
@@ -3453,7 +3453,7 @@ function renderHostView(room) {
             }
             if (optionsPreview) {
                 if (isPerPlayer) {
-                    optionsPreview.innerHTML = '<div class="col-span-full text-xs text-purple-200 bg-purple-950/30 border border-purple-500/30 rounded-xl px-4 py-3">Random Per-Player mode is active. Results will grade individually on Reveal.</div>';
+                    optionsPreview.innerHTML = '<div class="col-span-full text-xs text-blue-200 bg-white/[0.06] border border-blue-500/30 rounded-xl px-4 py-3">Random Per-Player mode is active. Results will grade individually on Reveal.</div>';
                 } else {
                     const opts = Array.isArray(questionObj?.options) ? questionObj.options : [];
                     optionsPreview.innerHTML = opts.length > 0
@@ -3568,7 +3568,7 @@ function renderHostView(room) {
                                     <span class="font-mono text-gray-300 shrink-0">${item.count} (${item.percentage}%)</span>
                                 </div>
                                 <div class="w-full h-2 bg-gray-800 rounded-full overflow-hidden">
-                                    <div class="h-full ${item.isCorrect ? 'bg-emerald-500' : 'bg-purple-500/80'}" style="width: ${item.percentage}%"></div>
+                                    <div class="h-full ${item.isCorrect ? 'bg-emerald-500' : 'bg-blue-500/80'}" style="width: ${item.percentage}%"></div>
                                 </div>
                             </div>
                         `).join('');
@@ -4755,12 +4755,12 @@ function renderHostPickerQuizList(filterText = '') {
         saveLiveSkeletonHintCount(LIVE_SKELETON_HINTS.picker, Math.min(10, entries.length), { max: 10 });
     }
     listEl.innerHTML = entries.map(([key, q]) => `
-        <button type="button" class="live-picker-quiz-item w-full text-left bg-gray-900/75 hover:bg-gray-700/75 border border-gray-700/80 hover:border-purple-500/50 rounded-xl p-3 flex items-center justify-between gap-3 transition cursor-pointer" data-quiz-key="${escapeHtml(key)}">
+        <button type="button" class="live-picker-quiz-item w-full text-left bg-gray-900/75 hover:bg-gray-700/75 border border-gray-700/80 hover:border-blue-500/50 rounded-xl p-3 flex items-center justify-between gap-3 transition cursor-pointer" data-quiz-key="${escapeHtml(key)}">
             <div class="min-w-0">
                 <p class="text-sm font-bold text-white truncate">${escapeHtml(q.fileName || 'Untitled Quiz')}</p>
                 <p class="text-[11px] text-gray-400">${q.questions.length} questions • ${formatLiveSessionDate(q.timestamp)}</p>
             </div>
-            <span class="px-2.5 py-1 rounded-lg bg-purple-600/25 text-purple-200 border border-purple-500/40 text-xs font-semibold shrink-0">Select</span>
+            <span class="px-2.5 py-1 rounded-lg bg-blue-600/25 text-blue-200 border border-blue-500/40 text-xs font-semibold shrink-0">Select</span>
         </button>
     `).join('');
 }
@@ -4802,7 +4802,7 @@ function setPickerActiveTab(tab = 'saved') {
     const createPanel = document.getElementById('live-picker-panel-create');
 
     const normalized = tab === 'active' || tab === 'create' ? tab : 'saved';
-    const activeCls = 'px-3 py-2 text-xs font-bold rounded-t-lg border-b-2 border-purple-400 text-purple-200 bg-purple-500/10 cursor-pointer shrink-0';
+    const activeCls = 'px-3 py-2 text-xs font-bold rounded-t-lg border-b-2 border-blue-400 text-blue-200 bg-blue-500/10 cursor-pointer shrink-0';
     const idleCls = 'px-3 py-2 text-xs font-bold rounded-t-lg border-b-2 border-transparent text-gray-400 hover:text-gray-200 cursor-pointer shrink-0';
 
     savedPanel?.classList.toggle('hidden', normalized !== 'saved');
@@ -4858,7 +4858,7 @@ function renderPickerActiveRoomsList(rooms = [], { loading = false } = {}) {
                     <div class="min-w-0 flex-1">
                         <p class="text-sm font-bold text-white truncate">${safeTitle}</p>
                         <div class="flex flex-wrap items-center gap-1.5 mt-1">
-                            <span class="px-2 py-0.5 rounded-md bg-gray-800 border border-gray-600/80 font-mono text-[11px] font-bold text-purple-200">${safeCode}</span>
+                            <span class="px-2 py-0.5 rounded-md bg-gray-800 border border-gray-600/80 font-mono text-[11px] font-bold text-blue-200">${safeCode}</span>
                             <span class="px-2 py-0.5 rounded-full border text-[10px] font-semibold ${badge.cls}">${escapeHtml(badge.label)}</span>
                             <span class="text-[11px] text-gray-400">${playerCount} player${playerCount === 1 ? '' : 's'} • ${lastActive}</span>
                         </div>
@@ -4985,7 +4985,7 @@ function openReuseChoiceModal(quizKey, rooms = [], context = {}) {
             <button type="button" class="live-reuse-choice-item w-full text-left bg-gray-900/75 hover:bg-gray-700/75 border border-gray-700/80 hover:border-emerald-500/50 rounded-xl p-3.5 transition cursor-pointer flex items-center justify-between gap-3" data-room-code="${safeCode}">
                 <div class="min-w-0 flex-1 space-y-1">
                     <div class="flex flex-wrap items-center gap-1.5">
-                        <span class="px-2 py-0.5 rounded-md bg-gray-800 border border-gray-600/80 font-mono text-xs font-bold text-purple-200">${safeCode}</span>
+                        <span class="px-2 py-0.5 rounded-md bg-gray-800 border border-gray-600/80 font-mono text-xs font-bold text-blue-200">${safeCode}</span>
                         <span class="px-2 py-0.5 rounded-full border text-[10px] font-semibold ${badge.cls}">${escapeHtml(badge.label)}</span>
                     </div>
                     <p class="text-[11px] text-gray-400 truncate">${safeTitle} • ${playerCount} player${playerCount === 1 ? '' : 's'} • ${lastActive}</p>
@@ -5422,7 +5422,7 @@ function renderLiveHubActiveSection(cards = lastLiveActiveRooms) {
                     <div class="flex flex-wrap items-center gap-2">
                         <span class="sem-pill-neutral text-xs font-mono font-bold px-2 py-0.5 rounded">${escapeHtml(item.roomCode)}</span>
                         ${roleBadge}
-                        <span class="sem-pill-secondary text-xs font-semibold px-2 py-0.5 rounded uppercase">${escapeHtml(statusLabel)}</span>
+                        <span class="sem-pill-secondary text-xs font-medium px-2 py-0.5 rounded-md">${escapeHtml(statusLabel)}</span>
                     </div>
                     <div class="quiz-marquee-wrapper text-sm sm:text-base font-bold text-white" title="${escapeHtml(item.quizTitle)}">
                         <div class="quiz-marquee-track">
@@ -5643,12 +5643,12 @@ export function rerenderLiveViewsFromCache() {
                         ? `Browse ${consolidatedHosted.length}+ hosted quizzes &amp; host reports`
                         : `Browse all ${consolidatedHosted.length} hosted quiz${consolidatedHosted.length === 1 ? '' : 'zes'} &amp; host reports`;
                     hostedMoreWrapEl.innerHTML = `
-                        <button type="button" id="live-hub-hosted-more-card-btn" class="w-full bg-gray-900/55 hover:bg-gray-800/80 border border-purple-500/30 hover:border-purple-400/50 rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3 text-left transition cursor-pointer group">
+                        <button type="button" id="live-hub-hosted-more-card-btn" class="w-full bg-gray-900/55 hover:bg-gray-800/80 border border-blue-500/30 hover:border-blue-400/50 rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3 text-left transition cursor-pointer group">
                             <div class="min-w-0">
-                                <p class="text-xs sm:text-sm font-bold text-purple-200 group-hover:text-white transition">View All Hosted Live Quizzes</p>
+                                <p class="text-xs sm:text-sm font-bold text-blue-200 group-hover:text-white transition">View All Hosted Live Quizzes</p>
                                 <p class="text-[11px] text-gray-400">${subtitleText}</p>
                             </div>
-                            <span class="w-8 h-8 rounded-xl bg-purple-500/15 text-purple-300 flex items-center justify-center shrink-0">
+                            <span class="w-8 h-8 rounded-xl bg-blue-500/15 text-blue-300 flex items-center justify-center shrink-0">
                                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
                             </span>
                         </button>

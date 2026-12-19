@@ -9,23 +9,26 @@
     <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
     <link rel="stylesheet" href="/styles.css">
     <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = { theme: { extend: { colors: { gray: { 950: 'rgb(var(--ink-950) / <alpha-value>)', 900: 'rgb(var(--ink-900) / <alpha-value>)', 800: 'rgb(var(--ink-800) / <alpha-value>)', 700: 'rgb(var(--ink-700) / <alpha-value>)', 600: 'rgb(var(--ink-600) / <alpha-value>)', 500: 'rgb(var(--ink-500) / <alpha-value>)', 400: 'rgb(var(--ink-400) / <alpha-value>)', 300: 'rgb(var(--ink-300) / <alpha-value>)', 200: 'rgb(var(--ink-200) / <alpha-value>)', 100: 'rgb(var(--ink-100) / <alpha-value>)' } } } } };
+    </script>
 </head>
-<body class="bg-gray-900 text-white min-h-screen p-4 sm:p-8">
-    <main class="max-w-3xl mx-auto bg-gray-800/90 border border-gray-700/80 rounded-2xl p-6 sm:p-8 shadow-2xl space-y-6">
-        <header class="border-b border-gray-700/60 pb-4 space-y-2">
-            <a href="/" class="inline-flex items-center gap-1.5 text-sm text-blue-400 hover:underline">&larr; Back to Nodal AI</a>
-            <h1 class="text-2xl sm:text-3xl font-bold text-white">Terms &amp; Conditions of Use</h1>
+<body class="bg-[#0f1115] text-[#eceef2] min-h-screen p-4 sm:p-8">
+    <main class="max-w-3xl mx-auto bg-[#161920] border border-white/[0.08] rounded-xl p-6 sm:p-8 space-y-6">
+        <header class="border-b border-white/[0.08] pb-4 space-y-2">
+            <a href="/" class="inline-flex items-center gap-1.5 text-sm text-gray-300 hover:text-white hover:underline">&larr; Back to Nodal AI</a>
+            <h1 class="text-2xl sm:text-3xl font-semibold tracking-tight text-white">Terms &amp; Conditions of Use</h1>
             <p class="text-xs text-gray-400">Last Updated: December 11, 2026 &bull; Version 4.0</p>
             <p class="text-sm text-gray-300">By using Nodal AI (hosted on Cloudflare Workers &amp; R2), you agree to these Terms &amp; Conditions governing solo study, Nodal Cloud Accounts, and Live Multiplayer quizzes.</p>
         </header>
 
         <section class="space-y-2 text-sm text-gray-300 leading-relaxed">
-            <h2 class="text-lg font-bold text-white">1. Educational Use Disclaimer</h2>
+            <h2 class="text-lg font-semibold text-white">1. Educational Use Disclaimer</h2>
             <p>Nodal AI is provided solely for educational study and formative assessment practice. Artificial intelligence is used to generate questions and explanations from uploaded materials; while automated validation is applied, outputs may occasionally contain inaccuracies and should be verified against authoritative sources.</p>
         </section>
 
         <section class="space-y-2 text-sm text-gray-300 leading-relaxed">
-            <h2 class="text-lg font-bold text-white">2. Acceptable Use &amp; Prohibited Conduct</h2>
+            <h2 class="text-lg font-semibold text-white">2. Acceptable Use &amp; Prohibited Conduct</h2>
             <p>Users agree not to:</p>
             <ul class="list-disc list-inside space-y-1 pl-1">
                 <li>Attempt prompt injection attacks, jailbreaks, or instruction overrides against AI endpoints.</li>
@@ -37,22 +40,22 @@
         </section>
 
         <section class="space-y-2 text-sm text-gray-300 leading-relaxed">
-            <h2 class="text-lg font-bold text-white">3. Intellectual Property</h2>
+            <h2 class="text-lg font-semibold text-white">3. Intellectual Property</h2>
             <p>You retain ownership of documents you supply. Generated quizzes are licensed for your personal educational use. Application source code and assets are governed by repository license terms.</p>
         </section>
 
         <section class="space-y-2 text-sm text-gray-300 leading-relaxed">
-            <h2 class="text-lg font-bold text-white">4. Server-Enforced Quotas, Cloud Storage &amp; Fair Use</h2>
+            <h2 class="text-lg font-semibold text-white">4. Server-Enforced Quotas, Cloud Storage &amp; Fair Use</h2>
             <p>Generation cooldowns, question caps, and Nodal Cloud Storage quotas are validated server-side: unauthenticated <strong>Guest</strong> sessions save locally only (no cloud quota) with <strong>1 generation per 3 hours</strong> (max <strong>10 questions</strong>); <strong>Free</strong> signed-in accounts include <strong>50 MB</strong> Cloud Storage and <strong>5 generations per 3 hours</strong> (max <strong>1 per 3 minutes</strong>, up to <strong>50 questions</strong>); <strong>Pro</strong> accounts include <strong>250 MB</strong> Cloud Storage and <strong>25 generations per 3 hours</strong> (max <strong>5 per 3 minutes</strong>, up to <strong>100 questions</strong>); and Administrators may assign custom per-account overrides. Over-quota cloud uploads are rejected until older quizzes are deleted or an upgraded quota applies.</p>
         </section>
 
         <section class="space-y-2 text-sm text-gray-300 leading-relaxed">
-            <h2 class="text-lg font-bold text-white">5. Live Multiplayer Classrooms, Security Verification &amp; Account Administration</h2>
+            <h2 class="text-lg font-semibold text-white">5. Live Multiplayer Classrooms, Security Verification &amp; Account Administration</h2>
             <p>Active Live Quiz rooms expire automatically after <strong>7 days of inactivity</strong>. Sensitive account actions may require 6-digit <strong>Email OTP</strong> step-up verification. Hosts and platform Administrators may moderate, pause, end, or remove abusive rooms, adjust per-account plans or quotas, suspend or revoke accounts and active tokens violating Acceptable Use, and process formal GDPR/CCPA/RA 10173 data deletion requests.</p>
         </section>
 
         <section class="space-y-2 text-sm text-gray-300 leading-relaxed">
-            <h2 class="text-lg font-bold text-white">6. Eligibility, Minor Protection &amp; Age Verification</h2>
+            <h2 class="text-lg font-semibold text-white">6. Eligibility, Minor Protection &amp; Age Verification</h2>
             <p>Nodal AI is strictly not available to users <strong>under 13 years of age</strong>. Users under 13 may not create accounts or use Nodal AI features, and no personal data or guest logs are collected from them. Users <strong>aged 13&ndash;17</strong> must obtain parent or legal guardian email approval for full accounts (or provide guardian approval attestation for temporary guest sessions). Temporary anonymous guest verification and activity records automatically expire after <strong>30 days</strong>. Parents or guardians may request review or deletion of a minor's data via <a href="mailto:jc.siason08@gmail.com" class="text-blue-400 hover:underline">jc.siason08@gmail.com</a>, and deleting a Nodal account permanently purges associated compliance records.</p>
         </section>
 

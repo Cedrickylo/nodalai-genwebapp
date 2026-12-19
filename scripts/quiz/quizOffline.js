@@ -914,8 +914,8 @@ export function refreshOfflineModalContent(quizKey) {
             elements.offlineModalDownloadBtn.classList.remove('hidden');
             elements.offlineModalDownloadBtn.textContent = 'Download for Offline Use';
             elements.offlineModalDownloadBtn.className = online
-                ? 'w-full py-2.5 bg-cyan-600 hover:bg-cyan-500 text-white font-semibold rounded-xl text-center text-sm transition-colors cursor-pointer shadow-md'
-                : 'w-full py-2.5 bg-cyan-600/70 text-white font-semibold rounded-xl text-center text-sm transition-colors cursor-pointer shadow-md opacity-65';
+                ? 'w-full py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-medium rounded-lg text-center text-sm transition-colors cursor-pointer'
+                : 'w-full py-2.5 bg-blue-600/60 text-white font-medium rounded-lg text-center text-sm transition-colors cursor-pointer opacity-65';
             elements.offlineModalDownloadBtn.title = online
                 ? 'Download quiz and statistics for 1 week offline use'
                 : 'Internet connection required to download';
@@ -1036,8 +1036,8 @@ export function updateStatisticsOfflineBar(quizKey) {
     if (elements.statisticsOfflineManageBtn) {
         elements.statisticsOfflineManageBtn.textContent = status.available ? 'Manage Offline' : 'Make Offline';
         elements.statisticsOfflineManageBtn.className = status.available
-            ? 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600/30 hover:bg-emerald-600/50 text-emerald-300 border border-emerald-500/40 transition-colors cursor-pointer flex-shrink-0'
-            : 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600/30 hover:bg-cyan-600/50 text-cyan-300 border border-cyan-500/40 transition-colors cursor-pointer flex-shrink-0';
+            ? 'px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 transition-colors cursor-pointer flex-shrink-0'
+            : 'px-3 py-1.5 rounded-lg text-xs font-medium bg-white/[0.06] hover:bg-white/[0.12] text-gray-200 border border-white/[0.1] transition-colors cursor-pointer flex-shrink-0';
     }
 }
 
@@ -1104,32 +1104,29 @@ export async function renderDownloadsView(pushHash = true, options = {}) {
         }
 
         container.innerHTML = `
-            <div class="bg-gray-800/90 border border-gray-700/80 rounded-2xl p-6 sm:p-8 text-center max-w-xl mx-auto space-y-5 shadow-xl">
-                <div class="w-16 h-16 mx-auto rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 shadow-lg shadow-emerald-950/40">
-                    <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path>
+            <div class="bg-white/[0.02] border border-white/[0.08] rounded-xl p-6 sm:p-8 text-center max-w-xl mx-auto space-y-5">
+                <div class="w-12 h-12 mx-auto rounded-lg bg-white/[0.06] border border-white/[0.08] flex items-center justify-center text-gray-200">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path>
                     </svg>
                 </div>
                 <div class="space-y-2">
-                    <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-300 border border-emerald-500/30">
-                        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                        <span>Signed Out • Local Device Mode</span>
-                    </div>
-                    <h3 class="text-xl sm:text-2xl font-bold text-white tracking-tight">Offline Downloads Not Needed</h3>
+                    <p class="text-xs font-medium text-gray-400">Signed out · Local device mode</p>
+                    <h3 class="text-xl sm:text-2xl font-semibold text-white tracking-tight">Offline downloads not needed</h3>
                     <p class="text-sm text-gray-300 leading-relaxed max-w-md mx-auto">
-                        While signed out, all your quizzes, questions, and statistics are stored directly on this device and are <strong>always accessible offline</strong> without needing to be downloaded.
+                        While signed out, all your quizzes, questions, and statistics are stored directly on this device and remain accessible offline.
                     </p>
                     <p class="text-xs text-gray-400 leading-relaxed max-w-md mx-auto pt-1">
-                        Offline downloading is used by cloud-synced accounts to selectively cache remote library quizzes for offline practice.
+                        Offline downloads let cloud-synced accounts cache selected remote quizzes on this device.
                     </p>
                 </div>
                 <div class="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
-                    <button id="downloads-goto-history-btn" type="button" class="w-full sm:w-auto px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold rounded-xl transition-colors shadow-md flex items-center justify-center gap-2 cursor-pointer">
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-                        <span>View All Quizzes in History</span>
+                    <button id="downloads-goto-history-btn" type="button" class="w-full sm:w-auto px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                        <span>View Quiz History</span>
                     </button>
-                    <button id="downloads-signin-btn" type="button" class="w-full sm:w-auto px-5 py-2.5 bg-gray-700/80 hover:bg-gray-700 text-gray-200 text-sm font-semibold rounded-xl border border-gray-600 transition-colors flex items-center justify-center gap-2 cursor-pointer">
-                        <svg class="w-4 h-4 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1"></path></svg>
+                    <button id="downloads-signin-btn" type="button" class="w-full sm:w-auto px-5 py-2.5 bg-white/[0.06] hover:bg-white/[0.1] text-gray-200 text-sm font-medium rounded-lg border border-white/[0.1] transition-colors flex items-center justify-center gap-2 cursor-pointer">
+                        <svg class="w-4 h-4 text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1"></path></svg>
                         <span>Sign In</span>
                     </button>
                 </div>
@@ -1191,7 +1188,7 @@ export async function renderDownloadsView(pushHash = true, options = {}) {
     // Update storage badge in header
     if (elements.downloadsStorageBadge) {
         elements.downloadsStorageBadge.textContent = formatBytes(totalBytesAll);
-        elements.downloadsStorageBadge.className = 'text-xs font-semibold px-2 sm:px-2.5 py-1 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 justify-self-end whitespace-nowrap';
+        elements.downloadsStorageBadge.className = 'text-xs font-medium font-mono px-2.5 py-0.5 rounded-md bg-white/[0.06] text-gray-300 border border-white/[0.1] justify-self-end whitespace-nowrap tabular-nums';
     }
 
     // Sort by expiration ascending (expiring soonest on top)
@@ -1203,7 +1200,7 @@ export async function renderDownloadsView(pushHash = true, options = {}) {
         hideDownloadsSkeleton();
         container.innerHTML = `
             <div class="text-center py-12 px-4 space-y-3">
-                <div class="p-3 bg-cyan-500/10 text-cyan-400 rounded-full w-12 h-12 mx-auto flex items-center justify-center">
+                <div class="p-3 bg-white/[0.06] border border-white/[0.08] text-gray-300 rounded-xl w-12 h-12 mx-auto flex items-center justify-center">
                     <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                         <polyline points="7 10 12 15 17 10"></polyline>

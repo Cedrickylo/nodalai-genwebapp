@@ -289,7 +289,7 @@ function updateHeaderMeta(qData, currentIdx, totalQ) {
         classicProgressContainer?.classList.remove('hidden');
         if (progressEl) {
             if (state.inSkippedRound) {
-                progressEl.innerHTML = `<span class="text-yellow-400 font-bold tracking-wide animate-pulse">Skipped Qs: ${state.currentSkippedItemIndex + 1} / ${state.currentSkippedArray.length}</span>`;
+                progressEl.innerHTML = `<span class="text-amber-300 font-medium tabular-nums">Skipped Qs: ${state.currentSkippedItemIndex + 1} / ${state.currentSkippedArray.length}</span>`;
             } else {
                 progressEl.textContent = `Q ${state.answeredOriginalIndices.size + state.skippedOriginalIndices.size + 1}/${totalQ}`;
             }
@@ -392,11 +392,11 @@ export function updateUnansweredReviewBtn() {
     nextUnansweredBtn.classList.remove('hidden');
 
     if (unanswered.length > 0) {
-        nextUnansweredBtn.className = 'w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-4 rounded-lg transition shadow-lg flex items-center justify-center gap-2';
+        nextUnansweredBtn.className = 'w-full bg-blue-600 hover:bg-blue-500 text-white font-medium py-3 px-4 rounded-lg transition-colors flex items-center justify-center gap-2';
         nextUnansweredBtn.innerHTML = `<span>Next Unanswered (${unanswered.length} left)</span><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>`;
     } else {
         // All unanswered questions are now answered! Dynamically convert to Submit Quiz button
-        nextUnansweredBtn.className = 'w-full bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-4 rounded-lg transition shadow-lg flex items-center justify-center gap-2 animate-pulse';
+        nextUnansweredBtn.className = 'w-full bg-emerald-600 hover:bg-emerald-500 text-white font-medium py-3 px-4 rounded-lg transition-colors flex items-center justify-center gap-2';
         nextUnansweredBtn.innerHTML = `<span>Submit Quiz ✓</span><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>`;
     }
 

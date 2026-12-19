@@ -9,18 +9,21 @@
     <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
     <link rel="stylesheet" href="/styles.css">
     <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = { theme: { extend: { colors: { gray: { 950: 'rgb(var(--ink-950) / <alpha-value>)', 900: 'rgb(var(--ink-900) / <alpha-value>)', 800: 'rgb(var(--ink-800) / <alpha-value>)', 700: 'rgb(var(--ink-700) / <alpha-value>)', 600: 'rgb(var(--ink-600) / <alpha-value>)', 500: 'rgb(var(--ink-500) / <alpha-value>)', 400: 'rgb(var(--ink-400) / <alpha-value>)', 300: 'rgb(var(--ink-300) / <alpha-value>)', 200: 'rgb(var(--ink-200) / <alpha-value>)', 100: 'rgb(var(--ink-100) / <alpha-value>)' } } } } };
+    </script>
 </head>
-<body class="bg-gray-900 text-white min-h-screen p-4 sm:p-8">
-    <main class="max-w-3xl mx-auto bg-gray-800/90 border border-gray-700/80 rounded-2xl p-6 sm:p-8 shadow-2xl space-y-6">
-        <header class="border-b border-gray-700/60 pb-4 space-y-2">
-            <a href="/" class="inline-flex items-center gap-1.5 text-sm text-blue-400 hover:underline">&larr; Back to Nodal AI</a>
-            <h1 class="text-2xl sm:text-3xl font-bold text-white">Nodal AI Privacy Policy</h1>
+<body class="bg-[#0f1115] text-[#eceef2] min-h-screen p-4 sm:p-8">
+    <main class="max-w-3xl mx-auto bg-[#161920] border border-white/[0.08] rounded-xl p-6 sm:p-8 space-y-6">
+        <header class="border-b border-white/[0.08] pb-4 space-y-2">
+            <a href="/" class="inline-flex items-center gap-1.5 text-sm text-gray-300 hover:text-white hover:underline">&larr; Back to Nodal AI</a>
+            <h1 class="text-2xl sm:text-3xl font-semibold tracking-tight text-white">Nodal AI Privacy Policy</h1>
             <p class="text-xs text-gray-400">Effective / Updated Date: December 11, 2026 &bull; Version 4.0</p>
             <p class="text-sm text-gray-300">Nodal AI is built on <strong>Zero Unnecessary Data Collection</strong> and strong client-first, server-enforced protections across solo study, Live Multiplayer classrooms, and Nodal Cloud Accounts.</p>
         </header>
 
         <section class="space-y-2 text-sm text-gray-300 leading-relaxed">
-            <h2 class="text-lg font-bold text-white">1. Information We Collect &amp; How It Is Handled</h2>
+            <h2 class="text-lg font-semibold text-white">1. Information We Collect &amp; How It Is Handled</h2>
             <p><strong>Uploaded Study Documents:</strong> Files you supply (PDF, DOCX, PPTX, TXT) are extracted in-browser using client-side JavaScript. Only the extracted text needed to build questions is transmitted ephemerally over HTTPS/TLS to Google Gemini / Gemma AI via our <strong>Cloudflare Workers</strong> edge proxy. <strong>Source documents are never stored permanently on remote servers</strong>, and API prompts are not used to train generative models.</p>
             <p><strong>Nodal Accounts, Connected Providers &amp; Server Quotas:</strong> When you sign in or link via Email &amp; Password, <strong>Google</strong>, <strong>GitHub</strong>, or <strong>Microsoft</strong> (or Anonymous Auth for Live guests), your email address, username, display name, and provider IDs authenticate and isolate your private Nodal Cloud library. All cloud sync writes and quiz generations pass through server-side quota enforcement: Free accounts unlock <strong>50 MB</strong> of Nodal Cloud Storage and <strong>5 generations per 3 hours</strong> (max <strong>1 per 3 minutes</strong>, up to <strong>50 questions</strong>); Pro tiers unlock <strong>250 MB</strong> and <strong>25 generations per 3 hours</strong> (max <strong>5 per 3 minutes</strong>, up to <strong>100 questions</strong>); and Administrators may assign custom per-account quota overrides. Unauthenticated Guest sessions save quizzes strictly locally on-device only (no cloud storage quota) with <strong>1 generation per 3 hours</strong> (max <strong>10 questions</strong>) persisted server-side using an HMAC-pseudonymized IP rate-limiting record (raw IPs are not stored in quota records).</p>
             <p><strong>Cookie &amp; Cache Controls:</strong> Local cache and authentication persistence are governed by your Cookie &amp; Storage Preferences. Disabling Preferences &amp; Quiz Library Cache restricts saving quizzes locally and signing into any account until re-enabled.</p>
@@ -29,7 +32,7 @@
         </section>
 
         <section class="space-y-2 text-sm text-gray-300 leading-relaxed">
-            <h2 class="text-lg font-bold text-white">2. Subprocessors &amp; Security Controls</h2>
+            <h2 class="text-lg font-semibold text-white">2. Subprocessors &amp; Security Controls</h2>
             <ul class="list-disc list-inside space-y-1 pl-1">
                 <li><strong>Cloudflare, Inc.:</strong> Operates our Cloudflare Workers API proxy, Static Assets delivery, and Cloudflare R2 object storage for &gt;30-day archived quizzes, live session archives, and &gt;30-day archived audit logs.</li>
                 <li><strong>Google LLC / Firebase:</strong> Provides Firebase Authentication (Email/Password, Google, GitHub, Microsoft OAuth, and Anonymous Auth for Live guests), Cloud Firestore, and Realtime Database for isolated user libraries and Live Multiplayer state.</li>
@@ -40,7 +43,7 @@
         </section>
 
         <section class="space-y-2 text-sm text-gray-300 leading-relaxed">
-            <h2 class="text-lg font-bold text-white">3. Children's Privacy (COPPA &amp; Minor Protection) &amp; Data Retention</h2>
+            <h2 class="text-lg font-semibold text-white">3. Children's Privacy (COPPA &amp; Minor Protection) &amp; Data Retention</h2>
             <p>Users <strong>under 13 years of age</strong> are not permitted to create accounts or use Nodal AI; no personal data or guest activity logs are collected from under-13 users.</p>
             <p>Users <strong>aged 13&ndash;17</strong> require verified <strong>parent or legal guardian email approval</strong> for full Nodal Cloud accounts, or parent/guardian approval attestation for temporary anonymous guest sessions.</p>
             <p><strong>30-Day Guest Data Retention:</strong> Temporary anonymous guest verification records and minimal non-PII guest activity logs (action type, timestamp, and consent version) automatically expire and are deleted after <strong>30 days</strong>.</p>
@@ -48,12 +51,12 @@
         </section>
 
         <section class="space-y-2 text-sm text-gray-300 leading-relaxed">
-            <h2 class="text-lg font-bold text-white">4. Your Rights: GDPR, CCPA, COPPA &amp; Philippine Data Privacy Act (RA 10173)</h2>
+            <h2 class="text-lg font-semibold text-white">4. Your Rights: GDPR, CCPA, COPPA &amp; Philippine Data Privacy Act (RA 10173)</h2>
             <p>Under the <strong>GDPR</strong> (including Art. 17 right to erasure), <strong>CCPA</strong>, <strong>COPPA</strong>, and the <strong>Philippine Data Privacy Act of 2012 (RA 10173)</strong>, you retain full rights to access, export, correct, and erase your personal data. You can export quizzes anytime via <code>.nodal</code> or JSON files, trigger an immediate cascading wipe using <strong>Delete Nodal Profile</strong> (which erases your Firebase Auth, Firestore, Cloudflare R2, and local browser records), or submit an Admin-tracked <code>REQ-DEL-...</code> Data Deletion Request (or contact <a href="mailto:jc.siason08@gmail.com" class="text-blue-400 hover:underline">jc.siason08@gmail.com</a>).</p>
         </section>
 
         <section class="space-y-2 text-sm text-gray-300 leading-relaxed">
-            <h2 class="text-lg font-bold text-white">5. Contact &amp; Business Details</h2>
+            <h2 class="text-lg font-semibold text-white">5. Contact &amp; Business Details</h2>
             <p>Developer &amp; Maintainer: <strong>John Cedrick Siason</strong> (<a href="https://github.com/cedrickylo" target="_blank" rel="noopener noreferrer" class="text-blue-400 hover:underline">@cedrickylo</a>)</p>
             <p>Privacy Inquiries: <a href="mailto:jc.siason08@gmail.com" class="text-blue-400 hover:underline">jc.siason08@gmail.com</a></p>
             <p>Project Repository: <a href="https://github.com/cedrickylo/nodalai-genwebapp" target="_blank" rel="noopener noreferrer" class="text-blue-400 hover:underline">github.com/cedrickylo/nodalai-genwebapp</a></p>

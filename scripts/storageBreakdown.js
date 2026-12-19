@@ -84,9 +84,9 @@ const CATEGORY_STYLE_MAP = {
         label: 'Quiz'
     },
     takes: {
-        badgeClass: 'bg-purple-500/20 text-purple-300 border-purple-500/30',
-        barClass: 'bg-purple-500',
-        pillClass: 'bg-purple-500/15 text-purple-300 border-purple-500/30',
+        badgeClass: 'bg-slate-400/20 text-slate-300 border-slate-400/30',
+        barClass: 'bg-slate-400',
+        pillClass: 'bg-slate-400/15 text-slate-300 border-slate-400/30',
         label: 'Retake History'
     },
     liveReport: {
@@ -96,9 +96,9 @@ const CATEGORY_STYLE_MAP = {
         label: 'Hosted Live Report'
     },
     liveJoined: {
-        badgeClass: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30',
-        barClass: 'bg-cyan-500',
-        pillClass: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30',
+        badgeClass: 'bg-blue-500/15 text-blue-300 border-blue-500/25',
+        barClass: 'bg-blue-400',
+        pillClass: 'bg-blue-500/10 text-blue-300 border-blue-500/25',
         label: 'Joined Live Quiz'
     },
     other: {
@@ -521,22 +521,22 @@ export function renderBreakdownData(payload) {
         summaryEl.className = 'grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-4 mb-5';
         summaryEl.innerHTML = `
             <div class="stat-metric-card">
-                <p class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider">Total Usage</p>
+                <p class="text-[11px] font-semibold text-gray-400 ">Total Usage</p>
                 <p class="text-lg sm:text-xl font-bold text-blue-300 mt-1 tabular-nums">${escapeHtml(formatBytes(totalBytes))}</p>
                 <p class="text-[11px] text-gray-400 mt-0.5 font-mono tabular-nums">${totalBytes.toLocaleString()} B</p>
             </div>
             <div class="stat-metric-card">
-                <p class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider">Storage Quota</p>
+                <p class="text-[11px] font-semibold text-gray-400 ">Storage Quota</p>
                 <p class="text-lg sm:text-xl font-bold text-gray-100 mt-1 tabular-nums">${escapeHtml(maxStorageLabel)}</p>
                 <p class="text-[11px] text-gray-400 mt-0.5 tabular-nums">${percentUsed}% used</p>
             </div>
             <div class="stat-metric-card">
-                <p class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider">Available Space</p>
+                <p class="text-[11px] font-semibold text-gray-400 ">Available Space</p>
                 <p class="text-lg sm:text-xl font-bold text-emerald-300 mt-1 tabular-nums">${escapeHtml(formatBytes(remainingBytes))}</p>
                 <p class="text-[11px] text-gray-400 mt-0.5">${escapeHtml(tierLabel)} Plan</p>
             </div>
             <div class="stat-metric-card">
-                <p class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider">Total Files</p>
+                <p class="text-[11px] font-semibold text-gray-400 ">Total Files</p>
                 <p class="text-lg sm:text-xl font-bold text-gray-100 mt-1 tabular-nums">${items.length}</p>
                 <p class="text-[11px] text-gray-400 mt-0.5 truncate">${escapeHtml(fileSubtext)}</p>
             </div>
@@ -560,7 +560,7 @@ export function renderBreakdownData(payload) {
         if (progressFillEl) {
             const barWidth = totalBytes > 0 ? Math.max(2, percentUsed) : 0;
             progressFillEl.style.width = `${barWidth}%`;
-            progressFillEl.className = 'h-full flex items-stretch gap-[2px] transition-all duration-500';
+            progressFillEl.className = 'h-full flex items-stretch gap-[2px] transition-[width] duration-300';
             if (totalBytes <= 0 || sortedCats.length === 0) {
                 progressFillEl.innerHTML = '';
             } else {
@@ -568,7 +568,7 @@ export function renderBreakdownData(payload) {
                     const style = CATEGORY_STYLE_MAP[cat.category] || CATEGORY_STYLE_MAP.other;
                     const sharePct = (cat.bytes / totalBytes) * 100;
                     const labelPct = sharePct > 0 && sharePct < 0.1 ? '<0.1' : sharePct.toFixed(1);
-                    return `<div class="${style.barClass} h-full first:rounded-l-full last:rounded-r-full transition-all duration-500" style="width: ${sharePct.toFixed(2)}%; min-width: 6px;" title="${escapeHtml(`${cat.label}: ${formatBreakdownSize(cat.bytes)} (${labelPct}%)`)}"></div>`;
+                    return `<div class="${style.barClass} h-full first:rounded-l-full last:rounded-r-full transition-[width] duration-300" style="width: ${sharePct.toFixed(2)}%; min-width: 6px;" title="${escapeHtml(`${cat.label}: ${formatBreakdownSize(cat.bytes)} (${labelPct}%)`)}"></div>`;
                 }).join('');
             }
         }

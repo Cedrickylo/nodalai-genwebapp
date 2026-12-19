@@ -1683,8 +1683,8 @@ function setAccountGoogleLinkUiState(provider, activeUser = null) {
         if (statusEl) {
             if (!showSection || !isLinked) {
                 statusEl.textContent = 'Not connected';
-                statusEl.classList.remove('text-emerald-300', 'text-gray-300', 'font-mono');
-                statusEl.classList.add('text-gray-400', 'italic');
+                statusEl.classList.remove('text-emerald-300', 'text-gray-300', 'font-mono', 'italic');
+                statusEl.classList.add('text-gray-400');
             } else {
                 statusEl.textContent = activeUser?.[meta.emailField] || activeUser?.email || 'Connected';
                 statusEl.classList.remove('text-gray-400', 'italic', 'text-emerald-300');
@@ -1767,8 +1767,8 @@ function setAccountPasswordUiState(mode, activeUser = null) {
     if (passwordStatus) {
         if (showAdd) {
             passwordStatus.textContent = 'Not set (connected sign-in)';
-            passwordStatus.classList.remove('text-gray-300', 'font-mono');
-            passwordStatus.classList.add('text-gray-400', 'italic');
+            passwordStatus.classList.remove('text-gray-300', 'font-mono', 'italic');
+            passwordStatus.classList.add('text-gray-400');
         } else {
             passwordStatus.textContent = '••••••••••••';
             passwordStatus.classList.remove('text-gray-400', 'italic');

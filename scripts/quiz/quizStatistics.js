@@ -652,7 +652,7 @@ export function renderLiveTakenStatistics(context) {
     const liveTakenSections = elements.statsLiveTakenSections || document.getElementById('stats-live-taken-sections');
     if (liveTakenSections) {
         const metaChips = [
-            `<span class="stats-live-chip sem-pill-primary inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full">Live Quiz</span>`,
+            `<span class="stats-live-chip sem-pill-primary inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-md">Live Quiz</span>`,
             participantName ? `<span class="text-xs text-gray-300 font-medium">Player: <strong class="text-white">${escapeHtml(participantName)}</strong></span>` : '',
             bestStreak > 0 ? `<span class="text-xs text-gray-400">Best Streak: <strong class="sem-text-primary">${bestStreak}x</strong></span>` : '',
             latest.hostName ? `<span class="text-xs text-gray-400">Host: <strong class="text-gray-200">${escapeHtml(latest.hostName)}</strong></span>` : ''
@@ -1194,7 +1194,7 @@ export function renderLiveHostedStatistics(context) {
                 <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 lg:gap-3">
                     <div class="space-y-1.5 min-w-0">
                         <div class="flex items-center justify-between sm:justify-start gap-2 flex-wrap">
-                            <span class="stats-live-chip sem-pill-primary inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full shrink-0">Hosted Live Quiz</span>
+                            <span class="stats-live-chip sem-pill-primary inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-md shrink-0">Hosted Live Quiz</span>
                             ${!isAllTakes ? `<span class="sem-pill-neutral text-xs font-semibold px-2 py-0.5 rounded-full shrink-0">Take #${escapeHtml(currentRec.takeNumber || 1)}</span>` : ''}
                         </div>
                         <p class="text-xs text-gray-300 leading-snug">${escapeHtml(subLine)}</p>
@@ -1981,7 +1981,7 @@ export function renderTestReview(input, options = {}) {
         const percColor = perc >= 80 ? 'text-emerald-400' : perc >= 60 ? 'text-amber-400' : 'text-rose-400';
         const msg = isHostParticipantReview
             ? (takeData.participantName ? `Participant: ${takeData.participantName}` : 'Participant Result')
-            : (perc >= 90 ? 'Outstanding!' : perc >= 75 ? 'Great Performance!' : perc >= 50 ? 'Good Effort.' : 'Keep Practicing!');
+            : (perc >= 90 ? 'Outstanding' : perc >= 75 ? 'Great performance' : perc >= 50 ? 'Solid effort' : 'Keep practicing');
 
         const hasOptionalContext = Boolean(
             takeData.isLive ||
@@ -1999,7 +1999,7 @@ export function renderTestReview(input, options = {}) {
         const contextBadgesHtml = hasOptionalContext
             ? [
                 `<span class="px-2.5 py-0.5 rounded-md bg-blue-500/20 text-blue-300 font-bold text-xs border border-blue-500/30">${escapeHtml(takeData.contextBadge || 'Live Session')}</span>`,
-                takeData.roomCode ? `<span class="px-2 py-0.5 rounded-md bg-purple-500/20 text-purple-200 font-mono font-bold text-xs border border-purple-500/35">Room ${escapeHtml(takeData.roomCode)}</span>` : '',
+                takeData.roomCode ? `<span class="px-2 py-0.5 rounded-md bg-white/[0.06] text-gray-200 font-mono font-medium text-xs border border-white/[0.1]">Room ${escapeHtml(takeData.roomCode)}</span>` : '',
                 participantBadgeText ? `<span class="px-2 py-0.5 rounded-md bg-gray-800 text-gray-200 font-semibold text-xs border border-gray-600/60">${escapeHtml(participantBadgeText)}</span>` : '',
                 takeData.rankLabel ? `<span class="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 font-bold text-xs border border-amber-500/35">${escapeHtml(takeData.rankLabel)}</span>` : '',
                 typeof takeData.livePoints === 'number' ? `<span class="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 font-mono font-bold text-xs border border-emerald-500/30">${takeData.livePoints} pts</span>` : '',
@@ -2023,7 +2023,7 @@ export function renderTestReview(input, options = {}) {
                 <div class="flex items-center gap-3 bg-gray-800/80 px-4 py-2.5 rounded-xl border border-gray-700/80 self-stretch sm:self-auto justify-between sm:justify-end flex-shrink-0">
                     <div class="text-right">
                         <div class="text-xs text-gray-400 font-medium">${escapeHtml(msg)}</div>
-                        <div class="text-lg font-extrabold ${percColor}">${score} / ${totalQ} (${perc}%)</div>
+                        <div class="text-lg font-semibold tabular-nums ${percColor}">${score} / ${totalQ} (${perc}%)</div>
                     </div>
                     <div class="w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm ${perc >= 80 ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40' : perc >= 60 ? 'bg-amber-500/20 text-amber-400 border border-amber-500/40' : 'bg-rose-500/20 text-rose-400 border border-rose-500/40'}">
                         ${perc >= 80 ? '✓' : perc >= 60 ? '•' : '✕'}

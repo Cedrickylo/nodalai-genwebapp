@@ -1,17 +1,40 @@
 ﻿:root {
-            /* Surfaces */
-            --surface-canvas: #0f172a;
-            --surface-card: #1f2937;
-            --surface-elevated: #283548;
+            color-scheme: dark;
+
+            /* Unified Graphite Ink RGB tokens (shared by CSS + Tailwind gray/slate utilities) */
+            --ink-950: 10 12 16;    /* #0a0c10 */
+            --ink-900: 15 17 21;    /* #0f1115 — canvas */
+            --ink-800: 22 25 32;    /* #161920 — cards & modals */
+            --ink-700: 31 35 45;    /* #1f232d — raised rows & dividers */
+            --ink-600: 46 51 64;    /* #2e3340 — interactive borders */
+            --ink-500: 78 85 102;   /* #4e5566 */
+            --ink-400: 138 146 163; /* #8a92a3 — muted text */
+            --ink-300: 194 200 211; /* #c2c8d3 — secondary text */
+            --ink-200: 222 226 233; /* #dee2e9 */
+            --ink-100: 236 238 242; /* #eceef2 — primary text */
+
+            /* Surfaces — Graphite Ink ramp */
+            --surface-canvas: rgb(var(--ink-900));
+            --surface-card: rgb(var(--ink-800));
+            --surface-elevated: rgb(var(--ink-700));
 
             /* Text */
-            --text-primary: #f9fafb;
-            --text-secondary: #d1d5db;
-            --text-muted: #9ca3af;
+            --text-primary: rgb(var(--ink-100));
+            --text-secondary: rgb(var(--ink-300));
+            --text-muted: rgb(var(--ink-400));
 
             /* Borders */
-            --border-subtle: rgba(148, 163, 184, 0.22);
-            --border-control: #6b7280;
+            --border-subtle: rgba(236, 238, 242, 0.08);
+            --border-control: rgba(236, 238, 242, 0.16);
+
+            /* Accent */
+            --accent: #3b82f6;
+            --accent-hover: #2563eb;
+            --accent-soft: rgba(59, 130, 246, 0.12);
+            --accent-border: rgba(59, 130, 246, 0.28);
+
+            /* Motion */
+            --ease-ui: cubic-bezier(0.22, 1, 0.36, 1);
 
             /* Semantic Z-Index Layers */
             --z-header: 20;
@@ -25,6 +48,21 @@
             /* Typography */
             --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
             --font-body: 'DM Sans', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+        }
+
+        /* Consistent dark-theme styling for native form controls (number spinners, selects, date pickers) */
+        html[data-theme="paper"] {
+            color-scheme: light;
+        }
+
+        input[type="number"] {
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Calm, consistent focus-visible indicator for keyboard navigation */
+        :where(a, button, [role="button"], input, select, textarea, summary):focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 2px;
         }
 
         /* Mobile Responsiveness & Apple Fluid Design Layout */
@@ -43,17 +81,17 @@
             overscroll-behavior: none !important;
         }
 
-        /* Account PRO plan badge */
+        /* Account PRO plan badge — restrained warm hairline */
         .nodal-pro-badge-bg {
-            fill: rgba(245, 158, 11, 0.16);
-            stroke: rgba(251, 191, 36, 0.48);
+            fill: rgba(245, 158, 11, 0.08);
+            stroke: rgba(251, 191, 36, 0.28);
         }
         .nodal-pro-badge-icon {
-            fill: rgba(253, 230, 138, 0.25);
-            stroke: #fde68a;
+            fill: rgba(253, 230, 138, 0.14);
+            stroke: #e5b869;
         }
         .nodal-pro-badge-text {
-            fill: #fde68a;
+            fill: #e5b869;
         }
 
         /* ==================================================================
@@ -89,38 +127,37 @@
         button:active:not(:disabled),
         [role="button"]:active:not([aria-disabled="true"]),
         .interactive-tap:active {
-            scale: 0.97;
-            transition: scale 90ms cubic-bezier(0.16, 1, 0.3, 1);
+            scale: 0.985;
+            transition: scale 120ms var(--ease-ui);
         }
 
         /* Mobile Bottom Nav item compression */
         #mobile-bottom-nav button:active {
-            scale: 0.92;
-            transition: scale 90ms cubic-bezier(0.16, 1, 0.3, 1);
+            scale: 0.96;
+            transition: scale 120ms var(--ease-ui);
         }
 
         /* Quiz Option Cards tactile highlight & compression */
         .option-btn:active:not(:disabled) {
-            scale: 0.985 !important;
-            border-color: rgba(96, 165, 250, 0.85) !important;
-            background-color: rgba(55, 65, 81, 0.95) !important;
-            transition: scale 70ms ease-out, border-color 70ms ease-out, background-color 70ms ease-out !important;
+            scale: 0.99 !important;
+            border-color: rgba(96, 165, 250, 0.65) !important;
+            background-color: var(--surface-elevated) !important;
+            transition: scale 100ms var(--ease-ui), border-color 100ms var(--ease-ui), background-color 100ms var(--ease-ui) !important;
         }
 
         /* Interactive cards active feedback */
         .interactive-card:active {
-            scale: 0.985;
-            transition: scale 100ms cubic-bezier(0.16, 1, 0.3, 1);
+            scale: 0.99;
+            transition: scale 120ms var(--ease-ui);
         }
 
-        /* Apple Translucent Glass & Specular Edge */
+        /* Quiet frosted surface without inner specular glow */
         .apple-glass {
-            background: rgba(17, 24, 39, 0.82);
-            backdrop-filter: blur(20px) saturate(180%);
-            -webkit-backdrop-filter: blur(20px) saturate(180%);
-            border: 1px solid rgba(255, 255, 255, 0.08);
-            box-shadow: 0 10px 30px 0 rgba(0, 0, 0, 0.35),
-                        inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
+            background: rgba(22, 25, 32, 0.92);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid var(--border-subtle);
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
         }
 
         /* Direct Manipulation Bottom Sheet Grab Handle */
@@ -306,10 +343,10 @@
            UNIFIED CROSS-BROWSER CUSTOM SCROLLBAR
            Dark-themed slim pill design applied globally to all browsers & OSes
            ================================================================== */
-        /* Firefox & Standards-compliant engines */
+        /* Accessible native scrollbar theming */
         * {
-            scrollbar-width: thin;
-            scrollbar-color: rgba(107, 114, 128, 0.45) transparent;
+            scrollbar-width: auto;
+            scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
         }
 
         /* Chromium, WebKit, Edge, Chrome, Safari, iOS, Android */
@@ -381,32 +418,13 @@
             min-width: 0;
             max-width: 100%;
             overflow-x: clip;
-            box-shadow: 0 24px 70px rgba(0, 0, 0, 0.38);
+            box-shadow: 0 1px 0 rgba(255, 255, 255, 0.02);
         }
 
         .page-shell::before,
         .page-shell::after {
-            content: '';
-            position: absolute;
-            width: 16rem;
-            height: 16rem;
-            border-radius: 9999px;
-            filter: blur(44px);
-            opacity: 0.24;
-            pointer-events: none;
-            z-index: 0;
-        }
-
-        .page-shell::before {
-            top: -4rem;
-            right: -4rem;
-            background: radial-gradient(circle, rgba(37, 99, 235, 0.55), rgba(37, 99, 235, 0));
-        }
-
-        .page-shell::after {
-            bottom: -4rem;
-            left: -4rem;
-            background: radial-gradient(circle, rgba(20, 184, 166, 0.3), rgba(20, 184, 166, 0));
+            content: none;
+            display: none;
         }
 
         .page-shell > *:not(.live-offline-overlay) {
@@ -442,11 +460,11 @@
             min-width: 0;
             box-sizing: border-box;
             padding: 0.7rem 0.85rem;
-            border: 1px solid rgba(75, 85, 99, 0.82);
-            border-radius: 1rem;
-            background: rgba(17, 24, 39, 0.88);
+            border: 1px solid var(--border-subtle);
+            border-radius: 0.875rem;
+            background: rgba(22, 25, 32, 0.92);
             backdrop-filter: blur(12px);
-            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+            box-shadow: none;
             overflow: hidden;
         }
 
@@ -549,8 +567,8 @@
             box-sizing: border-box;
             text-align: center;
             margin: 0;
-            font-weight: 700;
-            color: #60a5fa;
+            font-weight: 600;
+            color: var(--text-primary, #eceef2);
             word-break: normal;
             overflow-wrap: break-word;
             white-space: normal;
@@ -1016,20 +1034,20 @@
         }
 
         .info-card {
-            background: linear-gradient(180deg, rgba(31, 41, 55, 0.86), rgba(17, 24, 39, 0.94));
-            border: 1px solid rgba(75, 85, 99, 0.92);
-            border-radius: 1rem;
-            padding: 1.05rem 1rem;
-            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+            background: var(--surface-card);
+            border: 1px solid var(--border-subtle);
+            border-radius: 0.875rem;
+            padding: 1.25rem;
+            box-shadow: none;
         }
 
         .info-card h3 {
-            margin: 0 0 0.8rem;
-            color: #93c5fd;
-            font-size: 0.84rem;
-            font-weight: 700;
-            letter-spacing: 0.12em;
-            text-transform: uppercase;
+            margin: 0 0 0.75rem;
+            color: var(--text-primary);
+            font-size: 0.9375rem;
+            font-weight: 600;
+            letter-spacing: -0.01em;
+            text-transform: none;
         }
 
         .info-card p,
@@ -1335,7 +1353,7 @@
     top: 0;
     z-index: 10;
     flex-shrink: 0;
-    background-color: rgb(31 41 55); /* bg-gray-800 */
+    background-color: var(--surface-card);
 }
 
 #account-modal-overlay #account-logged-in-content {
@@ -2995,10 +3013,10 @@ dialog.tutorial-prompt-dialog::backdrop {
 
 .tutorial-spotlight-ring {
     position: fixed;
-    border-radius: 14px;
-    border: 2px solid rgba(96, 165, 250, 0.95);
-    box-shadow: 0 0 0 9999px rgba(3, 7, 18, 0.68), 0 0 24px rgba(59, 130, 246, 0.45);
-    transition: top 0.22s cubic-bezier(0.16, 1, 0.3, 1), left 0.22s cubic-bezier(0.16, 1, 0.3, 1), width 0.22s cubic-bezier(0.16, 1, 0.3, 1), height 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+    border-radius: 12px;
+    border: 2px solid var(--accent);
+    box-shadow: 0 0 0 9999px rgba(10, 12, 16, 0.72);
+    transition: top 0.22s var(--ease-ui), left 0.22s var(--ease-ui), width 0.22s var(--ease-ui), height 0.22s var(--ease-ui);
     pointer-events: none;
 }
 
@@ -3795,10 +3813,10 @@ html.reduce-motion input[type="checkbox"]:not(.sr-only):not(.peer)::after {
 }
 
 .age-consent-meta-label {
-    font-size: 10px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
+    font-size: 11px;
+    font-weight: 500;
+    text-transform: none;
+    letter-spacing: 0.01em;
     color: var(--sem-neutral-text-muted, #94a3b8);
 }
 
@@ -4280,26 +4298,26 @@ html.reduce-motion #stats-host-session-select {
     justify-content: center;
     width: 3rem;
     height: 3rem;
-    border-radius: 1rem;
-    background: rgba(24, 32, 48, 0.88);
-    background: color-mix(in srgb, var(--surface-elevated, #182030) 88%, transparent);
-    color: var(--text-primary, #f9fafb);
-    border: 1px solid rgba(148, 163, 184, 0.28);
-    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55), 0 4px 12px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
+    border-radius: 0.75rem;
+    background: rgba(22, 25, 32, 0.92);
+    background: color-mix(in srgb, var(--surface-elevated, #1e222c) 92%, transparent);
+    color: var(--text-primary, #eceef2);
+    border: 1px solid var(--border-subtle, rgba(236, 238, 242, 0.1));
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
     cursor: pointer;
-    transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease, background-color 160ms ease, opacity 160ms ease;
+    transition: transform 160ms var(--ease-ui), border-color 160ms var(--ease-ui), background-color 160ms var(--ease-ui), opacity 160ms var(--ease-ui);
 }
 
 .history-floating-search-btn .history-floating-search-icon {
-    color: #60a5fa;
+    color: var(--text-secondary, #a8b0be);
 }
 
 .history-floating-search-btn:hover {
-    transform: translateY(-2px);
-    border-color: rgba(96, 165, 250, 0.55);
-    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.42), 0 4px 12px rgba(59, 130, 246, 0.18);
+    transform: translateY(-1px);
+    border-color: var(--border-control, rgba(236, 238, 242, 0.22));
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.34);
 }
 
 .history-floating-search-btn:active {
@@ -4351,7 +4369,7 @@ html[data-theme="paper"] .history-floating-search-btn:not(.hidden) {
         min-width: 240px;
         height: 2.875rem;
         padding: 0 0.875rem 0 1rem;
-        border-radius: 9999px;
+        border-radius: 0.75rem;
         justify-content: flex-start;
         gap: 0.625rem;
     }
@@ -5172,27 +5190,27 @@ html.reduce-motion .history-search-recent-remove-btn {
    ========================================================================== */
 :root,
 html[data-theme="classic"] {
-    --admin-canvas: #0b0f17;
-    --admin-header: rgba(15, 20, 30, 0.88);
-    --admin-surface: #131924;
-    --admin-surface-elevated: #1a2231;
-    --admin-surface-hover: #212b3d;
-    --admin-border: rgba(148, 163, 184, 0.16);
-    --admin-border-strong: rgba(148, 163, 184, 0.28);
-    --admin-text: #f3f4f6;
-    --admin-text-secondary: #cbd5e1;
-    --admin-text-muted: #94a3b8;
-    --admin-accent: #7c3aed;
-    --admin-accent-hover: #6d28d9;
-    --admin-accent-text: #c4b5fd;
-    --admin-accent-soft: rgba(124, 58, 237, 0.14);
+    --admin-canvas: #0f1115;
+    --admin-header: rgba(15, 17, 21, 0.92);
+    --admin-surface: #161920;
+    --admin-surface-elevated: #1e222c;
+    --admin-surface-hover: #252a36;
+    --admin-border: rgba(236, 238, 242, 0.08);
+    --admin-border-strong: rgba(236, 238, 242, 0.15);
+    --admin-text: #eceef2;
+    --admin-text-secondary: #b4bccb;
+    --admin-text-muted: #7f8899;
+    --admin-accent: #2563eb;
+    --admin-accent-hover: #1d4ed8;
+    --admin-accent-text: #93c5fd;
+    --admin-accent-soft: rgba(59, 130, 246, 0.12);
     --admin-danger: #dc2626;
     --admin-danger-hover: #b91c1c;
     --admin-danger-text: #fca5a5;
     --admin-danger-soft: rgba(220, 38, 38, 0.12);
-    --admin-danger-border: rgba(248, 113, 113, 0.32);
-    --admin-success: #34d399;
-    --admin-warning: #fbbf24;
+    --admin-danger-border: rgba(248, 113, 113, 0.3);
+    --admin-success: #4cc38a;
+    --admin-warning: #e5a93c;
     --admin-info: #60a5fa;
 }
 
@@ -5478,10 +5496,10 @@ body.admin-body {
 
 .admin-table th {
     padding: 0.75rem 1rem;
-    font-size: 0.6875rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
+    font-size: 0.75rem;
+    font-weight: 500;
+    text-transform: none;
+    letter-spacing: 0;
     color: var(--admin-text-muted);
     border-bottom: 1px solid var(--admin-border);
 }
@@ -5881,6 +5899,524 @@ html.reduce-transparency[data-theme="studio"] {
 }
 
 /* Reduce transparency rules deduplicated into canonical block at lines 2650-2768 */
+
+/* ==========================================================================
+   GRAPHITE INK SURFACE HARMONY & MODERN CONTROL POLISH
+   Keeps all themes (classic, editorial, studio, paper) and JS hooks intact.
+   ========================================================================== */
+html:not([data-theme="paper"]) {
+    color-scheme: dark;
+    accent-color: var(--accent, #3b82f6);
+}
+
+html:not([data-theme="paper"]) body {
+    background-color: var(--surface-canvas, #0f1115);
+    color: var(--text-primary, #eceef2);
+}
+
+/* Harmonize Tailwind default slate-gray cards with the graphite ink ramp */
+html:not([data-theme="paper"]) aside,
+html:not([data-theme="paper"]) #start-view-card,
+html:not([data-theme="paper"]) .page-shell,
+html:not([data-theme="paper"]) #quiz-view > div,
+html:not([data-theme="paper"]) #loading-view > div {
+    background-color: var(--surface-card, #161920);
+    border-color: var(--border-subtle, rgba(236, 238, 242, 0.08));
+}
+
+/* Flat hairline depth instead of heavy glowing shadows on dark surfaces */
+html:not([data-theme="paper"]) .shadow-2xl,
+html:not([data-theme="paper"]) .shadow-xl {
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+}
+
+/* Keep native number input controls visually integrated in dark themes */
+html:not([data-theme="paper"]) input[type="number"]::-webkit-inner-spin-button,
+html:not([data-theme="paper"]) input[type="number"]::-webkit-outer-spin-button {
+    opacity: 0.65;
+    filter: none;
+}
+
+/* Quiet selection highlight */
+::selection {
+    background-color: rgba(59, 130, 246, 0.28);
+    color: inherit;
+}
+
+/* Quieter admin pill radius (control-level tag instead of glowing capsule) */
+.admin-pill {
+    border-radius: 0.375rem;
+    font-weight: 500;
+}
+
+/* Crisp tabular alignment across numeric stats */
+.admin-kpi-value,
+#final-percentage,
+#live-hub-stat-hosted,
+#live-hub-stat-joined,
+#live-hub-stat-accuracy,
+#live-hub-stat-wins,
+#results-kpi-correct,
+#results-kpi-incorrect,
+#results-kpi-total {
+    font-variant-numeric: tabular-nums;
+}
+
+/* Calmer non-skeleton reduced-motion guard */
+@media (prefers-reduced-motion: reduce) {
+    .view.active {
+        animation: none;
+    }
+}
+
+/* Unify subtle sidebar proportion on desktop */
+@media (min-width: 768px) {
+    aside.hidden.md\:flex {
+        border-color: var(--border-subtle, rgba(236, 238, 242, 0.08));
+    }
+}
+
+/* ==========================================================================
+   CENTRALIZED SINGLE-SOURCE-OF-TRUTH UI SHELL (overrides scattered Tailwind)
+   Change tokens in :root to restyle HTML AND JS-rendered UI together.
+   ========================================================================== */
+
+/* 1. Sticky page headers — always neutral primary text & crisp hairline */
+html:not([data-theme="paper"]) .page-sticky-header {
+    background-color: transparent;
+    border-color: var(--border-subtle, rgba(236, 238, 242, 0.08));
+}
+html:not([data-theme="paper"]) .page-sticky-header.is-scrolled,
+html:not([data-theme="paper"]) .page-sticky-header.is-stuck,
+html:not([data-theme="paper"]) .scroll-reactive-header.is-scrolled,
+html:not([data-theme="paper"]) .scroll-reactive-header.is-stuck {
+    background-color: rgba(15, 17, 21, 0.94);
+    border-color: var(--border-subtle, rgba(236, 238, 242, 0.1));
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+}
+html:not([data-theme="paper"]) .page-sticky-header h2,
+html:not([data-theme="paper"]) .page-sticky-header .sticky-title-expanded,
+html:not([data-theme="paper"]) .page-sticky-header .sticky-title-compact {
+    color: var(--text-primary, #eceef2) !important;
+    font-weight: 600;
+}
+
+/* 2. Desktop sidebar & mobile menu — calm raised-surface active state (no royal-blue blocks) */
+html:not([data-theme="paper"]) aside nav button,
+html:not([data-theme="paper"]) #mobile-menu-modal button[id^="mobile-menu-"] {
+    border-radius: 0.5rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+    border: 1px solid transparent;
+    background-color: transparent;
+    transition: background-color 140ms var(--ease-ui), color 140ms var(--ease-ui), border-color 140ms var(--ease-ui);
+}
+html:not([data-theme="paper"]) aside nav button {
+    padding: 0.5rem 0.75rem;
+    color: var(--text-secondary, #a8b0be);
+}
+html:not([data-theme="paper"]) aside nav button:hover,
+html:not([data-theme="paper"]) #mobile-menu-modal button[id^="mobile-menu-"]:hover {
+    background-color: rgba(236, 238, 242, 0.05);
+    color: var(--text-primary, #eceef2);
+}
+html:not([data-theme="paper"]) aside nav button svg,
+html:not([data-theme="paper"]) #mobile-menu-modal button[id^="mobile-menu-"] svg {
+    color: currentColor !important;
+    width: 1rem;
+    height: 1rem;
+    stroke-width: 1.75;
+}
+html:not([data-theme="paper"]) aside nav button.bg-blue-600,
+html:not([data-theme="paper"]) #mobile-menu-modal button[id^="mobile-menu-"].bg-blue-600 {
+    background-color: var(--surface-elevated, #1e222c) !important;
+    border-color: rgba(236, 238, 242, 0.1) !important;
+    color: var(--text-primary, #eceef2) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+html:not([data-theme="paper"]) aside nav button.bg-blue-600 svg,
+html:not([data-theme="paper"]) #mobile-menu-modal button[id^="mobile-menu-"].bg-blue-600 svg {
+    color: var(--accent, #3b82f6) !important;
+}
+html:not([data-theme="paper"]) #desktop-nav-install-btn,
+html:not([data-theme="paper"]) #mobile-menu-install-btn {
+    background-color: rgba(236, 238, 242, 0.04) !important;
+    border-color: var(--border-subtle, rgba(236, 238, 242, 0.1)) !important;
+    color: var(--text-secondary, #a8b0be) !important;
+}
+html:not([data-theme="paper"]) #desktop-nav-install-btn:hover,
+html:not([data-theme="paper"]) #mobile-menu-install-btn:hover {
+    background-color: rgba(236, 238, 242, 0.08) !important;
+    color: var(--text-primary, #eceef2) !important;
+}
+
+/* 3. Mobile bottom navigation — proper nested radius & calm active state */
+#mobile-bottom-nav {
+    border-radius: 0.875rem;
+    padding: 0.375rem;
+    gap: 0.25rem;
+}
+#mobile-bottom-nav button {
+    border-radius: 0.5rem;
+    flex: 1 1 0%;
+    padding: 0.5rem 0.75rem;
+    gap: 0.125rem;
+    transition: background-color 140ms var(--ease-ui), color 140ms var(--ease-ui);
+}
+html:not([data-theme="paper"]) #mobile-bottom-nav {
+    background-color: rgba(22, 25, 32, 0.94);
+    border-color: var(--border-subtle, rgba(236, 238, 242, 0.1));
+}
+html:not([data-theme="paper"]) #mobile-bottom-nav button.bg-blue-600 {
+    background-color: var(--surface-elevated, #1e222c) !important;
+    color: var(--text-primary, #eceef2) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+html:not([data-theme="paper"]) #mobile-bottom-nav button.bg-blue-600 svg {
+    color: var(--accent, #3b82f6);
+}
+
+/* 4. Unify modal & sheet surfaces + calm icon tiles across HTML and JS */
+html:not([data-theme="paper"]) [role="dialog"] > div:last-child,
+html:not([data-theme="paper"]) dialog[open] {
+    background-color: var(--surface-card, #161920);
+    border-color: var(--border-subtle, rgba(236, 238, 242, 0.1));
+}
+html:not([data-theme="paper"]) #mobile-menu-modal .space-y-3 {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+html:not([data-theme="paper"]) #mobile-menu-modal .space-y-3 > * + * {
+    margin-top: 0;
+}
+
+/* 5. Quiz History & Downloads row play buttons — calm neutral resting state, cobalt on hover */
+html:not([data-theme="paper"]) #history-list button.bg-blue-600,
+html:not([data-theme="paper"]) #history-full-list button.bg-blue-600,
+html:not([data-theme="paper"]) #history-search-results button.bg-blue-600,
+html:not([data-theme="paper"]) #downloads-list button.bg-blue-600,
+html:not([data-theme="paper"]) #history-offline-downloaded-list button.bg-blue-600 {
+    background-color: var(--surface-elevated, #1e222c) !important;
+    border: 1px solid rgba(236, 238, 242, 0.12) !important;
+    color: var(--text-primary, #eceef2) !important;
+    box-shadow: none !important;
+}
+html:not([data-theme="paper"]) #history-list button.bg-blue-600:hover,
+html:not([data-theme="paper"]) #history-full-list button.bg-blue-600:hover,
+html:not([data-theme="paper"]) #history-search-results button.bg-blue-600:hover,
+html:not([data-theme="paper"]) #downloads-list button.bg-blue-600:hover,
+html:not([data-theme="paper"]) #history-offline-downloaded-list button.bg-blue-600:hover {
+    background-color: var(--accent, #3b82f6) !important;
+    border-color: var(--accent, #3b82f6) !important;
+    color: #ffffff !important;
+}
+
+/* 6. Unify Customize / Quiz Name unfocused input & reduce nested box heaviness */
+html:not([data-theme="paper"]) #edit-quiz-name:not(:focus) {
+    border-color: var(--border-control, rgba(236, 238, 242, 0.16)) !important;
+}
+html:not([data-theme="paper"]) #customize-content {
+    background-color: rgba(255, 255, 255, 0.02);
+    border-color: var(--border-subtle, rgba(236, 238, 242, 0.08));
+    box-shadow: none;
+}
+html:not([data-theme="paper"]) #selected-files-container,
+html:not([data-theme="paper"]) #quiz-type-group,
+html:not([data-theme="paper"]) #custom-options,
+html:not([data-theme="paper"]) #generation-advanced-settings-accordion {
+    background-color: rgba(255, 255, 255, 0.025);
+    border-color: var(--border-subtle, rgba(236, 238, 242, 0.08));
+}
+html:not([data-theme="paper"]) #generation-advanced-settings-accordion > summary {
+    color: var(--text-secondary, #a8b0be);
+}
+html:not([data-theme="paper"]) #generation-advanced-settings-accordion > summary:hover {
+    color: var(--text-primary, #eceef2);
+}
+
+/* 7. Neutralize off-brand cyan/teal utilities globally on dark themes -> unified cobalt/graphite */
+html:not([data-theme="paper"]) .text-cyan-300,
+html:not([data-theme="paper"]) .text-cyan-400,
+html:not([data-theme="paper"]) .text-teal-300,
+html:not([data-theme="paper"]) .text-teal-400 {
+    color: var(--text-secondary, #a8b0be);
+}
+html:not([data-theme="paper"]) .bg-cyan-500\/10,
+html:not([data-theme="paper"]) .bg-cyan-500\/15,
+html:not([data-theme="paper"]) .bg-cyan-500\/20,
+html:not([data-theme="paper"]) .bg-teal-500\/10,
+html:not([data-theme="paper"]) .bg-teal-500\/20,
+html:not([data-theme="paper"]) .bg-teal-600\/20 {
+    background-color: rgba(236, 238, 242, 0.06);
+}
+html:not([data-theme="paper"]) .border-cyan-500\/20,
+html:not([data-theme="paper"]) .border-cyan-500\/30,
+html:not([data-theme="paper"]) .border-teal-500\/20,
+html:not([data-theme="paper"]) .border-teal-500\/30 {
+    border-color: rgba(236, 238, 242, 0.1);
+}
+html:not([data-theme="paper"]) .bg-cyan-600,
+html:not([data-theme="paper"]) .bg-teal-700,
+html:not([data-theme="paper"]) .bg-teal-600 {
+    background-color: var(--accent-hover, #2563eb);
+}
+html:not([data-theme="paper"]) .bg-cyan-600:hover,
+html:not([data-theme="paper"]) .bg-teal-700:hover,
+html:not([data-theme="paper"]) .bg-teal-600:hover {
+    background-color: var(--accent, #3b82f6);
+}
+html:not([data-theme="paper"]) .bg-cyan-500 {
+    background-color: var(--accent, #3b82f6);
+}
+
+/* 8. Calm What's New changelog cards & neutral icon boxes */
+html:not([data-theme="paper"]) .whats-new-item {
+    background-color: rgba(255, 255, 255, 0.02);
+    border-color: var(--border-subtle, rgba(236, 238, 242, 0.08));
+    box-shadow: none;
+}
+html:not([data-theme="paper"]) .whats-new-item .whats-new-toggle > div > span:first-child {
+    background-color: rgba(236, 238, 242, 0.06) !important;
+    color: var(--text-secondary, #a8b0be) !important;
+}
+
+/* 9. Account page Sign Out button — quiet neutral resting state, soft danger on hover */
+html:not([data-theme="paper"]) #logout-btn {
+    background-color: rgba(236, 238, 242, 0.04);
+    border-color: var(--border-subtle, rgba(236, 238, 242, 0.1));
+    color: var(--text-secondary, #a8b0be);
+}
+html:not([data-theme="paper"]) #logout-btn:hover {
+    background-color: rgba(220, 38, 38, 0.12);
+    border-color: rgba(248, 113, 113, 0.3);
+    color: #fca5a5;
+}
+
+/* 10. Clean number input padding so spinners don't crowd digits */
+input[type="number"] {
+    padding-right: 0.5rem;
+}
+
+/* 11. Account page — flat modern settings layout (no card-inside-card nesting) */
+html:not([data-theme="paper"]) #account-view-container {
+    margin-top: 0.75rem;
+}
+html:not([data-theme="paper"]) #account-view-container #account-card {
+    background-color: transparent !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    max-width: 48rem !important;
+    width: 100%;
+    max-height: none !important;
+    overflow: visible !important;
+}
+html:not([data-theme="paper"]) #account-view-container #account-logged-in-content:not(.hidden),
+html:not([data-theme="paper"]) #account-view-container #account-card[data-loading="true"] #account-loading-skeleton {
+    display: flex !important;
+    flex-direction: column !important;
+    padding: 0.5rem 0 0 !important;
+    gap: 1.75rem !important;
+    overflow: visible !important;
+}
+html:not([data-theme="paper"]) #account-view-container #account-left-col,
+html:not([data-theme="paper"]) #account-view-container #account-right-col {
+    display: flex !important;
+    flex-direction: column !important;
+    width: 100% !important;
+    gap: 1.75rem !important;
+}
+
+/* Profile rows — flat hairline-divided list */
+html:not([data-theme="paper"]) #account-identity-section {
+    background-color: transparent;
+    border: 0;
+    border-top: 1px solid var(--border-subtle, rgba(236, 238, 242, 0.08));
+    border-bottom: 1px solid var(--border-subtle, rgba(236, 238, 242, 0.08));
+    border-radius: 0;
+    padding: 1rem 0;
+    gap: 0 !important;
+}
+html:not([data-theme="paper"]) #account-identity-section > div {
+    margin-top: 0 !important;
+    padding: 0.875rem 0;
+}
+html:not([data-theme="paper"]) #account-identity-section > div:first-child {
+    padding-top: 0;
+}
+html:not([data-theme="paper"]) #account-identity-section > div:last-child {
+    padding-bottom: 0;
+}
+html:not([data-theme="paper"]) #account-identity-section > div + div {
+    border-top: 1px solid rgba(236, 238, 242, 0.06);
+}
+html:not([data-theme="paper"]) #modal-display-name,
+html:not([data-theme="paper"]) #modal-username {
+    font-size: 0.9375rem;
+    font-weight: 500;
+    color: var(--text-primary, #eceef2);
+}
+html:not([data-theme="paper"]) #modal-email,
+html:not([data-theme="paper"]) #account-password-status,
+html:not([data-theme="paper"]) #modal-account-id {
+    background-color: transparent;
+    border: 0;
+    padding: 0;
+    font-size: 0.875rem;
+    color: var(--text-secondary, #c2c8d3);
+    font-style: normal !important;
+}
+html:not([data-theme="paper"]) #modal-provider-badge {
+    background-color: rgba(236, 238, 242, 0.06);
+    border-color: rgba(236, 238, 242, 0.1);
+    color: var(--text-secondary, #c2c8d3);
+    border-radius: 0.375rem;
+    font-weight: 500;
+}
+
+/* Connected Sign-In Accounts — clean flat section */
+html:not([data-theme="paper"]) #account-connected-providers-section > div {
+    background-color: rgba(255, 255, 255, 0.02);
+    border-color: var(--border-subtle, rgba(236, 238, 242, 0.08));
+    border-radius: 0.625rem;
+}
+html:not([data-theme="paper"]) #account-connected-providers-section > div > div {
+    padding: 0.75rem 1rem;
+}
+html:not([data-theme="paper"]) #account-connected-providers-section > div > div + div {
+    border-color: rgba(236, 238, 242, 0.06);
+}
+
+/* Usage & Quotas — clean equal-height 2-up strip on desktop */
+@media (min-width: 768px) {
+    html:not([data-theme="paper"]) #account-view-container #account-right-col {
+        display: grid !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        align-items: stretch !important;
+        gap: 1rem !important;
+    }
+    html:not([data-theme="paper"]) #account-view-container #account-connected-providers-section {
+        grid-column: 1 / -1;
+        margin-bottom: 0.5rem;
+    }
+}
+html:not([data-theme="paper"]) #modal-storage-panel,
+html:not([data-theme="paper"]) #modal-cooldown-panel {
+    background-color: rgba(255, 255, 255, 0.02);
+    border: 1px solid var(--border-subtle, rgba(236, 238, 242, 0.08));
+    border-radius: 0.625rem;
+    box-shadow: none;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+}
+html:not([data-theme="paper"]) #modal-storage-label,
+html:not([data-theme="paper"]) #modal-cooldown-status {
+    color: var(--text-primary, #eceef2);
+    font-weight: 500;
+}
+html:not([data-theme="paper"]) #modal-storage-detail,
+html:not([data-theme="paper"]) #modal-cooldown-detail,
+html:not([data-theme="paper"]) #account-google-status,
+html:not([data-theme="paper"]) #account-github-status,
+html:not([data-theme="paper"]) #account-microsoft-status {
+    font-style: normal !important;
+    font-size: 0.75rem;
+    color: var(--text-muted, #8a92a3);
+}
+html:not([data-theme="paper"]) #open-storage-breakdown-btn {
+    background-color: rgba(236, 238, 242, 0.05);
+    border-color: var(--border-subtle, rgba(236, 238, 242, 0.1));
+    color: var(--text-primary, #eceef2);
+    font-weight: 500;
+}
+html:not([data-theme="paper"]) #open-storage-breakdown-btn:hover {
+    background-color: rgba(236, 238, 242, 0.1);
+}
+
+/* Age & Guardian Consent — flat inline metadata strip instead of 3 boxed cards */
+html:not([data-theme="paper"]) #age-consent-panel {
+    background-color: transparent;
+    border: 0;
+    border-top: 1px solid var(--border-subtle, rgba(236, 238, 242, 0.08));
+    border-radius: 0;
+    padding: 1.25rem 0 0;
+}
+html:not([data-theme="paper"]) .age-consent-meta-item {
+    background-color: rgba(255, 255, 255, 0.02);
+    border-color: var(--border-subtle, rgba(236, 238, 242, 0.08));
+    border-radius: 0.5rem;
+    padding: 0.625rem 0.75rem;
+}
+
+/* Footer actions — clean Advanced Options + compact Sign Out */
+html:not([data-theme="paper"]) #account-view-container #account-footer-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+    padding-top: 0;
+}
+html:not([data-theme="paper"]) #account-view-container #age-consent-panel {
+    order: 1;
+}
+html:not([data-theme="paper"]) #account-view-container #account-footer-actions > details {
+    order: 2;
+    background-color: rgba(255, 255, 255, 0.02);
+    border-color: var(--border-subtle, rgba(236, 238, 242, 0.08));
+    border-radius: 0.625rem;
+}
+html:not([data-theme="paper"]) #account-view-container #logout-btn {
+    order: 3;
+    width: auto;
+    align-self: flex-start;
+    padding: 0.5rem 1rem;
+    border-radius: 0.5rem;
+    font-weight: 500;
+    font-size: 0.8125rem;
+}
+
+/* Quieter Change / Link / Unlink ghost controls */
+html:not([data-theme="paper"]) .account-field-action-btn,
+html:not([data-theme="paper"]) .account-provider-action-btn {
+    background-color: rgba(236, 238, 242, 0.04) !important;
+    border-color: var(--border-subtle, rgba(236, 238, 242, 0.1)) !important;
+    color: var(--text-secondary, #c2c8d3) !important;
+    font-weight: 500;
+}
+html:not([data-theme="paper"]) .account-field-action-btn:hover,
+html:not([data-theme="paper"]) .account-provider-action-btn:hover {
+    background-color: rgba(236, 238, 242, 0.09) !important;
+    border-color: rgba(236, 238, 242, 0.18) !important;
+    color: var(--text-primary, #eceef2) !important;
+}
+
+/* 12. Home page signed-in user chip & resume button — calm graphite instead of loud green */
+html:not([data-theme="paper"]) #auth-btn.bg-green-700 {
+    background-color: var(--surface-elevated, #1e222c) !important;
+    border: 1px solid rgba(236, 238, 242, 0.12);
+    color: var(--text-primary, #eceef2) !important;
+    font-weight: 500;
+    box-shadow: none;
+}
+html:not([data-theme="paper"]) #auth-btn.bg-green-700:hover {
+    background-color: rgba(236, 238, 242, 0.1) !important;
+}
+html:not([data-theme="paper"]) #auth-btn.bg-green-700 svg {
+    color: #4cc38a;
+}
+html:not([data-theme="paper"]) #resume-quiz-btn {
+    background-color: rgba(236, 238, 242, 0.04) !important;
+    border: 1px solid rgba(236, 238, 242, 0.12);
+    color: var(--text-primary, #eceef2) !important;
+    font-weight: 500;
+    font-size: 0.875rem;
+    box-shadow: none !important;
+}
+html:not([data-theme="paper"]) #resume-quiz-btn:hover {
+    background-color: rgba(236, 238, 242, 0.08) !important;
+    border-color: rgba(236, 238, 242, 0.2);
+}
 
 
 

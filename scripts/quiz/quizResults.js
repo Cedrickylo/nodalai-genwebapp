@@ -117,7 +117,7 @@ export async function showResults() {
     if (finalPercEl) finalPercEl.textContent = `${perc}%`;
     const finalScoreDetailEl = document.getElementById('final-score-detail');
     if (finalScoreDetailEl) finalScoreDetailEl.textContent = `${state.score} / ${totalQ} correct`;
-    const msg = perc >= 90 ? 'Excellent!' : perc >= 75 ? 'Great!' : perc >= 50 ? 'Good.' : 'Practice!';
+    const msg = perc >= 90 ? 'Excellent' : perc >= 75 ? 'Great work' : perc >= 50 ? 'Good effort' : 'Keep practicing';
     const finalMsgEl = document.getElementById('final-message');
     if (finalMsgEl) finalMsgEl.textContent = msg;
 
@@ -138,7 +138,7 @@ export async function showResults() {
                 : perc >= 50
                     ? 'bg-amber-500'
                     : 'bg-rose-500';
-        scoreBarEl.className = `results-score-bar-fill h-full rounded-full transition-all duration-500 ${tierClass}`;
+        scoreBarEl.className = `results-score-bar-fill h-full rounded-full transition-[width] duration-300 ${tierClass}`;
         scoreBarEl.style.width = `${perc}%`;
     }
     if (scoreProgressEl) {

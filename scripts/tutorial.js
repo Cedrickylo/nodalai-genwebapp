@@ -345,7 +345,7 @@ function enterCustomizePreview() {
         const banner = document.createElement('div');
         banner.id = 'tutorial-customize-preview-banner';
         banner.className = 'text-xs text-blue-200 bg-blue-500/15 border border-blue-500/30 rounded-lg px-3 py-2 flex items-center gap-2';
-        banner.innerHTML = '<span class="font-bold uppercase tracking-wider text-[10px] px-2 py-0.5 rounded bg-blue-600/40 text-blue-200">Preview</span><span>Showing quiz customization options for the tutorial. Upload a document to enable generation.</span>';
+        banner.innerHTML = '<span class="font-medium text-[11px] px-2 py-0.5 rounded-md bg-blue-500/20 text-blue-200 border border-blue-500/30">Preview</span><span>Showing quiz customization options for the tutorial. Upload a document to enable generation.</span>';
         customizeContent.prepend(banner);
     }
 }
@@ -885,8 +885,8 @@ function renderProgressDots(total, current) {
     for (let i = 0; i < total; i++) {
         const dot = document.createElement('span');
         dot.className = i === current
-            ? 'h-1.5 w-5 rounded-full bg-blue-400 transition-all'
-            : 'h-1.5 w-1.5 rounded-full bg-gray-600 transition-all';
+            ? 'h-1.5 w-5 rounded-full bg-blue-400 transition-[width,background-color]'
+            : 'h-1.5 w-1.5 rounded-full bg-gray-600 transition-[width,background-color]';
         dotsEl.appendChild(dot);
     }
 }

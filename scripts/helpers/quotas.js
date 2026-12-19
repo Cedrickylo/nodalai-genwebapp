@@ -363,7 +363,7 @@ export function refreshCloudStorageQuotaUI(options = {}) {
             }
             if (progressEl) {
                 progressEl.style.width = `${online ? barWidth : 0}%`;
-                progressEl.className = `${barColorClass} h-full transition-all duration-500`;
+                progressEl.className = `${barColorClass} h-full transition-[width] duration-300`;
             }
         }
     }
@@ -396,7 +396,7 @@ export function refreshCloudStorageQuotaUI(options = {}) {
             }
             if (storageProgress) {
                 storageProgress.style.width = `${online ? barWidth : 0}%`;
-                storageProgress.className = `${barColorClass} h-full transition-all duration-500`;
+                storageProgress.className = `${barColorClass} h-full transition-[width] duration-300`;
             }
             if (storageDetail) {
                 if (!online) {

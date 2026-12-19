@@ -503,10 +503,10 @@ export async function startNodalAiGeneration(config, fileName) {
         const safeFileName = escapeHtml(fileName || 'Quiz');
         elements.loadingSummaryBadges.innerHTML = `
             <span class="px-2.5 py-1 bg-blue-500/20 text-blue-300 border border-blue-500/30 rounded-lg font-semibold">${escapeHtml(config.count || 10)} Questions</span>
-            <span class="px-2.5 py-1 bg-purple-500/20 text-purple-300 border border-purple-500/30 rounded-lg font-medium">${escapeHtml(typeBadge)}</span>
+            <span class="px-2.5 py-1 bg-white/[0.06] text-gray-200 border border-white/[0.1] rounded-lg font-medium">${escapeHtml(typeBadge)}</span>
             <span class="px-2.5 py-1 bg-gray-700 text-gray-300 border border-gray-600 rounded-lg">${escapeHtml(mcCount)} MC • ${escapeHtml(tfCount)} T/F • ${escapeHtml(idCount)} ID • ${escapeHtml(enCount)} EN</span>
             <span class="px-2.5 py-1 bg-gray-700 text-gray-300 border border-gray-600 rounded-lg">${escapeHtml(timeBadge)}</span>
-            <span class="px-2.5 py-1 bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 rounded-lg truncate max-w-[200px]" title="${safeFileName}">${safeFileName}</span>
+            <span class="px-2.5 py-1 bg-white/[0.04] text-gray-300 border border-white/[0.08] rounded-lg truncate max-w-[200px]" title="${safeFileName}">${safeFileName}</span>
         `;
     }
 

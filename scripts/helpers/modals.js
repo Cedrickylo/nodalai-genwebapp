@@ -1067,15 +1067,15 @@ export function showQuestionLimitModal({ tier = 'guest', maxQuestions = 10, requ
         if (detailsEl) {
             detailsEl.innerHTML = `
                 <div class="px-2 py-1">
-                    <div class="text-[11px] uppercase tracking-wider text-slate-400">Current Plan</div>
+                    <div class="text-xs text-slate-400 font-medium">Current Plan</div>
                     <div class="text-sm font-bold text-amber-300 mt-0.5">${tierLabel}</div>
                 </div>
                 <div class="px-2 py-1 border-x border-slate-700/60">
-                    <div class="text-[11px] uppercase tracking-wider text-slate-400">Requested</div>
+                    <div class="text-xs text-slate-400 font-medium">Requested</div>
                     <div class="text-sm font-bold text-rose-400 mt-0.5">${requestedQuestions}</div>
                 </div>
                 <div class="px-2 py-1">
-                    <div class="text-[11px] uppercase tracking-wider text-slate-400">Max Allowed</div>
+                    <div class="text-xs text-slate-400 font-medium">Max Allowed</div>
                     <div class="text-sm font-bold text-emerald-400 mt-0.5">${maxQuestions}</div>
                 </div>
             `;

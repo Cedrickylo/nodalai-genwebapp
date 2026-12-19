@@ -105,35 +105,35 @@ export function getQuizTypeLabel(config = {}, questions = []) {
 export function formatQuizMetadata(config = {}, questions = []) {
     const qCount = questions?.length || config.count || 0;
     const typeLabel = getQuizTypeLabel(config, questions);
-    const diffName = config.difficulty || (config.customType === 'mixed' ? 'custom' : 'easy');
-    const diffTxt = `(${diffName})`;
+    const diffNameRaw = config.difficulty || (config.customType === 'mixed' ? 'custom' : 'easy');
+    const diffTxt = diffNameRaw.charAt(0).toUpperCase() + diffNameRaw.slice(1);
 
     // Timer (only if enabled, showing what is the time set)
     let tInfo = '';
     if (config.isTimed || config.timerMode === 'question') {
         if (config.timerMode === 'question') {
             const qSec = config.questionTimeLimit || config.questionTime || 30;
-            tInfo = `(${qSec}s/Q)`;
+            tInfo = `${qSec}s/Q`;
         } else if (config.totalTime && config.totalTime > 0) {
             tInfo = formatTime(config.totalTime);
         }
     }
 
     // Attempts Limit (only if enabled)
-    const attInfo = config.isAttemptLimited ? `(${config.maxAttempts || 3} att)` : '';
+    const attInfo = config.isAttemptLimited ? `${config.maxAttempts || 3} att` : '';
 
     // Auto-validation / Summary-only (only if enabled)
     const isSummaryOnly = !!(config.showAnswersInSummaryOnly ?? config.manualReveal);
-    const summaryInfo = isSummaryOnly ? '(No Auto-Validate)' : '';
+    const summaryInfo = isSummaryOnly ? 'Manual reveal' : '';
 
     return [
         `${qCount} Qs`,
-        `(${typeLabel})`,
+        typeLabel,
         diffTxt,
         tInfo,
         attInfo,
         summaryInfo
-    ].filter(Boolean).join(' ');
+    ].filter(Boolean).join(' · ');
 }
 
 export function escapeHtml(str) {
