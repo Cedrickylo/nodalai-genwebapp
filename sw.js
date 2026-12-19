@@ -1,12 +1,13 @@
 // Incremented to v137 to drop cached Puter SDK and adapter assets
-const CACHE_NAME = 'nodal-ai-cache-v222';
+const CACHE_NAME = 'nodal-ai-cache-v223';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode
 const LOCAL_ASSETS_TO_CACHE = [
     '/',
-    '/index.html',
-    '/404.html',
+    '/privacy',
+    '/terms',
+    '/404',
     '/manifest.json',
     '/manifest.json?v=2',
     '/robots.txt',
@@ -96,7 +97,7 @@ self.addEventListener('install', (event) => {
             for (const asset of [...LOCAL_ASSETS_TO_CACHE, ...FIREBASE_CDN_ASSETS_TO_CACHE]) {
                 try {
                     const res = await fetch(asset, { cache: 'reload' });
-                    if (res && res.ok) {
+                    if (res && res.ok && !res.redirected) {
                         await cache.put(asset, res);
                     }
                 } catch (err) {
@@ -210,11 +211,26 @@ async function fetchWithTimeout(request, timeoutMs = 2500) {
 }
 
 /**
+ * Ensures a Response returned for a navigation request never carries the `redirected` flag
+ * (browsers reject redirected responses for mode: 'navigate' requests whose redirect mode is 'manual').
+ * @param {Response} response
+ * @returns {Response}
+ */
+function ensureNonRedirectedNavResponse(response) {
+    if (!response || !response.redirected) return response;
+    return new Response(response.body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: new Headers(response.headers)
+    });
+}
+
+/**
  * Handles local assets (HTML, CSS, JS, icons).
  * Strategy: Cache-First / Stale-While-Revalidate with Fast Timeout.
  * - If cached on device: returns offline copy immediately (< 5ms).
  * - Background revalidates with a 2.5s timeout. If modem is blocked or offline, silently aborts.
- * - If not yet cached: attempts network with 4s timeout guard, falling back to /index.html.
+ * - If not yet cached: attempts network with 4s timeout guard, falling back to /.
  * @param {Request} request 
  * @param {FetchEvent} event 
  * @returns {Promise<Response>}
@@ -224,27 +240,46 @@ async function handleLocalRequest(request, event) {
     // browsers always receive the freshest HTML and updated security/CSP headers when online.
     if (request.mode === 'navigate') {
         try {
-            // Using request.url string avoids TypeError in browsers that reject init options on mode: 'navigate'
+            // Using request.url string avoids TypeError in browsers that reject init options on mode: 'navigate'.
+            // Using redirect: 'manual' lets the browser natively follow server redirects (e.g. Cloudflare
+            // html_handling 307 /privacy.html -> /privacy) instead of failing with ERR_FAILED on a redirected Response.
             const networkResponse = await fetch(request.url, {
                 cache: 'no-cache',
+                redirect: 'manual',
                 headers: { 'Accept': 'text/html' }
             });
-            if (networkResponse && networkResponse.status === 200) {
-                const responseToCache = networkResponse.clone();
-                const cache = await caches.open(CACHE_NAME);
-                cache.put(request, responseToCache).catch(() => {});
+            if (
+                networkResponse &&
+                (networkResponse.type === 'opaqueredirect' ||
+                    (networkResponse.status >= 300 && networkResponse.status < 400))
+            ) {
                 return networkResponse;
             }
+            if (networkResponse && networkResponse.status === 200) {
+                const safeResponse = ensureNonRedirectedNavResponse(networkResponse);
+                const responseToCache = safeResponse.clone();
+                const cache = await caches.open(CACHE_NAME);
+                cache.put(request, responseToCache).catch(() => {});
+                return safeResponse;
+            }
             if (networkResponse && networkResponse.status >= 400 && networkResponse.status < 500) {
-                return networkResponse;
+                return ensureNonRedirectedNavResponse(networkResponse);
             }
         } catch (netErr) {
             // Offline, packet drop, or timeout: fall back to cached copy
         }
 
-        const cachedNav = (await caches.match(request)) || (await caches.match('/index.html')) || (await caches.match('/'));
+        const navUrl = new URL(request.url);
+        const cleanHtmlPath = navUrl.pathname.endsWith('.html')
+            ? (navUrl.pathname === '/index.html' ? '/' : navUrl.pathname.slice(0, -5))
+            : null;
+        const cachedNav =
+            (await caches.match(request)) ||
+            (cleanHtmlPath ? await caches.match(cleanHtmlPath) : null) ||
+            (await caches.match('/')) ||
+            (await caches.match('/index.html'));
         if (cachedNav) {
-            return cachedNav;
+            return ensureNonRedirectedNavResponse(cachedNav);
         }
 
         return new Response('Offline resource unavailable.', {

@@ -11,8 +11,8 @@ Canonical URL: https://nodal.cedrickylo.cc/
 - **Cross-Device Cloud Sync:** Optional Nodal Cloud Accounts sync saved quizzes and history across devices with offline-ready local caching and `.nodal` export/import support.
 
 ## Legal & Documentation
-- [Privacy Policy](https://nodal.cedrickylo.cc/privacy.html)
-- [Terms & Conditions of Use](https://nodal.cedrickylo.cc/terms.html)
+- [Privacy Policy](https://nodal.cedrickylo.cc/privacy)
+- [Terms & Conditions of Use](https://nodal.cedrickylo.cc/terms)
 
 ## Contact
 - Support & Privacy Inquiries: jc.siason08@gmail.com
