@@ -253,18 +253,24 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
         let didSyncChanges = false;
 
         // If local history is empty, display skeleton placeholder during sync
+        const homeRegion = document.getElementById('history-home-region');
+        const fullRegion = document.getElementById('history-full-region');
         const skeleton = elements.historySkeleton || document.getElementById('history-skeleton');
         const fullSkeleton = elements.historyFullSkeleton || document.getElementById('history-full-skeleton');
         const fullList = elements.historyFullList || document.getElementById('history-full-list');
         const hasNoLocalQuizzes = !state.quizHistory || Object.keys(state.quizHistory).length === 0;
         if (hasNoLocalQuizzes) {
+            if (homeRegion) homeRegion.setAttribute('data-loading', 'true');
             if (skeleton) {
                 skeleton.classList.remove('hidden');
                 elements.historyList?.classList.add('hidden');
             }
-            if (fullSkeleton && getActiveViewId() === 'history-fullscreen') {
-                fullSkeleton.classList.remove('hidden');
-                fullList?.classList.add('hidden');
+            if (getActiveViewId() === 'history-fullscreen') {
+                if (fullRegion) fullRegion.setAttribute('data-loading', 'true');
+                if (fullSkeleton) {
+                    fullSkeleton.classList.remove('hidden');
+                    fullList?.classList.add('hidden');
+                }
             }
         }
 

@@ -113,6 +113,120 @@ let lastLiveActiveRooms = [];
 const ACTIVE_LIVE_SESSION_STORAGE_KEY = 'nodal_active_live_session_v1';
 export const LIVE_HUB_PREVIEW_LIMIT = 3;
 export const LIVE_LIST_PAGE_SIZE = 10;
+
+const LIVE_SKELETON_HINTS = {
+    hubTaken: 'nodal_skeleton_hint_live_hub_taken_count',
+    hubHosted: 'nodal_skeleton_hint_live_hub_hosted_count',
+    taken: 'nodal_skeleton_hint_live_taken_count',
+    hosted: 'nodal_skeleton_hint_live_hosted_count',
+    picker: 'nodal_skeleton_hint_picker_count'
+};
+
+function getLiveSkeletonHintCount(key, { max, fallback }) {
+    try {
+        const raw = localStorage.getItem(key);
+        if (raw === null || raw === '') return fallback;
+        const parsed = parseInt(raw, 10);
+        if (!Number.isFinite(parsed) || parsed < 0) return fallback;
+        if (parsed === 0) return 0;
+        return Math.min(max, Math.max(1, parsed));
+    } catch {
+        return fallback;
+    }
+}
+
+function saveLiveSkeletonHintCount(key, count, { max }) {
+    try {
+        const normalized = Number.isFinite(count) ? Math.min(max, Math.max(0, Math.round(count))) : 0;
+        localStorage.setItem(key, String(normalized));
+    } catch {}
+}
+
+function buildLiveTakenSkeletonCardHtml(idx = 0) {
+    const titleWidths = ['w-3/5', 'w-1/2', 'w-2/3', 'w-7/12'];
+    const metaWidths = ['w-2/3', 'w-1/2', 'w-3/5', 'w-7/12'];
+    return `
+        <div class="nodal-skeleton-card bg-gray-900/70 border border-gray-700/70 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="min-w-0 flex-1 space-y-1">
+                <div class="flex flex-wrap items-center gap-2">
+                    <div class="h-[22px] w-16 nodal-skeleton rounded"></div>
+                    <div class="h-[22px] w-20 nodal-skeleton rounded"></div>
+                    <div class="h-3.5 w-24 nodal-skeleton rounded"></div>
+                </div>
+                <div class="h-5 sm:h-6 ${titleWidths[idx % titleWidths.length]} nodal-skeleton rounded"></div>
+                <div class="h-4 ${metaWidths[idx % metaWidths.length]} nodal-skeleton rounded"></div>
+            </div>
+            <div class="live-session-card-actions flex flex-wrap items-center gap-2 shrink-0">
+                <div class="h-[34px] w-full sm:w-24 nodal-skeleton rounded-xl shrink-0"></div>
+            </div>
+        </div>
+    `;
+}
+
+function buildLiveHostedSkeletonCardHtml(idx = 0) {
+    const titleWidths = ['w-3/5', 'w-1/2', 'w-2/3', 'w-7/12'];
+    const metaWidths = ['w-2/3', 'w-1/2', 'w-3/5', 'w-7/12'];
+    return `
+        <div class="nodal-skeleton-card bg-gray-900/70 border border-gray-700/70 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="min-w-0 flex-1 space-y-1">
+                <div class="flex flex-wrap items-center gap-2">
+                    <div class="h-[22px] w-16 nodal-skeleton rounded"></div>
+                    <div class="h-[22px] w-24 nodal-skeleton rounded"></div>
+                    <div class="h-3.5 w-24 nodal-skeleton rounded"></div>
+                </div>
+                <div class="h-5 sm:h-6 ${titleWidths[idx % titleWidths.length]} nodal-skeleton rounded"></div>
+                <div class="h-4 ${metaWidths[idx % metaWidths.length]} nodal-skeleton rounded"></div>
+            </div>
+            <div class="live-session-card-actions live-hosted-card-actions flex flex-col items-stretch gap-2 w-full sm:w-auto shrink-0">
+                <div class="h-[34px] w-full sm:w-[168px] nodal-skeleton rounded-xl"></div>
+                <div class="flex items-center gap-2 w-full">
+                    <div class="h-[34px] flex-1 sm:w-20 nodal-skeleton rounded-xl"></div>
+                    <div class="h-[34px] w-[76px] nodal-skeleton rounded-xl"></div>
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+function buildLivePickerSkeletonRowHtml(idx = 0) {
+    const titleWidths = ['w-3/5', 'w-1/2', 'w-2/3', 'w-7/12'];
+    return `
+        <div class="nodal-skeleton-card bg-gray-900/75 border border-gray-700/80 rounded-xl p-3 flex items-center justify-between gap-3">
+            <div class="min-w-0 flex-1 space-y-1">
+                <div class="h-5 ${titleWidths[idx % titleWidths.length]} nodal-skeleton rounded"></div>
+                <div class="h-[16.5px] w-2/5 nodal-skeleton rounded"></div>
+            </div>
+            <div class="h-[26px] w-[58px] nodal-skeleton rounded-lg shrink-0"></div>
+        </div>
+    `;
+}
+
+function populateLiveSkeleton(skeletonEl, kind, count) {
+    if (!skeletonEl) return;
+    if (count <= 0) {
+        const minH = kind === 'picker' ? 'min-h-[60px]' : 'min-h-[76px]';
+        skeletonEl.innerHTML = `
+            <div class="nodal-skeleton-card bg-gray-900/50 border border-gray-700/60 rounded-xl p-5 flex items-center justify-center ${minH}">
+                <div class="h-3.5 w-48 max-w-full nodal-skeleton rounded"></div>
+            </div>
+        `;
+        return;
+    }
+    const builder = kind === 'hosted'
+        ? buildLiveHostedSkeletonCardHtml
+        : (kind === 'picker' ? buildLivePickerSkeletonRowHtml : buildLiveTakenSkeletonCardHtml);
+    skeletonEl.innerHTML = Array.from({ length: count }, (_, idx) => builder(idx)).join('');
+}
+
+function setRegionLoading(regionId, isLoading, skeletonEl = null) {
+    const region = regionId ? document.getElementById(regionId) : null;
+    if (region) {
+        region.setAttribute('data-loading', isLoading ? 'true' : 'false');
+    }
+    if (skeletonEl) {
+        skeletonEl.classList.toggle('hidden', !isLoading);
+    }
+}
 export const LIVE_ROOM_INACTIVITY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 const takenListState = {
@@ -4624,10 +4738,14 @@ function renderHostPickerQuizList(filterText = '') {
         .sort((a, b) => (Number(b[1].timestamp) || 0) - (Number(a[1].timestamp) || 0));
 
     if (entries.length === 0) {
+        saveLiveSkeletonHintCount(LIVE_SKELETON_HINTS.picker, 0, { max: 10 });
         listEl.innerHTML = `<div class="bg-gray-900/50 border border-gray-700/60 rounded-xl p-4 text-center text-xs text-gray-400">${term ? 'No saved quizzes match your search.' : 'No saved quizzes yet. Switch to Create / Upload New to make one!'}</div>`;
         return;
     }
 
+    if (!term) {
+        saveLiveSkeletonHintCount(LIVE_SKELETON_HINTS.picker, Math.min(10, entries.length), { max: 10 });
+    }
     listEl.innerHTML = entries.map(([key, q]) => `
         <button type="button" class="live-picker-quiz-item w-full text-left bg-gray-900/75 hover:bg-gray-700/75 border border-gray-700/80 hover:border-purple-500/50 rounded-xl p-3 flex items-center justify-between gap-3 transition cursor-pointer" data-quiz-key="${escapeHtml(key)}">
             <div class="min-w-0">
@@ -4947,15 +5065,22 @@ export async function openHostQuizPickerModal(initialTab = 'saved') {
     const modal = document.getElementById('live-host-picker-modal');
     const searchInput = document.getElementById('live-picker-search-input');
     const listEl = document.getElementById('live-picker-quiz-list');
+    const pickerSkeletonEl = document.getElementById('live-picker-quiz-skeleton');
 
     if (searchInput) searchInput.value = '';
+    const hasLocalSavedQuizzes = Object.values(state.quizHistory || {}).some((q) => q && Array.isArray(q.questions) && q.questions.length > 0);
     renderHostPickerQuizList('');
     setPickerActiveTab(initialTab);
     if (modal) openLiveModalWithSubState(modal, LIVE_MODAL_HASHES.picker);
     loadAndRenderPickerActiveRooms({ showLoading: initialTab === 'active' }).catch(() => {});
 
     if (state.cloudHistoryPaging?.hasMore && isAppOnline()) {
-        if (listEl && !listEl.querySelector('.live-picker-loading-row')) {
+        if (!hasLocalSavedQuizzes && pickerSkeletonEl) {
+            const count = getLiveSkeletonHintCount(LIVE_SKELETON_HINTS.picker, { max: 10, fallback: 5 });
+            populateLiveSkeleton(pickerSkeletonEl, 'picker', count);
+            setRegionLoading('live-picker-saved-region', true, pickerSkeletonEl);
+        } else if (listEl && !listEl.querySelector('.live-picker-loading-row')) {
+            setRegionLoading('live-picker-saved-region', false, pickerSkeletonEl);
             const loadingRow = document.createElement('div');
             loadingRow.className = 'live-picker-loading-row text-center text-[11px] text-gray-400 py-2';
             loadingRow.textContent = 'Loading all saved quizzes...';
@@ -4966,10 +5091,14 @@ export async function openHostQuizPickerModal(initialTab = 'saved') {
                 if (modal && !modal.classList.contains('hidden')) {
                     renderHostPickerQuizList(searchInput?.value || '');
                 }
+                setRegionLoading('live-picker-saved-region', false, pickerSkeletonEl);
             })
             .catch(() => {
                 listEl?.querySelector('.live-picker-loading-row')?.remove();
+                setRegionLoading('live-picker-saved-region', false, pickerSkeletonEl);
             });
+    } else {
+        setRegionLoading('live-picker-saved-region', false, pickerSkeletonEl);
     }
 }
 
@@ -5309,6 +5438,7 @@ function renderLiveHubKpiCards() {
     const joinedEl = document.getElementById('live-hub-stat-joined');
     const accEl = document.getElementById('live-hub-stat-accuracy');
     const winsEl = document.getElementById('live-hub-stat-wins');
+    const kpiSkeletonEl = document.getElementById('live-hub-kpi-skeleton');
     const kpiEls = [hostedEl, joinedEl, accEl, winsEl].filter(Boolean);
     if (kpiEls.length === 0) return;
 
@@ -5319,15 +5449,13 @@ function renderLiveHubKpiCards() {
         if (joinedEl) joinedEl.textContent = '0';
         if (accEl) accEl.textContent = '—';
         if (winsEl) winsEl.textContent = '0';
+        setRegionLoading('live-hub-kpi-region', false, kpiSkeletonEl);
         return;
     }
 
     const stats = liveQuizStatsState.uid === currentUid ? liveQuizStatsState.data : null;
     if (liveQuizStatsState.isLoading && !stats) {
-        kpiEls.forEach((el) => {
-            el.textContent = '—';
-            el.classList.add('animate-pulse', 'opacity-60');
-        });
+        setRegionLoading('live-hub-kpi-region', true, kpiSkeletonEl);
         return;
     }
 
@@ -5337,6 +5465,7 @@ function renderLiveHubKpiCards() {
         if (joinedEl) joinedEl.textContent = '0';
         if (accEl) accEl.textContent = '—';
         if (winsEl) winsEl.textContent = '0';
+        setRegionLoading('live-hub-kpi-region', false, kpiSkeletonEl);
         return;
     }
 
@@ -5344,6 +5473,7 @@ function renderLiveHubKpiCards() {
     if (joinedEl) joinedEl.textContent = String(stats.joinedCount);
     if (accEl) accEl.textContent = stats.totalAnswered > 0 ? `${stats.accuracy}%` : '—';
     if (winsEl) winsEl.textContent = String(stats.firstPlaceWins);
+    setRegionLoading('live-hub-kpi-region', false, kpiSkeletonEl);
 }
 
 async function loadLiveHubStats(uid, { forceRefresh = false } = {}) {
@@ -5441,6 +5571,7 @@ export function rerenderLiveViewsFromCache() {
 
     if (joinedListEl && joinedEmptyEl) {
         if (consolidatedJoined.length === 0) {
+            saveLiveSkeletonHintCount(LIVE_SKELETON_HINTS.hubTaken, 0, { max: LIVE_HUB_PREVIEW_LIMIT });
             joinedEmptyEl.classList.remove('hidden');
             joinedListEl.classList.add('hidden');
             joinedListEl.innerHTML = '';
@@ -5449,9 +5580,11 @@ export function rerenderLiveViewsFromCache() {
                 joinedMoreWrapEl.innerHTML = '';
             }
         } else {
+            const previewJoined = consolidatedJoined.slice(0, LIVE_HUB_PREVIEW_LIMIT);
+            saveLiveSkeletonHintCount(LIVE_SKELETON_HINTS.hubTaken, previewJoined.length, { max: LIVE_HUB_PREVIEW_LIMIT });
             joinedEmptyEl.classList.add('hidden');
             joinedListEl.classList.remove('hidden');
-            joinedListEl.innerHTML = consolidatedJoined.slice(0, LIVE_HUB_PREVIEW_LIMIT).map((rec) => buildTakenSessionCardHtml(rec, joined, currentUid)).join('');
+            joinedListEl.innerHTML = previewJoined.map((rec) => buildTakenSessionCardHtml(rec, joined, currentUid)).join('');
             initMetadataAutoScroll(joinedListEl);
             if (joinedMoreWrapEl) {
                 if (canViewAllTaken) {
@@ -5480,6 +5613,7 @@ export function rerenderLiveViewsFromCache() {
 
     if (hostedListEl && hostedEmptyEl) {
         if (consolidatedHosted.length === 0) {
+            saveLiveSkeletonHintCount(LIVE_SKELETON_HINTS.hubHosted, 0, { max: LIVE_HUB_PREVIEW_LIMIT });
             hostedEmptyEl.classList.remove('hidden');
             hostedListEl.classList.add('hidden');
             hostedListEl.innerHTML = '';
@@ -5488,9 +5622,11 @@ export function rerenderLiveViewsFromCache() {
                 hostedMoreWrapEl.innerHTML = '';
             }
         } else {
+            const previewHosted = consolidatedHosted.slice(0, LIVE_HUB_PREVIEW_LIMIT);
+            saveLiveSkeletonHintCount(LIVE_SKELETON_HINTS.hubHosted, previewHosted.length, { max: LIVE_HUB_PREVIEW_LIMIT });
             hostedEmptyEl.classList.add('hidden');
             hostedListEl.classList.remove('hidden');
-            hostedListEl.innerHTML = consolidatedHosted.slice(0, LIVE_HUB_PREVIEW_LIMIT).map((rec) => buildHostedSessionCardHtml(rec, state.quizHistory, hosted)).join('');
+            hostedListEl.innerHTML = previewHosted.map((rec) => buildHostedSessionCardHtml(rec, state.quizHistory, hosted)).join('');
             initMetadataAutoScroll(hostedListEl);
             if (hostedMoreWrapEl) {
                 if (canViewAllHosted) {
@@ -6143,13 +6279,15 @@ export async function renderLiveHubView({ forceCloudRefresh = false } = {}) {
     const showHostedSkeleton = effectiveForceRefresh || state.liveHosted.loadedMode === 'none';
 
     if (showTakenSkeleton) {
-        if (joinedSkeletonEl) joinedSkeletonEl.classList.remove('hidden');
+        populateLiveSkeleton(joinedSkeletonEl, 'taken', getLiveSkeletonHintCount(LIVE_SKELETON_HINTS.hubTaken, { max: LIVE_HUB_PREVIEW_LIMIT, fallback: LIVE_HUB_PREVIEW_LIMIT }));
+        setRegionLoading('live-hub-joined-section', true, joinedSkeletonEl);
         if (joinedListEl) joinedListEl.classList.add('hidden');
         if (joinedEmptyEl) joinedEmptyEl.classList.add('hidden');
         if (joinedMoreWrapEl) joinedMoreWrapEl.classList.add('hidden');
     }
     if (showHostedSkeleton) {
-        if (hostedSkeletonEl) hostedSkeletonEl.classList.remove('hidden');
+        populateLiveSkeleton(hostedSkeletonEl, 'hosted', getLiveSkeletonHintCount(LIVE_SKELETON_HINTS.hubHosted, { max: LIVE_HUB_PREVIEW_LIMIT, fallback: LIVE_HUB_PREVIEW_LIMIT }));
+        setRegionLoading('live-hub-hosted-section', true, hostedSkeletonEl);
         if (hostedListEl) hostedListEl.classList.add('hidden');
         if (hostedEmptyEl) hostedEmptyEl.classList.add('hidden');
         if (hostedMoreWrapEl) hostedMoreWrapEl.classList.add('hidden');
@@ -6234,12 +6372,12 @@ export async function renderLiveHubView({ forceCloudRefresh = false } = {}) {
             renderLiveHubActiveSection(liveRunningCards);
         }
 
-        if (joinedSkeletonEl) joinedSkeletonEl.classList.add('hidden');
-        if (hostedSkeletonEl) hostedSkeletonEl.classList.add('hidden');
         rerenderLiveViewsFromCache();
+        setRegionLoading('live-hub-joined-section', false, joinedSkeletonEl);
+        setRegionLoading('live-hub-hosted-section', false, hostedSkeletonEl);
     } finally {
-        if (joinedSkeletonEl) joinedSkeletonEl.classList.add('hidden');
-        if (hostedSkeletonEl) hostedSkeletonEl.classList.add('hidden');
+        setRegionLoading('live-hub-joined-section', false, joinedSkeletonEl);
+        setRegionLoading('live-hub-hosted-section', false, hostedSkeletonEl);
         if (state._pendingLiveReturnScroll?.view === 'live-hub') {
             const targetY = state._pendingLiveReturnScroll.y;
             state._pendingLiveReturnScroll = null;
@@ -6300,7 +6438,8 @@ export async function renderLiveTakenView({ forceCloudRefresh = false } = {}) {
         && state.liveTaken.items.length < LIVE_LIST_PAGE_SIZE;
 
     if (needInitialPage || needPreviewUpgrade) {
-        if (skeletonEl) skeletonEl.classList.remove('hidden');
+        populateLiveSkeleton(skeletonEl, 'taken', getLiveSkeletonHintCount(LIVE_SKELETON_HINTS.taken, { max: LIVE_LIST_PAGE_SIZE, fallback: LIVE_LIST_PAGE_SIZE }));
+        setRegionLoading('live-taken-region', true, skeletonEl);
         if (emptyEl) emptyEl.classList.add('hidden');
         if (loadMoreWrap) loadMoreWrap.classList.add('hidden');
         if (loadMoreSkeleton) loadMoreSkeleton.classList.add('hidden');
@@ -6349,7 +6488,6 @@ export async function renderLiveTakenView({ forceCloudRefresh = false } = {}) {
         } finally {
             state.liveTaken.isLoading = false;
             syncLegacyLiveListMirror('taken');
-            if (skeletonEl) skeletonEl.classList.add('hidden');
         }
     } else {
         state.liveTaken.loadedMode = 'paginated';
@@ -6357,6 +6495,7 @@ export async function renderLiveTakenView({ forceCloudRefresh = false } = {}) {
     }
 
     const consolidated = consolidateLiveHistorySeries(state.liveTaken.items, { kind: 'joined', currentUid: uid });
+    saveLiveSkeletonHintCount(LIVE_SKELETON_HINTS.taken, Math.min(LIVE_LIST_PAGE_SIZE, consolidated.length), { max: LIVE_LIST_PAGE_SIZE });
     if (badgeEl) {
         badgeEl.textContent = `${consolidated.length}${state.liveTaken.hasMore ? '+' : ''} session${consolidated.length === 1 && !state.liveTaken.hasMore ? '' : 's'}`;
     }
@@ -6380,6 +6519,7 @@ export async function renderLiveTakenView({ forceCloudRefresh = false } = {}) {
         syncLiveTakenFooterUi(consolidated.length);
         setupLiveListScrollObserver('taken');
     }
+    setRegionLoading('live-taken-region', false, skeletonEl);
 
     if (state._pendingLiveReturnScroll?.view === 'live-taken') {
         const targetY = state._pendingLiveReturnScroll.y;
@@ -6506,7 +6646,8 @@ export async function renderLiveHostedView({ forceCloudRefresh = false } = {}) {
         && state.liveHosted.items.length < LIVE_LIST_PAGE_SIZE;
 
     if (needInitialPage || needPreviewUpgrade) {
-        if (skeletonEl) skeletonEl.classList.remove('hidden');
+        populateLiveSkeleton(skeletonEl, 'hosted', getLiveSkeletonHintCount(LIVE_SKELETON_HINTS.hosted, { max: LIVE_LIST_PAGE_SIZE, fallback: LIVE_LIST_PAGE_SIZE }));
+        setRegionLoading('live-hosted-region', true, skeletonEl);
         if (emptyEl) emptyEl.classList.add('hidden');
         if (loadMoreWrap) loadMoreWrap.classList.add('hidden');
         if (loadMoreSkeleton) loadMoreSkeleton.classList.add('hidden');
@@ -6555,7 +6696,6 @@ export async function renderLiveHostedView({ forceCloudRefresh = false } = {}) {
         } finally {
             state.liveHosted.isLoading = false;
             syncLegacyLiveListMirror('hosted');
-            if (skeletonEl) skeletonEl.classList.add('hidden');
         }
     } else {
         state.liveHosted.loadedMode = 'paginated';
@@ -6563,6 +6703,7 @@ export async function renderLiveHostedView({ forceCloudRefresh = false } = {}) {
     }
 
     const consolidated = consolidateLiveHistorySeries(state.liveHosted.items, { kind: 'hosted', currentUid: uid });
+    saveLiveSkeletonHintCount(LIVE_SKELETON_HINTS.hosted, Math.min(LIVE_LIST_PAGE_SIZE, consolidated.length), { max: LIVE_LIST_PAGE_SIZE });
     if (badgeEl) {
         badgeEl.textContent = `${consolidated.length}${state.liveHosted.hasMore ? '+' : ''} session${consolidated.length === 1 && !state.liveHosted.hasMore ? '' : 's'}`;
     }
@@ -6586,6 +6727,7 @@ export async function renderLiveHostedView({ forceCloudRefresh = false } = {}) {
         syncLiveHostedFooterUi(consolidated.length);
         setupLiveListScrollObserver('hosted');
     }
+    setRegionLoading('live-hosted-region', false, skeletonEl);
 
     if (state._pendingLiveReturnScroll?.view === 'live-hosted') {
         const targetY = state._pendingLiveReturnScroll.y;

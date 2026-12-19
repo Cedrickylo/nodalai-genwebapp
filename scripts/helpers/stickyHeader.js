@@ -164,6 +164,13 @@ function ensureStickyTitleCrossfade(header) {
     requestAnimationFrame(() => measureStickyTitleStack(header));
     setTimeout(() => measureStickyTitleStack(header), 80);
 
+    if (!header._fontsReadyBound && typeof document !== 'undefined' && document.fonts?.ready) {
+        header._fontsReadyBound = true;
+        document.fonts.ready.then(() => {
+            if (header.isConnected) measureStickyTitleStack(header);
+        }).catch(() => {});
+    }
+
     if (!header._titleObserver) {
         const titleObserver = new MutationObserver(() => {
             if (compactEl.textContent !== expandedEl.textContent) {
@@ -287,13 +294,20 @@ export function setupScrollReactiveHeader(viewId) {
     const MIN_OVERFLOW_TO_STICK = 64;
     const getStickEnterY = () => Math.max(64, (header._stickyHeightDelta || 0) + 24);
 
-    // Set initial state cleanly based on current scroll position
+    // Reset stale compact/scrolled classes cleanly on route enter before evaluating scroll position
     const initialScrollTop = getScrollTop();
-    if (initialScrollTop <= STICK_EXIT_Y) {
+    if (viewId === 'live-taken' || viewId === 'live-hosted' || initialScrollTop <= STICK_EXIT_Y) {
         header.classList.remove('is-stuck');
     }
+    if (viewId === 'live-taken' || viewId === 'live-hosted') {
+        header.style.removeProperty('--sticky-side-w');
+        header.style.removeProperty('--sticky-side-compact-w');
+        measureStickyTitleStack(header);
+    }
 
-    let targetScrolled = initialScrollTop > SCROLL_BG_ENTER_Y;
+    let targetScrolled = (viewId === 'live-taken' || viewId === 'live-hosted')
+        ? false
+        : initialScrollTop > SCROLL_BG_ENTER_Y;
     header.classList.toggle('is-scrolled', targetScrolled);
 
     let targetStuck = header.classList.contains('is-stuck');

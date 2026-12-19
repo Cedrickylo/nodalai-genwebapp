@@ -79,6 +79,21 @@ function persistStatsMeta(meta) {
 }
 
 /**
+ * Flips the authoritative loading state on #statistics-content-region atomically.
+ * @param {boolean} isLoading
+ */
+export function setStatisticsLoading(isLoading) {
+    const region = document.getElementById('statistics-content-region');
+    const skeleton = document.getElementById('statistics-skeleton');
+    if (region) {
+        region.setAttribute('data-loading', isLoading ? 'true' : 'false');
+    }
+    if (skeleton) {
+        skeleton.classList.toggle('hidden', !isLoading);
+    }
+}
+
+/**
  * Deterministically toggles solo, live-taken, and live-hosted containers in #statistics-view.
  * Guarantees host-only controls never appear in solo or live-taken modes.
  * @param {'solo'|'live-taken'|'live-hosted'} mode
@@ -86,6 +101,7 @@ function persistStatsMeta(meta) {
 export function applyStatisticsViewMode(mode = 'solo') {
     const normalized = (mode === 'live-taken' || mode === 'live-hosted') ? mode : 'solo';
     state.statsViewMode = normalized;
+    setStatisticsLoading(false);
 
     const soloSections = elements.statsSoloSections || document.getElementById('stats-solo-sections');
     const offlineBar = elements.statisticsOfflineBar || document.getElementById('statistics-offline-bar');

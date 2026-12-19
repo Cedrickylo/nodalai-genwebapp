@@ -218,7 +218,11 @@ export function refreshHistory() {
         setHistoryVisibility(true);
     }
 
-    // Hide lazy skeletons and reveal history lists
+    // Hide lazy skeletons and reveal history lists atomically via [data-loading]
+    const homeRegion = document.getElementById('history-home-region');
+    if (homeRegion) homeRegion.setAttribute('data-loading', 'false');
+    const fullRegion = document.getElementById('history-full-region');
+    if (fullRegion) fullRegion.setAttribute('data-loading', 'false');
     const skeleton = elements.historySkeleton || document.getElementById('history-skeleton');
     if (skeleton) skeleton.classList.add('hidden');
     if (elements.historyList) elements.historyList.classList.remove('hidden');

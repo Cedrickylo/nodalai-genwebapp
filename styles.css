@@ -457,7 +457,7 @@
             top: 0.75rem;
             z-index: 20;
             display: grid;
-            grid-template-columns: var(--sticky-side-w, 2.5rem) minmax(0, 1fr) var(--sticky-side-w, 2.5rem);
+            grid-template-columns: minmax(max-content, var(--sticky-side-w, auto)) minmax(0, 1fr) minmax(max-content, var(--sticky-side-w, auto));
             align-items: center;
             gap: 0.75rem;
             width: 100%;
@@ -474,7 +474,7 @@
         }
 
         .page-sticky-header.is-stuck:not(.live-sticky-header) {
-            grid-template-columns: var(--sticky-side-compact-w, 2.5rem) minmax(0, 1fr) var(--sticky-side-compact-w, 2.5rem);
+            grid-template-columns: minmax(max-content, var(--sticky-side-compact-w, auto)) minmax(0, 1fr) minmax(max-content, var(--sticky-side-compact-w, auto));
         }
 
         .page-sticky-header > :first-child:not(h2):not(.sticky-title-stack) {
@@ -615,6 +615,7 @@
         .page-sticky-header button[id*="back-btn"],
         .page-sticky-header button[id*="refresh-btn"] {
             width: auto;
+            max-width: none;
             flex-shrink: 0;
             white-space: nowrap;
             transition: padding 220ms ease,
@@ -625,7 +626,7 @@
         .page-sticky-header button[id*="back-btn"] span,
         .page-sticky-header button[id*="refresh-btn"] span {
             display: inline-block;
-            max-width: 120px;
+            max-width: 12rem;
             overflow: hidden;
             white-space: nowrap;
             vertical-align: middle;
@@ -805,6 +806,7 @@
             opacity: 0 !important;
             margin: 0 !important;
             padding: 0 !important;
+            overflow: hidden !important;
             transition: max-width 220ms ease,
                         opacity 120ms ease-out,
                         margin 220ms ease,
@@ -873,24 +875,27 @@
         /* Mobile Screen Compact Sizing Adjustments */
         @media (max-width: 640px) {
             .page-sticky-header:not(.live-sticky-header) {
-                grid-template-columns: var(--sticky-side-w, 2.5rem) minmax(0, 1fr) var(--sticky-side-w, 2.5rem);
+                grid-template-columns: minmax(max-content, var(--sticky-side-w, auto)) minmax(0, 1fr) minmax(max-content, var(--sticky-side-w, auto));
                 top: 0.5rem;
                 gap: 0.5rem;
                 padding: 0.5rem 0.65rem;
             }
 
-            /* Default single-row mobile: icon-only Back button to prevent "< |" clipping */
-            .page-sticky-header:not(.live-sticky-header):not(.header-stacked-rows) button[id*="back-btn"] {
+            /* Default single-row mobile: icon-only Back & Refresh buttons to prevent clipping */
+            .page-sticky-header:not(.live-sticky-header):not(.header-stacked-rows) button[id*="back-btn"],
+            .page-sticky-header:not(.live-sticky-header):not(.header-stacked-rows) button[id*="refresh-btn"] {
                 padding: 0.35rem 0.45rem !important;
                 gap: 0 !important;
             }
 
-            .page-sticky-header:not(.live-sticky-header):not(.header-stacked-rows) button[id*="back-btn"] span {
-                display: none;
+            .page-sticky-header:not(.live-sticky-header):not(.header-stacked-rows) button[id*="back-btn"] span,
+            .page-sticky-header:not(.live-sticky-header):not(.header-stacked-rows) button[id*="refresh-btn"] span {
+                display: none !important;
                 max-width: 0 !important;
                 opacity: 0 !important;
                 margin: 0 !important;
                 padding: 0 !important;
+                overflow: hidden !important;
             }
 
             .page-sticky-header .sticky-title-stack,
@@ -932,22 +937,25 @@
 
             /* Extra-compact single-row bar on mobile when stuck (both short and stacked-row headers) */
             .page-sticky-header.is-stuck:not(.live-sticky-header) {
-                grid-template-columns: var(--sticky-side-compact-w, 2.5rem) minmax(0, 1fr) var(--sticky-side-compact-w, 2.5rem);
+                grid-template-columns: minmax(max-content, var(--sticky-side-compact-w, auto)) minmax(0, 1fr) minmax(max-content, var(--sticky-side-compact-w, auto));
                 padding: 0.25rem 0.45rem !important;
                 gap: 0.35rem !important;
             }
 
-            .page-sticky-header.is-stuck:not(.live-sticky-header) button[id*="back-btn"] {
+            .page-sticky-header.is-stuck:not(.live-sticky-header) button[id*="back-btn"],
+            .page-sticky-header.is-stuck:not(.live-sticky-header) button[id*="refresh-btn"] {
                 padding: 0.35rem 0.4rem !important;
                 gap: 0 !important;
             }
 
-            .page-sticky-header.is-stuck:not(.live-sticky-header) button[id*="back-btn"] span {
+            .page-sticky-header.is-stuck:not(.live-sticky-header) button[id*="back-btn"] span,
+            .page-sticky-header.is-stuck:not(.live-sticky-header) button[id*="refresh-btn"] span {
                 display: none !important;
                 max-width: 0 !important;
                 opacity: 0 !important;
                 margin: 0 !important;
                 padding: 0 !important;
+                overflow: hidden !important;
             }
 
             /* Mobile compact spacing for 2-row stacked state (expanded only) */
@@ -957,15 +965,17 @@
                 padding: 0.45rem 0.65rem !important;
             }
 
-            /* Restore "Back" label ONLY when separated into 2 rows (expanded) */
-            .page-sticky-header.header-stacked-rows:not(.is-stuck):not(.live-sticky-header) button[id*="back-btn"] {
+            /* Restore "Back" & "Refresh" labels ONLY when separated into 2 rows (expanded) */
+            .page-sticky-header.header-stacked-rows:not(.is-stuck):not(.live-sticky-header) button[id*="back-btn"],
+            .page-sticky-header.header-stacked-rows:not(.is-stuck):not(.live-sticky-header) button[id*="refresh-btn"] {
                 padding: 0.35rem 0.65rem !important;
                 gap: 0.35rem !important;
             }
 
-            .page-sticky-header.header-stacked-rows:not(.is-stuck):not(.live-sticky-header) button[id*="back-btn"] span {
+            .page-sticky-header.header-stacked-rows:not(.is-stuck):not(.live-sticky-header) button[id*="back-btn"] span,
+            .page-sticky-header.header-stacked-rows:not(.is-stuck):not(.live-sticky-header) button[id*="refresh-btn"] span {
                 display: inline-block !important;
-                max-width: 60px !important;
+                max-width: 12rem !important;
                 opacity: 1 !important;
                 margin: 0 !important;
                 padding: 0 !important;
@@ -983,6 +993,8 @@
             .page-sticky-header .sticky-title-compact,
             .page-sticky-header button[id*="back-btn"],
             .page-sticky-header button[id*="back-btn"] span,
+            .page-sticky-header button[id*="refresh-btn"],
+            .page-sticky-header button[id*="refresh-btn"] span,
             .page-sticky-header .global-sync-btn,
             .page-sticky-header .global-sync-btn .sync-text-label,
             .page-sticky-header .global-sync-btn .sync-text-offline,
@@ -997,6 +1009,8 @@
         html.reduce-motion .page-sticky-header .sticky-title-compact,
         html.reduce-motion .page-sticky-header button[id*="back-btn"],
         html.reduce-motion .page-sticky-header button[id*="back-btn"] span,
+        html.reduce-motion .page-sticky-header button[id*="refresh-btn"],
+        html.reduce-motion .page-sticky-header button[id*="refresh-btn"] span,
         html.reduce-motion .page-sticky-header .global-sync-btn,
         html.reduce-motion .page-sticky-header .global-sync-btn .sync-text-label,
         html.reduce-motion .page-sticky-header .global-sync-btn .sync-text-offline,
@@ -1278,30 +1292,65 @@
     max-height: none !important;
 }
 
-/* Logged-out state: Always maintain a centered, compact card on all screens */
-#account-view-container #account-card.account-card-compact,
-#account-view-container #account-card:has(#account-logged-out-content:not(.hidden)) {
+/* Logged-out state: Always maintain a centered, compact card on all screens (never when loading skeleton is active) */
+#account-view-container #account-card[data-loading="false"].account-card-compact,
+#account-view-container #account-card:not([data-loading="true"]):has(#account-logged-out-content:not(.hidden)) {
     max-width: 28rem !important; /* 448px */
     width: 100% !important;
     margin: 0 auto !important;
 }
 
+/* Loading state: Strict mutual exclusion + full responsive width from frame 1 (zero width snap) */
+#account-view-container #account-card[data-loading="true"] {
+    max-width: 100% !important;
+    width: 100% !important;
+}
+
+#account-card[data-loading="true"] #account-loading-skeleton {
+    display: grid !important;
+}
+
+#account-card[data-loading="true"] #account-logged-in-content,
+#account-card[data-loading="true"] #account-logged-out-content {
+    display: none !important;
+}
+
+#account-card[data-loading="false"] #account-loading-skeleton,
+#account-card #account-loading-skeleton.hidden,
+#account-card #account-logged-in-content.hidden,
+#account-card #account-logged-out-content.hidden,
+.nodal-skeleton-group.hidden {
+    display: none !important;
+}
+
+/* Shared 1:1 grid template for both skeleton and real signed-in Account card */
+#account-view-container #account-loading-skeleton,
+#account-view-container #account-logged-in-content {
+    width: 100%;
+    overflow: visible !important;
+    max-height: none !important;
+}
+
 @media (min-width: 1024px) {
-    /* Only stretch card across full 5xl width when logged in (to host the 2-column stats grid) */
+    /* Only stretch card across full 5xl width when loading or logged in (to host the 2-column grid) */
+    #account-view-container #account-card[data-loading="true"],
     #account-view-container #account-card.account-card-wide,
-    #account-view-container #account-card:has(#account-logged-in-content:not(.hidden)) {
+    #account-view-container #account-card:not([data-loading="true"]):has(#account-logged-in-content:not(.hidden)) {
         max-width: 100% !important;
         width: 100% !important;
     }
-    
-    /* Segment details into matching double-column layout splits */
-    #account-view-container #account-logged-in-content {
+
+    /* Segment details & skeleton into identical double-column layout splits */
+    #account-view-container #account-loading-skeleton:not(.hidden),
+    #account-view-container #account-card[data-loading="true"] #account-loading-skeleton,
+    #account-view-container #account-logged-in-content:not(.hidden) {
         display: grid !important;
         grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
         align-items: start;
         gap: 1.5rem;
     }
 
+    #account-view-container #account-loading-skeleton .account-layout-col,
     #account-view-container #account-logged-in-content .account-layout-col {
         display: flex;
         flex-direction: column;
@@ -1309,6 +1358,7 @@
         gap: 1.25rem;
     }
 
+    #account-view-container #account-loading-skeleton .account-skeleton-right-col,
     #account-view-container #account-logged-in-content #account-right-col {
         gap: 1rem;
     }
@@ -1320,8 +1370,9 @@
     #account-view-container #account-logged-in-content .account-footer-block {
         order: 0;
     }
-    
-    /* Ensure the full width sign out footer row bridges across both column tracks */
+
+    /* Ensure full-width footer row bridges across both column tracks in both real card and skeleton */
+    #account-view-container #account-loading-skeleton > .account-footer-block,
     #account-view-container #account-logged-in-content > .account-footer-block {
         grid-column: span 2 / span 2 !important;
     }
@@ -2882,6 +2933,95 @@ html.reduce-motion .nodal-skeleton-group .nodal-skeleton-rm-overlay {
     border-right-color: transparent;
     animation: spin 1s linear infinite;
     flex-shrink: 0;
+}
+
+/* ==================================================================
+   WAVE 39: STRICT MUTUAL EXCLUSION & 1:1 RESPONSIVE SKELETONS
+   Uses authoritative [data-loading="true"|"false"] on lazy containers.
+   Account card Wave 38 rules above remain untouched.
+   ================================================================== */
+[data-loading="true"] > .nodal-lazy-content,
+[data-loading="true"] .nodal-lazy-content {
+    display: none !important;
+}
+
+[data-loading="false"] > .nodal-lazy-skeleton,
+[data-loading="false"] .nodal-lazy-skeleton {
+    display: none !important;
+}
+
+[data-loading="true"] > .nodal-lazy-skeleton,
+[data-loading="true"] .nodal-lazy-skeleton {
+    display: block !important;
+}
+
+[data-loading="true"] > .nodal-lazy-skeleton.nodal-lazy-skeleton-grid,
+[data-loading="true"] .nodal-lazy-skeleton.nodal-lazy-skeleton-grid {
+    display: grid !important;
+}
+
+[data-loading="true"] > .nodal-lazy-skeleton.nodal-lazy-skeleton-flex,
+[data-loading="true"] .nodal-lazy-skeleton.nodal-lazy-skeleton-flex {
+    display: flex !important;
+}
+
+/* Keep light paper theme skeleton bars crisp & readable */
+html[data-theme="paper"] .nodal-skeleton {
+    background: linear-gradient(
+        90deg,
+        rgba(203, 213, 225, 0.55) 25%,
+        rgba(226, 232, 240, 0.9) 50%,
+        rgba(203, 213, 225, 0.55) 75%
+    );
+    background-size: 200% 100%;
+}
+
+html[data-theme="paper"].reduce-motion .nodal-skeleton,
+html[data-theme="paper"] .reduce-motion .nodal-skeleton {
+    background: rgba(203, 213, 225, 0.65);
+}
+
+html[data-theme="paper"] .nodal-skeleton-card {
+    background-color: var(--sem-neutral-surface) !important;
+    border-color: var(--sem-neutral-border) !important;
+}
+
+/* Neutral Admin shimmer bars (match Wave 32a light/dark neutral tokens) */
+.admin-skeleton-bar {
+    background: var(--admin-surface-hover, rgba(148, 163, 184, 0.16));
+    border-radius: 0.375rem;
+    animation: adminPulse 1.6s ease-in-out infinite;
+}
+
+html.reduce-motion .admin-skeleton-bar {
+    animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .admin-skeleton-bar {
+        animation: none !important;
+    }
+}
+
+/* Explicit 1:1 desktop/mobile swap for Admin responsive table/card skeletons */
+.admin-skeleton-desktop-table {
+    display: none;
+}
+
+.admin-skeleton-mobile-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+}
+
+@media (min-width: 768px) {
+    .admin-skeleton-desktop-table {
+        display: block;
+    }
+
+    .admin-skeleton-mobile-cards {
+        display: none;
+    }
 }
 
 /* Prevent browser scroll anchoring from pulling the viewport down on Load More */

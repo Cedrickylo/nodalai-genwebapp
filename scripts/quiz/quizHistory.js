@@ -333,6 +333,82 @@ export async function handleHistoryClick(e) {
 }
 
 export const HISTORY_PAGE_SIZE = 10;
+const HISTORY_SKELETON_HINT_KEY = 'nodal_skeleton_hint_history_count';
+
+function getHistorySkeletonHintCount() {
+    try {
+        const raw = localStorage.getItem(HISTORY_SKELETON_HINT_KEY);
+        if (raw === null || raw === '') return HISTORY_PAGE_SIZE;
+        const parsed = parseInt(raw, 10);
+        if (!Number.isFinite(parsed) || parsed < 0) return HISTORY_PAGE_SIZE;
+        if (parsed === 0) return 0;
+        return Math.min(HISTORY_PAGE_SIZE, Math.max(1, parsed));
+    } catch {
+        return HISTORY_PAGE_SIZE;
+    }
+}
+
+function saveHistorySkeletonHintCount(count) {
+    try {
+        const normalized = Number.isFinite(count) ? Math.min(HISTORY_PAGE_SIZE, Math.max(0, Math.round(count))) : HISTORY_PAGE_SIZE;
+        localStorage.setItem(HISTORY_SKELETON_HINT_KEY, String(normalized));
+    } catch {}
+}
+
+function buildHistorySkeletonCardHtml(idx = 0) {
+    const titleWidths = ['w-3/5', 'w-1/2', 'w-2/3', 'w-3/4', 'w-7/12'];
+    const metaWidths = ['w-2/5', 'w-1/3', 'w-1/2', 'w-5/12', 'w-3/8'];
+    const tw = titleWidths[idx % titleWidths.length];
+    const mw = metaWidths[idx % metaWidths.length];
+    return `
+        <div class="nodal-skeleton-card p-2 sm:p-3 bg-gray-700/50 rounded-lg flex justify-between items-center gap-2">
+            <div class="flex-grow min-w-0 mr-4 overflow-hidden">
+                <div class="h-5 nodal-skeleton rounded ${tw} mb-1"></div>
+                <div class="h-4 nodal-skeleton rounded ${mw}"></div>
+            </div>
+            <div class="flex md:hidden flex-shrink-0 gap-1.5 items-center">
+                <div class="w-8 h-8 nodal-skeleton rounded-lg"></div>
+                <div class="w-10 h-10 nodal-skeleton rounded-xl"></div>
+            </div>
+            <div class="hidden md:flex flex-shrink-0 gap-1.5 sm:gap-2 items-center">
+                <div class="w-8 h-8 nodal-skeleton rounded-lg"></div>
+                <div class="w-8 h-8 nodal-skeleton rounded-lg"></div>
+                <div class="w-10 h-10 nodal-skeleton rounded-xl"></div>
+            </div>
+        </div>
+    `;
+}
+
+function populateHistorySkeleton(skeletonEl, count = getHistorySkeletonHintCount()) {
+    if (!skeletonEl) return;
+    if (count <= 0) {
+        skeletonEl.innerHTML = `
+            <div class="text-center py-12 px-4 space-y-3">
+                <div class="w-12 h-12 rounded-full mx-auto nodal-skeleton"></div>
+                <div class="h-4 w-36 mx-auto nodal-skeleton rounded"></div>
+                <div class="h-3 w-64 max-w-full mx-auto nodal-skeleton rounded"></div>
+            </div>
+        `;
+        return;
+    }
+    skeletonEl.innerHTML = Array.from({ length: count }, (_, idx) => buildHistorySkeletonCardHtml(idx)).join('');
+}
+
+function setHistoryFullLoading(isLoading, countHint = null) {
+    const region = document.getElementById('history-full-region');
+    const fullSkeleton = elements.historyFullSkeleton || document.getElementById('history-full-skeleton');
+    const container = elements.historyFullList || document.getElementById('history-full-list');
+    if (isLoading && fullSkeleton) {
+        const count = typeof countHint === 'number' ? countHint : getHistorySkeletonHintCount();
+        populateHistorySkeleton(fullSkeleton, count);
+    }
+    if (region) {
+        region.setAttribute('data-loading', isLoading ? 'true' : 'false');
+    }
+    if (fullSkeleton) fullSkeleton.classList.toggle('hidden', !isLoading);
+    if (container) container.classList.toggle('hidden', isLoading);
+}
+
 let historyVisibleCount = HISTORY_PAGE_SIZE;
 let historyLoadMoreObserver = null;
 let historyAutoLoadScrollHandler = null;
@@ -507,7 +583,6 @@ export async function showAllHistoryFullScreen(pushHash = true, { resetPaginatio
     }
 
     const container = elements.historyFullList || document.getElementById('history-full-list');
-    const fullSkeleton = elements.historyFullSkeleton || document.getElementById('history-full-skeleton');
     if (!container) return;
     container.innerHTML = '';
     showView('history-fullscreen', pushHash, { restoreScrollY });
@@ -523,8 +598,7 @@ export async function showAllHistoryFullScreen(pushHash = true, { resetPaginatio
     }
 
     if (!state.isInitialAuthHydrated && state.initialAuthBootstrapPromise) {
-        if (fullSkeleton) fullSkeleton.classList.remove('hidden');
-        container.classList.add('hidden');
+        setHistoryFullLoading(true);
         await Promise.race([
             state.initialAuthBootstrapPromise.catch(() => null),
             new Promise((resolve) => setTimeout(resolve, 3500))
@@ -554,8 +628,7 @@ export async function showAllHistoryFullScreen(pushHash = true, { resetPaginatio
 
     // Top up initial page to HISTORY_PAGE_SIZE (10) from cloud if Home only fetched recent 3
     if (sorted.length < historyVisibleCount && state.cloudHistoryPaging?.hasMore && isAppOnline()) {
-        if (fullSkeleton) fullSkeleton.classList.remove('hidden');
-        container.classList.add('hidden');
+        setHistoryFullLoading(true);
         await loadMoreCloudQuizHistory(HISTORY_PAGE_SIZE).catch(() => {});
         if (isStaleRender()) return;
         sorted = getSortedHistory();
@@ -575,9 +648,8 @@ export async function showAllHistoryFullScreen(pushHash = true, { resetPaginatio
     };
 
     if (isAppOnline() && state.cloudHistoryPaging?.hasMore && sorted.length <= historyVisibleCount) {
-        if (fullSkeleton && sorted.length === 0) {
-            fullSkeleton.classList.remove('hidden');
-            container.classList.add('hidden');
+        if (sorted.length === 0) {
+            setHistoryFullLoading(true);
         }
         await ensureNextPageStatus();
         if (isStaleRender()) return;
@@ -591,14 +663,12 @@ export async function showAllHistoryFullScreen(pushHash = true, { resetPaginatio
         : sorted.length;
 
     if (savedTotalCount === 0) {
-        if (state.isCloudHistorySyncing && fullSkeleton) {
-            fullSkeleton.classList.remove('hidden');
-            container.classList.add('hidden');
+        if (state.isCloudHistorySyncing) {
+            setHistoryFullLoading(true);
             setupScrollReactiveHeader('history-fullscreen');
             return;
         }
-        if (fullSkeleton) fullSkeleton.classList.add('hidden');
-        container.classList.remove('hidden');
+        saveHistorySkeletonHintCount(0);
         container.innerHTML = `
             <div class="text-center py-12 px-4 space-y-3">
                 <div class="p-3 bg-blue-500/10 text-blue-400 rounded-full w-12 h-12 mx-auto flex items-center justify-center">
@@ -611,12 +681,11 @@ export async function showAllHistoryFullScreen(pushHash = true, { resetPaginatio
                 <p class="text-xs text-gray-400 max-w-sm mx-auto">You haven't generated or saved any quizzes yet. Upload a document on the home page or import your history from another device.</p>
             </div>
         `;
+        setHistoryFullLoading(false);
         setupScrollReactiveHeader('history-fullscreen');
         return;
     }
 
-    if (fullSkeleton) fullSkeleton.classList.add('hidden');
-    container.classList.remove('hidden');
     container.innerHTML = '';
 
     const getPartitionedData = () => {
@@ -691,6 +760,8 @@ export async function showAllHistoryFullScreen(pushHash = true, { resetPaginatio
     initialLowerBatch.forEach((entry) => {
         container.appendChild(renderEntryRow(entry, { signedIn, online, cachedDownloads }));
     });
+    saveHistorySkeletonHintCount(Math.min(HISTORY_PAGE_SIZE, initialPart.downloaded.length + initialLowerBatch.length));
+    setHistoryFullLoading(false);
 
     const renderOrUpdateLoadMoreFooter = () => {
         disconnectHistoryLoadMoreObserver();
@@ -709,18 +780,9 @@ export async function showAllHistoryFullScreen(pushHash = true, { resetPaginatio
         wrap.className = 'pt-3 space-y-3';
         wrap.innerHTML = `
             <div id="history-load-more-skeleton" class="hidden space-y-3 animate-pulse" aria-hidden="true">
-                <div class="p-3 bg-gray-700/35 border border-gray-700/50 rounded-xl flex justify-between items-center gap-3">
-                    <div class="space-y-2 flex-1"><div class="h-4 nodal-skeleton rounded w-3/5"></div><div class="h-3 nodal-skeleton rounded w-1/3"></div></div>
-                    <div class="h-8 w-24 nodal-skeleton rounded-lg shrink-0"></div>
-                </div>
-                <div class="p-3 bg-gray-700/35 border border-gray-700/50 rounded-xl flex justify-between items-center gap-3">
-                    <div class="space-y-2 flex-1"><div class="h-4 nodal-skeleton rounded w-1/2"></div><div class="h-3 nodal-skeleton rounded w-1/4"></div></div>
-                    <div class="h-8 w-24 nodal-skeleton rounded-lg shrink-0"></div>
-                </div>
-                <div class="p-3 bg-gray-700/35 border border-gray-700/50 rounded-xl flex justify-between items-center gap-3">
-                    <div class="space-y-2 flex-1"><div class="h-4 nodal-skeleton rounded w-2/3"></div><div class="h-3 nodal-skeleton rounded w-1/3"></div></div>
-                    <div class="h-8 w-24 nodal-skeleton rounded-lg shrink-0"></div>
-                </div>
+                ${buildHistorySkeletonCardHtml(0)}
+                ${buildHistorySkeletonCardHtml(1)}
+                ${buildHistorySkeletonCardHtml(2)}
             </div>
             <div id="history-load-more-controls" class="flex flex-col items-center gap-2 pt-1">
                 <p id="history-load-more-meta" class="text-xs text-gray-400">${hasMoreCloud && curOnline ? `Showing ${Math.min(historyVisibleCount, part.lowerItems.length)} quizzes (more available in cloud)` : `Showing ${Math.min(historyVisibleCount, part.lowerItems.length)} of ${part.lowerItems.length} ${!curOnline && signedIn ? 'other ' : ''}quizzes`}</p>

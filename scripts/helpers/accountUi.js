@@ -1425,6 +1425,7 @@ export async function populateAccountData({ progressive = false } = {}) {
         if (loggedInContent) loggedInContent.classList.add('hidden');
         if (loggedOutContent) loggedOutContent.classList.add('hidden');
         if (accountCard) {
+            accountCard.setAttribute('data-loading', 'true');
             accountCard.classList.remove('account-card-compact');
             accountCard.classList.add('account-card-wide');
         }
@@ -1432,6 +1433,7 @@ export async function populateAccountData({ progressive = false } = {}) {
 
     const revealPanelAtomically = (mode) => {
         if (reqId !== accountPopulateSeq) return false;
+        if (accountCard) accountCard.setAttribute('data-loading', 'false');
         if (accountSkeleton) accountSkeleton.classList.add('hidden');
         if (mode === 'logged-in') {
             if (loggedInContent) loggedInContent.classList.remove('hidden');
@@ -1468,6 +1470,11 @@ export async function populateAccountData({ progressive = false } = {}) {
     };
 
     if (state.initialAuthBootstrapPromise && !state.isInitialAuthHydrated) {
+        if (accountCard) {
+            accountCard.setAttribute('data-loading', 'true');
+            accountCard.classList.remove('account-card-compact');
+            accountCard.classList.add('account-card-wide');
+        }
         if (accountSkeleton) accountSkeleton.classList.remove('hidden');
         if (loggedInContent) loggedInContent.classList.add('hidden');
         if (loggedOutContent) loggedOutContent.classList.add('hidden');

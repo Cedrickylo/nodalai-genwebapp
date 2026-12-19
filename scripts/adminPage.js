@@ -912,12 +912,235 @@ function renderAuditLogs() {
     `;
 }
 
+function getAdminSkeletonHint(key, { max = 10, fallback = 4 } = {}) {
+    try {
+        const raw = localStorage.getItem(key);
+        if (raw === null || raw === '') return fallback;
+        const parsed = parseInt(raw, 10);
+        if (!Number.isFinite(parsed) || parsed < 0) return fallback;
+        if (parsed === 0) return 0;
+        return Math.min(max, Math.max(1, parsed));
+    } catch {
+        return fallback;
+    }
+}
+
+function saveAdminSkeletonHint(key, count, { max = 10 } = {}) {
+    try {
+        const normalized = Number.isFinite(count) ? Math.min(max, Math.max(0, Math.round(count))) : 0;
+        localStorage.setItem(key, String(normalized));
+    } catch {}
+}
+
+function buildAdminResponsiveTableSkeletonHtml({ headers, rowCols, mobileCardHtml, count }) {
+    if (count <= 0) {
+        return `<div class="admin-empty"><div class="admin-skeleton-bar h-3.5 w-44 mx-auto"></div></div>`;
+    }
+    const thHtml = headers.map((h) => `<th${h.right ? ' class="text-right"' : ''}>${h.label}</th>`).join('');
+    const trHtml = Array.from({ length: count }, (_, idx) => {
+        const tds = rowCols.map((col, ci) => `<td${col.right ? ' class="text-right"' : ''}><div class="admin-skeleton-bar ${col.cls[(idx + ci) % col.cls.length]}${col.right ? ' ml-auto' : ''}"></div></td>`).join('');
+        return `<tr>${tds}</tr>`;
+    }).join('');
+    const cardsHtml = Array.from({ length: count }, () => mobileCardHtml).join('');
+    return `
+        <div class="admin-skeleton-desktop-table admin-table-wrap">
+            <table class="admin-table">
+                <thead><tr>${thHtml}</tr></thead>
+                <tbody>${trHtml}</tbody>
+            </table>
+        </div>
+        <div class="admin-skeleton-mobile-cards">${cardsHtml}</div>
+    `;
+}
+
+function populateAdminSkeleton(kind, skelEl) {
+    if (!skelEl) return;
+    if (kind === 'users') {
+        const count = getAdminSkeletonHint('nodal_skeleton_hint_admin_users', { max: 8, fallback: 5 });
+        skelEl.innerHTML = buildAdminResponsiveTableSkeletonHtml({
+            count,
+            headers: [
+                { label: 'User' },
+                { label: 'Status' },
+                { label: 'Plan &amp; Quota' },
+                { label: 'Activity' },
+                { label: 'Actions', right: true }
+            ],
+            rowCols: [
+                { cls: ['h-4 w-44', 'h-4 w-36'] },
+                { cls: ['h-5 w-16 rounded-full', 'h-5 w-20 rounded-full'] },
+                { cls: ['h-4 w-28', 'h-4 w-24'] },
+                { cls: ['h-4 w-20', 'h-4 w-24'] },
+                { cls: ['h-7 w-28 rounded-lg'], right: true }
+            ],
+            mobileCardHtml: `
+                <div class="admin-card space-y-2.5">
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="space-y-1.5 flex-1 min-w-0">
+                            <div class="admin-skeleton-bar h-4 w-36"></div>
+                            <div class="admin-skeleton-bar h-3 w-48 max-w-full"></div>
+                        </div>
+                        <div class="admin-skeleton-bar h-5 w-16 rounded-full shrink-0"></div>
+                    </div>
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="admin-skeleton-bar h-3 w-28"></div>
+                        <div class="admin-skeleton-bar h-3 w-20"></div>
+                    </div>
+                    <div class="flex items-center gap-2 pt-2 border-t border-[var(--admin-border)]">
+                        <div class="admin-skeleton-bar h-8 flex-1 rounded-lg"></div>
+                        <div class="admin-skeleton-bar h-8 w-24 rounded-lg"></div>
+                    </div>
+                </div>
+            `
+        });
+        return;
+    }
+    if (kind === 'deletions') {
+        const count = getAdminSkeletonHint('nodal_skeleton_hint_admin_deletions', { max: 8, fallback: 3 });
+        skelEl.innerHTML = buildAdminResponsiveTableSkeletonHtml({
+            count,
+            headers: [
+                { label: 'Request' },
+                { label: 'Account' },
+                { label: 'Status' },
+                { label: 'Submitted' },
+                { label: 'Actions', right: true }
+            ],
+            rowCols: [
+                { cls: ['h-4 w-28', 'h-4 w-24'] },
+                { cls: ['h-4 w-40', 'h-4 w-36'] },
+                { cls: ['h-5 w-20 rounded-full', 'h-5 w-16 rounded-full'] },
+                { cls: ['h-4 w-24', 'h-4 w-28'] },
+                { cls: ['h-7 w-24 rounded-lg'], right: true }
+            ],
+            mobileCardHtml: `
+                <div class="admin-card space-y-2.5">
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="space-y-1.5 flex-1 min-w-0">
+                            <div class="admin-skeleton-bar h-4 w-32"></div>
+                            <div class="admin-skeleton-bar h-3 w-44 max-w-full"></div>
+                        </div>
+                        <div class="admin-skeleton-bar h-5 w-16 rounded-full shrink-0"></div>
+                    </div>
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="admin-skeleton-bar h-3 w-20"></div>
+                        <div class="admin-skeleton-bar h-3 w-24"></div>
+                    </div>
+                </div>
+            `
+        });
+        return;
+    }
+    if (kind === 'pending') {
+        const count = getAdminSkeletonHint('nodal_skeleton_hint_admin_pending', { max: 8, fallback: 3 });
+        skelEl.innerHTML = buildAdminResponsiveTableSkeletonHtml({
+            count,
+            headers: [
+                { label: 'Account' },
+                { label: 'Status' },
+                { label: 'Countdown' },
+                { label: 'Scheduled' },
+                { label: 'Action', right: true }
+            ],
+            rowCols: [
+                { cls: ['h-4 w-40', 'h-4 w-36'] },
+                { cls: ['h-5 w-20 rounded-full', 'h-5 w-16 rounded-full'] },
+                { cls: ['h-4 w-20', 'h-4 w-24'] },
+                { cls: ['h-4 w-28', 'h-4 w-24'] },
+                { cls: ['h-7 w-36 rounded-lg'], right: true }
+            ],
+            mobileCardHtml: `
+                <div class="admin-card space-y-2.5">
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="space-y-1.5 flex-1 min-w-0">
+                            <div class="admin-skeleton-bar h-4 w-32"></div>
+                            <div class="admin-skeleton-bar h-3 w-44 max-w-full"></div>
+                        </div>
+                        <div class="admin-skeleton-bar h-5 w-16 rounded-full shrink-0"></div>
+                    </div>
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="admin-skeleton-bar h-3.5 w-20"></div>
+                        <div class="admin-skeleton-bar h-3 w-24"></div>
+                    </div>
+                    <div class="flex items-center gap-2 pt-2 border-t border-[var(--admin-border)]">
+                        <div class="admin-skeleton-bar h-8 flex-1 rounded-lg"></div>
+                        <div class="admin-skeleton-bar h-8 flex-1 rounded-lg"></div>
+                    </div>
+                </div>
+            `
+        });
+        return;
+    }
+    if (kind === 'audit') {
+        const count = getAdminSkeletonHint('nodal_skeleton_hint_admin_audit', { max: 8, fallback: 5 });
+        skelEl.innerHTML = buildAdminResponsiveTableSkeletonHtml({
+            count,
+            headers: [
+                { label: 'Event' },
+                { label: 'Actor' },
+                { label: 'Summary' },
+                { label: 'When' }
+            ],
+            rowCols: [
+                { cls: ['h-4 w-32', 'h-4 w-36'] },
+                { cls: ['h-5 w-16 rounded-full', 'h-5 w-20 rounded-full'] },
+                { cls: ['h-4 w-64', 'h-4 w-52'] },
+                { cls: ['h-4 w-24', 'h-4 w-28'] }
+            ],
+            mobileCardHtml: `
+                <div class="admin-card space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="admin-skeleton-bar h-5 w-24 rounded-full"></div>
+                        <div class="admin-skeleton-bar h-3 w-20"></div>
+                    </div>
+                    <div class="admin-skeleton-bar h-4 w-4/5"></div>
+                    <div class="admin-skeleton-bar h-3 w-1/2"></div>
+                </div>
+            `
+        });
+        return;
+    }
+    if (kind === 'live') {
+        const count = getAdminSkeletonHint('nodal_skeleton_hint_admin_live', { max: 6, fallback: 3 });
+        if (count <= 0) {
+            skelEl.innerHTML = `<div class="admin-empty"><div class="admin-skeleton-bar h-3.5 w-44 mx-auto"></div></div>`;
+            return;
+        }
+        skelEl.innerHTML = Array.from({ length: count }, () => `
+            <div class="admin-card space-y-2.5">
+                <div class="flex items-start justify-between gap-2">
+                    <div class="space-y-1.5 flex-1 min-w-0">
+                        <div class="admin-skeleton-bar h-4 w-48 max-w-full"></div>
+                        <div class="admin-skeleton-bar h-3 w-36"></div>
+                    </div>
+                    <div class="admin-skeleton-bar h-5 w-16 rounded-full shrink-0"></div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <div class="admin-skeleton-bar h-7 w-24 rounded-lg"></div>
+                    <div class="admin-skeleton-bar h-7 w-24 rounded-lg"></div>
+                </div>
+            </div>
+        `).join('');
+    }
+}
+
+function setAdminPanelLoading(panelId, skelEl, isLoading, kind = null) {
+    const panel = document.getElementById(panelId);
+    if (isLoading && skelEl && kind) {
+        populateAdminSkeleton(kind, skelEl);
+    }
+    if (panel) {
+        panel.setAttribute('data-loading', isLoading ? 'true' : 'false');
+    }
+    if (skelEl) {
+        skelEl.classList.toggle('hidden', !isLoading);
+    }
+}
+
 async function loadAdminUsers({ append = false } = {}) {
     const skel = document.getElementById('admin-users-skeleton');
-    const listEl = document.getElementById('admin-users-list');
     if (!append) {
-        if (skel) skel.classList.remove('hidden');
-        if (listEl) listEl.classList.add('hidden');
+        setAdminPanelLoading('admin-users-panel', skel, true, 'users');
     }
 
     const search = (document.getElementById('admin-user-search')?.value || '').trim();
@@ -943,10 +1166,12 @@ async function loadAdminUsers({ append = false } = {}) {
         const pageUsers = Array.isArray(data?.users) ? data.users : [];
         loadedUsers = append ? [...loadedUsers, ...pageUsers] : pageUsers;
         nextPageToken = data?.nextPageToken || null;
+        if (!append) {
+            saveAdminSkeletonHint('nodal_skeleton_hint_admin_users', loadedUsers.length, { max: 8 });
+        }
         renderUsersList();
     } finally {
-        if (skel) skel.classList.add('hidden');
-        if (listEl) listEl.classList.remove('hidden');
+        setAdminPanelLoading('admin-users-panel', skel, false);
     }
 }
 
@@ -1072,18 +1297,16 @@ function renderLiveSessionsList() {
 
 async function loadAdminLiveSessions({ silent = false } = {}) {
     const skel = document.getElementById('admin-live-skeleton');
-    const listEl = document.getElementById('admin-live-list');
     if (!silent) {
-        if (skel) skel.classList.remove('hidden');
-        if (listEl) listEl.classList.add('hidden');
+        setAdminPanelLoading('admin-live-panel', skel, true, 'live');
     }
     try {
         const data = await fetchAdminJson('/api/admin/live-sessions');
         loadedLiveSessions = Array.isArray(data?.sessions) ? data.sessions : [];
+        saveAdminSkeletonHint('nodal_skeleton_hint_admin_live', loadedLiveSessions.length, { max: 6 });
         renderLiveSessionsList();
     } finally {
-        if (skel) skel.classList.add('hidden');
-        if (listEl) listEl.classList.remove('hidden');
+        setAdminPanelLoading('admin-live-panel', skel, false);
     }
 }
 
@@ -1273,18 +1496,16 @@ function renderDeletionRequestsList() {
 
 async function loadAdminDeletionRequests({ silent = false } = {}) {
     const skel = document.getElementById('admin-deletions-skeleton');
-    const listEl = document.getElementById('admin-deletions-list');
     if (!silent) {
-        if (skel) skel.classList.remove('hidden');
-        if (listEl) listEl.classList.add('hidden');
+        setAdminPanelLoading('admin-deletions-panel', skel, true, 'deletions');
     }
     try {
         const data = await fetchAdminJson('/api/admin/deletion-requests');
         loadedDeletionRequests = Array.isArray(data?.requests) ? data.requests : [];
+        saveAdminSkeletonHint('nodal_skeleton_hint_admin_deletions', loadedDeletionRequests.length, { max: 8 });
         renderDeletionRequestsList();
     } finally {
-        if (skel) skel.classList.add('hidden');
-        if (listEl) listEl.classList.remove('hidden');
+        setAdminPanelLoading('admin-deletions-panel', skel, false);
     }
 }
 
@@ -1457,18 +1678,16 @@ function renderPendingDeletionsList() {
 
 async function loadAdminPendingDeletions({ silent = false } = {}) {
     const skel = document.getElementById('admin-pending-deletions-skeleton');
-    const listEl = document.getElementById('admin-pending-deletions-list');
     if (!silent) {
-        if (skel) skel.classList.remove('hidden');
-        if (listEl) listEl.classList.add('hidden');
+        setAdminPanelLoading('admin-pending-deletions-panel', skel, true, 'pending');
     }
     try {
         const data = await fetchAdminJson('/api/admin/pending-deletions');
         loadedPendingDeletions = Array.isArray(data?.pendingDeletions) ? data.pendingDeletions : [];
+        saveAdminSkeletonHint('nodal_skeleton_hint_admin_pending', loadedPendingDeletions.length, { max: 8 });
         renderPendingDeletionsList();
     } finally {
-        if (skel) skel.classList.add('hidden');
-        if (listEl) listEl.classList.remove('hidden');
+        setAdminPanelLoading('admin-pending-deletions-panel', skel, false);
     }
 }
 
@@ -1592,12 +1811,10 @@ async function executeDeletionRequestAction(action, requestId, email = '', isVer
 
 async function loadAdminAuditLogs({ append = false } = {}) {
     const skel = document.getElementById('admin-audit-skeleton');
-    const listEl = document.getElementById('admin-audit-list');
     if (!append) {
         auditNextBeforeMs = null;
         auditHasMore = false;
-        if (skel) skel.classList.remove('hidden');
-        if (listEl) listEl.classList.add('hidden');
+        setAdminPanelLoading('admin-audit-panel', skel, true, 'audit');
     }
 
     const search = (document.getElementById('admin-audit-search')?.value || '').trim();
@@ -1625,11 +1842,11 @@ async function loadAdminAuditLogs({ append = false } = {}) {
         auditNextBeforeMs = data?.nextBeforeMs || null;
         if (!append) {
             auditTotalMatched = Number(data?.totalMatched) || loadedLogs.length;
+            saveAdminSkeletonHint('nodal_skeleton_hint_admin_audit', loadedLogs.length, { max: 8 });
         }
         renderAuditLogs();
     } finally {
-        if (skel) skel.classList.add('hidden');
-        if (listEl) listEl.classList.remove('hidden');
+        setAdminPanelLoading('admin-audit-panel', skel, false);
     }
 }
 
@@ -1681,6 +1898,10 @@ function openAuditLogsWithSearch(query = '') {
 async function loadAllDashboardData() {
     if (!currentAdminUser) return;
     showStatusBanner('');
+    const kpiSection = document.getElementById('admin-kpi-section');
+    const kpiSkeleton = document.getElementById('admin-kpi-skeleton');
+    if (kpiSection) kpiSection.setAttribute('data-loading', 'true');
+    if (kpiSkeleton) kpiSkeleton.classList.remove('hidden');
     try {
         const [metrics] = await Promise.all([
             fetchAdminJson('/api/admin/metrics'),
@@ -1692,6 +1913,9 @@ async function loadAllDashboardData() {
         renderMetrics(metrics);
     } catch (err) {
         showStatusBanner(err?.message || 'Unable to load Admin Console data.', err?.status === 503 ? 'amber' : 'error');
+    } finally {
+        if (kpiSection) kpiSection.setAttribute('data-loading', 'false');
+        if (kpiSkeleton) kpiSkeleton.classList.add('hidden');
     }
 }
 
