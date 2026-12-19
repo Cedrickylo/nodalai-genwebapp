@@ -23,6 +23,7 @@ import { playTone, resumeAudioContext } from './quizAudio.js';
 import { generateQrSvg } from './liveQr.js';
 import { logAuditEvent } from './auditLogger.js';
 import { scheduleOptimisticDelete } from './deleteNotification.js';
+import { hasOpenModal, resetQuizKeyboardOffset } from './helpers/modals.js';
 import {
     showToast,
     customAlert,
@@ -2828,6 +2829,7 @@ function renderInteractiveQuestionArea({
 
     const isSelfPaced = room?.pacingMode === 'self_paced';
     if (isFinishedStep) {
+        resetQuizKeyboardOffset();
         if (prefix === 'live-player' && questionCard) questionCard.classList.add('hidden');
         if (prefix === 'live-host') {
             const playWrap = document.getElementById('live-host-player-play-wrap');
@@ -2952,10 +2954,11 @@ function renderInteractiveQuestionArea({
 
             return `
                 <button type="button" ${btnDisabled ? 'disabled' : ''}
-                    class="live-actor-choice-btn flex items-center gap-2 text-left p-3.5 rounded-xl border text-xs sm:text-sm font-semibold transition ${btnDisabled ? '' : 'cursor-pointer'} ${cls}"
+                    class="live-actor-choice-btn relative flex items-center gap-2 text-left p-3.5 rounded-xl border text-xs sm:text-sm font-semibold transition ${btnDisabled ? '' : 'cursor-pointer'} ${cls}"
                     data-actor-prefix="${prefix}" data-choice="${escapeHtml(optStr)}">
                     <span><span class="font-bold text-blue-300 mr-2">${String.fromCharCode(65 + idx)}.</span>${escapeHtml(optStr)}</span>
                     ${statusIconHtml}
+                    <kbd class="option-shortcut-key" aria-hidden="true">${idx + 1}</kbd>
                 </button>
             `;
         }).join('')}</div>`;
@@ -8107,14 +8110,94 @@ export function initLiveMultiplayer() {
                 const choice = qType === 'enumeration'
                     ? raw.split(/[,|\n]/).map((s) => s.trim()).filter(Boolean)
                     : raw;
+                resetQuizKeyboardOffset();
                 await submitAnswerForActor(choice);
             };
         }
 
         if (nextSelfBtn) {
             nextSelfBtn.onclick = async () => {
+                resetQuizKeyboardOffset();
                 await advanceActorSelfPacedStep();
             };
         }
     });
+
+    if (!window.__nodalLiveOptionShortcutBound) {
+        window.__nodalLiveOptionShortcutBound = true;
+        document.addEventListener('keydown', (e) => {
+            if (!e || e.isComposing || e.keyCode === 229) return;
+            if (e.ctrlKey || e.metaKey || e.altKey) return;
+            if (hasOpenModal()) return;
+            const activeEl = document.activeElement;
+            const isEditableEl = (el) => {
+                if (!(el instanceof HTMLElement)) return false;
+                const tag = el.tagName.toLowerCase();
+                if (el.isContentEditable || tag === 'textarea' || tag === 'select') return true;
+                if (tag === 'input' && !['button', 'submit', 'reset', 'checkbox', 'radio', 'file', 'image'].includes(String(el.type || 'text').toLowerCase())) return true;
+                return false;
+            };
+            const targetEditable = e.target instanceof Element
+                ? isEditableEl(e.target.closest('textarea, select, [contenteditable="true"], input'))
+                : false;
+
+            // Find active participant question card (player OR host-participating play wrap)
+            const playerCard = document.getElementById('live-player-question-card');
+            const hostPlayWrap = document.getElementById('live-host-player-play-wrap');
+            let prefix = null;
+            if (playerCard && !playerCard.classList.contains('hidden') && playerCard.offsetParent !== null) {
+                prefix = 'live-player';
+            } else if (hostPlayWrap && !hostPlayWrap.classList.contains('hidden') && hostPlayWrap.offsetParent !== null) {
+                prefix = 'live-host';
+            }
+            if (!prefix) return;
+            const areaEl = document.getElementById(`${prefix}-answer-area`);
+            if (!areaEl) return;
+
+            // Enter / Space to advance ("Next Question" / "Finish Quiz") after answer validation
+            const isAdvanceKey = e.key === 'Enter' || e.key === ' ' || e.code === 'Space';
+            if (isAdvanceKey && !e.repeat) {
+                if (isEditableEl(activeEl) || targetEditable) return;
+                const nextSelfBtn = document.getElementById(`${prefix}-next-self-btn`);
+                const canAdvance = Boolean(
+                    nextSelfBtn &&
+                    !nextSelfBtn.classList.contains('hidden') &&
+                    !nextSelfBtn.disabled &&
+                    nextSelfBtn.offsetParent !== null
+                );
+                if (!canAdvance) return;
+                const isNextBtnFocused = activeEl === nextSelfBtn;
+                const isAnsweredOptionFocused = Boolean(
+                    activeEl instanceof HTMLElement &&
+                    areaEl.contains(activeEl) &&
+                    activeEl.closest('.live-actor-choice-btn')
+                );
+                const isInteractiveControl = Boolean(
+                    activeEl instanceof HTMLElement &&
+                    activeEl !== document.body &&
+                    activeEl !== document.documentElement &&
+                    activeEl.closest('button, a[href], summary, [role="button"], input, select, textarea, [contenteditable="true"]')
+                );
+                if (isInteractiveControl && !isNextBtnFocused && !isAnsweredOptionFocused) return;
+                e.preventDefault();
+                nextSelfBtn.click();
+                return;
+            }
+
+            let digit = null;
+            if (typeof e.key === 'string' && /^[1-9]$/.test(e.key)) digit = Number(e.key);
+            else if (typeof e.code === 'string' && /^Numpad[1-9]$/.test(e.code)) digit = Number(e.code.slice(-1));
+            if (digit === null) return;
+            if (isEditableEl(activeEl)) return;
+            // Strict exclusion: never fire on enumeration / identification / free-text questions
+            if (areaEl.querySelector(`#${prefix}-text-answer, input[type="text"], textarea`)) return;
+            const optionBtns = Array.from(areaEl.querySelectorAll('.live-actor-choice-btn'));
+            const idx = digit - 1;
+            if (idx < 0 || idx >= optionBtns.length) return;
+            const targetBtn = optionBtns[idx];
+            if (!targetBtn || targetBtn.disabled) return;
+            e.preventDefault();
+            targetBtn.click();
+        });
+    }
 }

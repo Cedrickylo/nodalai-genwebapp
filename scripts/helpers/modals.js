@@ -292,11 +292,51 @@ function isEditableElementInsideActiveSearchView(el) {
     return Boolean(el.closest('#history-search-view.active'));
 }
 
+function isEditableElementInsideActiveQuizInput(el) {
+    if (!isEditableKeyboardElement(el)) return false;
+    if (!el.matches('input, textarea')) return false;
+    if (el.closest('#answer-area, #live-player-answer-area, #live-host-answer-area')) return true;
+    return el.id === 'id-ans' || el.id === 'en-ans' || el.id === 'live-player-text-answer' || el.id === 'live-host-text-answer';
+}
+
+function isMobileOrTouchViewport() {
+    if (typeof window === 'undefined') return false;
+    return window.innerWidth < 768 || (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches);
+}
+
+let quizVkbScrollTimer = null;
+
+function scrollQuizInputIntoView(el) {
+    if (!(el instanceof HTMLElement)) return;
+    const reducedMotion = document.documentElement.classList.contains('reduce-motion') ||
+        (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    try {
+        el.scrollIntoView({
+            block: 'center',
+            behavior: reducedMotion ? 'auto' : 'smooth'
+        });
+    } catch {
+        el.scrollIntoView();
+    }
+}
+
+export function resetQuizKeyboardOffset() {
+    if (typeof document === 'undefined') return;
+    if (quizVkbScrollTimer) {
+        clearTimeout(quizVkbScrollTimer);
+        quizVkbScrollTimer = null;
+    }
+    const root = document.documentElement;
+    root.style.setProperty('--quiz-kb-offset', '0px');
+    root.classList.remove('quiz-vkb-open');
+}
+
 export function resetMobileKeyboardViewportState() {
     if (typeof document === 'undefined') return;
     const root = document.documentElement;
     root.style.setProperty('--vkb-inset', '0px');
     root.classList.remove('vkb-open');
+    resetQuizKeyboardOffset();
     if (typeof window !== 'undefined' && window.visualViewport) {
         const vvHeight = Math.max(160, Math.round(window.visualViewport.height));
         root.style.setProperty('--vv-height', `${vvHeight}px`);
@@ -340,9 +380,10 @@ export function syncMobileKeyboardViewportState() {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
     mobileVkbRafId = null;
     const root = document.documentElement;
-    if (window.innerWidth >= 768) {
+    if (!isMobileOrTouchViewport()) {
         root.style.setProperty('--vkb-inset', '0px');
         root.classList.remove('vkb-open');
+        resetQuizKeyboardOffset();
         return;
     }
 
@@ -350,15 +391,33 @@ export function syncMobileKeyboardViewportState() {
     if (!vv) return;
 
     const vvHeight = Math.max(160, Math.round(vv.height));
-    const rawInset = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+    const rawInset = Math.max(0, Math.round(window.innerHeight - (vv.height + vv.offsetTop)));
     const activeEl = document.activeElement;
     const hasFocusedModalInput = isEditableElementInsideVisibleModal(activeEl);
     const hasFocusedSearchInput = isEditableElementInsideActiveSearchView(activeEl);
+    const hasFocusedQuizInput = isEditableElementInsideActiveQuizInput(activeEl);
     const isKeyboardOpen = rawInset >= 100 && (hasFocusedModalInput || hasFocusedSearchInput);
 
     root.style.setProperty('--vkb-inset', `${isKeyboardOpen ? rawInset : 0}px`);
     root.style.setProperty('--vv-height', `${vvHeight}px`);
     root.classList.toggle('vkb-open', isKeyboardOpen);
+
+    if (hasFocusedQuizInput) {
+        const isQuizKbOpen = rawInset >= 60;
+        root.style.setProperty('--quiz-kb-offset', `${isQuizKbOpen ? rawInset : 0}px`);
+        root.classList.toggle('quiz-vkb-open', isQuizKbOpen);
+        if (isQuizKbOpen) {
+            if (quizVkbScrollTimer) clearTimeout(quizVkbScrollTimer);
+            quizVkbScrollTimer = setTimeout(() => {
+                quizVkbScrollTimer = null;
+                if (isEditableElementInsideActiveQuizInput(document.activeElement)) {
+                    scrollQuizInputIntoView(document.activeElement);
+                }
+            }, 60);
+        }
+    } else {
+        resetQuizKeyboardOffset();
+    }
 
     if (hasFocusedModalInput) {
         revealFocusedSheetInput(activeEl);
@@ -377,12 +436,24 @@ export function initMobileKeyboardViewportTracker() {
 
     window.visualViewport.addEventListener('resize', scheduleUpdate);
     window.visualViewport.addEventListener('scroll', scheduleUpdate);
-    document.addEventListener('focusin', () => {
+    document.addEventListener('focusin', (e) => {
         if (mobileVkbFocusOutTimer) {
             clearTimeout(mobileVkbFocusOutTimer);
             mobileVkbFocusOutTimer = null;
         }
-        scheduleUpdate();
+        const target = e?.target;
+        if (isMobileOrTouchViewport() && isEditableElementInsideActiveQuizInput(target)) {
+            scheduleUpdate();
+            if (quizVkbScrollTimer) clearTimeout(quizVkbScrollTimer);
+            quizVkbScrollTimer = setTimeout(() => {
+                quizVkbScrollTimer = null;
+                if (document.activeElement === target && isEditableElementInsideActiveQuizInput(target)) {
+                    scrollQuizInputIntoView(target);
+                }
+            }, 120);
+        } else {
+            scheduleUpdate();
+        }
     });
     document.addEventListener('focusout', () => {
         scheduleUpdate();
@@ -390,9 +461,12 @@ export function initMobileKeyboardViewportTracker() {
         mobileVkbFocusOutTimer = setTimeout(() => {
             mobileVkbFocusOutTimer = null;
             const activeEl = document.activeElement;
-            if (isEditableElementInsideVisibleModal(activeEl) || isEditableElementInsideActiveSearchView(activeEl)) return;
+            if (!isEditableElementInsideActiveQuizInput(activeEl)) {
+                resetQuizKeyboardOffset();
+            }
+            if (isEditableElementInsideVisibleModal(activeEl) || isEditableElementInsideActiveSearchView(activeEl) || isEditableElementInsideActiveQuizInput(activeEl)) return;
             const vv = window.visualViewport;
-            if (!vv || window.innerWidth >= 768 || vv.height >= window.innerHeight - 100) {
+            if (!vv || !isMobileOrTouchViewport() || vv.height >= window.innerHeight - 100) {
                 resetMobileKeyboardViewportState();
             } else {
                 scheduleUpdate();

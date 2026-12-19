@@ -486,8 +486,14 @@ export function showView(id, pushHash = true, options = {}) {
         import('../quiz/quizHistorySearch.js').then((m) => m.resetHistorySearchState?.()).catch(() => {});
     }
 
-    // 2. Hide navigation during active Quiz / active live quiz session / mobile search view
-    if (id === 'quiz' || id === 'results' || id === 'loading') {
+    // 2. Hide navigation during active Quiz / active live quiz session / review opened from results / mobile search view
+    if (id !== 'review') {
+        state.reviewOpenedFromResults = false;
+    } else if (typeof options?.fromResults === 'boolean') {
+        state.reviewOpenedFromResults = options.fromResults;
+    }
+    const isReviewFromResults = id === 'review' && state.reviewOpenedFromResults === true;
+    if (id === 'quiz' || id === 'results' || id === 'loading' || isReviewFromResults) {
         document.body.classList.add('quiz-active');
     } else {
         document.body.classList.remove('quiz-active');
@@ -1357,6 +1363,7 @@ export async function handlePopState(event) {
                 const resolvedOrigin = event.state?.origin || state.reviewOriginView || state.reviewOrigin || 'statistics';
                 state.reviewOrigin = resolvedOrigin;
                 state.reviewOriginView = resolvedOrigin;
+                state.reviewOpenedFromResults = resolvedOrigin === 'results';
                 const { renderTestReview, renderReviewBreadcrumbs } = await import('../quiz/quizStatistics.js');
                 if (elements.reviewBreadcrumbs) {
                     if (resolvedOrigin === 'results') {
@@ -1625,6 +1632,7 @@ export async function restoreRouteFromHash(hash) {
             if (statsMeta?.originView) state.statsOriginView = statsMeta.originView;
             const navOrigin = (statsMeta?.mode === 'live-taken' || statsMeta?.mode === 'live-hosted') ? 'live-hub' : 'history';
             state.navRootOrigin = navOrigin;
+            state.reviewOpenedFromResults = false;
             const { renderTestReview, renderReviewBreadcrumbs } = await import('../quiz/quizStatistics.js');
             if (elements.reviewBreadcrumbs) {
                 if ((state.reviewOriginView || state.reviewOrigin) === 'results') {

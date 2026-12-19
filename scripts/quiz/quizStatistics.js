@@ -1861,6 +1861,7 @@ export function openTestReview(takeOrPayload, origin = 'statistics', pushHash = 
     state.currentReviewTake = storedPayload;
     state.reviewOrigin = normalizedOrigin;
     state.reviewOriginView = normalizedOrigin;
+    state.reviewOpenedFromResults = normalizedOrigin === 'results';
 
     try {
         sessionStorage.setItem('nodal_last_review_take', JSON.stringify(storedPayload));

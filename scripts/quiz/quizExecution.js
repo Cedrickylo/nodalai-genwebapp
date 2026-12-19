@@ -9,6 +9,120 @@ import {
     escapeHtml
 } from '../helpers.js';
 import { showResults, displayExplanation } from './quizResults.js';
+import { hasOpenModal, resetQuizKeyboardOffset } from '../helpers/modals.js';
+
+let isSoloOptionShortcutBound = false;
+let soloAdvanceSuppressUntil = 0;
+
+function isTargetInEditableElement(target) {
+    if (!(target instanceof Element)) return false;
+    const editable = target.closest('textarea, select, [contenteditable="true"], input');
+    if (!(editable instanceof HTMLElement)) return false;
+    if (editable.tagName.toLowerCase() === 'input') {
+        const type = String(editable.type || 'text').toLowerCase();
+        return !['button', 'submit', 'reset', 'checkbox', 'radio', 'file', 'image'].includes(type);
+    }
+    return true;
+}
+
+function getOptionShortcutDigit(e) {
+    if (!e || e.isComposing || e.keyCode === 229) return null;
+    if (e.ctrlKey || e.metaKey || e.altKey) return null;
+    if (typeof e.key === 'string' && /^[1-9]$/.test(e.key)) return Number(e.key);
+    if (typeof e.code === 'string' && /^Numpad[1-9]$/.test(e.code)) return Number(e.code.slice(-1));
+    return null;
+}
+
+function isFocusedInEditableElement() {
+    const activeEl = document.activeElement;
+    if (!(activeEl instanceof HTMLElement)) return false;
+    if (activeEl.isContentEditable) return true;
+    const tag = activeEl.tagName.toLowerCase();
+    if (tag === 'textarea' || tag === 'select') return true;
+    if (tag === 'input') {
+        const type = String(activeEl.type || 'text').toLowerCase();
+        return !['button', 'submit', 'reset', 'checkbox', 'radio', 'file', 'image'].includes(type);
+    }
+    return false;
+}
+
+function bindSoloOptionShortcutListener() {
+    if (isSoloOptionShortcutBound || typeof document === 'undefined') return;
+    isSoloOptionShortcutBound = true;
+    document.addEventListener('keydown', (e) => {
+        if (!e || e.isComposing || e.keyCode === 229) return;
+        const quizView = document.getElementById('quiz-view');
+        const isQuizViewVisible = quizView
+            ? (!quizView.classList.contains('hidden') && quizView.offsetParent !== null)
+            : document.body.classList.contains('quiz-active');
+        if (!isQuizViewVisible || document.body.classList.contains('live-quiz-nav-locked')) return;
+        if (hasOpenModal()) return;
+
+        // Enter / Space to advance ("Next Question" / "View Results") after answer validation
+        const isAdvanceKey = e.key === 'Enter' || e.key === ' ' || e.code === 'Space';
+        if (isAdvanceKey && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+            if (performance.now() < soloAdvanceSuppressUntil) return;
+            if (isFocusedInEditableElement() || isTargetInEditableElement(e.target)) return;
+            const isValidated = Boolean(answerAreaEl && answerAreaEl.classList.contains('disabled-options'));
+            const canClickNext = Boolean(
+                isValidated &&
+                nextQuestionBtn &&
+                !nextQuestionBtn.classList.contains('hidden') &&
+                !nextQuestionBtn.disabled &&
+                nextQuestionBtn.offsetParent !== null &&
+                nextQuestionBtn.textContent.trim().toLowerCase() !== 'confirm answer'
+            );
+            if (!canClickNext) return;
+            const activeEl = document.activeElement;
+            const isNextBtnFocused = activeEl === nextQuestionBtn;
+            const isAnsweredOptionFocused = Boolean(
+                activeEl instanceof HTMLElement &&
+                answerAreaEl.contains(activeEl) &&
+                activeEl.closest('.option-btn')
+            );
+            const isInteractiveControl = Boolean(
+                activeEl instanceof HTMLElement &&
+                activeEl !== document.body &&
+                activeEl !== document.documentElement &&
+                activeEl.closest('button, a[href], summary, [role="button"], input, select, textarea, [contenteditable="true"]')
+            );
+            if (isInteractiveControl && !isNextBtnFocused && !isAnsweredOptionFocused) return;
+            e.preventDefault();
+            nextQuestionBtn.click();
+            return;
+        }
+
+        const digit = getOptionShortcutDigit(e);
+        if (digit === null) return;
+        if (isFocusedInEditableElement()) return;
+        if (!answerAreaEl || answerAreaEl.classList.contains('disabled-options')) return;
+        // Strict exclusion: never trigger on typed-answer questions
+        if (answerAreaEl.querySelector('#id-ans, #en-ans, input[type="text"], textarea')) return;
+        const optionBtns = Array.from(answerAreaEl.querySelectorAll('.option-btn'));
+        const idx = digit - 1;
+        if (idx < 0 || idx >= optionBtns.length) return;
+        const targetBtn = optionBtns[idx];
+        if (!targetBtn || targetBtn.disabled || targetBtn.style.pointerEvents === 'none') return;
+        e.preventDefault();
+        targetBtn.click();
+    });
+}
+
+function populateChoiceOptionButton(btn, opt, idx) {
+    btn.dataset.optionValue = String(opt);
+    btn.classList.add('relative');
+    const label = document.createElement('span');
+    label.className = 'option-btn-label';
+    label.textContent = String(opt);
+    const kbd = document.createElement('kbd');
+    kbd.className = 'option-shortcut-key';
+    kbd.setAttribute('aria-hidden', 'true');
+    kbd.textContent = String(idx + 1);
+    btn.appendChild(label);
+    btn.appendChild(kbd);
+}
+
+bindSoloOptionShortcutListener();
 
 const {
     nextQuestionBtn,
@@ -652,6 +766,7 @@ export function displayCurrentQuestion() {
     explanationAreaEl?.classList.add('hidden');
     if (explanationAreaEl) explanationAreaEl.innerHTML = '';
     if (answerAreaEl) {
+        resetQuizKeyboardOffset();
         answerAreaEl.innerHTML = '';
         answerAreaEl.className = 'space-y-4';
         answerAreaEl.classList.remove('disabled-options');
@@ -772,12 +887,12 @@ export function displayCurrentQuestion() {
         const optsCont = document.createElement('div');
         optsCont.className = isTrueFalse ? 'grid grid-cols-2 gap-4' : 'grid grid-cols-1 md:grid-cols-2 gap-4';
 
-        opts.forEach(opt => {
+        opts.forEach((opt, idx) => {
             const btn = document.createElement('button');
-            btn.textContent = opt;
+            populateChoiceOptionButton(btn, opt, idx);
             const isSelected = savedAnswer && opt.toString().trim().toLowerCase() === savedAnswer.toString().trim().toLowerCase();
             
-            btn.className = `option-btn w-full ${isTrueFalse ? 'text-center text-lg font-bold py-5' : 'text-left p-4'} rounded-lg border-2 transition-colors ${
+            btn.className = `option-btn w-full ${isTrueFalse ? 'text-center text-lg font-bold py-5 justify-center' : 'text-left p-4'} rounded-lg border-2 transition-colors ${
                 isSelected 
                     ? 'bg-blue-600 border-blue-400 text-white font-bold' 
                     : 'bg-gray-700 border-gray-600 text-gray-300 hover:bg-gray-600'
@@ -860,7 +975,12 @@ export function displayCurrentQuestion() {
                 });
             } else {
                 if (sBtn) sBtn.onclick = () => { if (idIn.value.trim()) checkAnswer(idIn.value.trim()); };
-                idIn.addEventListener('keypress', (e) => { if (e.key === 'Enter' && idIn.value.trim()) checkAnswer(idIn.value.trim()); });
+                idIn.addEventListener('keypress', (e) => {
+                    if (e.key === 'Enter' && idIn.value.trim()) {
+                        soloAdvanceSuppressUntil = performance.now() + 250;
+                        checkAnswer(idIn.value.trim());
+                    }
+                });
             }
         }
         idIn.focus();
@@ -906,7 +1026,10 @@ export function displayCurrentQuestion() {
                     if (e.key === 'Enter' && e.ctrlKey) {
                         e.preventDefault();
                         const items = enIn.value.split('\n').map(s => s.trim()).filter(Boolean);
-                        if (items.length > 0) checkAnswer(items);
+                        if (items.length > 0) {
+                            soloAdvanceSuppressUntil = performance.now() + 250;
+                            checkAnswer(items);
+                        }
                     }
                 });
             }
@@ -1039,6 +1162,7 @@ export function displayNextQuestion() {
     explanationAreaEl?.classList.add('hidden');
     if (explanationAreaEl) explanationAreaEl.innerHTML = '';
     if (answerAreaEl) {
+        resetQuizKeyboardOffset();
         answerAreaEl.innerHTML = '';
         answerAreaEl.className = 'space-y-4';
         answerAreaEl.classList.remove('disabled-options');
@@ -1119,10 +1243,10 @@ export function displayNextQuestion() {
         const opts = getOrGenerateQuestionOptions(qData, nextIdx);
         const optsCont = document.createElement('div');
         optsCont.className = isTrueFalse ? 'grid grid-cols-2 gap-4' : 'grid grid-cols-1 md:grid-cols-2 gap-4';
-        opts.forEach(opt => {
+        opts.forEach((opt, idx) => {
             const btn = document.createElement('button');
-            btn.textContent = opt;
-            btn.className = `option-btn w-full ${isTrueFalse ? 'text-center text-lg font-bold py-5' : 'text-left p-4'} bg-gray-700 rounded-lg border-2 border-gray-600 text-gray-300 hover:bg-gray-600 transition-colors`;
+            populateChoiceOptionButton(btn, opt, idx);
+            btn.className = `option-btn w-full ${isTrueFalse ? 'text-center text-lg font-bold py-5 justify-center' : 'text-left p-4'} bg-gray-700 rounded-lg border-2 border-gray-600 text-gray-300 hover:bg-gray-600 transition-colors`;
             
             btn.onclick = () => {
                 if (answerAreaEl?.classList.contains('disabled-options')) return;
@@ -1156,7 +1280,12 @@ export function displayNextQuestion() {
             idIn.addEventListener('input', () => { state.selectedAnswerTemp = idIn.value; });
         } else {
             if (sBtn) sBtn.onclick = () => { checkAnswer(idIn.value); };
-            idIn.addEventListener('keypress', (e) => { if (e.key === 'Enter') checkAnswer(e.target.value); });
+            idIn.addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') {
+                    soloAdvanceSuppressUntil = performance.now() + 250;
+                    checkAnswer(e.target.value);
+                }
+            });
         }
         idIn.focus();
     } else if (questionType === 'enumeration') {
@@ -1170,7 +1299,13 @@ export function displayNextQuestion() {
             enIn.addEventListener('input', () => { state.selectedAnswerTemp = enIn.value.split('\n').map(s => s.trim()).filter(Boolean); });
         } else {
             if (sBtn) sBtn.onclick = () => { checkAnswer(enIn.value.split('\n').map(s => s.trim()).filter(Boolean)); };
-            enIn.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); checkAnswer(enIn.value.split('\n').map(s => s.trim()).filter(Boolean)); } });
+            enIn.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' && e.ctrlKey) {
+                    e.preventDefault();
+                    soloAdvanceSuppressUntil = performance.now() + 250;
+                    checkAnswer(enIn.value.split('\n').map(s => s.trim()).filter(Boolean));
+                }
+            });
         }
         enIn.focus();
     }
@@ -1244,7 +1379,8 @@ export function checkAnswer(userAnswer) {
 
         if (qData.type === 'multiple-choice' || qData.type === 'true-or-false') {
             document.querySelectorAll('.option-btn').forEach(btn => {
-                if (btn.textContent.trim().toLowerCase() === (userAnswer || '').toString().trim().toLowerCase()) {
+                const btnVal = (btn.dataset.optionValue ?? btn.textContent).trim().toLowerCase();
+                if (btnVal === (userAnswer || '').toString().trim().toLowerCase()) {
                     btn.classList.add('incorrect');
                     btn.style.pointerEvents = 'none';
                 }
@@ -1265,12 +1401,14 @@ export function checkAnswer(userAnswer) {
     }
 
     answerAreaEl?.classList.add('disabled-options');
+    resetQuizKeyboardOffset();
     skipQuestionBtn?.classList.add('hidden');
 
     if (isSummaryOnly) {
         if (qData.type === 'multiple-choice' || qData.type === 'true-or-false') {
             document.querySelectorAll('.option-btn').forEach(btn => {
-                if (btn.textContent.trim().toLowerCase() === (userAnswer || '').toString().trim().toLowerCase()) {
+                const btnVal = (btn.dataset.optionValue ?? btn.textContent).trim().toLowerCase();
+                if (btnVal === (userAnswer || '').toString().trim().toLowerCase()) {
                     btn.classList.remove('bg-gray-700', 'border-gray-600', 'text-gray-300', 'hover:bg-gray-600');
                     btn.classList.add('bg-blue-600', 'border-blue-400', 'text-white', 'font-bold');
                 }
@@ -1286,7 +1424,7 @@ export function checkAnswer(userAnswer) {
         if (qData.type === 'multiple-choice' || qData.type === 'true-or-false') {
             const selAns = (userAnswer || '').toString().trim().toLowerCase();
             document.querySelectorAll('.option-btn').forEach(btn => {
-                const btnTxt = btn.textContent.trim().toLowerCase();
+                const btnTxt = (btn.dataset.optionValue ?? btn.textContent).trim().toLowerCase();
                 if (btnTxt === (qData.answer || '').toString().trim().toLowerCase()) btn.classList.add('correct');
                 else if (btnTxt === selAns) btn.classList.add('incorrect');
             });

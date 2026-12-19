@@ -388,6 +388,15 @@ initAutoReduceTransparencyCheck();
 
         await initRouter();
         initHistorySearch();
+        const setTouchModality = () => {
+            document.documentElement.classList.remove('mobile-keyboard-active');
+            document.documentElement.classList.add('touch-modality-active');
+        };
+        window.addEventListener('pointerdown', (e) => {
+            if (e.pointerType === 'touch') setTouchModality();
+        }, { passive: true });
+        window.addEventListener('touchstart', setTouchModality, { passive: true });
+
         window.addEventListener('keydown', (e) => {
             if (e.isComposing || e.keyCode === 229) return;
             const activeView = getActiveViewId();
@@ -431,6 +440,24 @@ initAutoReduceTransparencyCheck();
                     (tag === 'input' && !new Set(['button', 'submit', 'reset', 'checkbox', 'radio', 'file', 'image']).has(String(activeEl.type || 'text').toLowerCase()))
                 )
             );
+
+            // Auto-reveal top-right shortcut badges on mobile when a real external keyboard is used outside editable inputs
+            if (e.isTrusted === true && !isEditable) {
+                const k = String(e.key || '');
+                const isVirtualOrMediaKey = !k ||
+                    e.keyCode === 229 ||
+                    k === 'Unidentified' ||
+                    k === 'Process' ||
+                    k === 'Dead' ||
+                    k === 'AudioVolumeUp' ||
+                    k === 'AudioVolumeDown' ||
+                    k === 'AudioVolumeMute' ||
+                    k.startsWith('Media');
+                if (!isVirtualOrMediaKey) {
+                    document.documentElement.classList.remove('touch-modality-active');
+                    document.documentElement.classList.add('mobile-keyboard-active');
+                }
+            }
 
             // Ctrl/Cmd + K: Open Search (global, non-admin)
             if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && String(e.key).toLowerCase() === 'k') {
