@@ -16,6 +16,7 @@ import {
     isReduceMotionActive,
     applyAutoReduceMotionRuntime,
     setReduceMotion,
+    initAutoReduceTransparencyCheck,
     initDeviceOrientationLockCheck
 } from './deviceAndSw.js';
 import {
@@ -183,6 +184,7 @@ export function initializeAppState() {
     } else {
         syncReduceMotionCheckboxes(isReduceMotionActive());
     }
+    initAutoReduceTransparencyCheck();
     initDeviceOrientationLockCheck();
     updateResumeButtonVisibility();
     initAppleDesignInteractions();

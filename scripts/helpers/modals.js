@@ -155,19 +155,38 @@ function detachScrollLockGuards() {
     document.removeEventListener('keydown', handleScrollLockKeyDown);
 }
 
-function hasVisibleModalOverlay() {
+const MODAL_QUERY_SELECTOR = [
+    '[role="dialog"]',
+    'dialog',
+    '#history-actions-modal',
+    '#share-modal',
+    '#offline-modal',
+    '#custom-confirm-modal',
+    '#mobile-menu-modal',
+    '#account-modal-overlay'
+].join(', ');
+
+function isModalElementActuallyVisible(el) {
+    if (!(el instanceof Element)) return false;
+    if (el.id === 'history-search-view') return false;
+    if (el.classList.contains('hidden') || el.classList.contains('modal-closing')) return false;
+    if (el.hasAttribute('hidden') || el.getAttribute('aria-hidden') === 'true') return false;
+    if (el.tagName === 'DIALOG' && !el.hasAttribute('open')) return false;
+    const style = window.getComputedStyle(el);
+    return style.display !== 'none' && style.visibility !== 'hidden';
+}
+
+export function hasOpenModal() {
     if (typeof document === 'undefined') return false;
-    const dialogs = document.querySelectorAll(
-        '[role="dialog"]:not(.hidden):not(.modal-closing), dialog[open]:not(.hidden):not(.modal-closing)'
-    );
-    for (const el of dialogs) {
-        if (el.getAttribute('aria-hidden') === 'true') continue;
-        const style = window.getComputedStyle(el);
-        if (style.display !== 'none' && style.visibility !== 'hidden') {
-            return true;
-        }
+    const candidates = document.querySelectorAll(MODAL_QUERY_SELECTOR);
+    for (const el of candidates) {
+        if (isModalElementActuallyVisible(el)) return true;
     }
     return false;
+}
+
+function hasVisibleModalOverlay() {
+    return hasOpenModal();
 }
 
 export function getLockedScrollY() {
@@ -389,7 +408,8 @@ const modalTriggerStack = new Map();
 let isGlobalModalKeydownBound = false;
 
 function getTopmostVisibleDialog() {
-    const dialogs = Array.from(document.querySelectorAll('[role="dialog"]:not(.hidden), dialog:not(.hidden)[open]'));
+    const dialogs = Array.from(document.querySelectorAll('[role="dialog"], dialog'))
+        .filter((el) => isModalElementActuallyVisible(el));
     if (!dialogs.length) return null;
     return dialogs.sort((a, b) => {
         const getZ = (el) => {

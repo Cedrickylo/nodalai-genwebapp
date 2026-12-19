@@ -99,6 +99,32 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/lz-string/1.5.0/lz-string.min.js" integrity="sha512-qtX0GLM3qX8rxJN1gyDfcnMFFrKvixfoEOwbBib9VafR5vbChV5LeE5wSI/x+IlCkTY5ZFddFDCCfaVJJNnuKQ==" crossorigin="anonymous"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" integrity="sha512-XMVd28F1oH/O71fzwBnV7HucLxVwtxf26XV8P4wPk26EDxuGZ91N8bsOttmnomcCD3CS5ZMRL50H0GgOHvegtg==" crossorigin="anonymous"></script>
     <link rel="stylesheet" href="styles.css">
+    <script>
+        // Early boot: apply Reduce Transparency & Blur before first paint to prevent blur flash
+        (function() {
+            try {
+                var pref = localStorage.getItem('nodal_reduce_transparency');
+                if (pref === 'on') {
+                    document.documentElement.classList.add('reduce-transparency');
+                    return;
+                }
+                if (pref === 'off') {
+                    document.documentElement.classList.remove('reduce-transparency');
+                    return;
+                }
+                var osReduce = window.matchMedia && window.matchMedia('(prefers-reduced-transparency: reduce)').matches;
+                var noSupport = (typeof CSS !== 'undefined' && typeof CSS.supports === 'function')
+                    ? (!CSS.supports('backdrop-filter', 'blur(1px)') && !CSS.supports('-webkit-backdrop-filter', 'blur(1px)'))
+                    : false;
+                var lowMem = typeof navigator.deviceMemory === 'number' && navigator.deviceMemory <= 4;
+                var lowCores = typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency <= 4;
+                var saveData = Boolean(navigator.connection && navigator.connection.saveData);
+                if (osReduce || noSupport || lowMem || lowCores || saveData) {
+                    document.documentElement.classList.add('reduce-transparency');
+                }
+            } catch (e) {}
+        })();
+    </script>
 </head>
 <body class="bg-gray-900 text-white flex min-h-screen p-4">
     <!-- Accessible Skip to Main Content Link for Keyboard Navigation -->
@@ -1789,6 +1815,187 @@
                         <section class="info-card md:col-span-2">
                             <h3>Contact Information &amp; Support</h3>
                             <p>For feedback, bug reports, or feature requests, feel free to reach out to the project maintainers via the repository issues section or contact support at <a href="mailto:jc.siason08@gmail.com" class="text-blue-400 font-medium hover:underline">jc.siason08@gmail.com</a>.</p>
+                        </section>
+                    </div>
+
+                    <div class="mt-8 mb-3">
+                        <h3 class="text-lg font-bold text-gray-200">Keyboard Shortcuts</h3>
+                        <p class="text-xs text-gray-400 mt-1">Single-key shortcuts pause automatically while typing in text fields, except <kbd class="shortcut-kbd">Esc</kbd> and modifier combos.</p>
+                    </div>
+
+                    <div class="shortcuts-grid grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <section class="info-card shortcut-card md:col-span-2">
+                            <h3>Global Shortcuts</h3>
+                            <ul class="shortcut-list">
+                                <li class="shortcut-row">
+                                    <span class="shortcut-label">Open Search / Focus Search Input</span>
+                                    <span class="shortcut-keys"><kbd class="shortcut-kbd">Ctrl</kbd>/<kbd class="shortcut-kbd">Cmd</kbd> + <kbd class="shortcut-kbd">K</kbd> or <kbd class="shortcut-kbd">/</kbd></span>
+                                </li>
+                                <li class="shortcut-row">
+                                    <span class="shortcut-label">Close active modal, popover, or exit Search</span>
+                                    <span class="shortcut-keys"><kbd class="shortcut-kbd">Esc</kbd></span>
+                                </li>
+                                <li class="shortcut-row">
+                                    <span class="shortcut-label">Open Help &amp; Keyboard Shortcuts</span>
+                                    <span class="shortcut-keys"><kbd class="shortcut-kbd">?</kbd></span>
+                                </li>
+                                <li class="shortcut-row">
+                                    <span class="shortcut-label">Navigate to Home / Generate</span>
+                                    <span class="shortcut-keys"><kbd class="shortcut-kbd">Alt</kbd> + <kbd class="shortcut-kbd">1</kbd></span>
+                                </li>
+                                <li class="shortcut-row">
+                                    <span class="shortcut-label">Navigate to History</span>
+                                    <span class="shortcut-keys"><kbd class="shortcut-kbd">Alt</kbd> + <kbd class="shortcut-kbd">2</kbd></span>
+                                </li>
+                                <li class="shortcut-row">
+                                    <span class="shortcut-label">Navigate to Downloads</span>
+                                    <span class="shortcut-keys"><kbd class="shortcut-kbd">Alt</kbd> + <kbd class="shortcut-kbd">3</kbd></span>
+                                </li>
+                                <li class="shortcut-row">
+                                    <span class="shortcut-label">Navigate to Live Quizzes</span>
+                                    <span class="shortcut-keys"><kbd class="shortcut-kbd">Alt</kbd> + <kbd class="shortcut-kbd">4</kbd></span>
+                                </li>
+                                <li class="shortcut-row">
+                                    <span class="shortcut-label">Navigate to Account</span>
+                                    <span class="shortcut-keys"><kbd class="shortcut-kbd">Alt</kbd> + <kbd class="shortcut-kbd">5</kbd></span>
+                                </li>
+                                <li class="shortcut-row">
+                                    <span class="shortcut-label">Navigate to Help</span>
+                                    <span class="shortcut-keys"><kbd class="shortcut-kbd">Alt</kbd> + <kbd class="shortcut-kbd">6</kbd></span>
+                                </li>
+                                <li class="shortcut-row">
+                                    <span class="shortcut-label">Move focus inside open modal</span>
+                                    <span class="shortcut-keys"><kbd class="shortcut-kbd">Tab</kbd> / <kbd class="shortcut-kbd">Shift</kbd> + <kbd class="shortcut-kbd">Tab</kbd></span>
+                                </li>
+                            </ul>
+                        </section>
+
+                        <section class="info-card shortcut-card">
+                            <h3>Search</h3>
+                            <ul class="shortcut-list">
+                                <li class="shortcut-row">
+                                    <span class="shortcut-label">Run search or apply filter input</span>
+                                    <span class="shortcut-keys"><kbd class="shortcut-kbd">Enter</kbd></span>
+                                </li>
+                                <li class="shortcut-row">
+                                    <span class="shortcut-label">Move through result items</span>
+                                    <span class="shortcut-keys"><kbd class="shortcut-kbd">&uarr;</kbd> / <kbd class="shortcut-kbd">&darr;</kbd></span>
+                                </li>
+                                <li class="shortcut-row">
+                                    <span class="shortcut-label">Close filter menu or return to previous page</span>
+                                    <span class="shortcut-keys"><kbd class="shortcut-kbd">Esc</kbd></span>
+                                </li>
+                            </ul>
+                        </section>
+
+                        <section class="info-card shortcut-card">
+                            <h3>Generate / Home</h3>
+                            <ul class="shortcut-list">
+                                <li class="shortcut-row">
+                                    <span class="shortcut-label">Trigger file picker on focused upload area</span>
+                                    <span class="shortcut-keys"><kbd class="shortcut-kbd">Enter</kbd> / <kbd class="shortcut-kbd">Space</kbd></span>
+                                </li>
+                                <li class="shortcut-row">
+                                    <span class="shortcut-label">Open Search</span>
+                                    <span class="shortcut-keys"><kbd class="shortcut-kbd">/</kbd></span>
+                                </li>
+                            </ul>
+                        </section>
+
+                        <section class="info-card shortcut-card">
+                            <h3>Quiz Taking</h3>
+                            <ul class="shortcut-list">
+                                <li class="shortcut-row">
+                                    <span class="shortcut-label">Submit enumeration answer</span>
+                                    <span class="shortcut-keys"><kbd class="shortcut-kbd">Ctrl</kbd> + <kbd class="shortcut-kbd">Enter</kbd></span>
+                                </li>
+                                <li class="shortcut-row">
+                                    <span class="shortcut-label">Close active quiz dialog</span>
+                                    <span class="shortcut-keys"><kbd class="shortcut-kbd">Esc</kbd></span>
+                                </li>
+                            </ul>
+                        </section>
+
+                        <section class="info-card shortcut-card">
+                            <h3>History</h3>
+                            <ul class="shortcut-list">
+                                <li class="shortcut-row">
+                                    <span class="shortcut-label">Search quiz history</span>
+                                    <span class="shortcut-keys"><kbd class="shortcut-kbd">/</kbd></span>
+                                </li>
+                                <li class="shortcut-row">
+                                    <span class="shortcut-label">Open History from anywhere</span>
+                                    <span class="shortcut-keys"><kbd class="shortcut-kbd">Alt</kbd> + <kbd class="shortcut-kbd">2</kbd></span>
+                                </li>
+                            </ul>
+                        </section>
+
+                        <section class="info-card shortcut-card">
+                            <h3>Live Quizzes</h3>
+                            <ul class="shortcut-list">
+                                <li class="shortcut-row">
+                                    <span class="shortcut-label">Refresh Live hub or Taken/Hosted list</span>
+                                    <span class="shortcut-keys"><kbd class="shortcut-kbd">R</kbd></span>
+                                </li>
+                                <li class="shortcut-row">
+                                    <span class="shortcut-label">Search Taken / Hosted Live quizzes</span>
+                                    <span class="shortcut-keys"><kbd class="shortcut-kbd">/</kbd></span>
+                                </li>
+                                <li class="shortcut-row">
+                                    <span class="shortcut-label">Safe refresh warning in active room</span>
+                                    <span class="shortcut-keys"><kbd class="shortcut-kbd">F5</kbd> / <kbd class="shortcut-kbd">Ctrl</kbd>+<kbd class="shortcut-kbd">R</kbd></span>
+                                </li>
+                                <li class="shortcut-row">
+                                    <span class="shortcut-label">Close reaction popover</span>
+                                    <span class="shortcut-keys"><kbd class="shortcut-kbd">Esc</kbd></span>
+                                </li>
+                            </ul>
+                        </section>
+
+                        <section class="info-card shortcut-card">
+                            <h3>Account &amp; Storage</h3>
+                            <ul class="shortcut-list">
+                                <li class="shortcut-row">
+                                    <span class="shortcut-label">Open Account from anywhere</span>
+                                    <span class="shortcut-keys"><kbd class="shortcut-kbd">Alt</kbd> + <kbd class="shortcut-kbd">5</kbd></span>
+                                </li>
+                                <li class="shortcut-row">
+                                    <span class="shortcut-label">Refresh Storage Breakdown view</span>
+                                    <span class="shortcut-keys"><kbd class="shortcut-kbd">R</kbd></span>
+                                </li>
+                            </ul>
+                        </section>
+
+                        <section class="info-card shortcut-card">
+                            <h3>Statistics &amp; Tutorial</h3>
+                            <ul class="shortcut-list">
+                                <li class="shortcut-row">
+                                    <span class="shortcut-label">Previous / Next tutorial step</span>
+                                    <span class="shortcut-keys"><kbd class="shortcut-kbd">&larr;</kbd> / <kbd class="shortcut-kbd">&rarr;</kbd></span>
+                                </li>
+                                <li class="shortcut-row">
+                                    <span class="shortcut-label">Skip active tutorial tour</span>
+                                    <span class="shortcut-keys"><kbd class="shortcut-kbd">Esc</kbd></span>
+                                </li>
+                                <li class="shortcut-row">
+                                    <span class="shortcut-label">Close statistics action modal</span>
+                                    <span class="shortcut-keys"><kbd class="shortcut-kbd">Esc</kbd></span>
+                                </li>
+                            </ul>
+                        </section>
+
+                        <section class="info-card shortcut-card">
+                            <h3>Help</h3>
+                            <ul class="shortcut-list">
+                                <li class="shortcut-row">
+                                    <span class="shortcut-label">Open Help from anywhere</span>
+                                    <span class="shortcut-keys"><kbd class="shortcut-kbd">?</kbd></span>
+                                </li>
+                                <li class="shortcut-row">
+                                    <span class="shortcut-label">Jump to Help via nav shortcut</span>
+                                    <span class="shortcut-keys"><kbd class="shortcut-kbd">Alt</kbd> + <kbd class="shortcut-kbd">6</kbd></span>
+                                </li>
+                            </ul>
                         </section>
                     </div>
                 </div>
@@ -4140,6 +4347,17 @@
                         <p class="account-adv-subtext col-span-2 row-start-2 md:col-span-1 md:col-start-1 md:pr-3 text-xs">Disable transitions and animations across the entire website for better performance.</p>
                     </div>
 
+                    <!-- Accessibility / Reduce Transparency & Blur Toggle -->
+                    <div class="reduce-transparency-card account-adv-card p-4 rounded-xl grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 md:gap-y-0.5">
+                        <label for="reduce-transparency-toggle" class="account-adv-label col-start-1 row-start-1 text-sm font-semibold flex items-center flex-wrap gap-2 cursor-pointer min-w-0">
+                            <svg class="account-adv-icon w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M9 21V9"/></svg>
+                            <span class="whitespace-nowrap">Reduce Transparency &amp; Blur</span>
+                            <span id="reduce-transparency-auto-badge" class="hidden text-[10px] font-medium px-1.5 py-0.5 rounded border border-current/25 opacity-75">Auto</span>
+                        </label>
+                        <input type="checkbox" id="reduce-transparency-toggle" aria-checked="false" class="col-start-2 row-start-1 justify-self-end md:row-span-2 md:self-center h-5 w-5 rounded bg-gray-800 border-gray-500 text-blue-600 focus:ring-blue-500 cursor-pointer flex-shrink-0">
+                        <p class="account-adv-subtext col-span-2 row-start-2 md:col-span-1 md:col-start-1 md:pr-3 text-xs">Replaces glass blur effects with solid backgrounds and darkened backdrops to improve clarity and performance.</p>
+                    </div>
+
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <button id="open-migration-btn" class="account-adv-btn w-full font-semibold py-3 px-4 rounded-xl flex items-center justify-center gap-2 text-sm cursor-pointer whitespace-nowrap">
                             <svg class="account-adv-icon w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="9"/><polyline points="17 14 12 9 7 14"/></svg>
@@ -4352,6 +4570,16 @@
                     </label>
                     <input type="checkbox" id="reduce-motion-toggle-logged-out" class="col-start-2 row-start-1 justify-self-end md:row-span-2 md:self-center h-5 w-5 rounded bg-gray-800 border-gray-500 text-blue-600 focus:ring-blue-500 cursor-pointer flex-shrink-0">
                     <p class="account-adv-subtext col-span-2 row-start-2 md:col-span-1 md:col-start-1 md:pr-3 text-xs">Disable transitions and animations across the entire website for better performance.</p>
+                </div>
+                <!-- Accessibility / Reduce Transparency & Blur Toggle -->
+                <div class="reduce-transparency-card account-adv-card p-4 rounded-xl grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 md:gap-y-0.5 text-left">
+                    <label for="reduce-transparency-toggle-logged-out" class="account-adv-label col-start-1 row-start-1 text-sm font-semibold flex items-center flex-wrap gap-2 cursor-pointer min-w-0">
+                        <svg class="account-adv-icon w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M9 21V9"/></svg>
+                        <span class="whitespace-nowrap">Reduce Transparency &amp; Blur</span>
+                        <span id="reduce-transparency-auto-badge-logged-out" class="hidden text-[10px] font-medium px-1.5 py-0.5 rounded border border-current/25 opacity-75">Auto</span>
+                    </label>
+                    <input type="checkbox" id="reduce-transparency-toggle-logged-out" aria-checked="false" class="col-start-2 row-start-1 justify-self-end md:row-span-2 md:self-center h-5 w-5 rounded bg-gray-800 border-gray-500 text-blue-600 focus:ring-blue-500 cursor-pointer flex-shrink-0">
+                    <p class="account-adv-subtext col-span-2 row-start-2 md:col-span-1 md:col-start-1 md:pr-3 text-xs">Replaces glass blur effects with solid backgrounds and darkened backdrops to improve clarity and performance.</p>
                 </div>
                 <button id="open-migration-logged-out-btn" class="account-adv-btn w-full font-semibold py-3 px-4 rounded-xl flex items-center justify-center gap-2 text-sm cursor-pointer">
                     <svg class="account-adv-icon w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>

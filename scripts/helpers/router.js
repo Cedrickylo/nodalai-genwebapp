@@ -409,10 +409,72 @@ export function setLiveQuizNavLock(isLocked) {
     }
 }
 
+let lastNonSearchRoute = null;
+let hasInitialViewShown = false;
+
+export function getLastNonSearchRoute() {
+    return lastNonSearchRoute ? { ...lastNonSearchRoute } : null;
+}
+
+export async function closeSearchToPreviousRoute() {
+    const target = lastNonSearchRoute;
+    lastNonSearchRoute = null;
+    const targetViewId = (!target?.viewId || target.viewId === 'history-search') ? 'start' : target.viewId;
+    const restoreScrollY = (typeof target?.scrollY === 'number' && Number.isFinite(target.scrollY))
+        ? target.scrollY
+        : null;
+
+    if (targetViewId === 'live-taken' || targetViewId === 'live-hosted') {
+        if (restoreScrollY !== null) {
+            state._pendingLiveReturnScroll = { view: targetViewId, y: restoreScrollY };
+        }
+        showView(targetViewId, true, { restoreScrollY });
+        return;
+    }
+
+    if (targetViewId === 'history-fullscreen') {
+        state.historyOrigin = 'nav';
+        const { showAllHistoryFullScreen } = await import('../quiz/quizHistory.js');
+        await showAllHistoryFullScreen(true, { resetPagination: false, restoreScrollY });
+        return;
+    }
+
+    if (targetViewId === 'downloads') {
+        const { renderDownloadsView } = await import('../quiz/quizOffline.js');
+        showView('downloads', true, { restoreScrollY });
+        renderDownloadsView(false, { restoreScrollY });
+        return;
+    }
+
+    if (targetViewId === 'account') {
+        await routerBridges.openAccountAsView(true);
+        if (restoreScrollY !== null) {
+            window.scrollTo({ top: restoreScrollY, behavior: 'instant' });
+        }
+        updateNavHighlights('account');
+        return;
+    }
+
+    showView(targetViewId || 'start', true, { restoreScrollY });
+}
+
 export function showView(id, pushHash = true, options = {}) {
     const { restoreScrollY = null } = options || {};
     const hasRestoreScroll = typeof restoreScrollY === 'number' && Number.isFinite(restoreScrollY) && restoreScrollY >= 0;
     const previousViewId = getActiveViewId();
+
+    const isSearchSubflowSource = previousViewId === 'history-search' || previousViewId === 'statistics' || previousViewId === 'review';
+    if (hasInitialViewShown && id === 'history-search' && !isSearchSubflowSource) {
+        const savedScroll = typeof state.searchOriginScrollY === 'number' && Number.isFinite(state.searchOriginScrollY)
+            ? state.searchOriginScrollY
+            : (window.scrollY || document.documentElement.scrollTop || 0);
+        lastNonSearchRoute = {
+            viewId: previousViewId || 'start',
+            hash: viewToHash(previousViewId || 'start'),
+            scrollY: savedScroll
+        };
+    }
+    hasInitialViewShown = true;
 
     // 1. Switch the visible page
     Object.values(elements.views).forEach(v => { if (v) v.classList.remove('active'); });

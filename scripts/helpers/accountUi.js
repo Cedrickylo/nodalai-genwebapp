@@ -37,7 +37,10 @@ import {
     isStorageCacheAllowed,
     syncReduceMotionCheckboxes,
     isReduceMotionActive,
-    setReduceMotion
+    setReduceMotion,
+    syncReduceTransparencyCheckboxes,
+    isReduceTransparencyActive,
+    setReduceTransparency
 } from './deviceAndSw.js';
 import {
     openModalWithAnimation,
@@ -491,6 +494,7 @@ async function clearLocalDeviceDataAfterDeletion() {
         state.currentQuizKey = '';
         state.isDeviceOrientationLocked = false;
         state.isReduceMotion = false;
+        state.isReduceTransparency = false;
         state.deletedQuizKeys = {};
 
         // Update UI to fresh guest state
@@ -1493,6 +1497,8 @@ export async function populateAccountData({ progressive = false } = {}) {
 
     const rm = isReduceMotionActive();
     syncReduceMotionCheckboxes(rm);
+    const rt = isReduceTransparencyActive();
+    syncReduceTransparencyCheckboxes(rt);
 
     // Progressive Navigation Mode: show known local profile immediately while async quota/cloud cards show per-card skeletons
     if (progressive) {
@@ -3362,6 +3368,20 @@ export function attachAuthHandlers() {
     if (reduceMotionToggleLoggedOut) {
         reduceMotionToggleLoggedOut.onchange = (e) => {
             setReduceMotion(e.target.checked);
+        };
+    }
+
+    // 8. Reduce Transparency & Blur Toggles (Website-wide accessibility & perf setting)
+    const reduceTransparencyToggle = document.getElementById('reduce-transparency-toggle');
+    if (reduceTransparencyToggle) {
+        reduceTransparencyToggle.onchange = (e) => {
+            setReduceTransparency(e.target.checked);
+        };
+    }
+    const reduceTransparencyToggleLoggedOut = document.getElementById('reduce-transparency-toggle-logged-out');
+    if (reduceTransparencyToggleLoggedOut) {
+        reduceTransparencyToggleLoggedOut.onchange = (e) => {
+            setReduceTransparency(e.target.checked);
         };
     }
 }

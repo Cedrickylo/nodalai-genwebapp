@@ -196,6 +196,128 @@ export function setReduceMotion(enabled) {
     syncReduceMotionCheckboxes(state.isReduceMotion);
 }
 
+export const REDUCE_TRANSPARENCY_KEY = 'nodal_reduce_transparency';
+
+function getStoredReduceTransparencyPref() {
+    try {
+        const val = localStorage.getItem(REDUCE_TRANSPARENCY_KEY);
+        if (val === 'on' || val === 'off') return val;
+    } catch {}
+    return null;
+}
+
+export function getReduceTransparencyAutoReasons() {
+    const reasons = [];
+    try {
+        if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-transparency: reduce)')?.matches) {
+            reasons.push('os');
+        }
+    } catch {}
+    try {
+        if (typeof CSS !== 'undefined' && typeof CSS.supports === 'function') {
+            const hasBackdrop = CSS.supports('backdrop-filter', 'blur(1px)') || CSS.supports('-webkit-backdrop-filter', 'blur(1px)');
+            if (!hasBackdrop) reasons.push('unsupported');
+        }
+    } catch {}
+    try {
+        if (typeof navigator !== 'undefined') {
+            const lowMemory = typeof navigator.deviceMemory === 'number' && navigator.deviceMemory <= 4;
+            const lowCores = typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency <= 4;
+            const saveData = Boolean(navigator.connection?.saveData);
+            if (lowMemory || lowCores || saveData) {
+                reasons.push('low-capability');
+            }
+        }
+    } catch {}
+    return reasons;
+}
+
+export function syncReduceTransparencyCheckboxes(checked, isAutoEnabled = null) {
+    const val = Boolean(checked);
+    const storedPref = getStoredReduceTransparencyPref();
+    const auto = isAutoEnabled !== null
+        ? Boolean(isAutoEnabled)
+        : (!storedPref && val && getReduceTransparencyAutoReasons().length > 0);
+    const cb1 = document.getElementById('reduce-transparency-toggle');
+    const cb2 = document.getElementById('reduce-transparency-toggle-logged-out');
+    [cb1, cb2].forEach((cb) => {
+        if (!cb) return;
+        cb.checked = val;
+        cb.setAttribute('aria-checked', val ? 'true' : 'false');
+    });
+    const b1 = document.getElementById('reduce-transparency-auto-badge');
+    const b2 = document.getElementById('reduce-transparency-auto-badge-logged-out');
+    [b1, b2].forEach((badge) => {
+        if (!badge) return;
+        badge.classList.toggle('hidden', !auto);
+    });
+}
+
+export function isReduceTransparencyActive() {
+    const storedPref = getStoredReduceTransparencyPref();
+    if (storedPref === 'on') return true;
+    if (storedPref === 'off') return false;
+    return document.documentElement.classList.contains('reduce-transparency') ||
+        getReduceTransparencyAutoReasons().length > 0;
+}
+
+export function applyAutoReduceTransparencyRuntime() {
+    state.isReduceTransparency = true;
+    document.documentElement.classList.add('reduce-transparency');
+    syncReduceTransparencyCheckboxes(true, true);
+}
+
+/**
+ * Automatically enables Reduce Transparency & Blur when no explicit user override
+ * ('on' / 'off') exists in localStorage and the OS, browser, or device signals need it.
+ */
+export function initAutoReduceTransparencyCheck() {
+    const storedPref = getStoredReduceTransparencyPref();
+    if (storedPref === 'on') {
+        state.isReduceTransparency = true;
+        document.documentElement.classList.add('reduce-transparency');
+        syncReduceTransparencyCheckboxes(true, false);
+        return;
+    }
+    if (storedPref === 'off') {
+        state.isReduceTransparency = false;
+        document.documentElement.classList.remove('reduce-transparency');
+        syncReduceTransparencyCheckboxes(false, false);
+        return;
+    }
+
+    const rtMedia = typeof window !== 'undefined' ? window.matchMedia?.('(prefers-reduced-transparency: reduce)') : null;
+    if (rtMedia && !rtMedia._nodalReduceTransparencyBound) {
+        rtMedia._nodalReduceTransparencyBound = true;
+        const onOsTransparencyChange = () => {
+            if (getStoredReduceTransparencyPref() !== null) return;
+            const active = getReduceTransparencyAutoReasons().length > 0;
+            state.isReduceTransparency = active;
+            document.documentElement.classList.toggle('reduce-transparency', active);
+            syncReduceTransparencyCheckboxes(active, active);
+        };
+        if (typeof rtMedia.addEventListener === 'function') {
+            rtMedia.addEventListener('change', onOsTransparencyChange);
+        } else if (typeof rtMedia.addListener === 'function') {
+            rtMedia.addListener(onOsTransparencyChange);
+        }
+    }
+
+    const shouldEnable = getReduceTransparencyAutoReasons().length > 0;
+    state.isReduceTransparency = shouldEnable;
+    document.documentElement.classList.toggle('reduce-transparency', shouldEnable);
+    syncReduceTransparencyCheckboxes(shouldEnable, shouldEnable);
+}
+
+export function setReduceTransparency(enabled) {
+    state.isReduceTransparency = !!enabled;
+    try {
+        localStorage.setItem(REDUCE_TRANSPARENCY_KEY, state.isReduceTransparency ? 'on' : 'off');
+    } catch {}
+    document.documentElement.classList.toggle('reduce-transparency', state.isReduceTransparency);
+    syncReduceTransparencyCheckboxes(state.isReduceTransparency, false);
+}
+
 /**
  * Device Orientation Lock Check & Auto-Rotation Prevention:
  * Checks if the user's device has orientation lock enabled (e.g., Portrait Lock in OS settings).

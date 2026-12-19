@@ -1,6 +1,6 @@
-import { initializeAudio, initializeAppState, attachAuthHandlers, updateAuthUI, prepareSavedProgress, initWelcomeModal, initRouter, isCustomizingQuizGeneration, initComplianceAndGovernance, refreshHistory, populateAccountData, getActiveViewId, initAutoReduceMotionCheck, shouldBypassServiceWorker, cleanupWebsiteServiceWorkerCacheOnly, shouldReloadOnServiceWorkerControllerChange, capturePendingDeepLinkFromUrl, extractDeepLinkFromSearch, getPendingDeepLink, persistPendingDeepLink, clearPendingDeepLink, setActiveDeepLink, captureAccountDeletionFromUrl, openAccountDeletionActionModal } from './helpers.js';
+import { initializeAudio, initializeAppState, attachAuthHandlers, updateAuthUI, prepareSavedProgress, initWelcomeModal, initRouter, isCustomizingQuizGeneration, initComplianceAndGovernance, refreshHistory, populateAccountData, getActiveViewId, initAutoReduceMotionCheck, initAutoReduceTransparencyCheck, shouldBypassServiceWorker, cleanupWebsiteServiceWorkerCacheOnly, shouldReloadOnServiceWorkerControllerChange, capturePendingDeepLinkFromUrl, extractDeepLinkFromSearch, getPendingDeepLink, persistPendingDeepLink, clearPendingDeepLink, setActiveDeepLink, captureAccountDeletionFromUrl, openAccountDeletionActionModal } from './helpers.js';
 import { attachQuizEventListeners, loadSharedQuiz } from './quiz.js';
-import { showToast, syncHistoryWithCloud, validateAllInputs, setSyncing, cleanupExpiredSharedQuizzes, flushPendingDataDeletionRequests, customAlert, openAccountAsModal, openFirstLaunchLoginScreen, closeFirstLaunchLoginScreen, isFirstLaunchScreenVisible } from './helpers.js';
+import { showToast, syncHistoryWithCloud, validateAllInputs, setSyncing, cleanupExpiredSharedQuizzes, flushPendingDataDeletionRequests, customAlert, openAccountAsModal, openFirstLaunchLoginScreen, closeFirstLaunchLoginScreen, isFirstLaunchScreenVisible, showView } from './helpers.js';
 import { flushPendingAuditLogs } from './auditLogger.js';
 import { constants, elements, state } from './state.js';
 import { syncTutorialStateFromCloud } from './tutorial.js';
@@ -16,6 +16,7 @@ import { syncActiveProviderState, isAnyCloudAccountSignedIn } from './authProvid
 import { initNetworkMonitor, onConnectivityChange, isAppOnline, checkServerReachability, withTimeout } from './networkStatus.js';
 import { cancelPendingNotification } from './deleteNotification.js';
 import { initHistorySearch, openHistorySearchView, clearLocalSearchHistory } from './quiz/quizHistorySearch.js';
+import { hasOpenModal } from './helpers/modals.js';
 
 // ==================================================================
 // GLOBAL UNHANDLED REJECTION SAFETY NET
@@ -188,6 +189,7 @@ async function initApp() {
         // Initialize core interactive UI, navbar navigation, and routing immediately (0ms non-blocking boot)
         initializeAppState();
         initAutoReduceMotionCheck();
+initAutoReduceTransparencyCheck();
         attachAuthHandlers();
         attachQuizEventListeners();
         prepareSavedProgress();
@@ -381,18 +383,105 @@ async function initApp() {
         await initRouter();
         initHistorySearch();
         window.addEventListener('keydown', (e) => {
-            if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
-            if (getActiveViewId() !== 'history-fullscreen') return;
-            if (document.body.classList.contains('scroll-locked')) return;
+            if (e.isComposing || e.keyCode === 229) return;
+            const activeView = getActiveViewId();
+            const hasModalOpen = hasOpenModal();
+            const isNavLocked = document.body.classList.contains('live-quiz-nav-locked') || document.body.classList.contains('quiz-active');
+            const isAdminView = activeView === 'admin';
+            const openSearchFromShortcut = () => {
+                if (activeView === 'history-search') {
+                    document.getElementById('history-search-input')?.focus({ preventScroll: true });
+                    return;
+                }
+                const mode = activeView === 'live-taken' ? 'live-taken' : (activeView === 'live-hosted' ? 'live-hosted' : 'history');
+                openHistorySearchView({
+                    mode,
+                    originView: (activeView === 'live-taken' || activeView === 'live-hosted' || activeView === 'history-fullscreen') ? activeView : 'history-fullscreen',
+                    pushHash: true,
+                    focusInput: true,
+                    originScrollY: window.scrollY || document.documentElement.scrollTop || 0
+                });
+            };
+
+            // Escape BEFORE isEditable so it works even when the Search input is focused
+            if (e.key === 'Escape') {
+                if (hasModalOpen) return;
+                if (activeView === 'history-search') {
+                    e.preventDefault();
+                    const searchInput = document.getElementById('history-search-input');
+                    if (searchInput instanceof HTMLElement) searchInput.blur();
+                    document.getElementById('history-search-back-btn')?.click();
+                }
+                return;
+            }
+
             const activeEl = document.activeElement;
             const tag = activeEl?.tagName?.toLowerCase();
-            if (tag === 'input' || tag === 'textarea' || tag === 'select' || activeEl?.isContentEditable) return;
-            e.preventDefault();
-            openHistorySearchView({
-                pushHash: true,
-                focusInput: true,
-                originScrollY: window.scrollY || document.documentElement.scrollTop || 0
-            });
+            const isEditable = Boolean(
+                activeEl instanceof HTMLElement && (
+                    activeEl.isContentEditable ||
+                    tag === 'textarea' ||
+                    tag === 'select' ||
+                    (tag === 'input' && !new Set(['button', 'submit', 'reset', 'checkbox', 'radio', 'file', 'image']).has(String(activeEl.type || 'text').toLowerCase()))
+                )
+            );
+
+            // Ctrl/Cmd + K: Open Search (global, non-admin)
+            if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && String(e.key).toLowerCase() === 'k') {
+                if (hasModalOpen || isNavLocked || isAdminView) return;
+                e.preventDefault();
+                openSearchFromShortcut();
+                return;
+            }
+
+            // Alt + 1..6: Quick non-admin page navigation
+            if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+                if (hasModalOpen || isNavLocked || isAdminView) return;
+                const altNavMap = {
+                    '1': () => (elements.desktopNavHomeBtn?.click() || showView('start', true)),
+                    '2': () => (elements.desktopNavHistoryBtn?.click() || showView('history-fullscreen', true)),
+                    '3': () => (elements.desktopNavDownloadsBtn?.click() || showView('downloads', true)),
+                    '4': () => (elements.desktopNavLiveHubBtn?.click() || showView('live-hub', true)),
+                    '5': () => (elements.desktopNavAccountBtn?.click() || showView('account', true)),
+                    '6': () => (elements.desktopNavHelpBtn?.click() || showView('help', true))
+                };
+                const handler = altNavMap[e.key];
+                if (handler) {
+                    e.preventDefault();
+                    handler();
+                }
+                return;
+            }
+
+            // Plain-key shortcuts below: skip when typing or inside modal/active quiz/admin
+            if (e.ctrlKey || e.metaKey || e.altKey || isEditable || hasModalOpen || isNavLocked || isAdminView) return;
+
+            if (e.key === '/') {
+                e.preventDefault();
+                openSearchFromShortcut();
+                return;
+            }
+
+            if (e.key === '?') {
+                e.preventDefault();
+                showView('help', true);
+                return;
+            }
+
+            if (String(e.key).toLowerCase() === 'r' && !e.shiftKey) {
+                const refreshBtnIdByView = {
+                    'live-hub': 'live-hub-refresh-btn',
+                    'live-taken': 'live-taken-refresh-btn',
+                    'live-hosted': 'live-hosted-refresh-btn',
+                    'storage-breakdown': 'storage-breakdown-refresh-btn'
+                };
+                const btnId = refreshBtnIdByView[activeView];
+                const btn = btnId ? document.getElementById(btnId) : null;
+                if (btn && !btn.disabled && btn.offsetParent !== null) {
+                    e.preventDefault();
+                    btn.click();
+                }
+            }
         });
         liveMultiplayerModule.initLiveMultiplayer?.();
 

@@ -472,7 +472,9 @@ export const elements = {
     offlineModalRenewBtn: document.getElementById('offline-modal-renew-btn'),
     offlineModalRemoveBtn: document.getElementById('offline-modal-remove-btn'),
     reduceMotionToggle: document.getElementById('reduce-motion-toggle'),
-    reduceMotionToggleLoggedOut: document.getElementById('reduce-motion-toggle-logged-out')
+    reduceMotionToggleLoggedOut: document.getElementById('reduce-motion-toggle-logged-out'),
+    reduceTransparencyToggle: document.getElementById('reduce-transparency-toggle'),
+    reduceTransparencyToggleLoggedOut: document.getElementById('reduce-transparency-toggle-logged-out')
 };
 
 function decodeEncryptedJsonSync(raw, fallback = {}) {
@@ -626,6 +628,7 @@ export const state = {
     incorrectSound: null,
     isMuted: localStorage.getItem('nodal_quiz_muted') === 'true',
     isReduceMotion: localStorage.getItem('nodal_reduce_motion') === 'true',
+    isReduceTransparency: document.documentElement.classList.contains('reduce-transparency') || localStorage.getItem('nodal_reduce_transparency') === 'on',
     isDeviceOrientationLocked: false,
     loadingInterval: null,
     quizTimerInterval: null,

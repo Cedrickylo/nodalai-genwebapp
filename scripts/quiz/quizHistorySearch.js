@@ -7,12 +7,12 @@ import {
     initMetadataAutoScroll,
     loadMoreCloudQuizHistory
 } from '../helpers.js';
-import { showToast } from '../helpers/modals.js';
+import { showToast, hasOpenModal } from '../helpers/modals.js';
 import { isAnyCloudAccountSignedIn } from '../authProvider.js';
 import { isAppOnline } from '../networkStatus.js';
 import { getOfflineDownloads, isQuizAvailableOffline } from './quizOffline.js';
 import { buildHistoryQuizRow, handleHistoryClick, showAllHistoryFullScreen } from './quizHistory.js';
-import { syncFloatingSearchTrigger } from '../helpers/router.js';
+import { syncFloatingSearchTrigger, closeSearchToPreviousRoute } from '../helpers/router.js';
 import { getAllQuizTakesDb, getQuizTakes, isQuizSyncedToCloud } from '../helpers/cloudSync.js';
 import { initMobileKeyboardViewportTracker, syncMobileKeyboardViewport } from '../bottomSheet.js';
 import {
@@ -935,27 +935,8 @@ function clearSearchAndFilter({ focusInput = true } = {}) {
 }
 
 function navigateBackToOrigin() {
-    const mode = getActiveSearchMode();
-    const adapter = getSearchAdapter(mode);
-    const originView = VALID_SEARCH_MODES.has(mode) && state.searchOriginView
-        ? state.searchOriginView
-        : adapter.originView;
-    const restoreScrollY = typeof state.searchOriginScrollY === 'number'
-        ? state.searchOriginScrollY
-        : (typeof state.historySearchOriginScrollY === 'number' ? state.historySearchOriginScrollY : null);
-
     resetHistorySearchState();
-
-    if (originView === 'live-taken' || originView === 'live-hosted') {
-        if (typeof restoreScrollY === 'number' && Number.isFinite(restoreScrollY)) {
-            state._pendingLiveReturnScroll = { view: originView, y: restoreScrollY };
-        }
-        showView(originView, true, { restoreScrollY });
-        return;
-    }
-
-    state.historyOrigin = 'nav';
-    showAllHistoryFullScreen(true, { resetPagination: false, restoreScrollY });
+    closeSearchToPreviousRoute();
 }
 
 async function hydrateModeOnDemand(mode, reqSeq) {
@@ -1403,9 +1384,7 @@ function scheduleDebouncedSearch() {
 }
 
 function hasOpenModalOverlay() {
-    return Boolean(document.querySelector(
-        '[role="dialog"]:not(.hidden), #history-actions-modal:not(.hidden), #share-modal:not(.hidden), #offline-modal:not(.hidden), #custom-confirm-modal:not(.hidden), #mobile-menu-modal:not(.hidden), #account-modal-overlay:not(.hidden)'
-    ));
+    return hasOpenModal();
 }
 
 function isEditableElement(el) {
@@ -1676,6 +1655,14 @@ export function initHistorySearch() {
                     searchDebounceTimer = null;
                 }
                 executeHistorySearch();
+                return;
+            }
+            if (e.key === 'ArrowDown' && dom.resultsEl) {
+                const firstItem = dom.resultsEl.querySelector('button:not([disabled]), a[href], [tabindex="0"]');
+                if (firstItem instanceof HTMLElement) {
+                    e.preventDefault();
+                    firstItem.focus({ preventScroll: false });
+                }
             }
         });
     }
@@ -1784,47 +1771,42 @@ export function initHistorySearch() {
 
     document.addEventListener('keydown', (e) => {
         if (e.isComposing || e.keyCode === 229) return;
-
-        if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key === '/') {
-            const activeView = getActiveViewId();
-            const modeForView = VIEW_TO_SEARCH_MODE[activeView];
-            if (!modeForView) return;
-            if (
-                hasOpenModalOverlay() ||
-                document.body.classList.contains('scroll-locked') ||
-                document.documentElement.classList.contains('scroll-locked')
-            ) {
-                return;
-            }
-            if (isEditableElement(document.activeElement)) return;
-            e.preventDefault();
-            const originY = window.scrollY || document.documentElement.scrollTop || 0;
-            openHistorySearchView({
-                mode: modeForView,
-                originView: activeView,
-                pushHash: true,
-                focusInput: true,
-                originScrollY: originY
-            });
-            return;
-        }
-
         if (e.key !== 'Escape') return;
         if (getActiveViewId() !== 'history-search') return;
         if (hasOpenModalOverlay()) return;
 
         if (isFilterMenuOpen) {
             e.preventDefault();
+            e.stopPropagation();
             setFilterMenuOpen(false, { returnFocus: true });
             return;
         }
 
         e.preventDefault();
+        e.stopPropagation();
         navigateBackToOrigin();
     });
 
     if (dom.resultsEl) {
         dom.resultsEl.addEventListener('click', handleSearchResultsClick);
+        dom.resultsEl.addEventListener('keydown', (e) => {
+            if (e.isComposing || e.keyCode === 229) return;
+            if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+            const focusables = Array.from(
+                dom.resultsEl.querySelectorAll('button:not([disabled]), a[href], [tabindex="0"]')
+            ).filter((el) => el instanceof HTMLElement && el.offsetParent !== null);
+            if (!focusables.length) return;
+            const idx = focusables.indexOf(document.activeElement);
+            if (idx === -1) return;
+            e.preventDefault();
+            if (e.key === 'ArrowDown') {
+                focusables[Math.min(idx + 1, focusables.length - 1)].focus({ preventScroll: false });
+            } else if (idx === 0) {
+                dom.inputEl?.focus({ preventScroll: true });
+            } else {
+                focusables[idx - 1].focus({ preventScroll: false });
+            }
+        });
     }
 
     if (dom.recentList) {

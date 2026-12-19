@@ -1084,6 +1084,87 @@
             margin-top: 0.5rem;
         }
 
+        .shortcuts-grid {
+            position: relative;
+            z-index: 1;
+        }
+
+        .shortcut-card .shortcut-list {
+            list-style: none;
+            padding-left: 0;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 0.55rem;
+        }
+
+        .shortcut-card .shortcut-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.75rem;
+            padding: 0.45rem 0;
+            border-bottom: 1px solid var(--sem-neutral-border, rgba(148, 163, 184, 0.16));
+            min-width: 0;
+        }
+
+        .shortcut-card .shortcut-row:last-child {
+            border-bottom: none;
+            padding-bottom: 0;
+        }
+
+        .shortcut-card .shortcut-row + .shortcut-row {
+            margin-top: 0;
+        }
+
+        .shortcut-label {
+            font-size: 0.875rem;
+            line-height: 1.4;
+            color: var(--sem-neutral-text-secondary, #cbd5e1);
+            min-width: 0;
+            overflow-wrap: break-word;
+        }
+
+        .shortcut-keys {
+            display: inline-flex;
+            align-items: center;
+            flex-wrap: nowrap;
+            gap: 0.25rem;
+            flex-shrink: 0;
+            font-size: 0.75rem;
+            color: var(--sem-neutral-text-muted, #94a3b8);
+            white-space: nowrap;
+        }
+
+        kbd.shortcut-kbd {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 1.5rem;
+            padding: 0.15rem 0.42rem;
+            border-radius: 0.375rem;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+            font-size: 0.72rem;
+            font-weight: 600;
+            line-height: 1.25;
+            font-variant-numeric: tabular-nums;
+            color: var(--sem-neutral-text, #f3f4f6);
+            background: var(--sem-neutral-surface-muted, rgba(31, 41, 55, 0.9));
+            border: 1px solid var(--sem-neutral-border, rgba(148, 163, 184, 0.32));
+            box-shadow: 0 1px 0 var(--sem-neutral-border, rgba(148, 163, 184, 0.38));
+        }
+
+        html[data-theme="paper"] .shortcut-card .shortcut-row {
+            border-bottom-color: rgba(15, 23, 42, 0.1);
+        }
+
+        html[data-theme="paper"] kbd.shortcut-kbd {
+            color: #0f172a;
+            background: #f1f5f9;
+            border-color: rgba(15, 23, 42, 0.22);
+            box-shadow: 0 1px 0 rgba(15, 23, 42, 0.18);
+        }
+
         #help-back-btn,
         #about-back-btn {
             backdrop-filter: blur(8px);
@@ -1191,25 +1272,33 @@
 }
 
 #account-modal-overlay #account-advanced-options .reduce-motion-card,
-#account-modal-overlay #account-advanced-options-logged-out .reduce-motion-card {
+#account-modal-overlay #account-advanced-options-logged-out .reduce-motion-card,
+#account-modal-overlay #account-advanced-options .reduce-transparency-card,
+#account-modal-overlay #account-advanced-options-logged-out .reduce-transparency-card {
     grid-template-columns: minmax(0, 1fr) auto;
     row-gap: 0.5rem;
 }
 
 #account-modal-overlay #account-advanced-options .reduce-motion-card > label,
-#account-modal-overlay #account-advanced-options-logged-out .reduce-motion-card > label {
+#account-modal-overlay #account-advanced-options-logged-out .reduce-motion-card > label,
+#account-modal-overlay #account-advanced-options .reduce-transparency-card > label,
+#account-modal-overlay #account-advanced-options-logged-out .reduce-transparency-card > label {
     min-width: 0;
 }
 
 #account-modal-overlay #account-advanced-options .reduce-motion-card > input[type="checkbox"],
-#account-modal-overlay #account-advanced-options-logged-out .reduce-motion-card > input[type="checkbox"] {
+#account-modal-overlay #account-advanced-options-logged-out .reduce-motion-card > input[type="checkbox"],
+#account-modal-overlay #account-advanced-options .reduce-transparency-card > input[type="checkbox"],
+#account-modal-overlay #account-advanced-options-logged-out .reduce-transparency-card > input[type="checkbox"] {
     grid-row: 1 / 2;
     align-self: center;
     flex-shrink: 0;
 }
 
 #account-modal-overlay #account-advanced-options .reduce-motion-card > p,
-#account-modal-overlay #account-advanced-options-logged-out .reduce-motion-card > p {
+#account-modal-overlay #account-advanced-options-logged-out .reduce-motion-card > p,
+#account-modal-overlay #account-advanced-options .reduce-transparency-card > p,
+#account-modal-overlay #account-advanced-options-logged-out .reduce-transparency-card > p {
     grid-column: 1 / -1;
     grid-row: 2 / 3;
     padding-right: 0;
@@ -2412,6 +2501,173 @@ html[data-theme="paper"] #statistics-view .divide-gray-700\/60 > :not([hidden]) 
 html[data-theme="paper"] #live-hub-view .live-hub-kpi-grid .sem-kpi-card {
     background-color: var(--sem-neutral-surface);
     border-color: var(--sem-neutral-border);
+}
+
+/* ==================================================================
+   REDUCE TRANSPARENCY & BLUR (html.reduce-transparency)
+   System-wide accessibility & GPU fill-rate mode across all 4 themes
+   ================================================================== */
+html.reduce-transparency,
+html.reduce-transparency[data-theme="classic"] {
+    --rt-surface: #131924;
+    --rt-surface-elevated: #1a2231;
+    --rt-canvas: #0b0f17;
+    --rt-border: rgba(148, 163, 184, 0.3);
+    --rt-scrim: rgba(0, 0, 0, 0.72);
+    --sem-neutral-surface: #131924;
+    --sem-neutral-surface-muted: #1a2231;
+    --sem-neutral-hover: #212b3d;
+}
+
+html.reduce-transparency[data-theme="editorial"] {
+    --rt-surface: #171a21;
+    --rt-surface-elevated: #1f242d;
+    --rt-canvas: #0f1115;
+    --rt-border: rgba(212, 212, 216, 0.26);
+    --rt-scrim: rgba(0, 0, 0, 0.72);
+    --sem-neutral-surface: #171a21;
+    --sem-neutral-surface-muted: #1f242d;
+    --sem-neutral-hover: #272d38;
+}
+
+html.reduce-transparency[data-theme="studio"] {
+    --rt-surface: #111827;
+    --rt-surface-elevated: #182235;
+    --rt-canvas: #090d16;
+    --rt-border: rgba(148, 163, 184, 0.3);
+    --rt-scrim: rgba(0, 0, 0, 0.72);
+    --sem-neutral-surface: #111827;
+    --sem-neutral-surface-muted: #182235;
+    --sem-neutral-hover: #1f2c44;
+}
+
+html.reduce-transparency[data-theme="paper"] {
+    --rt-surface: #ffffff;
+    --rt-surface-elevated: #f1f5f9;
+    --rt-canvas: #f6f7f9;
+    --rt-border: rgba(15, 23, 42, 0.2);
+    --rt-scrim: rgba(15, 23, 42, 0.58);
+    --sem-neutral-surface: #ffffff;
+    --sem-neutral-surface-muted: #f1f5f9;
+    --sem-neutral-hover: #e2e8f0;
+}
+
+/* Disable ALL backdrop-filter GPU blur */
+html.reduce-transparency *,
+html.reduce-transparency *::before,
+html.reduce-transparency *::after,
+html.reduce-transparency [class*="backdrop-blur"],
+html.reduce-transparency dialog::backdrop,
+html.reduce-transparency dialog.tutorial-prompt-dialog::backdrop,
+html.reduce-transparency .admin-detail-dialog::backdrop {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+
+/* Hide heavy decorative ambient filter: blur(...) glow orbs */
+html.reduce-transparency .page-shell::before,
+html.reduce-transparency .page-shell::after,
+html.reduce-transparency .page-shell-glow {
+    display: none !important;
+    filter: none !important;
+    opacity: 0 !important;
+}
+
+/* Category A: Overlays & Backdrops (no blur, alpha-dark scrim keeping behind-page visible) */
+html.reduce-transparency [data-modal-backdrop],
+html.reduce-transparency .modal-backdrop,
+html.reduce-transparency .sheet-backdrop,
+html.reduce-transparency #mobile-menu-backdrop,
+html.reduce-transparency #history-actions-backdrop,
+html.reduce-transparency #offline-modal-backdrop,
+html.reduce-transparency #live-join-modal-backdrop,
+html.reduce-transparency #live-reuse-choice-backdrop,
+html.reduce-transparency #otp-modal-backdrop,
+html.reduce-transparency #account-deletion-action-backdrop,
+html.reduce-transparency #share-modal-backdrop,
+html.reduce-transparency #migration-backdrop,
+html.reduce-transparency #import-choice-backdrop,
+html.reduce-transparency #custom-confirm-backdrop,
+html.reduce-transparency #cookie-preferences-backdrop,
+html.reduce-transparency #privacy-modal-backdrop,
+html.reduce-transparency #terms-modal-backdrop,
+html.reduce-transparency #data-deletion-modal-backdrop,
+html.reduce-transparency dialog.tutorial-prompt-dialog::backdrop,
+html.reduce-transparency .admin-detail-dialog::backdrop,
+html.reduce-transparency #live-host-setup-modal,
+html.reduce-transparency #live-leaderboard-modal,
+html.reduce-transparency #live-qr-modal,
+html.reduce-transparency #live-host-picker-modal,
+html.reduce-transparency #account-modal-overlay,
+html.reduce-transparency #migration-error-modal,
+html.reduce-transparency #ai-choice-modal,
+html.reduce-transparency #ai-prompt-modal,
+html.reduce-transparency #paste-json-modal,
+html.reduce-transparency #remedial-setup-modal,
+html.reduce-transparency #unanswered-modal,
+html.reduce-transparency #question-limit-modal,
+html.reduce-transparency #imported-quiz-modal,
+html.reduce-transparency #shared-quiz-modal,
+html.reduce-transparency #loading-overlay {
+    background: var(--rt-scrim) !important;
+}
+
+/* Category B: Headers, Nav Bars, Floating Bars, Popovers, Toasts, Overlays, Cards & Glass Surfaces (100% solid opaque + 1px border) */
+html.reduce-transparency .apple-glass,
+html.reduce-transparency .page-sticky-header,
+html.reduce-transparency .page-sticky-header.is-scrolled,
+html.reduce-transparency .page-sticky-header.is-stuck,
+html.reduce-transparency .scroll-reactive-header.is-scrolled,
+html.reduce-transparency .scroll-reactive-header.is-stuck,
+html.reduce-transparency #mobile-bottom-nav,
+html.reduce-transparency .admin-header,
+html.reduce-transparency .history-floating-search-btn,
+html.reduce-transparency .history-search-filter-menu,
+html.reduce-transparency .optimistic-delete-toast,
+html.reduce-transparency #tutorial-tour-popover,
+html.reduce-transparency #live-reaction-popover,
+html.reduce-transparency #cookie-consent-banner,
+html.reduce-transparency .nodal-skeleton-rm-pill,
+html.reduce-transparency #help-back-btn,
+html.reduce-transparency #about-back-btn {
+    background: var(--rt-surface) !important;
+    background-color: var(--rt-surface) !important;
+    border-color: var(--rt-border) !important;
+}
+
+html.reduce-transparency .history-search-bar-dock,
+html.reduce-transparency #database-migration-loader,
+html.reduce-transparency #home-drag-overlay,
+html.reduce-transparency .live-offline-overlay {
+    background: var(--rt-canvas) !important;
+    background-color: var(--rt-canvas) !important;
+    border-color: var(--rt-border) !important;
+}
+
+html.reduce-transparency .page-sticky-header,
+html.reduce-transparency #mobile-bottom-nav,
+html.reduce-transparency .history-floating-search-btn,
+html.reduce-transparency .history-search-filter-menu,
+html.reduce-transparency .optimistic-delete-toast,
+html.reduce-transparency #tutorial-tour-popover,
+html.reduce-transparency #live-reaction-popover,
+html.reduce-transparency #cookie-consent-banner {
+    border-style: solid;
+    border-width: 1px;
+}
+
+html.reduce-transparency .history-search-bar-dock {
+    border-top: 1px solid var(--rt-border) !important;
+}
+
+html.reduce-transparency .admin-header {
+    border-bottom: 1px solid var(--rt-border) !important;
+}
+
+/* Solid fallback for translucent modal cards carrying backdrop-blur */
+html.reduce-transparency [class*="backdrop-blur"]:not([data-modal-backdrop]):not([role="dialog"]):not(.modal-backdrop):not(.sheet-backdrop):not(#database-migration-loader):not(#home-drag-overlay):not(.live-offline-overlay) {
+    background-color: var(--rt-surface) !important;
+    border-color: var(--rt-border) !important;
 }
 
 /* ==================================================================
@@ -4544,7 +4800,8 @@ html.reduce-motion .history-search-recent-remove-btn {
         margin-top: 0.75rem;
     }
 
-    #account-advanced-options-logged-out > .advanced-options-body > .reduce-motion-card + button {
+    #account-advanced-options-logged-out > .advanced-options-body > .reduce-motion-card + button,
+    #account-advanced-options-logged-out > .advanced-options-body > .reduce-transparency-card + button {
         margin-top: 1rem;
     }
 
@@ -4633,7 +4890,8 @@ html.reduce-motion .history-search-recent-remove-btn {
         margin-top: 0.75rem;
     }
 
-    #account-modal-overlay #account-advanced-options-logged-out > .advanced-options-body > .reduce-motion-card + button {
+    #account-modal-overlay #account-advanced-options-logged-out > .advanced-options-body > .reduce-motion-card + button,
+    #account-modal-overlay #account-advanced-options-logged-out > .advanced-options-body > .reduce-transparency-card + button {
         margin-top: 1rem;
     }
 
@@ -5370,6 +5628,173 @@ html[data-theme="paper"] #statistics-view .divide-gray-700\/60 > :not([hidden]) 
 html[data-theme="paper"] #live-hub-view .live-hub-kpi-grid .sem-kpi-card {
     background-color: var(--sem-neutral-surface);
     border-color: var(--sem-neutral-border);
+}
+
+/* ==================================================================
+   REDUCE TRANSPARENCY & BLUR (html.reduce-transparency)
+   System-wide accessibility & GPU fill-rate mode across all 4 themes
+   ================================================================== */
+html.reduce-transparency,
+html.reduce-transparency[data-theme="classic"] {
+    --rt-surface: #131924;
+    --rt-surface-elevated: #1a2231;
+    --rt-canvas: #0b0f17;
+    --rt-border: rgba(148, 163, 184, 0.3);
+    --rt-scrim: rgba(0, 0, 0, 0.72);
+    --sem-neutral-surface: #131924;
+    --sem-neutral-surface-muted: #1a2231;
+    --sem-neutral-hover: #212b3d;
+}
+
+html.reduce-transparency[data-theme="editorial"] {
+    --rt-surface: #171a21;
+    --rt-surface-elevated: #1f242d;
+    --rt-canvas: #0f1115;
+    --rt-border: rgba(212, 212, 216, 0.26);
+    --rt-scrim: rgba(0, 0, 0, 0.72);
+    --sem-neutral-surface: #171a21;
+    --sem-neutral-surface-muted: #1f242d;
+    --sem-neutral-hover: #272d38;
+}
+
+html.reduce-transparency[data-theme="studio"] {
+    --rt-surface: #111827;
+    --rt-surface-elevated: #182235;
+    --rt-canvas: #090d16;
+    --rt-border: rgba(148, 163, 184, 0.3);
+    --rt-scrim: rgba(0, 0, 0, 0.72);
+    --sem-neutral-surface: #111827;
+    --sem-neutral-surface-muted: #182235;
+    --sem-neutral-hover: #1f2c44;
+}
+
+html.reduce-transparency[data-theme="paper"] {
+    --rt-surface: #ffffff;
+    --rt-surface-elevated: #f1f5f9;
+    --rt-canvas: #f6f7f9;
+    --rt-border: rgba(15, 23, 42, 0.2);
+    --rt-scrim: rgba(15, 23, 42, 0.58);
+    --sem-neutral-surface: #ffffff;
+    --sem-neutral-surface-muted: #f1f5f9;
+    --sem-neutral-hover: #e2e8f0;
+}
+
+/* Disable ALL backdrop-filter GPU blur */
+html.reduce-transparency *,
+html.reduce-transparency *::before,
+html.reduce-transparency *::after,
+html.reduce-transparency [class*="backdrop-blur"],
+html.reduce-transparency dialog::backdrop,
+html.reduce-transparency dialog.tutorial-prompt-dialog::backdrop,
+html.reduce-transparency .admin-detail-dialog::backdrop {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+
+/* Hide heavy decorative ambient filter: blur(...) glow orbs */
+html.reduce-transparency .page-shell::before,
+html.reduce-transparency .page-shell::after,
+html.reduce-transparency .page-shell-glow {
+    display: none !important;
+    filter: none !important;
+    opacity: 0 !important;
+}
+
+/* Category A: Overlays & Backdrops (no blur, alpha-dark scrim keeping behind-page visible) */
+html.reduce-transparency [data-modal-backdrop],
+html.reduce-transparency .modal-backdrop,
+html.reduce-transparency .sheet-backdrop,
+html.reduce-transparency #mobile-menu-backdrop,
+html.reduce-transparency #history-actions-backdrop,
+html.reduce-transparency #offline-modal-backdrop,
+html.reduce-transparency #live-join-modal-backdrop,
+html.reduce-transparency #live-reuse-choice-backdrop,
+html.reduce-transparency #otp-modal-backdrop,
+html.reduce-transparency #account-deletion-action-backdrop,
+html.reduce-transparency #share-modal-backdrop,
+html.reduce-transparency #migration-backdrop,
+html.reduce-transparency #import-choice-backdrop,
+html.reduce-transparency #custom-confirm-backdrop,
+html.reduce-transparency #cookie-preferences-backdrop,
+html.reduce-transparency #privacy-modal-backdrop,
+html.reduce-transparency #terms-modal-backdrop,
+html.reduce-transparency #data-deletion-modal-backdrop,
+html.reduce-transparency dialog.tutorial-prompt-dialog::backdrop,
+html.reduce-transparency .admin-detail-dialog::backdrop,
+html.reduce-transparency #live-host-setup-modal,
+html.reduce-transparency #live-leaderboard-modal,
+html.reduce-transparency #live-qr-modal,
+html.reduce-transparency #live-host-picker-modal,
+html.reduce-transparency #account-modal-overlay,
+html.reduce-transparency #migration-error-modal,
+html.reduce-transparency #ai-choice-modal,
+html.reduce-transparency #ai-prompt-modal,
+html.reduce-transparency #paste-json-modal,
+html.reduce-transparency #remedial-setup-modal,
+html.reduce-transparency #unanswered-modal,
+html.reduce-transparency #question-limit-modal,
+html.reduce-transparency #imported-quiz-modal,
+html.reduce-transparency #shared-quiz-modal,
+html.reduce-transparency #loading-overlay {
+    background: var(--rt-scrim) !important;
+}
+
+/* Category B: Headers, Nav Bars, Floating Bars, Popovers, Toasts, Overlays, Cards & Glass Surfaces (100% solid opaque + 1px border) */
+html.reduce-transparency .apple-glass,
+html.reduce-transparency .page-sticky-header,
+html.reduce-transparency .page-sticky-header.is-scrolled,
+html.reduce-transparency .page-sticky-header.is-stuck,
+html.reduce-transparency .scroll-reactive-header.is-scrolled,
+html.reduce-transparency .scroll-reactive-header.is-stuck,
+html.reduce-transparency #mobile-bottom-nav,
+html.reduce-transparency .admin-header,
+html.reduce-transparency .history-floating-search-btn,
+html.reduce-transparency .history-search-filter-menu,
+html.reduce-transparency .optimistic-delete-toast,
+html.reduce-transparency #tutorial-tour-popover,
+html.reduce-transparency #live-reaction-popover,
+html.reduce-transparency #cookie-consent-banner,
+html.reduce-transparency .nodal-skeleton-rm-pill,
+html.reduce-transparency #help-back-btn,
+html.reduce-transparency #about-back-btn {
+    background: var(--rt-surface) !important;
+    background-color: var(--rt-surface) !important;
+    border-color: var(--rt-border) !important;
+}
+
+html.reduce-transparency .history-search-bar-dock,
+html.reduce-transparency #database-migration-loader,
+html.reduce-transparency #home-drag-overlay,
+html.reduce-transparency .live-offline-overlay {
+    background: var(--rt-canvas) !important;
+    background-color: var(--rt-canvas) !important;
+    border-color: var(--rt-border) !important;
+}
+
+html.reduce-transparency .page-sticky-header,
+html.reduce-transparency #mobile-bottom-nav,
+html.reduce-transparency .history-floating-search-btn,
+html.reduce-transparency .history-search-filter-menu,
+html.reduce-transparency .optimistic-delete-toast,
+html.reduce-transparency #tutorial-tour-popover,
+html.reduce-transparency #live-reaction-popover,
+html.reduce-transparency #cookie-consent-banner {
+    border-style: solid;
+    border-width: 1px;
+}
+
+html.reduce-transparency .history-search-bar-dock {
+    border-top: 1px solid var(--rt-border) !important;
+}
+
+html.reduce-transparency .admin-header {
+    border-bottom: 1px solid var(--rt-border) !important;
+}
+
+/* Solid fallback for translucent modal cards carrying backdrop-blur */
+html.reduce-transparency [class*="backdrop-blur"]:not([data-modal-backdrop]):not([role="dialog"]):not(.modal-backdrop):not(.sheet-backdrop):not(#database-migration-loader):not(#home-drag-overlay):not(.live-offline-overlay) {
+    background-color: var(--rt-surface) !important;
+    border-color: var(--rt-border) !important;
 }
 
 
