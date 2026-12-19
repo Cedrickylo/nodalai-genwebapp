@@ -4,4 +4,28 @@ Disallow: /api/
 Disallow: /admin
 Disallow: /admin.html
 
+User-agent: GPTBot
+Allow: /
+Disallow: /api/
+Disallow: /admin
+Disallow: /admin.html
+
+User-agent: ClaudeBot
+Allow: /
+Disallow: /api/
+Disallow: /admin
+Disallow: /admin.html
+
+User-agent: PerplexityBot
+Allow: /
+Disallow: /api/
+Disallow: /admin
+Disallow: /admin.html
+
+User-agent: Google-Extended
+Allow: /
+Disallow: /api/
+Disallow: /admin
+Disallow: /admin.html
+
 Sitemap: https://nodal.cedrickylo.cc/sitemap.xml

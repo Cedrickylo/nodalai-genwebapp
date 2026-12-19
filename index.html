@@ -3,16 +3,47 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>Nodal AI - AI-Powered Quiz Generator &amp; Interactive Study Companion</title>
+    <title>Nodal AI — AI Quiz Generator &amp; Study Companion</title>
     <meta name="description" content="Nodal AI is an AI-powered quiz generator and interactive study companion that transforms your study documents into tailored practice assessments instantly.">
     <link rel="canonical" href="https://nodal.cedrickylo.cc/">
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "WebApplication",
+          "@id": "https://nodal.cedrickylo.cc/#webapp",
+          "name": "Nodal AI",
+          "url": "https://nodal.cedrickylo.cc/",
+          "description": "AI quiz generator and interactive study companion that turns notes, PDFs, DOCX, and presentations into tailored practice quizzes, live multiplayer quizzes, and study analytics.",
+          "applicationCategory": "EducationalApplication",
+          "operatingSystem": "Web"
+        },
+        {
+          "@type": "WebSite",
+          "@id": "https://nodal.cedrickylo.cc/#website",
+          "name": "Nodal AI",
+          "url": "https://nodal.cedrickylo.cc/",
+          "publisher": { "@id": "https://nodal.cedrickylo.cc/#organization" }
+        },
+        {
+          "@type": "Organization",
+          "@id": "https://nodal.cedrickylo.cc/#organization",
+          "name": "Nodal AI",
+          "url": "https://nodal.cedrickylo.cc/",
+          "logo": "https://nodal.cedrickylo.cc/icons/icon-512.png"
+        }
+      ]
+    }
+    </script>
 
     <!-- Open Graph / Social Sharing -->
     <meta property="og:type" content="website">
     <meta property="og:url" content="https://nodal.cedrickylo.cc/">
-    <meta property="og:title" content="Nodal AI - AI-Powered Quiz Generator &amp; Interactive Study Companion">
+    <meta property="og:title" content="Nodal AI — AI Quiz Generator &amp; Study Companion">
     <meta property="og:description" content="Nodal AI is an AI-powered quiz generator and interactive study companion that transforms your study documents into tailored practice assessments instantly.">
-    <meta property="og:image" content="https://nodal.cedrickylo.cc/icons/og-preview.png">
+    <meta property="og:image" content="https://nodal.cedrickylo.cc/icons/og-preview.jpg">
+    <meta property="og:image:type" content="image/jpeg">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
     <meta property="og:image:alt" content="Nodal AI Social Preview Card with glowing neural nodes">
@@ -20,9 +51,9 @@
     <!-- Twitter Card -->
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:url" content="https://nodal.cedrickylo.cc/">
-    <meta name="twitter:title" content="Nodal AI - AI-Powered Quiz Generator &amp; Interactive Study Companion">
+    <meta name="twitter:title" content="Nodal AI — AI Quiz Generator &amp; Study Companion">
     <meta name="twitter:description" content="Nodal AI is an AI-powered quiz generator and interactive study companion that transforms your study documents into tailored practice assessments instantly.">
-    <meta name="twitter:image" content="https://nodal.cedrickylo.cc/icons/og-preview.png">
+    <meta name="twitter:image" content="https://nodal.cedrickylo.cc/icons/og-preview.jpg">
     <meta name="twitter:image:alt" content="Nodal AI Social Preview Card">
 
     <!-- Web App Manifest & Standalone App Meta Tags -->
@@ -74,15 +105,18 @@
         })();
     </script>
     <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js" integrity="sha512-sG5Q7boJL+ft/weuz6Mmi9XBD+bEzE9AI2FMP4YMFxp3FpTFUQSQQm5K5cSgJCyed6bWs3W8f8h0lp36lHXhQA==" crossorigin="anonymous"></script>
+    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js" integrity="sha512-sG5Q7boJL+ft/weuz6Mmi9XBD+bEzE9AI2FMP4YMFxp3FpTFUQSQQm5K5cSgJCyed6bWs3W8f8h0lp36lHXhQA==" crossorigin="anonymous"></script>
     <link rel="modulepreload" href="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.min.mjs" integrity="sha512-K759UcqPOazaRfbfxhXn1AEIDPCD6G7v8GJtV2nnAxWkrsVAZ4aIPqqiak9jch/1fCrMClzcJ8CGwsS/kv6yUg==" crossorigin="anonymous">
     <script type="module">
         import * as pdfjsLib from 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.min.mjs';
         pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.worker.min.mjs';
         window.pdfjsLib = pdfjsLib;
     </script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.2.0/crypto-js.min.js" integrity="sha512-a+SUDuwNzXDvz4XrIcXHuCf089/iJAoN4lmrXJg18XnduKK6YlDHNRalv4yd1N40OKI80tFidF+rqTFKGPoWFQ==" crossorigin="anonymous"></script>
+    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.2.0/crypto-js.min.js" integrity="sha512-a+SUDuwNzXDvz4XrIcXHuCf089/iJAoN4lmrXJg18XnduKK6YlDHNRalv4yd1N40OKI80tFidF+rqTFKGPoWFQ==" crossorigin="anonymous"></script>
     <script>
         // Intercept XMLHttpRequest to prevent browser warning: Refused to set unsafe header "Origin"
         (function() {
@@ -96,8 +130,8 @@
             };
         })();
     </script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/lz-string/1.5.0/lz-string.min.js" integrity="sha512-qtX0GLM3qX8rxJN1gyDfcnMFFrKvixfoEOwbBib9VafR5vbChV5LeE5wSI/x+IlCkTY5ZFddFDCCfaVJJNnuKQ==" crossorigin="anonymous"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" integrity="sha512-XMVd28F1oH/O71fzwBnV7HucLxVwtxf26XV8P4wPk26EDxuGZ91N8bsOttmnomcCD3CS5ZMRL50H0GgOHvegtg==" crossorigin="anonymous"></script>
+    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/lz-string/1.5.0/lz-string.min.js" integrity="sha512-qtX0GLM3qX8rxJN1gyDfcnMFFrKvixfoEOwbBib9VafR5vbChV5LeE5wSI/x+IlCkTY5ZFddFDCCfaVJJNnuKQ==" crossorigin="anonymous"></script>
+    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" integrity="sha512-XMVd28F1oH/O71fzwBnV7HucLxVwtxf26XV8P4wPk26EDxuGZ91N8bsOttmnomcCD3CS5ZMRL50H0GgOHvegtg==" crossorigin="anonymous"></script>
     <link rel="stylesheet" href="styles.css">
     <script>
         // Early boot: apply Reduce Transparency & Blur before first paint to prevent blur flash
@@ -322,7 +356,7 @@
     <aside class="hidden md:flex md:w-56 md:shrink-0 md:flex-col md:bg-gray-800 md:rounded-xl md:shadow-2xl md:p-6 md:mr-4 md:h-fit md:sticky md:top-4 md:border md:border-gray-700">
         <div class="md:space-y-4">
             <h2 class="text-xl font-bold text-blue-400 mb-6">Nodal AI</h2>
-            <nav class="space-y-2">
+            <nav aria-label="Primary" class="space-y-2">
                 
                 <!-- Home Button -->
                 <button id="desktop-nav-home-btn" class="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-gray-300 hover:text-white hover:bg-gray-700 transition-colors duration-200">
@@ -409,7 +443,7 @@
     </aside>
 
     <main id="main-content" class="w-full min-w-0 flex items-center justify-center" style="flex: 1;">
-        <div id="start-view" class="view w-full max-w-xl mx-auto">
+        <div id="start-view" class="view active w-full max-w-xl mx-auto">
              <div id="start-view-card" class="bg-gray-800 p-6 sm:p-8 rounded-xl shadow-2xl relative pt-16 sm:pt-12 w-full max-w-full overflow-hidden">
                 <!-- Drag and Drop Overlay for Homepage Uploads -->
                 <div id="home-drag-overlay" class="hidden absolute inset-0 z-50 rounded-xl bg-gray-900/90 border-2 border-dashed border-blue-500 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center pointer-events-none transition-opacity duration-200">
@@ -450,8 +484,13 @@
 
                 <div id="start-hero-header">
                     <h1 class="text-3xl font-bold mb-2 text-center text-blue-400">Nodal AI Quiz Generator</h1>
-                    <p id="start-subtitle" class="text-gray-400 mb-8 text-center">Transform your documents into tailored assessments instantly.</p>
+                    <p id="start-subtitle" class="text-gray-400 mb-8 text-center">Generate practice quizzes from notes, PDFs, DOCX, and slides in seconds. Host live multiplayer quizzes and track progress with study analytics.</p>
                 </div>
+                <noscript>
+                    <p class="mb-6 rounded-xl border border-gray-700 bg-gray-900/70 px-4 py-3 text-center text-xs text-gray-300">
+                        Nodal AI requires JavaScript for document parsing, AI quiz generation, live multiplayer quizzes, and study analytics. Please enable JavaScript to continue.
+                    </p>
+                </noscript>
                 
                 <!-- Anti-Spam Bot Honeypot -->
                 <input type="text" name="website_url_hp" id="website_url_hp" class="hidden" tabindex="-1" autocomplete="off" aria-hidden="true">
@@ -830,6 +869,13 @@
                     <p class="text-xs text-gray-400 text-center">Cloud Sync powered by your Nodal Account.</p>
                 </div>
             </div>
+            <footer class="mt-4 text-center text-xs text-gray-400 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+                <a href="/privacy.html" class="hover:text-gray-200 hover:underline transition-colors">Privacy</a>
+                <span aria-hidden="true">&middot;</span>
+                <a href="/terms.html" class="hover:text-gray-200 hover:underline transition-colors">Terms</a>
+                <span aria-hidden="true">&middot;</span>
+                <a href="/llms.txt" class="hover:text-gray-200 hover:underline transition-colors">llms.txt</a>
+            </footer>
         </div>
 
         <div id="history-fullscreen-view" class="view w-full min-w-0 max-w-5xl self-start">
@@ -6058,7 +6104,7 @@
                 </div>
             </div>
             <div class="space-y-2">
-                <h1 id="tutorial-prompt-title" class="text-2xl font-bold text-blue-400 tracking-tight">Welcome to Nodal AI!</h1>
+                <h2 id="tutorial-prompt-title" class="text-2xl font-bold text-blue-400 tracking-tight">Welcome to Nodal AI!</h2>
                 <p id="tutorial-prompt-desc" class="text-gray-300 text-sm leading-relaxed">
                     Would you like a quick interactive walkthrough of this page? Each section has its own guided tour the first time you visit it.
                 </p>

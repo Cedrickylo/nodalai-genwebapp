@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Privacy Policy — Nodal AI</title>
+    <meta name="description" content="Read how Nodal AI collects, processes, protects, and deletes data across solo study, Live Multiplayer quizzes, and Nodal Cloud Accounts.">
+    <link rel="canonical" href="https://nodal.cedrickylo.cc/privacy.html">
+    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
+    <link rel="stylesheet" href="/styles.css">
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-900 text-white min-h-screen p-4 sm:p-8">
+    <main class="max-w-3xl mx-auto bg-gray-800/90 border border-gray-700/80 rounded-2xl p-6 sm:p-8 shadow-2xl space-y-6">
+        <header class="border-b border-gray-700/60 pb-4 space-y-2">
+            <a href="/" class="inline-flex items-center gap-1.5 text-sm text-blue-400 hover:underline">&larr; Back to Nodal AI</a>
+            <h1 class="text-2xl sm:text-3xl font-bold text-white">Nodal AI Privacy Policy</h1>
+            <p class="text-xs text-gray-400">Effective / Updated Date: December 11, 2026 &bull; Version 4.0</p>
+            <p class="text-sm text-gray-300">Nodal AI is built on <strong>Zero Unnecessary Data Collection</strong> and strong client-first, server-enforced protections across solo study, Live Multiplayer classrooms, and Nodal Cloud Accounts.</p>
+        </header>
+
+        <section class="space-y-2 text-sm text-gray-300 leading-relaxed">
+            <h2 class="text-lg font-bold text-white">1. Information We Collect &amp; How It Is Handled</h2>
+            <p><strong>Uploaded Study Documents:</strong> Files you supply (PDF, DOCX, PPTX, TXT) are extracted in-browser using client-side JavaScript. Only the extracted text needed to build questions is transmitted ephemerally over HTTPS/TLS to Google Gemini / Gemma AI via our <strong>Cloudflare Workers</strong> edge proxy. <strong>Source documents are never stored permanently on remote servers</strong>, and API prompts are not used to train generative models.</p>
+            <p><strong>Nodal Accounts, Connected Providers &amp; Server Quotas:</strong> When you sign in or link via Email &amp; Password, <strong>Google</strong>, <strong>GitHub</strong>, or <strong>Microsoft</strong> (or Anonymous Auth for Live guests), your email address, username, display name, and provider IDs authenticate and isolate your private Nodal Cloud library. All cloud sync writes and quiz generations pass through server-side quota enforcement: Free accounts unlock <strong>50 MB</strong> of Nodal Cloud Storage and <strong>5 generations per 3 hours</strong> (max <strong>1 per 3 minutes</strong>, up to <strong>50 questions</strong>); Pro tiers unlock <strong>250 MB</strong> and <strong>25 generations per 3 hours</strong> (max <strong>5 per 3 minutes</strong>, up to <strong>100 questions</strong>); and Administrators may assign custom per-account quota overrides. Unauthenticated Guest sessions save quizzes strictly locally on-device only (no cloud storage quota) with <strong>1 generation per 3 hours</strong> (max <strong>10 questions</strong>) persisted server-side using an HMAC-pseudonymized IP rate-limiting record (raw IPs are not stored in quota records).</p>
+            <p><strong>Cookie &amp; Cache Controls:</strong> Local cache and authentication persistence are governed by your Cookie &amp; Storage Preferences. Disabling Preferences &amp; Quiz Library Cache restricts saving quizzes locally and signing into any account until re-enabled.</p>
+            <p><strong>Local Storage, .nodal Exports &amp; Retention:</strong> Local quizzes, retake logs, and <code>.nodal</code> export files use client-side AES-256 encoding/obfuscation (not user-keyed zero-knowledge encryption); please treat exported <code>.nodal</code> files as private and store them securely. Offline caches are retained for up to <strong>1 week</strong>. Cloud quizzes and audit logs older than <strong>30 days</strong> are automatically archived to <strong>Cloudflare R2</strong>, and active Live Multiplayer rooms automatically expire after <strong>7 days of inactivity</strong> (with personal Live statistics filtered to takes you joined).</p>
+            <p><strong>Zero Ad Trackers:</strong> We do not maintain advertising identifiers, sell personal data, or run cross-site tracking pixels.</p>
+        </section>
+
+        <section class="space-y-2 text-sm text-gray-300 leading-relaxed">
+            <h2 class="text-lg font-bold text-white">2. Subprocessors &amp; Security Controls</h2>
+            <ul class="list-disc list-inside space-y-1 pl-1">
+                <li><strong>Cloudflare, Inc.:</strong> Operates our Cloudflare Workers API proxy, Static Assets delivery, and Cloudflare R2 object storage for &gt;30-day archived quizzes, live session archives, and &gt;30-day archived audit logs.</li>
+                <li><strong>Google LLC / Firebase:</strong> Provides Firebase Authentication (Email/Password, Google, GitHub, Microsoft OAuth, and Anonymous Auth for Live guests), Cloud Firestore, and Realtime Database for isolated user libraries and Live Multiplayer state.</li>
+                <li><strong>Google LLC / Gemini &amp; Gemma AI:</strong> Processes ephemeral quiz generation prompts from client-extracted text via our Cloudflare Workers proxy with no permanent document storage or model training retention.</li>
+                <li><strong>Resend, Inc.:</strong> Delivers transactional Email OTP verification codes for sensitive account actions and step-up verification.</li>
+            </ul>
+            <p><strong>Security Controls:</strong> All traffic is enforced over HTTPS/TLS with HSTS preload, strict CSP, and CSRF validation. Authentication uses RS256 JWTs with server-side revocation checks. Email verification uses salted SHA-256 6-digit OTPs (10-minute TTL, single-use, 5-attempt lockout), alongside HMAC-pseudonymized IP rate limiting and redacted audit logs.</p>
+        </section>
+
+        <section class="space-y-2 text-sm text-gray-300 leading-relaxed">
+            <h2 class="text-lg font-bold text-white">3. Children's Privacy (COPPA &amp; Minor Protection)</h2>
+            <p>Nodal AI is an educational tool. Under COPPA and applicable minor-protection rules, users under 13 years of age require verified parental or legal guardian consent before enabling cloud sync features, and users aged 13&ndash;17 must acknowledge minor guidance consent.</p>
+        </section>
+
+        <section class="space-y-2 text-sm text-gray-300 leading-relaxed">
+            <h2 class="text-lg font-bold text-white">4. Your Rights: GDPR, CCPA, COPPA &amp; Philippine Data Privacy Act (RA 10173)</h2>
+            <p>Under the <strong>GDPR</strong> (including Art. 17 right to erasure), <strong>CCPA</strong>, <strong>COPPA</strong>, and the <strong>Philippine Data Privacy Act of 2012 (RA 10173)</strong>, you retain full rights to access, export, correct, and erase your personal data. You can export quizzes anytime via <code>.nodal</code> or JSON files, trigger an immediate cascading wipe using <strong>Delete Nodal Profile</strong> (which erases your Firebase Auth, Firestore, Cloudflare R2, and local browser records), or submit an Admin-tracked <code>REQ-DEL-...</code> Data Deletion Request (or contact <a href="mailto:jc.siason08@gmail.com" class="text-blue-400 hover:underline">jc.siason08@gmail.com</a>).</p>
+        </section>
+
+        <section class="space-y-2 text-sm text-gray-300 leading-relaxed">
+            <h2 class="text-lg font-bold text-white">5. Contact &amp; Business Details</h2>
+            <p>Developer &amp; Maintainer: <strong>John Cedrick Siason</strong> (<a href="https://github.com/cedrickylo" target="_blank" rel="noopener noreferrer" class="text-blue-400 hover:underline">@cedrickylo</a>)</p>
+            <p>Privacy Inquiries: <a href="mailto:jc.siason08@gmail.com" class="text-blue-400 hover:underline">jc.siason08@gmail.com</a></p>
+            <p>Project Repository: <a href="https://github.com/cedrickylo/nodalai-genwebapp" target="_blank" rel="noopener noreferrer" class="text-blue-400 hover:underline">github.com/cedrickylo/nodalai-genwebapp</a></p>
+        </section>
+
+        <footer class="pt-4 border-t border-gray-700/60 text-xs text-gray-400 flex flex-wrap gap-3 justify-between">
+            <a href="/" class="text-blue-400 hover:underline">Return to Nodal AI</a>
+            <div class="space-x-3">
+                <a href="/terms.html" class="hover:text-gray-200 hover:underline">Terms of Service</a>
+                <a href="/llms.txt" class="hover:text-gray-200 hover:underline">llms.txt</a>
+            </div>
+        </footer>
+    </main>
+</body>
+</html>

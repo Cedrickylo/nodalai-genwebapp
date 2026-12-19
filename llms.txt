@@ -1,0 +1,19 @@
+# Nodal AI
+
+> AI-powered quiz generator and interactive study companion that turns your study notes and documents into tailored practice assessments.
+
+Canonical URL: https://nodal.cedrickylo.cc/
+
+## Core Features
+- **AI Quiz Generation:** Extract text in-browser from PDF, DOCX, PPTX, TXT, MD, RTF, ODT, CSV, and HTML files to generate customized practice quizzes instantly.
+- **Live Multiplayer Quizzes:** Host real-time quiz rooms with join codes/QR codes and compete or practice together across devices.
+- **Study History & Analytics:** Review past attempts, track scores and accuracy trends, retake quizzes, and inspect question-level statistics.
+- **Cross-Device Cloud Sync:** Optional Nodal Cloud Accounts sync saved quizzes and history across devices with offline-ready local caching and `.nodal` export/import support.
+
+## Legal & Documentation
+- [Privacy Policy](https://nodal.cedrickylo.cc/privacy.html)
+- [Terms & Conditions of Use](https://nodal.cedrickylo.cc/terms.html)
+
+## Contact
+- Support & Privacy Inquiries: jc.siason08@gmail.com
+- Repository: https://github.com/cedrickylo/nodalai-genwebapp
