@@ -7,7 +7,8 @@ import {
     loadFirebaseConfig,
     getFirebaseConfig,
     getFirebaseAuth,
-    getFirebaseFirestore
+    getFirebaseFirestore,
+    getFirebaseFirestoreModule
 } from '../firebaseConfig.js';
 import { state } from '../state.js';
 import {
@@ -60,7 +61,7 @@ function applyServerQuotaPayload(payload) {
     }
 }
 
-async function callCloudSyncApi(adapter, method = 'POST', body = null, { requireAuth = true, query = '', timeoutMs = LAZY_LOAD_TIMEOUT_MS } = {}) {
+async function callCloudSyncApi(adapter, method = 'POST', body = null, { requireAuth = true, query = '', timeoutMs = LAZY_LOAD_TIMEOUT_MS, reportFailure = true } = {}) {
     assertOnlineForCloud('cloud-sync');
     const token = await adapter.getIdToken().catch(() => null);
     if (requireAuth && !token) {
@@ -90,10 +91,12 @@ async function callCloudSyncApi(adapter, method = 'POST', body = null, { require
         if (fetchErr?.name === 'AbortError') {
             const timeoutErr = new Error(`Cloud sync request timed out after ${timeoutMs}ms.`);
             timeoutErr.isTimeout = true;
-            reportNetworkFailure('firebase', 'timeout');
+            if (reportFailure) {
+                reportNetworkFailure('firebase', 'timeout');
+            }
             throw timeoutErr;
         }
-        if (isLikelyNetworkError(fetchErr)) {
+        if (reportFailure && isLikelyNetworkError(fetchErr)) {
             reportNetworkFailure('firebase', 'request_failed');
         }
         throw fetchErr;
@@ -600,9 +603,11 @@ async function authMod() {
     return cachedAuthModule;
 }
 
+const hydratedR2LiveReportCache = new Map();
+
 async function fsMod() {
     if (!cachedFirestoreModule) {
-        cachedFirestoreModule = await import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-firestore.js`);
+        cachedFirestoreModule = await getFirebaseFirestoreModule();
     }
     return cachedFirestoreModule;
 }
@@ -1315,6 +1320,7 @@ export const firebaseAdapter = {
         currentFirebaseUser = null;
         cachedClaims = { role: 'user', plan: 'free' };
         cachedProfile = { username: null, displayName: null };
+        hydratedR2LiveReportCache.clear();
         clearCachedFirebaseProfile();
         if (!isFirebaseConfigured()) return;
         const [auth, { signOut }] = await Promise.all([getFirebaseAuth(), authMod()]);
@@ -1326,10 +1332,11 @@ export const firebaseAdapter = {
         if (!targetUid || !isAppOnline()) return null;
         try {
             const [db, mod] = await Promise.all([getFirebaseFirestore(), fsMod()]);
-            const { collection, getCountFromServer, getDocs } = mod;
+            const { collection, getDocs } = mod;
+            const countFn = mod.getCount || mod.getCountFromServer;
             const colRef = collection(db, 'users', targetUid, 'quizzes');
-            if (typeof getCountFromServer === 'function') {
-                const snap = await getCountFromServer(colRef);
+            if (typeof countFn === 'function') {
+                const snap = await countFn(colRef);
                 const count = snap?.data?.()?.count;
                 if (typeof count === 'number' && Number.isFinite(count)) {
                     return count;
@@ -1645,7 +1652,7 @@ export const firebaseAdapter = {
                 deletedKeys: cleanDeleted,
                 writeDeletedMeta: writeDeletedMeta !== false,
                 deleteKeys: keysToDelete
-            });
+            }, { timeoutMs: 15000 });
             return true;
         }
 
@@ -1658,7 +1665,7 @@ export const firebaseAdapter = {
                 deletedKeys: isLast ? cleanDeleted : {},
                 writeDeletedMeta: isLast ? (writeDeletedMeta !== false) : false,
                 deleteKeys: isLast ? keysToDelete : []
-            });
+            }, { timeoutMs: 15000 });
         }
         return true;
     },
@@ -2011,6 +2018,23 @@ export const firebaseAdapter = {
         }
     },
 
+    _applyCachedR2LiveReports(items = []) {
+        if (!Array.isArray(items) || items.length === 0) return items;
+        return items.map((item) => {
+            if (!item || typeof item !== 'object') return item;
+            const sid = String(item.sessionId || item.id || '').trim();
+            if (!sid) return item;
+            const cached = hydratedR2LiveReportCache.get(sid);
+            if (!cached) return item;
+            return {
+                ...item,
+                ...cached,
+                id: item.id,
+                sessionId: cached.sessionId || item.sessionId || item.id
+            };
+        });
+    },
+
     async _hydrateR2LiveReports(items = []) {
         if (!Array.isArray(items) || items.length === 0) return items;
         return Promise.all(items.map(async (item) => {
@@ -2020,11 +2044,28 @@ export const firebaseAdapter = {
             if (!needsHydration) return item;
             const sid = String(item.sessionId || item.id || '').trim();
             if (!sid) return item;
+            const cached = hydratedR2LiveReportCache.get(sid);
+            if (cached) {
+                return {
+                    ...item,
+                    ...cached,
+                    id: item.id,
+                    sessionId: cached.sessionId || item.sessionId || item.id
+                };
+            }
+            if (!isAppOnline()) return item;
             try {
                 const res = await callCloudSyncApi(this, 'GET', null, {
-                    query: `?liveStats=1&sessionId=${encodeURIComponent(sid)}`
+                    query: `?liveStats=1&sessionId=${encodeURIComponent(sid)}`,
+                    timeoutMs: LAZY_LOAD_TIMEOUT_MS,
+                    reportFailure: false
                 });
                 if (res?.ok && res?.stats && typeof res.stats === 'object') {
+                    hydratedR2LiveReportCache.set(sid, res.stats);
+                    if (hydratedR2LiveReportCache.size > 200) {
+                        const firstKey = hydratedR2LiveReportCache.keys().next().value;
+                        if (firstKey !== undefined) hydratedR2LiveReportCache.delete(firstKey);
+                    }
                     return {
                         ...item,
                         ...res.stats,
@@ -2039,7 +2080,11 @@ export const firebaseAdapter = {
         }));
     },
 
-    async fetchLiveHostedPage({ uid = null, limitCount = 10, pageSize = null, cursor = null } = {}) {
+    async hydrateLiveReports(items = []) {
+        return this._hydrateR2LiveReports(items);
+    },
+
+    async fetchLiveHostedPage({ uid = null, limitCount = 10, pageSize = null, cursor = null, hydrateR2 = false } = {}) {
         const targetUid = uid || currentFirebaseUser?.uid || null;
         if (!targetUid) {
             return { items: [], nextCursor: null, hasMore: false };
@@ -2052,7 +2097,9 @@ export const firebaseAdapter = {
         });
         return {
             ...res,
-            items: await this._hydrateR2LiveReports(res.items)
+            items: hydrateR2
+                ? await this._hydrateR2LiveReports(res.items)
+                : this._applyCachedR2LiveReports(res.items)
         };
     },
 

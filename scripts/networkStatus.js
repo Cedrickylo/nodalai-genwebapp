@@ -5,7 +5,7 @@ import {
     setRealtimeDbNetworkEnabled
 } from './firebaseConfig.js';
 
-export const LAZY_LOAD_TIMEOUT_MS = 6000;
+export const LAZY_LOAD_TIMEOUT_MS = 10000;
 const PROBE_TIMEOUT_MS = 4000;
 const PROBE_RETRY_DELAY_MS = 350;
 const MIN_PROBE_INTERVAL_MS = 4000;
@@ -424,6 +424,25 @@ export function reportNetworkFailure(source = 'network', detail = 'request_faile
         return;
     }
 
+    if (!browserOnline) {
+        applyReachabilityState({
+            apiReachable: false,
+            firebaseReachable: false,
+            reason: 'browser_offline',
+            silent: false
+        });
+        return;
+    }
+
+    // While the browser reports online and servers were previously confirmed reachable,
+    // do not immediately force the entire app offline on a single slow/timed-out request
+    // (which would abort concurrent cloud-sync/live-quiz requests and flash offline overlays).
+    // Instead, run a live reachability probe and only switch offline if the probe fails.
+    if (state.isServerReachable) {
+        checkServerReachability({ force: true, silent: false }).catch(() => {});
+        return;
+    }
+
     const currentApi = Boolean(state.networkStatus?.apiReachable);
     const currentFirebase = Boolean(state.networkStatus?.firebaseReachable);
 
@@ -431,8 +450,8 @@ export function reportNetworkFailure(source = 'network', detail = 'request_faile
     const nextFirebase = source === 'firebase' || source === 'network' ? false : currentFirebase;
 
     applyReachabilityState({
-        apiReachable: browserOnline ? nextApi : false,
-        firebaseReachable: browserOnline ? nextFirebase : false,
+        apiReachable: nextApi,
+        firebaseReachable: nextFirebase,
         reason: `${source}_${detail}`,
         silent: false
     });

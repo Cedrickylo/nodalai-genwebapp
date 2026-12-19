@@ -115,6 +115,10 @@ let lockedJoinRoomCode = null;
 let allowIntentionalReload = false;
 let handledDeepLinkJoin = false;
 let pendingLiveHubForceRefresh = false;
+let inFlightLiveHubRender = null;
+let liveHubRenderSeq = 0;
+let inFlightLiveTakenRender = null;
+let inFlightLiveHostedRender = null;
 let localSelfPacedSelections = {};
 let cachedHubJoinedRecords = [];
 let cachedHubHostedRecords = [];
@@ -5526,20 +5530,10 @@ async function loadLiveHubStats(uid, { forceRefresh = false } = {}) {
     renderLiveHubKpiCards();
 
     try {
-        let stats = await withTimeout(
-            getLiveQuizStats(cleanUid),
-            LAZY_LOAD_TIMEOUT_MS,
-            'firebase',
-            { reportFailure: true }
-        );
+        let stats = await getLiveQuizStats(cleanUid);
         if (seq !== liveQuizStatsLoadSeq) return null;
         if (stats === null && isAppOnline()) {
-            stats = await withTimeout(
-                backfillLiveQuizStats(cleanUid),
-                LAZY_LOAD_TIMEOUT_MS,
-                'firebase',
-                { reportFailure: true }
-            );
+            stats = await backfillLiveQuizStats(cleanUid);
             if (seq !== liveQuizStatsLoadSeq) return null;
         }
         liveQuizStatsState = {
@@ -6225,15 +6219,24 @@ async function loadLiveHubPreviewSnapshot({ forceCloudRefresh = false } = {}) {
     if (canFetchCloud) {
         try {
             await loadFirebaseConfig();
+            let anyNetworkError = null;
+            const captureCall = (p) => Promise.resolve(p).catch((err) => {
+                if (isLikelyNetworkError(err)) {
+                    anyNetworkError = anyNetworkError || err;
+                } else {
+                    console.warn('[LiveHub] Cloud sub-fetch warning:', err);
+                }
+                return null;
+            });
             const [takenRes, hostedRes, cloudActiveMap] = await withTimeout(
                 Promise.all([
                     needTaken
-                        ? firebaseAdapter.fetchLiveTakenPage({ uid, limitCount: LIVE_HUB_PREVIEW_LIMIT, cursor: null })
+                        ? captureCall(firebaseAdapter.fetchLiveTakenPage({ uid, limitCount: LIVE_HUB_PREVIEW_LIMIT, cursor: null }))
                         : Promise.resolve(null),
                     needHosted
-                        ? firebaseAdapter.fetchLiveHostedPage({ uid, limitCount: LIVE_HUB_PREVIEW_LIMIT, cursor: null })
+                        ? captureCall(firebaseAdapter.fetchLiveHostedPage({ uid, limitCount: LIVE_HUB_PREVIEW_LIMIT, cursor: null }))
                         : Promise.resolve(null),
-                    firebaseAdapter.loadActiveLiveRooms(uid)
+                    captureCall(firebaseAdapter.loadActiveLiveRooms(uid))
                 ]),
                 LAZY_LOAD_TIMEOUT_MS,
                 'firebase',
@@ -6243,6 +6246,9 @@ async function loadLiveHubPreviewSnapshot({ forceCloudRefresh = false } = {}) {
             hPage = hostedRes;
             if (cloudActiveMap && typeof cloudActiveMap === 'object') {
                 activeTrackerMap = { ...cloudActiveMap, ...activeTrackerMap };
+            }
+            if (anyNetworkError && (!jPage && needTaken) && (!hPage && needHosted)) {
+                reportNetworkFailure('firebase', 'live_hub_preview_failed');
             }
         } catch (err) {
             if (isLikelyNetworkError(err)) {
@@ -6255,15 +6261,16 @@ async function loadLiveHubPreviewSnapshot({ forceCloudRefresh = false } = {}) {
 
     if (needTaken) {
         const cloudJoined = filterValidLiveRecords('joined', jPage?.items || [], uid);
-        if (forceCloudRefresh) {
+        if (forceCloudRefresh && jPage) {
             cloudJoined.forEach((rec) => saveLocalLiveHistoryRecord(constants.LIVE_JOINED_HISTORY_KEY, rec));
         }
+        const resolvedTakenMode = !uid ? 'preview' : (canFetchCloud && jPage ? 'preview' : 'none');
         state.liveTaken = {
             items: mergeLiveHistoryLists(localJoined, cloudJoined).filter((r) => !isLiveRecordPendingDelete('joined', r)),
             cursor: jPage?.nextCursor || null,
-            hasMore: canFetchCloud ? Boolean(jPage?.hasMore) : false,
+            hasMore: canFetchCloud && jPage ? Boolean(jPage?.hasMore) : false,
             isLoading: false,
-            loadedMode: 'preview',
+            loadedMode: resolvedTakenMode,
             uid
         };
         syncLegacyLiveListMirror('taken');
@@ -6271,15 +6278,16 @@ async function loadLiveHubPreviewSnapshot({ forceCloudRefresh = false } = {}) {
 
     if (needHosted) {
         const cloudHosted = filterValidLiveRecords('hosted', hPage?.items || [], uid);
-        if (forceCloudRefresh) {
+        if (forceCloudRefresh && hPage) {
             cloudHosted.forEach((rec) => saveLocalLiveHistoryRecord(constants.LIVE_HOSTED_HISTORY_KEY, rec));
         }
+        const resolvedHostedMode = !uid ? 'preview' : (canFetchCloud && hPage ? 'preview' : 'none');
         state.liveHosted = {
             items: mergeLiveHistoryLists(localHosted, cloudHosted).filter((r) => !isLiveRecordPendingDelete('hosted', r)),
             cursor: hPage?.nextCursor || null,
-            hasMore: canFetchCloud ? Boolean(hPage?.hasMore) : false,
+            hasMore: canFetchCloud && hPage ? Boolean(hPage?.hasMore) : false,
             isLoading: false,
-            loadedMode: 'preview',
+            loadedMode: resolvedHostedMode,
             uid
         };
         syncLegacyLiveListMirror('hosted');
@@ -6303,154 +6311,187 @@ async function loadLiveHubPreviewSnapshot({ forceCloudRefresh = false } = {}) {
 export async function renderLiveHubView({ forceCloudRefresh = false } = {}) {
     const effectiveForceRefresh = Boolean(forceCloudRefresh || pendingLiveHubForceRefresh);
     pendingLiveHubForceRefresh = false;
-    ensureLivePaginationAccountScope();
 
-    const activeSectionEl = document.getElementById('live-hub-active-section');
-    const activeListEl = document.getElementById('live-hub-active-list');
-    const kpiSkeletonEl = document.getElementById('live-hub-kpi-skeleton');
-    const joinedSkeletonEl = document.getElementById('live-hub-joined-skeleton');
-    const joinedListEl = document.getElementById('live-hub-joined-list');
-    const joinedEmptyEl = document.getElementById('live-hub-joined-empty');
-    const joinedMoreWrapEl = document.getElementById('live-hub-joined-more-card-wrap');
-    const hostedSkeletonEl = document.getElementById('live-hub-hosted-skeleton');
-    const hostedListEl = document.getElementById('live-hub-hosted-list');
-    const hostedEmptyEl = document.getElementById('live-hub-hosted-empty');
-    const hostedMoreWrapEl = document.getElementById('live-hub-hosted-more-card-wrap');
-
-    const showKpiSkeleton = isAppOnline() && (effectiveForceRefresh || !liveQuizStatsState.loaded);
-    const showTakenSkeleton = effectiveForceRefresh || state.liveTaken.loadedMode === 'none';
-    const showHostedSkeleton = effectiveForceRefresh || state.liveHosted.loadedMode === 'none';
-
-    if (showKpiSkeleton) {
-        setRegionLoading('live-hub-kpi-region', true, kpiSkeletonEl);
-    }
-    if (showTakenSkeleton) {
-        populateLiveSkeleton(joinedSkeletonEl, 'taken', getLiveSkeletonHintCount(LIVE_SKELETON_HINTS.hubTaken, { max: LIVE_HUB_PREVIEW_LIMIT, fallback: LIVE_HUB_PREVIEW_LIMIT }));
-        setRegionLoading('live-hub-joined-section', true, joinedSkeletonEl);
-        if (joinedListEl) joinedListEl.classList.add('hidden');
-        if (joinedEmptyEl) joinedEmptyEl.classList.add('hidden');
-        if (joinedMoreWrapEl) joinedMoreWrapEl.classList.add('hidden');
-    }
-    if (showHostedSkeleton) {
-        populateLiveSkeleton(hostedSkeletonEl, 'hosted', getLiveSkeletonHintCount(LIVE_SKELETON_HINTS.hubHosted, { max: LIVE_HUB_PREVIEW_LIMIT, fallback: LIVE_HUB_PREVIEW_LIMIT }));
-        setRegionLoading('live-hub-hosted-section', true, hostedSkeletonEl);
-        if (hostedListEl) hostedListEl.classList.add('hidden');
-        if (hostedEmptyEl) hostedEmptyEl.classList.add('hidden');
-        if (hostedMoreWrapEl) hostedMoreWrapEl.classList.add('hidden');
+    if (inFlightLiveHubRender && !effectiveForceRefresh) {
+        return inFlightLiveHubRender;
     }
 
-    try {
-        if (!state.isInitialAuthHydrated && state.initialAuthBootstrapPromise) {
-            await withTimeout(
-                state.initialAuthBootstrapPromise.catch(() => null),
-                LAZY_LOAD_TIMEOUT_MS,
-                'firebase',
-                { reportFailure: true }
-            ).catch(() => null);
+    const renderSeq = ++liveHubRenderSeq;
+    const runRender = (async () => {
+        ensureLivePaginationAccountScope();
+
+        const activeSectionEl = document.getElementById('live-hub-active-section');
+        const activeListEl = document.getElementById('live-hub-active-list');
+        const kpiSkeletonEl = document.getElementById('live-hub-kpi-skeleton');
+        const joinedSkeletonEl = document.getElementById('live-hub-joined-skeleton');
+        const joinedListEl = document.getElementById('live-hub-joined-list');
+        const joinedEmptyEl = document.getElementById('live-hub-joined-empty');
+        const joinedMoreWrapEl = document.getElementById('live-hub-joined-more-card-wrap');
+        const hostedSkeletonEl = document.getElementById('live-hub-hosted-skeleton');
+        const hostedListEl = document.getElementById('live-hub-hosted-list');
+        const hostedEmptyEl = document.getElementById('live-hub-hosted-empty');
+        const hostedMoreWrapEl = document.getElementById('live-hub-hosted-more-card-wrap');
+
+        const showKpiSkeleton = isAppOnline() && (effectiveForceRefresh || !liveQuizStatsState.loaded);
+        const showTakenSkeleton = effectiveForceRefresh || state.liveTaken.loadedMode === 'none';
+        const showHostedSkeleton = effectiveForceRefresh || state.liveHosted.loadedMode === 'none';
+
+        if (showKpiSkeleton) {
+            setRegionLoading('live-hub-kpi-region', true, kpiSkeletonEl);
         }
-        const hubUid = ensureLivePaginationAccountScope();
-        loadLiveHubStats(hubUid, { forceRefresh: effectiveForceRefresh }).catch(() => {});
-        const { activeTrackerMap } = await loadLiveHubPreviewSnapshot({ forceCloudRefresh: effectiveForceRefresh });
+        if (showTakenSkeleton) {
+            populateLiveSkeleton(joinedSkeletonEl, 'taken', getLiveSkeletonHintCount(LIVE_SKELETON_HINTS.hubTaken, { max: LIVE_HUB_PREVIEW_LIMIT, fallback: LIVE_HUB_PREVIEW_LIMIT }));
+            setRegionLoading('live-hub-joined-section', true, joinedSkeletonEl);
+            if (joinedListEl) joinedListEl.classList.add('hidden');
+            if (joinedEmptyEl) joinedEmptyEl.classList.add('hidden');
+            if (joinedMoreWrapEl) joinedMoreWrapEl.classList.add('hidden');
+        }
+        if (showHostedSkeleton) {
+            populateLiveSkeleton(hostedSkeletonEl, 'hosted', getLiveSkeletonHintCount(LIVE_SKELETON_HINTS.hubHosted, { max: LIVE_HUB_PREVIEW_LIMIT, fallback: LIVE_HUB_PREVIEW_LIMIT }));
+            setRegionLoading('live-hub-hosted-section', true, hostedSkeletonEl);
+            if (hostedListEl) hostedListEl.classList.add('hidden');
+            if (hostedEmptyEl) hostedEmptyEl.classList.add('hidden');
+            if (hostedMoreWrapEl) hostedMoreWrapEl.classList.add('hidden');
+        }
 
-        // Verify tracked running rooms against RTDB and prune ended/deleted rooms
-        if (activeSectionEl && activeListEl) {
-            const trackedEntries = Object.values(activeTrackerMap || {}).filter((e) => e && e.roomCode);
-            const liveRunningCards = [];
-            if (trackedEntries.length > 0 && isAppOnline()) {
-                try {
-                    await loadFirebaseConfig();
-                    if (isFirebaseConfigured() && isAppOnline()) {
-                        const identity = await resolveSignedInLiveIdentity();
-                        let checkUid = identity.uid || state.currentUser?.uid || null;
-                        if (!checkUid) {
-                            const anon = await withTimeout(
-                                firebaseAdapter.signInAnonymouslyForGuest(),
-                                LAZY_LOAD_TIMEOUT_MS,
-                                'firebase',
-                                { reportFailure: true }
-                            ).catch(() => null);
-                            checkUid = anon?.uid || null;
-                        }
-                        if (checkUid && isAppOnline()) {
-                            const [db, rtdb] = await Promise.all([getFirebaseRealtimeDb(), rtdbMod()]);
-                            const { ref, get } = rtdb;
-                            let prunedAny = false;
-                            await withTimeout(
-                                Promise.all(trackedEntries.map(async (entry) => {
-                                    const code = String(entry.roomCode).toUpperCase();
-                                    try {
-                                        const snap = await get(ref(db, `liveSessions/${code}`));
-                                        if (!snap.exists()) {
-                                            delete activeTrackerMap[code];
-                                            prunedAny = true;
-                                            return;
+        try {
+            // Wait only for auth identity readiness (never full solo-history sync) and never
+            // trip offline mode if startup hydration takes longer than expected.
+            const authWaitPromise = !state.isInitialAuthReady
+                ? (state.initialAuthReadyPromise || state.initialAuthBootstrapPromise)
+                : null;
+            if (authWaitPromise) {
+                await withTimeout(
+                    authWaitPromise.catch(() => null),
+                    LAZY_LOAD_TIMEOUT_MS,
+                    'firebase',
+                    { reportFailure: false }
+                ).catch(() => null);
+            }
+            if (renderSeq !== liveHubRenderSeq) return;
+
+            const hubUid = ensureLivePaginationAccountScope();
+            loadLiveHubStats(hubUid, { forceRefresh: effectiveForceRefresh }).catch(() => {});
+            const { activeTrackerMap } = await loadLiveHubPreviewSnapshot({ forceCloudRefresh: effectiveForceRefresh });
+            if (renderSeq !== liveHubRenderSeq) return;
+
+            // Render Joined & Hosted cards immediately instead of blocking on RTDB active-room verification
+            rerenderLiveViewsFromCache();
+            setRegionLoading('live-hub-joined-section', false, joinedSkeletonEl);
+            setRegionLoading('live-hub-hosted-section', false, hostedSkeletonEl);
+            if (!liveQuizStatsState.isLoading) {
+                setRegionLoading('live-hub-kpi-region', false, kpiSkeletonEl);
+            }
+
+            // Verify tracked running rooms against RTDB and prune ended/deleted rooms without blocking list render
+            if (activeSectionEl && activeListEl) {
+                const trackedEntries = Object.values(activeTrackerMap || {}).filter((e) => e && e.roomCode);
+                if (trackedEntries.length === 0 || !isAppOnline()) {
+                    lastLiveActiveRooms = [];
+                    renderLiveHubActiveSection([]);
+                } else {
+                    (async () => {
+                        const liveRunningCards = [];
+                        try {
+                            await loadFirebaseConfig();
+                            if (isFirebaseConfigured() && isAppOnline()) {
+                                const identity = await resolveSignedInLiveIdentity();
+                                let checkUid = identity.uid || state.currentUser?.uid || null;
+                                if (!checkUid) {
+                                    const anon = await withTimeout(
+                                        firebaseAdapter.signInAnonymouslyForGuest(),
+                                        LAZY_LOAD_TIMEOUT_MS,
+                                        'firebase',
+                                        { reportFailure: false }
+                                    ).catch(() => null);
+                                    checkUid = anon?.uid || null;
+                                }
+                                if (checkUid && isAppOnline()) {
+                                    const [db, rtdb] = await Promise.all([getFirebaseRealtimeDb(), rtdbMod()]);
+                                    const { ref, get } = rtdb;
+                                    let prunedAny = false;
+                                    await withTimeout(
+                                        Promise.all(trackedEntries.map(async (entry) => {
+                                            const code = String(entry.roomCode).toUpperCase();
+                                            try {
+                                                const snap = await get(ref(db, `liveSessions/${code}`));
+                                                if (!snap.exists()) {
+                                                    delete activeTrackerMap[code];
+                                                    prunedAny = true;
+                                                    return;
+                                                }
+                                                const room = snap.val();
+                                                if (!room || room.status === 'finished' || room.kicked?.[checkUid]) {
+                                                    delete activeTrackerMap[code];
+                                                    prunedAny = true;
+                                                    return;
+                                                }
+                                                if (isLiveRoomExpired(room)) {
+                                                    await pruneExpiredRoomIfOwned(db, rtdb, code, room, checkUid);
+                                                    delete activeTrackerMap[code];
+                                                    prunedAny = true;
+                                                    return;
+                                                }
+                                                const isHostOwner = Boolean(checkUid && room.hostUid === checkUid);
+                                                const pCount = room.players && typeof room.players === 'object' ? Object.keys(room.players).length : 0;
+                                                liveRunningCards.push({
+                                                    roomCode: code,
+                                                    quizTitle: room.quizTitle || entry.quizTitle || 'Live Quiz',
+                                                    status: String(room.status || 'lobby'),
+                                                    isHost: isHostOwner,
+                                                    playerCount: pCount,
+                                                    maxPlayers: Number(room.maxPlayers) || 50,
+                                                    sourceQuizKey: entry.sourceQuizKey || null,
+                                                    updatedAt: Number(entry.updatedAt) || Number(room.lastActivityAt) || Number(room.createdAt) || Date.now()
+                                                });
+                                            } catch {}
+                                        })),
+                                        LAZY_LOAD_TIMEOUT_MS,
+                                        'firebase',
+                                        { reportFailure: false }
+                                    );
+                                    if (prunedAny) {
+                                        saveActiveRoomsTrackerMap(activeTrackerMap);
+                                        if (getActiveAuthProvider() === 'firebase' && state.currentUser?.uid && isAppOnline()) {
+                                            firebaseAdapter.saveActiveLiveRooms(state.currentUser.uid, activeTrackerMap).catch(() => {});
                                         }
-                                        const room = snap.val();
-                                        if (!room || room.status === 'finished' || room.kicked?.[checkUid]) {
-                                            delete activeTrackerMap[code];
-                                            prunedAny = true;
-                                            return;
-                                        }
-                                        if (isLiveRoomExpired(room)) {
-                                            await pruneExpiredRoomIfOwned(db, rtdb, code, room, checkUid);
-                                            delete activeTrackerMap[code];
-                                            prunedAny = true;
-                                            return;
-                                        }
-                                        const isHostOwner = Boolean(checkUid && room.hostUid === checkUid);
-                                        const pCount = room.players && typeof room.players === 'object' ? Object.keys(room.players).length : 0;
-                                        liveRunningCards.push({
-                                            roomCode: code,
-                                            quizTitle: room.quizTitle || entry.quizTitle || 'Live Quiz',
-                                            status: String(room.status || 'lobby'),
-                                            isHost: isHostOwner,
-                                            playerCount: pCount,
-                                            maxPlayers: Number(room.maxPlayers) || 50,
-                                            sourceQuizKey: entry.sourceQuizKey || null,
-                                            updatedAt: Number(entry.updatedAt) || Number(room.lastActivityAt) || Number(room.createdAt) || Date.now()
-                                        });
-                                    } catch {}
-                                })),
-                                LAZY_LOAD_TIMEOUT_MS,
-                                'firebase',
-                                { reportFailure: true }
-                            );
-                            if (prunedAny) {
-                                saveActiveRoomsTrackerMap(activeTrackerMap);
-                                if (getActiveAuthProvider() === 'firebase' && state.currentUser?.uid && isAppOnline()) {
-                                    firebaseAdapter.saveActiveLiveRooms(state.currentUser.uid, activeTrackerMap).catch(() => {});
+                                    }
                                 }
                             }
-                        }
+                        } catch {}
+                        if (renderSeq !== liveHubRenderSeq) return;
+                        lastLiveActiveRooms = liveRunningCards;
+                        renderLiveHubActiveSection(liveRunningCards);
+                    })().catch(() => {});
+                }
+            }
+        } finally {
+            if (renderSeq === liveHubRenderSeq) {
+                setRegionLoading('live-hub-joined-section', false, joinedSkeletonEl);
+                setRegionLoading('live-hub-hosted-section', false, hostedSkeletonEl);
+                if (!liveQuizStatsState.isLoading) {
+                    setRegionLoading('live-hub-kpi-region', false, kpiSkeletonEl);
+                }
+                syncLiveOfflineOverlays({ refreshIfOnline: false });
+                if (state._pendingLiveReturnScroll?.view === 'live-hub') {
+                    const targetY = state._pendingLiveReturnScroll.y;
+                    state._pendingLiveReturnScroll = null;
+                    if (typeof targetY === 'number' && Number.isFinite(targetY)) {
+                        requestAnimationFrame(() => {
+                            window.scrollTo({ top: targetY, left: 0, behavior: 'instant' });
+                        });
                     }
-                } catch {}
+                }
             }
-
-            lastLiveActiveRooms = liveRunningCards;
-            renderLiveHubActiveSection(liveRunningCards);
         }
+    })();
 
-        rerenderLiveViewsFromCache();
-        setRegionLoading('live-hub-joined-section', false, joinedSkeletonEl);
-        setRegionLoading('live-hub-hosted-section', false, hostedSkeletonEl);
-        if (!liveQuizStatsState.isLoading) {
-            setRegionLoading('live-hub-kpi-region', false, kpiSkeletonEl);
-        }
+    inFlightLiveHubRender = runRender;
+    try {
+        return await runRender;
     } finally {
-        setRegionLoading('live-hub-joined-section', false, joinedSkeletonEl);
-        setRegionLoading('live-hub-hosted-section', false, hostedSkeletonEl);
-        if (!liveQuizStatsState.isLoading) {
-            setRegionLoading('live-hub-kpi-region', false, kpiSkeletonEl);
-        }
-        syncLiveOfflineOverlays({ refreshIfOnline: false });
-        if (state._pendingLiveReturnScroll?.view === 'live-hub') {
-            const targetY = state._pendingLiveReturnScroll.y;
-            state._pendingLiveReturnScroll = null;
-            if (typeof targetY === 'number' && Number.isFinite(targetY)) {
-                requestAnimationFrame(() => {
-                    window.scrollTo({ top: targetY, left: 0, behavior: 'instant' });
-                });
-            }
+        if (inFlightLiveHubRender === runRender) {
+            inFlightLiveHubRender = null;
         }
     }
 }
@@ -6484,127 +6525,160 @@ function applyPaginatedListDomUpdate(listEl, consolidated, kind, uid) {
 }
 
 export async function renderLiveTakenView({ forceCloudRefresh = false } = {}) {
-    const uid = ensureLivePaginationAccountScope();
-    const skeletonEl = document.getElementById('live-taken-skeleton');
-    const emptyEl = document.getElementById('live-taken-empty');
-    const listEl = document.getElementById('live-taken-list');
-    const badgeEl = document.getElementById('live-taken-badge');
-    const loadMoreWrap = document.getElementById('live-taken-load-more-wrap');
-    const loadMoreSkeleton = document.getElementById('live-taken-load-more-skeleton');
-    const endStateEl = document.getElementById('live-taken-end-state');
-    if (!listEl) return;
+    if (inFlightLiveTakenRender && !forceCloudRefresh) {
+        return inFlightLiveTakenRender;
+    }
 
-    liveTakenHasScrolledSinceOpen = false;
-    const canFetchCloud = Boolean(uid && getActiveAuthProvider() === 'firebase' && isAppOnline());
-    const needInitialPage = forceCloudRefresh || state.liveTaken.loadedMode === 'none';
-    const needPreviewUpgrade = !needInitialPage
-        && state.liveTaken.loadedMode === 'preview'
-        && state.liveTaken.hasMore
-        && state.liveTaken.items.length < LIVE_LIST_PAGE_SIZE;
+    const runRender = (async () => {
+        const listEl = document.getElementById('live-taken-list');
+        if (!listEl) return;
+        const skeletonEl = document.getElementById('live-taken-skeleton');
+        const emptyEl = document.getElementById('live-taken-empty');
+        const badgeEl = document.getElementById('live-taken-badge');
+        const loadMoreWrap = document.getElementById('live-taken-load-more-wrap');
+        const loadMoreSkeleton = document.getElementById('live-taken-load-more-skeleton');
+        const endStateEl = document.getElementById('live-taken-end-state');
 
-    if (needInitialPage || needPreviewUpgrade) {
-        populateLiveSkeleton(skeletonEl, 'taken', getLiveSkeletonHintCount(LIVE_SKELETON_HINTS.taken, { max: LIVE_LIST_PAGE_SIZE, fallback: LIVE_LIST_PAGE_SIZE }));
-        setRegionLoading('live-taken-region', true, skeletonEl);
-        if (emptyEl) emptyEl.classList.add('hidden');
-        if (loadMoreWrap) loadMoreWrap.classList.add('hidden');
-        if (loadMoreSkeleton) loadMoreSkeleton.classList.add('hidden');
-        if (endStateEl) endStateEl.classList.add('hidden');
-        listEl.classList.add('hidden');
+        const authWaitPromise = !state.isInitialAuthReady
+            ? (state.initialAuthReadyPromise || state.initialAuthBootstrapPromise)
+            : null;
+        if (authWaitPromise) {
+            populateLiveSkeleton(skeletonEl, 'taken', getLiveSkeletonHintCount(LIVE_SKELETON_HINTS.taken, { max: LIVE_LIST_PAGE_SIZE, fallback: LIVE_LIST_PAGE_SIZE }));
+            setRegionLoading('live-taken-region', true, skeletonEl);
+            if (emptyEl) emptyEl.classList.add('hidden');
+            listEl.classList.add('hidden');
+            await withTimeout(
+                authWaitPromise.catch(() => null),
+                LAZY_LOAD_TIMEOUT_MS,
+                'firebase',
+                { reportFailure: false }
+            ).catch(() => null);
+        }
 
-        state.liveTaken.isLoading = true;
-        syncLegacyLiveListMirror('taken');
-        try {
-            const localJoined = filterValidLiveRecords('joined', loadLocalLiveHistoryRecords(constants.LIVE_JOINED_HISTORY_KEY), uid);
-            if (canFetchCloud) {
-                await loadFirebaseConfig();
-                const fetchLimit = needPreviewUpgrade && state.liveTaken.cursor
-                    ? Math.max(1, LIVE_LIST_PAGE_SIZE - state.liveTaken.items.length)
-                    : LIVE_LIST_PAGE_SIZE;
-                const fetchCursor = needPreviewUpgrade ? (state.liveTaken.cursor || null) : null;
-                let page = { items: [], nextCursor: null, hasMore: false };
-                try {
-                    page = await withTimeout(
-                        firebaseAdapter.fetchLiveTakenPage({
-                            uid,
-                            limitCount: fetchLimit,
-                            cursor: fetchCursor
-                        }),
-                        LAZY_LOAD_TIMEOUT_MS,
-                        'firebase',
-                        { reportFailure: true }
-                    );
-                } catch (err) {
-                    if (isLikelyNetworkError(err)) {
-                        reportNetworkFailure('firebase', 'live_taken_load_failed');
+        const uid = ensureLivePaginationAccountScope();
+        liveTakenHasScrolledSinceOpen = false;
+        const canFetchCloud = Boolean(uid && getActiveAuthProvider() === 'firebase' && isAppOnline());
+        const needInitialPage = forceCloudRefresh || state.liveTaken.loadedMode === 'none';
+        const needPreviewUpgrade = !needInitialPage
+            && state.liveTaken.loadedMode === 'preview'
+            && state.liveTaken.hasMore
+            && state.liveTaken.items.length < LIVE_LIST_PAGE_SIZE;
+
+        if (needInitialPage || needPreviewUpgrade) {
+            populateLiveSkeleton(skeletonEl, 'taken', getLiveSkeletonHintCount(LIVE_SKELETON_HINTS.taken, { max: LIVE_LIST_PAGE_SIZE, fallback: LIVE_LIST_PAGE_SIZE }));
+            setRegionLoading('live-taken-region', true, skeletonEl);
+            if (emptyEl) emptyEl.classList.add('hidden');
+            if (loadMoreWrap) loadMoreWrap.classList.add('hidden');
+            if (loadMoreSkeleton) loadMoreSkeleton.classList.add('hidden');
+            if (endStateEl) endStateEl.classList.add('hidden');
+            listEl.classList.add('hidden');
+
+            state.liveTaken.isLoading = true;
+            syncLegacyLiveListMirror('taken');
+            try {
+                const localJoined = filterValidLiveRecords('joined', loadLocalLiveHistoryRecords(constants.LIVE_JOINED_HISTORY_KEY), uid);
+                if (canFetchCloud) {
+                    await loadFirebaseConfig();
+                    const fetchLimit = needPreviewUpgrade && state.liveTaken.cursor
+                        ? Math.max(1, LIVE_LIST_PAGE_SIZE - state.liveTaken.items.length)
+                        : LIVE_LIST_PAGE_SIZE;
+                    const fetchCursor = needPreviewUpgrade ? (state.liveTaken.cursor || null) : null;
+                    let page = { items: [], nextCursor: null, hasMore: false };
+                    let fetchSucceeded = false;
+                    try {
+                        page = await withTimeout(
+                            firebaseAdapter.fetchLiveTakenPage({
+                                uid,
+                                limitCount: fetchLimit,
+                                cursor: fetchCursor
+                            }),
+                            LAZY_LOAD_TIMEOUT_MS,
+                            'firebase',
+                            { reportFailure: true }
+                        );
+                        fetchSucceeded = true;
+                    } catch (err) {
+                        if (isLikelyNetworkError(err)) {
+                            reportNetworkFailure('firebase', 'live_taken_load_failed');
+                        }
                     }
+                    const cloudItems = filterValidLiveRecords('joined', page?.items || [], uid);
+                    if (forceCloudRefresh && fetchSucceeded) {
+                        cloudItems.forEach((rec) => saveLocalLiveHistoryRecord(constants.LIVE_JOINED_HISTORY_KEY, rec));
+                    }
+                    const baseItems = needInitialPage ? localJoined : state.liveTaken.items;
+                    state.liveTaken = {
+                        items: mergeLiveHistoryLists(baseItems, cloudItems).filter((r) => !isLiveRecordPendingDelete('joined', r)),
+                        cursor: page?.nextCursor || null,
+                        hasMore: fetchSucceeded ? Boolean(page?.hasMore) : false,
+                        isLoading: false,
+                        loadedMode: fetchSucceeded ? 'paginated' : 'none',
+                        uid
+                    };
+                } else {
+                    const baseItems = needInitialPage ? localJoined : state.liveTaken.items;
+                    state.liveTaken = {
+                        items: mergeLiveHistoryLists(baseItems, []).filter((r) => !isLiveRecordPendingDelete('joined', r)),
+                        cursor: null,
+                        hasMore: false,
+                        isLoading: false,
+                        loadedMode: uid ? 'none' : 'paginated',
+                        uid
+                    };
                 }
-                const cloudItems = filterValidLiveRecords('joined', page?.items || [], uid);
-                if (forceCloudRefresh) {
-                    cloudItems.forEach((rec) => saveLocalLiveHistoryRecord(constants.LIVE_JOINED_HISTORY_KEY, rec));
-                }
-                const baseItems = needInitialPage ? localJoined : state.liveTaken.items;
-                state.liveTaken = {
-                    items: mergeLiveHistoryLists(baseItems, cloudItems).filter((r) => !isLiveRecordPendingDelete('joined', r)),
-                    cursor: page?.nextCursor || null,
-                    hasMore: Boolean(page?.hasMore),
-                    isLoading: false,
-                    loadedMode: 'paginated',
-                    uid
-                };
-            } else {
-                const baseItems = needInitialPage ? localJoined : state.liveTaken.items;
-                state.liveTaken = {
-                    items: mergeLiveHistoryLists(baseItems, []).filter((r) => !isLiveRecordPendingDelete('joined', r)),
-                    cursor: null,
-                    hasMore: false,
-                    isLoading: false,
-                    loadedMode: 'paginated',
-                    uid
-                };
+            } finally {
+                state.liveTaken.isLoading = false;
+                syncLegacyLiveListMirror('taken');
             }
-        } finally {
-            state.liveTaken.isLoading = false;
+        } else {
+            state.liveTaken.loadedMode = 'paginated';
             syncLegacyLiveListMirror('taken');
         }
-    } else {
-        state.liveTaken.loadedMode = 'paginated';
-        syncLegacyLiveListMirror('taken');
-    }
 
-    const consolidated = consolidateLiveHistorySeries(state.liveTaken.items, { kind: 'joined', currentUid: uid });
-    saveLiveSkeletonHintCount(LIVE_SKELETON_HINTS.taken, Math.min(LIVE_LIST_PAGE_SIZE, consolidated.length), { max: LIVE_LIST_PAGE_SIZE });
-    if (badgeEl) {
-        badgeEl.textContent = `${consolidated.length}${state.liveTaken.hasMore ? '+' : ''} session${consolidated.length === 1 && !state.liveTaken.hasMore ? '' : 's'}`;
-    }
+        const consolidated = consolidateLiveHistorySeries(state.liveTaken.items, { kind: 'joined', currentUid: uid });
+        saveLiveSkeletonHintCount(LIVE_SKELETON_HINTS.taken, Math.min(LIVE_LIST_PAGE_SIZE, consolidated.length), { max: LIVE_LIST_PAGE_SIZE });
+        if (badgeEl) {
+            badgeEl.textContent = `${consolidated.length}${state.liveTaken.hasMore ? '+' : ''} session${consolidated.length === 1 && !state.liveTaken.hasMore ? '' : 's'}`;
+        }
 
-    if (consolidated.length === 0) {
-        if (emptyEl) emptyEl.classList.remove('hidden');
-        listEl.classList.add('hidden');
-        listEl.innerHTML = '';
-        syncLiveTakenFooterUi(0);
-    } else {
-        if (emptyEl) emptyEl.classList.add('hidden');
-        listEl.classList.remove('hidden');
-        listEl.innerHTML = '';
-        const fragment = document.createDocumentFragment();
-        consolidated.forEach((rec) => {
-            const cardEl = createLiveTakenCardEl(rec, state.liveTaken.items, uid);
-            if (cardEl) fragment.appendChild(cardEl);
-        });
-        listEl.appendChild(fragment);
-        initMetadataAutoScroll(listEl);
-        syncLiveTakenFooterUi(consolidated.length);
-        setupLiveListScrollObserver('taken');
-    }
-    setRegionLoading('live-taken-region', false, skeletonEl);
-
-    if (state._pendingLiveReturnScroll?.view === 'live-taken') {
-        const targetY = state._pendingLiveReturnScroll.y;
-        state._pendingLiveReturnScroll = null;
-        if (typeof targetY === 'number' && Number.isFinite(targetY)) {
-            requestAnimationFrame(() => {
-                window.scrollTo({ top: targetY, left: 0, behavior: 'instant' });
+        if (consolidated.length === 0) {
+            if (emptyEl) emptyEl.classList.remove('hidden');
+            listEl.classList.add('hidden');
+            listEl.innerHTML = '';
+            syncLiveTakenFooterUi(0);
+        } else {
+            if (emptyEl) emptyEl.classList.add('hidden');
+            listEl.classList.remove('hidden');
+            listEl.innerHTML = '';
+            const fragment = document.createDocumentFragment();
+            consolidated.forEach((rec) => {
+                const cardEl = createLiveTakenCardEl(rec, state.liveTaken.items, uid);
+                if (cardEl) fragment.appendChild(cardEl);
             });
+            listEl.appendChild(fragment);
+            initMetadataAutoScroll(listEl);
+            syncLiveTakenFooterUi(consolidated.length);
+            setupLiveListScrollObserver('taken');
+        }
+        setRegionLoading('live-taken-region', false, skeletonEl);
+
+        if (state._pendingLiveReturnScroll?.view === 'live-taken') {
+            const targetY = state._pendingLiveReturnScroll.y;
+            state._pendingLiveReturnScroll = null;
+            if (typeof targetY === 'number' && Number.isFinite(targetY)) {
+                requestAnimationFrame(() => {
+                    window.scrollTo({ top: targetY, left: 0, behavior: 'instant' });
+                });
+            }
+        }
+    })();
+
+    inFlightLiveTakenRender = runRender;
+    try {
+        return await runRender;
+    } finally {
+        if (inFlightLiveTakenRender === runRender) {
+            inFlightLiveTakenRender = null;
         }
     }
 }
@@ -6716,127 +6790,160 @@ export async function loadMoreLiveTakenPage() {
 }
 
 export async function renderLiveHostedView({ forceCloudRefresh = false } = {}) {
-    const uid = ensureLivePaginationAccountScope();
-    const skeletonEl = document.getElementById('live-hosted-skeleton');
-    const emptyEl = document.getElementById('live-hosted-empty');
-    const listEl = document.getElementById('live-hosted-list');
-    const badgeEl = document.getElementById('live-hosted-badge');
-    const loadMoreWrap = document.getElementById('live-hosted-load-more-wrap');
-    const loadMoreSkeleton = document.getElementById('live-hosted-load-more-skeleton');
-    const endStateEl = document.getElementById('live-hosted-end-state');
-    if (!listEl) return;
+    if (inFlightLiveHostedRender && !forceCloudRefresh) {
+        return inFlightLiveHostedRender;
+    }
 
-    liveHostedHasScrolledSinceOpen = false;
-    const canFetchCloud = Boolean(uid && getActiveAuthProvider() === 'firebase' && isAppOnline());
-    const needInitialPage = forceCloudRefresh || state.liveHosted.loadedMode === 'none';
-    const needPreviewUpgrade = !needInitialPage
-        && state.liveHosted.loadedMode === 'preview'
-        && state.liveHosted.hasMore
-        && state.liveHosted.items.length < LIVE_LIST_PAGE_SIZE;
+    const runRender = (async () => {
+        const listEl = document.getElementById('live-hosted-list');
+        if (!listEl) return;
+        const skeletonEl = document.getElementById('live-hosted-skeleton');
+        const emptyEl = document.getElementById('live-hosted-empty');
+        const badgeEl = document.getElementById('live-hosted-badge');
+        const loadMoreWrap = document.getElementById('live-hosted-load-more-wrap');
+        const loadMoreSkeleton = document.getElementById('live-hosted-load-more-skeleton');
+        const endStateEl = document.getElementById('live-hosted-end-state');
 
-    if (needInitialPage || needPreviewUpgrade) {
-        populateLiveSkeleton(skeletonEl, 'hosted', getLiveSkeletonHintCount(LIVE_SKELETON_HINTS.hosted, { max: LIVE_LIST_PAGE_SIZE, fallback: LIVE_LIST_PAGE_SIZE }));
-        setRegionLoading('live-hosted-region', true, skeletonEl);
-        if (emptyEl) emptyEl.classList.add('hidden');
-        if (loadMoreWrap) loadMoreWrap.classList.add('hidden');
-        if (loadMoreSkeleton) loadMoreSkeleton.classList.add('hidden');
-        if (endStateEl) endStateEl.classList.add('hidden');
-        listEl.classList.add('hidden');
+        const authWaitPromise = !state.isInitialAuthReady
+            ? (state.initialAuthReadyPromise || state.initialAuthBootstrapPromise)
+            : null;
+        if (authWaitPromise) {
+            populateLiveSkeleton(skeletonEl, 'hosted', getLiveSkeletonHintCount(LIVE_SKELETON_HINTS.hosted, { max: LIVE_LIST_PAGE_SIZE, fallback: LIVE_LIST_PAGE_SIZE }));
+            setRegionLoading('live-hosted-region', true, skeletonEl);
+            if (emptyEl) emptyEl.classList.add('hidden');
+            listEl.classList.add('hidden');
+            await withTimeout(
+                authWaitPromise.catch(() => null),
+                LAZY_LOAD_TIMEOUT_MS,
+                'firebase',
+                { reportFailure: false }
+            ).catch(() => null);
+        }
 
-        state.liveHosted.isLoading = true;
-        syncLegacyLiveListMirror('hosted');
-        try {
-            const localHosted = filterValidLiveRecords('hosted', loadLocalLiveHistoryRecords(constants.LIVE_HOSTED_HISTORY_KEY), uid);
-            if (canFetchCloud) {
-                await loadFirebaseConfig();
-                const fetchLimit = needPreviewUpgrade && state.liveHosted.cursor
-                    ? Math.max(1, LIVE_LIST_PAGE_SIZE - state.liveHosted.items.length)
-                    : LIVE_LIST_PAGE_SIZE;
-                const fetchCursor = needPreviewUpgrade ? (state.liveHosted.cursor || null) : null;
-                let page = { items: [], nextCursor: null, hasMore: false };
-                try {
-                    page = await withTimeout(
-                        firebaseAdapter.fetchLiveHostedPage({
-                            uid,
-                            limitCount: fetchLimit,
-                            cursor: fetchCursor
-                        }),
-                        LAZY_LOAD_TIMEOUT_MS,
-                        'firebase',
-                        { reportFailure: true }
-                    );
-                } catch (err) {
-                    if (isLikelyNetworkError(err)) {
-                        reportNetworkFailure('firebase', 'live_hosted_load_failed');
+        const uid = ensureLivePaginationAccountScope();
+        liveHostedHasScrolledSinceOpen = false;
+        const canFetchCloud = Boolean(uid && getActiveAuthProvider() === 'firebase' && isAppOnline());
+        const needInitialPage = forceCloudRefresh || state.liveHosted.loadedMode === 'none';
+        const needPreviewUpgrade = !needInitialPage
+            && state.liveHosted.loadedMode === 'preview'
+            && state.liveHosted.hasMore
+            && state.liveHosted.items.length < LIVE_LIST_PAGE_SIZE;
+
+        if (needInitialPage || needPreviewUpgrade) {
+            populateLiveSkeleton(skeletonEl, 'hosted', getLiveSkeletonHintCount(LIVE_SKELETON_HINTS.hosted, { max: LIVE_LIST_PAGE_SIZE, fallback: LIVE_LIST_PAGE_SIZE }));
+            setRegionLoading('live-hosted-region', true, skeletonEl);
+            if (emptyEl) emptyEl.classList.add('hidden');
+            if (loadMoreWrap) loadMoreWrap.classList.add('hidden');
+            if (loadMoreSkeleton) loadMoreSkeleton.classList.add('hidden');
+            if (endStateEl) endStateEl.classList.add('hidden');
+            listEl.classList.add('hidden');
+
+            state.liveHosted.isLoading = true;
+            syncLegacyLiveListMirror('hosted');
+            try {
+                const localHosted = filterValidLiveRecords('hosted', loadLocalLiveHistoryRecords(constants.LIVE_HOSTED_HISTORY_KEY), uid);
+                if (canFetchCloud) {
+                    await loadFirebaseConfig();
+                    const fetchLimit = needPreviewUpgrade && state.liveHosted.cursor
+                        ? Math.max(1, LIVE_LIST_PAGE_SIZE - state.liveHosted.items.length)
+                        : LIVE_LIST_PAGE_SIZE;
+                    const fetchCursor = needPreviewUpgrade ? (state.liveHosted.cursor || null) : null;
+                    let page = { items: [], nextCursor: null, hasMore: false };
+                    let fetchSucceeded = false;
+                    try {
+                        page = await withTimeout(
+                            firebaseAdapter.fetchLiveHostedPage({
+                                uid,
+                                limitCount: fetchLimit,
+                                cursor: fetchCursor
+                            }),
+                            LAZY_LOAD_TIMEOUT_MS,
+                            'firebase',
+                            { reportFailure: true }
+                        );
+                        fetchSucceeded = true;
+                    } catch (err) {
+                        if (isLikelyNetworkError(err)) {
+                            reportNetworkFailure('firebase', 'live_hosted_load_failed');
+                        }
                     }
+                    const cloudItems = filterValidLiveRecords('hosted', page?.items || [], uid);
+                    if (forceCloudRefresh && fetchSucceeded) {
+                        cloudItems.forEach((rec) => saveLocalLiveHistoryRecord(constants.LIVE_HOSTED_HISTORY_KEY, rec));
+                    }
+                    const baseItems = needInitialPage ? localHosted : state.liveHosted.items;
+                    state.liveHosted = {
+                        items: mergeLiveHistoryLists(baseItems, cloudItems).filter((r) => !isLiveRecordPendingDelete('hosted', r)),
+                        cursor: page?.nextCursor || null,
+                        hasMore: fetchSucceeded ? Boolean(page?.hasMore) : false,
+                        isLoading: false,
+                        loadedMode: fetchSucceeded ? 'paginated' : 'none',
+                        uid
+                    };
+                } else {
+                    const baseItems = needInitialPage ? localHosted : state.liveHosted.items;
+                    state.liveHosted = {
+                        items: mergeLiveHistoryLists(baseItems, []).filter((r) => !isLiveRecordPendingDelete('hosted', r)),
+                        cursor: null,
+                        hasMore: false,
+                        isLoading: false,
+                        loadedMode: uid ? 'none' : 'paginated',
+                        uid
+                    };
                 }
-                const cloudItems = filterValidLiveRecords('hosted', page?.items || [], uid);
-                if (forceCloudRefresh) {
-                    cloudItems.forEach((rec) => saveLocalLiveHistoryRecord(constants.LIVE_HOSTED_HISTORY_KEY, rec));
-                }
-                const baseItems = needInitialPage ? localHosted : state.liveHosted.items;
-                state.liveHosted = {
-                    items: mergeLiveHistoryLists(baseItems, cloudItems).filter((r) => !isLiveRecordPendingDelete('hosted', r)),
-                    cursor: page?.nextCursor || null,
-                    hasMore: Boolean(page?.hasMore),
-                    isLoading: false,
-                    loadedMode: 'paginated',
-                    uid
-                };
-            } else {
-                const baseItems = needInitialPage ? localHosted : state.liveHosted.items;
-                state.liveHosted = {
-                    items: mergeLiveHistoryLists(baseItems, []).filter((r) => !isLiveRecordPendingDelete('hosted', r)),
-                    cursor: null,
-                    hasMore: false,
-                    isLoading: false,
-                    loadedMode: 'paginated',
-                    uid
-                };
+            } finally {
+                state.liveHosted.isLoading = false;
+                syncLegacyLiveListMirror('hosted');
             }
-        } finally {
-            state.liveHosted.isLoading = false;
+        } else {
+            state.liveHosted.loadedMode = 'paginated';
             syncLegacyLiveListMirror('hosted');
         }
-    } else {
-        state.liveHosted.loadedMode = 'paginated';
-        syncLegacyLiveListMirror('hosted');
-    }
 
-    const consolidated = consolidateLiveHistorySeries(state.liveHosted.items, { kind: 'hosted', currentUid: uid });
-    saveLiveSkeletonHintCount(LIVE_SKELETON_HINTS.hosted, Math.min(LIVE_LIST_PAGE_SIZE, consolidated.length), { max: LIVE_LIST_PAGE_SIZE });
-    if (badgeEl) {
-        badgeEl.textContent = `${consolidated.length}${state.liveHosted.hasMore ? '+' : ''} session${consolidated.length === 1 && !state.liveHosted.hasMore ? '' : 's'}`;
-    }
+        const consolidated = consolidateLiveHistorySeries(state.liveHosted.items, { kind: 'hosted', currentUid: uid });
+        saveLiveSkeletonHintCount(LIVE_SKELETON_HINTS.hosted, Math.min(LIVE_LIST_PAGE_SIZE, consolidated.length), { max: LIVE_LIST_PAGE_SIZE });
+        if (badgeEl) {
+            badgeEl.textContent = `${consolidated.length}${state.liveHosted.hasMore ? '+' : ''} session${consolidated.length === 1 && !state.liveHosted.hasMore ? '' : 's'}`;
+        }
 
-    if (consolidated.length === 0) {
-        if (emptyEl) emptyEl.classList.remove('hidden');
-        listEl.classList.add('hidden');
-        listEl.innerHTML = '';
-        syncLiveHostedFooterUi(0);
-    } else {
-        if (emptyEl) emptyEl.classList.add('hidden');
-        listEl.classList.remove('hidden');
-        listEl.innerHTML = '';
-        const fragment = document.createDocumentFragment();
-        consolidated.forEach((rec) => {
-            const cardEl = createLiveHostedCardEl(rec, state.quizHistory, state.liveHosted.items);
-            if (cardEl) fragment.appendChild(cardEl);
-        });
-        listEl.appendChild(fragment);
-        initMetadataAutoScroll(listEl);
-        syncLiveHostedFooterUi(consolidated.length);
-        setupLiveListScrollObserver('hosted');
-    }
-    setRegionLoading('live-hosted-region', false, skeletonEl);
-
-    if (state._pendingLiveReturnScroll?.view === 'live-hosted') {
-        const targetY = state._pendingLiveReturnScroll.y;
-        state._pendingLiveReturnScroll = null;
-        if (typeof targetY === 'number' && Number.isFinite(targetY)) {
-            requestAnimationFrame(() => {
-                window.scrollTo({ top: targetY, left: 0, behavior: 'instant' });
+        if (consolidated.length === 0) {
+            if (emptyEl) emptyEl.classList.remove('hidden');
+            listEl.classList.add('hidden');
+            listEl.innerHTML = '';
+            syncLiveHostedFooterUi(0);
+        } else {
+            if (emptyEl) emptyEl.classList.add('hidden');
+            listEl.classList.remove('hidden');
+            listEl.innerHTML = '';
+            const fragment = document.createDocumentFragment();
+            consolidated.forEach((rec) => {
+                const cardEl = createLiveHostedCardEl(rec, state.quizHistory, state.liveHosted.items);
+                if (cardEl) fragment.appendChild(cardEl);
             });
+            listEl.appendChild(fragment);
+            initMetadataAutoScroll(listEl);
+            syncLiveHostedFooterUi(consolidated.length);
+            setupLiveListScrollObserver('hosted');
+        }
+        setRegionLoading('live-hosted-region', false, skeletonEl);
+
+        if (state._pendingLiveReturnScroll?.view === 'live-hosted') {
+            const targetY = state._pendingLiveReturnScroll.y;
+            state._pendingLiveReturnScroll = null;
+            if (typeof targetY === 'number' && Number.isFinite(targetY)) {
+                requestAnimationFrame(() => {
+                    window.scrollTo({ top: targetY, left: 0, behavior: 'instant' });
+                });
+            }
+        }
+    })();
+
+    inFlightLiveHostedRender = runRender;
+    try {
+        return await runRender;
+    } finally {
+        if (inFlightLiveHostedRender === runRender) {
+            inFlightLiveHostedRender = null;
         }
     }
 }

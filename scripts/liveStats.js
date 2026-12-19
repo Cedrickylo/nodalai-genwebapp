@@ -3,10 +3,10 @@
 // and one-time lazy backfill trigger (writes remain server-authoritative via /api/cloud-sync).
 
 import {
-    FIREBASE_SDK_VERSION,
     isFirebaseConfigured,
     loadFirebaseConfig,
-    getFirebaseFirestore
+    getFirebaseFirestore,
+    getFirebaseFirestoreModule
 } from './firebaseConfig.js';
 import { firebaseAdapter } from './adapters/firebaseAdapter.js';
 import {
@@ -61,7 +61,7 @@ export async function getLiveQuizStats(uid) {
 
     const [db, fsMod] = await Promise.all([
         getFirebaseFirestore(),
-        import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-firestore.js`)
+        getFirebaseFirestoreModule()
     ]);
     try {
         const snap = await withTimeout(
@@ -96,8 +96,9 @@ export async function backfillLiveQuizStats(uid) {
         const token = await firebaseAdapter.getIdToken?.().catch(() => null);
         if (!token || !isAppOnline()) return null;
 
+        const backfillTimeoutMs = Math.max(LAZY_LOAD_TIMEOUT_MS, 15000);
         const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        const timer = controller ? setTimeout(() => controller.abort(), LAZY_LOAD_TIMEOUT_MS) : null;
+        const timer = controller ? setTimeout(() => controller.abort(), backfillTimeoutMs) : null;
         let response;
         try {
             response = await fetch('/api/cloud-sync', {

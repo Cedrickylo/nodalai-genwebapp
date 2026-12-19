@@ -750,9 +750,13 @@ export async function executeExport() {
                     console.warn('[Migration] Failed to paginate taken live sessions:', err);
                 }
                 try {
-                    cloudHosted = await fetchAllPaginatedLiveRecords(fetchLiveHostedPage, cloudUid, (count) => {
-                        updateMigrationProgress(56, `Gathering live quiz data (${cloudTaken.length} taken, ${count} hosted)...`);
-                    });
+                    cloudHosted = await fetchAllPaginatedLiveRecords(
+                        (opts) => fetchLiveHostedPage({ ...opts, hydrateR2: true }),
+                        cloudUid,
+                        (count) => {
+                            updateMigrationProgress(56, `Gathering live quiz data (${cloudTaken.length} taken, ${count} hosted)...`);
+                        }
+                    );
                 } catch (err) {
                     console.warn('[Migration] Failed to paginate hosted live reports:', err);
                 }

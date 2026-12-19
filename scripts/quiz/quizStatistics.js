@@ -8,6 +8,7 @@ import {
     optimisticDeleteHostedLiveReports,
     normalizeRtdbArray
 } from '../liveMultiplayer.js';
+import { firebaseAdapter } from '../adapters/firebaseAdapter.js';
 
 const VALID_STATS_ORIGINS = new Set([
     'home',
@@ -1034,6 +1035,14 @@ export function openLiveHostedStatistics(bundleOrRecord, selectedRecord = null, 
         selectedSelection: resolvedSelection
     });
 
+    const needsR2Hydration = takes.some((t) => (
+        Boolean(t?.archivedToR2 || t?.r2Key)
+        && (!Array.isArray(t.topLeaderboard) || !Array.isArray(t.questionBreakdown))
+    ));
+
+    if (needsR2Hydration) {
+        setStatisticsLoading(true);
+    }
     renderLiveHostedStatistics(context);
 
     const hasRestoreScroll = typeof restoreScrollY === 'number' && Number.isFinite(restoreScrollY) && restoreScrollY >= 0;
@@ -1052,6 +1061,43 @@ export function openLiveHostedStatistics(bundleOrRecord, selectedRecord = null, 
     showView('statistics', false, hasRestoreScroll ? { restoreScrollY } : {});
     if (!hasRestoreScroll) {
         window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    if (needsR2Hydration) {
+        firebaseAdapter.hydrateLiveReports(takes)
+            .then((hydratedTakes) => {
+                if (!Array.isArray(hydratedTakes) || hydratedTakes.length === 0) return;
+                const hydratedById = new Map();
+                for (const ht of hydratedTakes) {
+                    const key = String(ht?.sessionId || ht?.id || '');
+                    if (key) hydratedById.set(key, ht);
+                }
+                if (Array.isArray(state.liveHosted?.items)) {
+                    state.liveHosted.items = state.liveHosted.items.map((item) => {
+                        const key = String(item?.sessionId || item?.id || '');
+                        return (key && hydratedById.has(key)) ? { ...item, ...hydratedById.get(key) } : item;
+                    });
+                }
+                if (state.statsViewMode !== 'live-hosted' || state.currentLiveStatsContext !== context) {
+                    return;
+                }
+                context.bundle = {
+                    ...context.bundle,
+                    takes: hydratedTakes,
+                    summary: summarizeHostedTakes(hydratedTakes)
+                };
+                const anchorKey = String(context.selectedRecord?.sessionId || context.selectedRecord?.id || '');
+                if (anchorKey && hydratedById.has(anchorKey)) {
+                    context.selectedRecord = hydratedById.get(anchorKey);
+                }
+                renderLiveHostedStatistics(context);
+            })
+            .catch(() => {})
+            .finally(() => {
+                if (state.currentLiveStatsContext === context) {
+                    setStatisticsLoading(false);
+                }
+            });
     }
 }
 

@@ -721,6 +721,8 @@ export const state = {
     isTutorialActive: false,
     initialAuthBootstrapPromise: null,
     isInitialAuthHydrated: false,
+    initialAuthReadyPromise: null,
+    isInitialAuthReady: false,
     isCloudHistorySyncing: false,
     serverQuota: null,
     lastStorageBreakdown: null,

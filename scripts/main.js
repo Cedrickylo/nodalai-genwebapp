@@ -232,14 +232,37 @@ initAutoReduceTransparencyCheck();
             openGuardianConsentModal(pendingGuardianConsent);
         }
 
-        // Start Background Auth & Cloud Hydration BEFORE initRouter so direct #account refreshes
-        // observe state.initialAuthBootstrapPromise and display the skeleton instead of the login screen.
+        // Start Background Auth & Cloud Hydration BEFORE initRouter so direct #account / #live-quizzes
+        // refreshes observe state.initialAuthReadyPromise without waiting for full solo history sync.
+        let resolveInitialAuthReady = null;
+        let initialAuthReadyResolved = false;
+        const markInitialAuthReady = () => {
+            if (initialAuthReadyResolved) return;
+            initialAuthReadyResolved = true;
+            state.isInitialAuthReady = true;
+            if (typeof resolveInitialAuthReady === 'function') {
+                resolveInitialAuthReady();
+            }
+        };
+        state.isInitialAuthReady = false;
+        state.initialAuthReadyPromise = new Promise((resolve) => {
+            resolveInitialAuthReady = resolve;
+        });
+
         let firebaseAuthBootstrapStarted = false;
+        let authBootUpdatedUi = false;
         const initFirebaseAuthSession = async () => {
-            if (firebaseAuthBootstrapStarted || !isFirebaseConfigured()) return;
+            if (firebaseAuthBootstrapStarted || !isFirebaseConfigured()) {
+                markInitialAuthReady();
+                return;
+            }
             firebaseAuthBootstrapStarted = true;
             try {
                 await withTimeout(firebaseAdapter.waitForAuthReady(), 5000, 'firebase', { reportFailure: false }).catch(() => null);
+                await syncActiveProviderState();
+                // Release Live Quizzes & other auth-gated views immediately once auth identity is known
+                markInitialAuthReady();
+
                 let initialAuthResolved = false;
                 let lastRecentSearchAuthUid = firebaseAdapter.getCurrentUserSync()?.uid || null;
                 await firebaseAdapter.onAuthStateChange(async (user) => {
@@ -262,6 +285,7 @@ initAutoReduceTransparencyCheck();
                     if (!initialAuthResolved) {
                         initialAuthResolved = true;
                         if (!user) return;
+                        authBootUpdatedUi = true;
                     }
                     if (user) {
                         closeFirstLaunchLoginScreen();
@@ -281,11 +305,11 @@ initAutoReduceTransparencyCheck();
                         import('./storageBreakdown.js').then((m) => m.renderStorageBreakdownView?.({ forceRefresh: false })).catch(() => {});
                     }
                 });
-                if (firebaseAdapter.isSignedIn()) {
-                    await syncActiveProviderState();
+                if (firebaseAdapter.isSignedIn() && !authBootUpdatedUi) {
+                    authBootUpdatedUi = true;
                     const bootUid = firebaseAdapter.getCurrentUserSync()?.uid;
                     if (bootUid && isAppOnline()) {
-                        await withTimeout(syncTutorialStateFromCloud(bootUid), 1200, 'firebase', { reportFailure: false }).catch(() => {});
+                        syncTutorialStateFromCloud(bootUid).catch(() => {});
                     }
                     await updateAuthUI().catch(() => {});
                     const activeView = getActiveViewId();
@@ -297,6 +321,7 @@ initAutoReduceTransparencyCheck();
                 }
             } catch (authBootErr) {
                 firebaseAuthBootstrapStarted = false;
+                markInitialAuthReady();
                 console.warn('[Startup] Deferred Firebase auth bootstrap error:', authBootErr);
             }
         };
@@ -309,23 +334,29 @@ initAutoReduceTransparencyCheck();
                     console.warn('[Startup] Database migration error handled gracefully:', migErr);
                 }
 
-                // Wait briefly for initial reachability check while views display lazy skeletons.
-                // Prevents firing doomed Firestore/token streams when starting up on a dead network.
-                await waitForInitialConnectivityCheck(2500).catch(() => false);
-
+                // Load Firebase config and run initial reachability check in parallel so startup
+                // never stalls sequentially waiting for one before starting the other.
                 const configLoadPromise = loadFirebaseConfig();
-                await withTimeout(configLoadPromise, 4000, 'firebase', { reportFailure: false }).catch(() => null);
+                await Promise.all([
+                    waitForInitialConnectivityCheck(2500).catch(() => false),
+                    withTimeout(configLoadPromise, 4000, 'firebase', { reportFailure: false }).catch(() => null)
+                ]);
+
                 if (isFirebaseConfigured()) {
                     await withTimeout(initFirebaseAuthSession(), LAZY_LOAD_TIMEOUT_MS, 'firebase', { reportFailure: false }).catch(() => null);
-                } else if (isAppOnline()) {
-                    configLoadPromise
-                        .then(() => {
-                            if (isFirebaseConfigured()) {
-                                initFirebaseAuthSession().catch(() => {});
-                            }
-                        })
-                        .catch(() => {});
+                } else {
+                    markInitialAuthReady();
+                    if (isAppOnline()) {
+                        configLoadPromise
+                            .then(() => {
+                                if (isFirebaseConfigured()) {
+                                    initFirebaseAuthSession().catch(() => {});
+                                }
+                            })
+                            .catch(() => {});
+                    }
                 }
+                markInitialAuthReady();
 
                 if (!isAnyCloudAccountSignedIn() && sessionStorage.getItem('nodal_guest_session') !== 'true') {
                     await openFirstLaunchLoginScreen().catch(() => {});
@@ -333,10 +364,12 @@ initAutoReduceTransparencyCheck();
                     closeFirstLaunchLoginScreen();
                 }
 
-                await updateAuthUI().catch((authError) => {
-                    console.warn('Non-fatal authentication UI initialization failure (handled gracefully offline):', authError);
-                    setSyncing('offline');
-                });
+                if (!authBootUpdatedUi) {
+                    await updateAuthUI().catch((authError) => {
+                        console.warn('Non-fatal authentication UI initialization failure (handled gracefully offline):', authError);
+                        setSyncing('offline');
+                    });
+                }
 
                 if (isAppOnline()) {
                     flushPendingDataDeletionRequests().catch(() => {});
@@ -347,6 +380,7 @@ initAutoReduceTransparencyCheck();
                     liveMultiplayerModule.attemptAutoReconnectLiveSession?.().catch(() => false);
                 }
             } finally {
+                markInitialAuthReady();
                 state.isInitialAuthHydrated = true;
                 refreshHistory();
                 liveMultiplayerModule.syncLiveOfflineOverlays?.({ refreshIfOnline: false });
@@ -367,11 +401,20 @@ initAutoReduceTransparencyCheck();
                         .then(({ renderDownloadsView }) => renderDownloadsView(false))
                         .catch(() => {});
                 } else if (hydratedView === 'live-hub') {
-                    liveMultiplayerModule.renderLiveHubView?.({ forceCloudRefresh: onlineAfterBoot }).catch(() => {});
+                    const needsHubRefresh = onlineAfterBoot && (
+                        state.liveTaken?.loadedMode === 'none' || state.liveHosted?.loadedMode === 'none'
+                    );
+                    if (needsHubRefresh) {
+                        liveMultiplayerModule.renderLiveHubView?.({ forceCloudRefresh: false }).catch(() => {});
+                    }
                 } else if (hydratedView === 'live-taken') {
-                    liveMultiplayerModule.renderLiveTakenView?.({ forceCloudRefresh: onlineAfterBoot }).catch(() => {});
+                    if (onlineAfterBoot && state.liveTaken?.loadedMode === 'none') {
+                        liveMultiplayerModule.renderLiveTakenView?.({ forceCloudRefresh: false }).catch(() => {});
+                    }
                 } else if (hydratedView === 'live-hosted') {
-                    liveMultiplayerModule.renderLiveHostedView?.({ forceCloudRefresh: onlineAfterBoot }).catch(() => {});
+                    if (onlineAfterBoot && state.liveHosted?.loadedMode === 'none') {
+                        liveMultiplayerModule.renderLiveHostedView?.({ forceCloudRefresh: false }).catch(() => {});
+                    }
                 }
                 const earlyUpdating = (sessionStorage.getItem('nodal_is_updating') === 'true');
                 if (!earlyUpdating) {

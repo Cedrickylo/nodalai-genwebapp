@@ -6,7 +6,8 @@ import {
     FIREBASE_SDK_VERSION,
     isFirebaseConfigured,
     getFirebaseAuth,
-    getFirebaseFirestore
+    getFirebaseFirestore,
+    getFirebaseFirestoreModule
 } from '../firebaseConfig.js';
 import { formatEmailServiceError } from '../authOtp.js';
 import { isAppOnline, withTimeout } from '../networkStatus.js';
@@ -32,7 +33,7 @@ async function loadAuthMod() {
 
 async function loadFsMod() {
     if (!cachedFsMod) {
-        cachedFsMod = await import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-firestore.js`);
+        cachedFsMod = await getFirebaseFirestoreModule();
     }
     return cachedFsMod;
 }

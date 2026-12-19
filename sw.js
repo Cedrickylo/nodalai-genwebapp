@@ -1,5 +1,5 @@
 // Incremented to v137 to drop cached Puter SDK and adapter assets
-const CACHE_NAME = 'nodal-ai-cache-v216';
+const CACHE_NAME = 'nodal-ai-cache-v217';
 const OFFLINE_QUIZ_CACHE = 'nodal-offline-quizzes-v1';
 
 // Pre-cache core local files to ensure stable installation and reliable offline mode
@@ -85,7 +85,7 @@ const ALLOWED_CDN_ORIGINS = [
 const FIREBASE_CDN_ASSETS_TO_CACHE = [
     'https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js',
     'https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js',
-    'https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js'
+    'https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore-lite.js'
 ];
 
 // 1. Install Event: Pre-cache local application framework files (wait cleanly for explicit SKIP_WAITING)

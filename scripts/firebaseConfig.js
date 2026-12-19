@@ -231,20 +231,29 @@ export async function getFirebaseAuth() {
     return inFlightAuthInit;
 }
 
+export async function getFirebaseFirestoreModule() {
+    if (cachedFirestoreMod) return cachedFirestoreMod;
+    // Use Firestore Lite (stateless REST transport) because this app uses one-shot
+    // reads/writes/queries (zero Firestore onSnapshot listeners). This avoids
+    // persistent WebChannel Listen/channel streams that stall on QUIC packet loss
+    // (ERR_QUIC_PROTOCOL_ERROR.QUIC_TOO_MANY_RTOS) and stale-SID 400 errors.
+    cachedFirestoreMod = await import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-firestore-lite.js`);
+    return cachedFirestoreMod;
+}
+
 export async function getFirebaseFirestore() {
     if (cachedDb) return cachedDb;
     if (inFlightDbInit) return inFlightDbInit;
 
     inFlightDbInit = (async () => {
-        const app = await getFirebaseApp();
-        const mod = await import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-firestore.js`);
-        cachedFirestoreMod = mod;
+        const [app, mod] = await Promise.all([
+            getFirebaseApp(),
+            getFirebaseFirestoreModule()
+        ]);
         const {
             initializeFirestore,
             getFirestore,
-            memoryLocalCache,
-            setLogLevel,
-            disableNetwork
+            setLogLevel
         } = mod;
         try {
             if (typeof setLogLevel === 'function') {
@@ -252,25 +261,11 @@ export async function getFirebaseFirestore() {
             }
         } catch {}
         try {
-            cachedDb = initializeFirestore(app, {
-                experimentalAutoDetectLongPolling: true,
-                localCache: memoryLocalCache()
-            });
+            cachedDb = initializeFirestore(app, {});
         } catch {
-            try {
-                cachedDb = initializeFirestore(app, {
-                    experimentalAutoDetectLongPolling: true
-                });
-            } catch {
-                cachedDb = getFirestore(app);
-            }
+            cachedDb = getFirestore(app);
         }
-        if (!desiredFirestoreOnline && typeof disableNetwork === 'function') {
-            currentFirestoreOnline = false;
-            await disableNetwork(cachedDb).catch(() => {});
-        } else {
-            currentFirestoreOnline = true;
-        }
+        currentFirestoreOnline = desiredFirestoreOnline;
         return cachedDb;
     })().finally(() => {
         inFlightDbInit = null;
@@ -282,18 +277,9 @@ export async function getFirebaseFirestore() {
 export async function setFirestoreNetworkEnabled(enabled) {
     const next = Boolean(enabled);
     desiredFirestoreOnline = next;
-    if (!cachedDb || !cachedFirestoreMod) return;
-    if (currentFirestoreOnline === next) return;
     currentFirestoreOnline = next;
-    try {
-        if (next && typeof cachedFirestoreMod.enableNetwork === 'function') {
-            await cachedFirestoreMod.enableNetwork(cachedDb);
-        } else if (!next && typeof cachedFirestoreMod.disableNetwork === 'function') {
-            await cachedFirestoreMod.disableNetwork(cachedDb);
-        }
-    } catch {
-        // Ignore transient SDK toggle errors during shutdown/offline transitions
-    }
+    // Firestore Lite uses stateless REST requests with no persistent background
+    // WebChannel stream, so no SDK-level disableNetwork/enableNetwork teardown is needed.
 }
 
 export function isFirestoreNetworkEnabled() {
