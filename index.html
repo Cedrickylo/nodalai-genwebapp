@@ -972,6 +972,19 @@
                         </div>
                     </div>
 
+                    <!-- R2 Archive Degraded Mode Banner (History) -->
+                    <div id="history-r2-degraded-banner" role="status" class="hidden mt-3 p-3 sm:p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-200 flex items-start gap-2.5">
+                        <svg class="w-4 h-4 text-amber-400 shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+                            <line x1="12" y1="9" x2="12" y2="13"></line>
+                            <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                        </svg>
+                        <div class="min-w-0 flex-1">
+                            <p class="font-medium text-amber-200">Archive storage is temporarily unreachable</p>
+                            <p class="text-amber-200/80 mt-0.5 leading-relaxed">Showing quiz summaries from cloud. Recent quizzes (&le;30 days) and offline downloads work normally; older archived quizzes (&gt;30 days) will reopen once archive storage reconnects.</p>
+                        </div>
+                    </div>
+
                     <div id="history-full-region" data-loading="false">
                         <div id="history-full-skeleton" class="hidden nodal-lazy-skeleton space-y-3 mt-4 pr-1 sm:pr-2 animate-pulse nodal-skeleton-group" aria-hidden="true"></div>
                         <div id="history-full-list" class="nodal-lazy-content space-y-3 mt-4 pr-1 sm:pr-2"></div>
@@ -1711,6 +1724,19 @@
                                         <div class="h-8 w-24 nodal-skeleton rounded-lg shrink-0"></div>
                                     </div>
                                 </div>
+                            </div>
+                        </div>
+
+                        <!-- R2 Archive Degraded Mode Banner (shown only when Firebase works but R2 archive fails) -->
+                        <div id="stats-r2-degraded-banner" role="status" class="hidden mb-5 p-3 sm:p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-200 flex items-start gap-2.5">
+                            <svg class="w-4 h-4 text-amber-400 shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+                                <line x1="12" y1="9" x2="12" y2="13"></line>
+                                <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                            </svg>
+                            <div class="min-w-0 flex-1">
+                                <p id="stats-r2-degraded-title" class="font-medium text-amber-200">Archive storage is temporarily unreachable</p>
+                                <p id="stats-r2-degraded-desc" class="text-amber-200/80 mt-0.5 leading-relaxed">Showing summary details saved in cloud. Full reviews for archived items (&gt;30 days) will load once archive storage reconnects. Offline-downloaded quizzes remain fully readable.</p>
                             </div>
                         </div>
 
@@ -3797,6 +3823,85 @@
             </div>
             <div class="p-4 sm:px-5 sm:py-4 border-t border-white/[0.08] flex flex-col sm:flex-row gap-2 shrink-0">
                 <button id="live-reuse-choice-create-new-btn" type="button" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-medium py-2.5 px-4 rounded-lg transition-colors text-xs sm:text-sm cursor-pointer">Create New Room</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Host Live Statistics Export CSV Options Modal (Bottom Sheet on Mobile) -->
+    <div id="live-export-csv-modal" role="dialog" aria-modal="true" aria-labelledby="live-export-csv-title" class="responsive-bottom-sheet-modal hidden fixed inset-0 z-[225] flex flex-col justify-end md:justify-center md:items-center p-0 md:p-4">
+        <div id="live-export-csv-backdrop" data-modal-backdrop class="fixed inset-0 z-0 bg-black/65 backdrop-blur-sm"></div>
+        <div class="relative z-10 mt-auto md:mt-0 bg-gray-800 w-full max-w-none md:max-w-lg rounded-t-2xl rounded-b-none md:rounded-2xl shadow-2xl border-t md:border border-white/[0.1] overflow-hidden flex flex-col max-h-[88dvh] md:max-h-[86vh]">
+            <div class="w-12 h-1.5 bg-gray-600 rounded-full mx-auto mt-3 mb-1 md:hidden cursor-grab sheet-drag-handle" aria-hidden="true"></div>
+            <div class="p-4 sm:p-5 border-b border-white/[0.08] flex items-center justify-between gap-3 sheet-header md:!mt-0 shrink-0">
+                <div class="min-w-0 flex-1">
+                    <h3 id="live-export-csv-title" class="text-base sm:text-lg font-semibold text-white">Export Host Report (CSV)</h3>
+                    <p id="live-export-csv-subtitle" class="text-xs text-gray-400 truncate">Choose which sessions and details to include</p>
+                </div>
+                <button id="close-live-export-csv-btn" type="button" class="text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0" aria-label="Close">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                </button>
+            </div>
+            <div class="p-4 sm:p-5 space-y-4 overflow-y-auto overscroll-contain flex-1">
+                <fieldset class="space-y-2">
+                    <legend class="text-xs font-medium text-gray-300 mb-1.5">Sessions to Export</legend>
+                    <div id="live-export-csv-scope-list" class="space-y-2"></div>
+                </fieldset>
+
+                <fieldset class="space-y-2 pt-2 border-t border-white/[0.08]">
+                    <div class="flex items-center justify-between gap-2 mb-1.5">
+                        <legend class="text-xs font-medium text-gray-300">Data to Include</legend>
+                        <button type="button" id="live-export-csv-select-all-btn" class="text-[11px] font-medium text-blue-400 hover:text-blue-300 transition-colors cursor-pointer">Select all</button>
+                    </div>
+                    <label class="flex items-start gap-2.5 p-2.5 rounded-xl bg-white/[0.02] hover:bg-white/[0.04] border border-white/[0.08] cursor-pointer transition-colors">
+                        <input type="checkbox" id="live-export-opt-summary" class="mt-0.5 rounded border-gray-600 bg-gray-900 text-blue-500 focus:ring-blue-500/40" checked>
+                        <span class="min-w-0">
+                            <span class="block text-xs font-medium text-gray-100">Session Summary &amp; Overview</span>
+                            <span class="block text-[11px] text-gray-400 mt-0.5">Take #, room code, date, participants, class accuracy, and top score</span>
+                        </span>
+                    </label>
+                    <label class="flex items-start gap-2.5 p-2.5 rounded-xl bg-white/[0.02] hover:bg-white/[0.04] border border-white/[0.08] cursor-pointer transition-colors">
+                        <input type="checkbox" id="live-export-opt-leaderboard" class="mt-0.5 rounded border-gray-600 bg-gray-900 text-blue-500 focus:ring-blue-500/40" checked>
+                        <span class="min-w-0">
+                            <span class="block text-xs font-medium text-gray-100">All Participants &amp; Standings</span>
+                            <span class="block text-[11px] text-gray-400 mt-0.5">Rank, nickname, role, score, correct/answered counts, accuracy, and streak</span>
+                        </span>
+                    </label>
+                    <label class="flex items-start gap-2.5 p-2.5 rounded-xl bg-white/[0.02] hover:bg-white/[0.04] border border-white/[0.08] cursor-pointer transition-colors">
+                        <input type="checkbox" id="live-export-opt-answers" class="mt-0.5 rounded border-gray-600 bg-gray-900 text-blue-500 focus:ring-blue-500/40" checked>
+                        <span class="min-w-0">
+                            <span class="block text-xs font-medium text-gray-100">Per-Participant Answers</span>
+                            <span class="block text-[11px] text-gray-400 mt-0.5">Every participant's response, official answer, correctness, and points per question</span>
+                        </span>
+                    </label>
+                    <label class="flex items-start gap-2.5 p-2.5 rounded-xl bg-white/[0.02] hover:bg-white/[0.04] border border-white/[0.08] cursor-pointer transition-colors">
+                        <input type="checkbox" id="live-export-opt-questions" class="mt-0.5 rounded border-gray-600 bg-gray-900 text-blue-500 focus:ring-blue-500/40" checked>
+                        <span class="min-w-0">
+                            <span class="block text-xs font-medium text-gray-100">Per-Question Accuracy Breakdown</span>
+                            <span class="block text-[11px] text-gray-400 mt-0.5">Question prompt, correct count, total responses, and class accuracy percentage</span>
+                        </span>
+                    </label>
+                </fieldset>
+
+                <div id="live-export-csv-progress" class="hidden rounded-xl bg-white/[0.03] border border-white/[0.08] p-3 space-y-2">
+                    <div class="flex items-center justify-between gap-2 text-xs">
+                        <span id="live-export-csv-progress-text" class="text-gray-200 font-medium">Preparing sessions…</span>
+                        <span id="live-export-csv-progress-count" class="font-mono text-gray-400 tabular-nums">0%</span>
+                    </div>
+                    <div class="w-full h-1.5 rounded-full bg-white/[0.06] overflow-hidden">
+                        <div id="live-export-csv-progress-bar" class="h-full rounded-full bg-blue-500 transition-all duration-200" style="width: 0%"></div>
+                    </div>
+                </div>
+            </div>
+            <div class="p-4 sm:px-5 sm:py-4 border-t border-white/[0.08] flex items-center justify-end gap-2 shrink-0">
+                <button id="live-export-csv-cancel-btn" type="button" class="px-4 py-2 rounded-lg text-xs sm:text-sm font-medium bg-white/[0.04] hover:bg-white/[0.08] text-gray-200 border border-white/[0.1] transition-colors cursor-pointer">Cancel</button>
+                <button id="live-export-csv-confirm-btn" type="button" class="px-4 py-2 rounded-lg text-xs sm:text-sm font-medium bg-blue-600 hover:bg-blue-500 text-white transition-colors cursor-pointer inline-flex items-center gap-1.5">
+                    <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                        <polyline points="7 10 12 15 17 10"></polyline>
+                        <line x1="12" y1="15" x2="12" y2="3"></line>
+                    </svg>
+                    <span>Export CSV</span>
+                </button>
             </div>
         </div>
     </div>

@@ -618,7 +618,7 @@ export async function syncHistoryWithCloud(manual = false, options = {}) {
             const activeViewAfterSync = getActiveViewId();
             if (activeViewAfterSync === 'history-fullscreen') {
                 const { showAllHistoryFullScreen } = await import('../quiz/quizHistory.js');
-                showAllHistoryFullScreen(false, { resetPagination: false });
+                showAllHistoryFullScreen(false, { resetPagination: false, preserveExisting: true });
             } else if (activeViewAfterSync === 'history-search') {
                 const { renderHistorySearchResults } = await import('../quiz/quizHistorySearch.js');
                 renderHistorySearchResults();
@@ -755,14 +755,8 @@ export async function loadMoreCloudQuizHistory(pageSize = 10) {
         );
         const pageItems = pageRes?.items && typeof pageRes.items === 'object' ? pageRes.items : {};
         const pageKeys = Array.isArray(pageRes?.orderedKeys) ? pageRes.orderedKeys : Object.keys(pageItems);
-        const pageTakes = pageKeys.length > 0
-            ? await withTimeout(
-                firebaseAdapter.loadTakesForKeys(uid, pageKeys),
-                LAZY_LOAD_TIMEOUT_MS,
-                'firebase',
-                { reportFailure: true }
-            ).catch(() => ({}))
-            : {};
+        // Skip eagerly fetching full takes on every history page scroll — takes load on-demand when opening Statistics or downloading offline.
+        const pageTakes = {};
 
         state.deletedQuizKeys = state.deletedQuizKeys || JSON.parse(localStorage.getItem('nodal_deleted_quiz_keys') || '{}');
         const currentHistory = { ...(state.quizHistory || {}) };

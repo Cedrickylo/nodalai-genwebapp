@@ -1,6 +1,20 @@
 import { elements, state } from '../state.js';
-import { showView, getQuizTakes, escapeHtml, showToast } from '../helpers.js';
-import { updateStatisticsOfflineBar } from './quizOffline.js';
+import {
+    showView,
+    getQuizTakes,
+    getAllQuizTakesDb,
+    persistQuizTakesDb,
+    escapeHtml,
+    showToast,
+    openModalWithAnimation,
+    closeModalWithAnimation,
+    isModalBackdropClick
+} from '../helpers.js';
+import {
+    updateStatisticsOfflineBar,
+    getOfflineDownloadedQuizzes,
+    getOfflineDownloadedTakes
+} from './quizOffline.js';
 import {
     canHostQuizAgain,
     openHostLiveSetup,
@@ -11,7 +25,258 @@ import {
     buildLiveSeriesStatsBundle
 } from '../liveMultiplayer.js';
 import { firebaseAdapter } from '../adapters/firebaseAdapter.js';
-import { isAppOnline } from '../networkStatus.js';
+import { isAppOnline, isR2Degraded, onR2StatusChange } from '../networkStatus.js';
+
+const STATS_TAKES_PAGE_SIZE = 10;
+const HOSTED_RECENT_WINDOW_SIZE = 10;
+const HOSTED_LEADERBOARD_PAGE_SIZE = 25;
+
+let soloTakesVisibleLimit = STATS_TAKES_PAGE_SIZE;
+let soloTakesPaginationKey = '';
+let takenTakesVisibleLimit = STATS_TAKES_PAGE_SIZE;
+let takenTakesPaginationSeries = '';
+let hostedLeaderboardVisibleLimit = HOSTED_LEADERBOARD_PAGE_SIZE;
+let hostedLeaderboardPaginationSig = '';
+let r2BannerListenerBound = false;
+
+export function updateStatsR2DegradedBanner({ forceShow = false, customMessage = '' } = {}) {
+    const banner = document.getElementById('stats-r2-degraded-banner');
+    if (!banner) return;
+    const shouldShow = Boolean(forceShow || isR2Degraded());
+    banner.classList.toggle('hidden', !shouldShow);
+    if (shouldShow && customMessage) {
+        const descEl = document.getElementById('stats-r2-degraded-desc');
+        if (descEl) descEl.textContent = customMessage;
+    }
+    if (!r2BannerListenerBound) {
+        r2BannerListenerBound = true;
+        onR2StatusChange(({ degraded }) => {
+            const el = document.getElementById('stats-r2-degraded-banner');
+            if (el) el.classList.toggle('hidden', !degraded);
+        });
+    }
+}
+
+function hostedSessionNeedsR2Hydration(rec, { ignoreCooldown = false } = {}) {
+    if (!rec || typeof rec !== 'object') return false;
+    if (!ignoreCooldown && rec._r2HydrationFailedAt && (Date.now() - Number(rec._r2HydrationFailedAt)) < 30000) {
+        return false;
+    }
+    return Boolean(rec.archivedToR2 || rec.r2Key)
+        && (!Array.isArray(rec.topLeaderboard) || !Array.isArray(rec.questionBreakdown));
+}
+
+function mergeHydratedHostedSessionsIntoContext(context, hydratedList = []) {
+    if (!context?.bundle || !Array.isArray(hydratedList) || hydratedList.length === 0) return;
+    const byId = new Map();
+    for (const ht of hydratedList) {
+        const key = String(ht?.sessionId || ht?.id || '');
+        if (key) byId.set(key, ht);
+    }
+    if (byId.size === 0) return;
+    if (Array.isArray(context.bundle.takes)) {
+        context.bundle.takes = context.bundle.takes.map((item) => {
+            const key = String(item?.sessionId || item?.id || '');
+            return (key && byId.has(key)) ? { ...item, ...byId.get(key) } : item;
+        });
+        context.bundle.summary = summarizeHostedTakes(context.bundle.takes);
+    }
+    if (Array.isArray(state.liveHosted?.items)) {
+        state.liveHosted.items = state.liveHosted.items.map((item) => {
+            const key = String(item?.sessionId || item?.id || '');
+            return (key && byId.has(key)) ? { ...item, ...byId.get(key) } : item;
+        });
+    }
+    const anchorKey = String(context.selectedRecord?.sessionId || context.selectedRecord?.id || '');
+    if (anchorKey && byId.has(anchorKey)) {
+        context.selectedRecord = { ...context.selectedRecord, ...byId.get(anchorKey) };
+    }
+}
+
+let exportCsvModalBound = false;
+let activeExportCsvContext = null;
+
+function closeHostExportCsvModal() {
+    const modal = document.getElementById('live-export-csv-modal');
+    if (modal && !modal.classList.contains('hidden')) {
+        closeModalWithAnimation(modal);
+    }
+}
+
+function openHostExportCsvModal({ context, takes, isAllTakes, currentRec, visibleTakes }) {
+    const modal = document.getElementById('live-export-csv-modal');
+    if (!modal || !Array.isArray(takes) || takes.length === 0) {
+        downloadLiveRecordCsv(isAllTakes ? takes : currentRec);
+        return;
+    }
+
+    activeExportCsvContext = { context, takes, isAllTakes, currentRec, visibleTakes };
+
+    const scopeListEl = document.getElementById('live-export-csv-scope-list');
+    const subtitleEl = document.getElementById('live-export-csv-subtitle');
+    const progressEl = document.getElementById('live-export-csv-progress');
+    const progressTextEl = document.getElementById('live-export-csv-progress-text');
+    const progressCountEl = document.getElementById('live-export-csv-progress-count');
+    const progressBarEl = document.getElementById('live-export-csv-progress-bar');
+    const confirmBtn = document.getElementById('live-export-csv-confirm-btn');
+    const cancelBtn = document.getElementById('live-export-csv-cancel-btn');
+    const closeBtn = document.getElementById('close-live-export-csv-btn');
+    const selectAllBtn = document.getElementById('live-export-csv-select-all-btn');
+
+    const quizTitle = currentRec?.quizTitle || takes[takes.length - 1]?.quizTitle || 'Live Quiz';
+    if (subtitleEl) {
+        subtitleEl.textContent = `${quizTitle} • ${takes.length} ${takes.length === 1 ? 'session' : 'sessions'}`;
+    }
+    if (progressEl) progressEl.classList.add('hidden');
+    if (progressBarEl) progressBarEl.style.width = '0%';
+    if (confirmBtn) confirmBtn.disabled = false;
+    if (cancelBtn) cancelBtn.disabled = false;
+
+    const scopeOptions = [];
+    if (!isAllTakes && currentRec) {
+        const takeNum = currentRec.takeNumber || 1;
+        scopeOptions.push({
+            value: 'current',
+            label: `Current Session (Take #${takeNum} • Room ${currentRec.roomCode || 'LIVE'})`,
+            desc: `${Number(currentRec.playerCount) || normalizeRtdbArray(currentRec.topLeaderboard).length || 0} participants`,
+            checked: true
+        });
+    }
+    const recentCount = Math.min(takes.length, Math.max(HOSTED_RECENT_WINDOW_SIZE, Array.isArray(visibleTakes) ? visibleTakes.length : HOSTED_RECENT_WINDOW_SIZE));
+    if (takes.length > recentCount) {
+        scopeOptions.push({
+            value: 'recent',
+            label: `Recent ${recentCount} Sessions`,
+            desc: `Latest ${recentCount} of ${takes.length} hosted sessions`,
+            checked: isAllTakes
+        });
+    }
+    scopeOptions.push({
+        value: 'all',
+        label: takes.length === 1 ? 'This Session (All Data)' : `All Sessions (${takes.length} takes)`,
+        desc: takes.length > 1 ? 'Complete export across every hosted session for this quiz' : 'Full session summary, standings, answers, and question accuracy',
+        checked: scopeOptions.every((o) => !o.checked)
+    });
+
+    if (scopeListEl) {
+        scopeListEl.innerHTML = scopeOptions.map((opt) => `
+            <label class="flex items-start gap-2.5 p-2.5 rounded-xl bg-white/[0.02] hover:bg-white/[0.04] border border-white/[0.08] cursor-pointer transition-colors">
+                <input type="radio" name="live-export-csv-scope" value="${escapeHtml(opt.value)}" class="mt-0.5 text-blue-500 bg-gray-900 border-gray-600 focus:ring-blue-500/40"${opt.checked ? ' checked' : ''}>
+                <span class="min-w-0">
+                    <span class="block text-xs font-medium text-gray-100">${escapeHtml(opt.label)}</span>
+                    <span class="block text-[11px] text-gray-400 mt-0.5">${escapeHtml(opt.desc)}</span>
+                </span>
+            </label>
+        `).join('');
+    }
+
+    if (!exportCsvModalBound) {
+        exportCsvModalBound = true;
+        const closeIfIdle = () => {
+            const btn = document.getElementById('live-export-csv-confirm-btn');
+            if (btn?.disabled) return;
+            closeHostExportCsvModal();
+        };
+        if (closeBtn) closeBtn.addEventListener('click', closeIfIdle);
+        if (cancelBtn) cancelBtn.addEventListener('click', closeIfIdle);
+        modal.addEventListener('click', (ev) => {
+            if (isModalBackdropClick(ev, modal)) closeIfIdle();
+        });
+        document.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Escape' && !modal.classList.contains('hidden')) {
+                closeIfIdle();
+            }
+        });
+        if (selectAllBtn) {
+            selectAllBtn.addEventListener('click', () => {
+                const boxes = [
+                    document.getElementById('live-export-opt-summary'),
+                    document.getElementById('live-export-opt-leaderboard'),
+                    document.getElementById('live-export-opt-answers'),
+                    document.getElementById('live-export-opt-questions')
+                ].filter(Boolean);
+                const allChecked = boxes.every((b) => b.checked);
+                boxes.forEach((b, idx) => { b.checked = allChecked ? idx === 0 : true; });
+                selectAllBtn.textContent = allChecked ? 'Select all' : 'Keep summary only';
+            });
+        }
+        if (confirmBtn) {
+            confirmBtn.addEventListener('click', async () => {
+                const active = activeExportCsvContext;
+                if (!active) return;
+                const includeSummary = Boolean(document.getElementById('live-export-opt-summary')?.checked);
+                const includeLeaderboard = Boolean(document.getElementById('live-export-opt-leaderboard')?.checked);
+                const includeParticipantAnswers = Boolean(document.getElementById('live-export-opt-answers')?.checked);
+                const includeQuestionBreakdown = Boolean(document.getElementById('live-export-opt-questions')?.checked);
+                if (!includeSummary && !includeLeaderboard && !includeParticipantAnswers && !includeQuestionBreakdown) {
+                    showToast('Select at least one section to export.', 2500, 'warning');
+                    return;
+                }
+
+                const scopeVal = modal.querySelector('input[name="live-export-csv-scope"]:checked')?.value || 'all';
+                let targetTakes = active.takes;
+                let scopeSlug = `all_${active.takes.length}_sessions`;
+                if (scopeVal === 'current' && active.currentRec) {
+                    targetTakes = [active.currentRec];
+                    scopeSlug = active.currentRec.roomCode || `take_${active.currentRec.takeNumber || 1}`;
+                } else if (scopeVal === 'recent') {
+                    const count = Math.min(active.takes.length, Math.max(HOSTED_RECENT_WINDOW_SIZE, Array.isArray(active.visibleTakes) ? active.visibleTakes.length : HOSTED_RECENT_WINDOW_SIZE));
+                    targetTakes = active.takes.slice(-count);
+                    scopeSlug = `recent_${targetTakes.length}_sessions`;
+                }
+
+                const needsDetailedData = includeLeaderboard || includeParticipantAnswers || includeQuestionBreakdown;
+                const unhydrated = needsDetailedData ? targetTakes.filter((t) => hostedSessionNeedsR2Hydration(t)) : [];
+
+                confirmBtn.disabled = true;
+                if (cancelBtn) cancelBtn.disabled = true;
+
+                try {
+                    let finalTakes = targetTakes;
+                    if (unhydrated.length > 0 && isAppOnline()) {
+                        if (progressEl) progressEl.classList.remove('hidden');
+                        if (progressTextEl) progressTextEl.textContent = `Loading ${unhydrated.length} archived ${unhydrated.length === 1 ? 'session' : 'sessions'}…`;
+                        if (progressCountEl) progressCountEl.textContent = `0 / ${unhydrated.length}`;
+                        if (progressBarEl) progressBarEl.style.width = '5%';
+
+                        finalTakes = await firebaseAdapter.hydrateLiveReports(targetTakes, {
+                            concurrency: 4,
+                            onProgress: (done, total) => {
+                                const pct = total > 0 ? Math.max(8, Math.round((done / total) * 100)) : 100;
+                                if (progressCountEl) progressCountEl.textContent = `${done} / ${total}`;
+                                if (progressBarEl) progressBarEl.style.width = `${pct}%`;
+                            }
+                        });
+                        mergeHydratedHostedSessionsIntoContext(active.context, finalTakes);
+                        const failedCount = finalTakes.filter((t) => t?._r2HydrationFailed).length;
+                        if (failedCount > 0) {
+                            updateStatsR2DegradedBanner({ forceShow: true });
+                            showToast(`${failedCount} archived ${failedCount === 1 ? 'session could' : 'sessions could'} not be reached from archive storage; exported available summary data.`, 4500, 'warning');
+                        }
+                    }
+
+                    downloadLiveRecordCsv(finalTakes, {
+                        includeSummary,
+                        includeLeaderboard,
+                        includeParticipantAnswers,
+                        includeQuestionBreakdown,
+                        scopeSlug
+                    });
+                    closeHostExportCsvModal();
+                } catch (err) {
+                    console.error('[QuizStats] CSV export failed:', err);
+                    showToast('Could not complete CSV export. Please try again.', 3500, 'error');
+                } finally {
+                    confirmBtn.disabled = false;
+                    if (cancelBtn) cancelBtn.disabled = false;
+                    if (progressEl) progressEl.classList.add('hidden');
+                }
+            });
+        }
+    }
+
+    openModalWithAnimation(modal);
+}
 
 const VALID_STATS_ORIGINS = new Set([
     'home',
@@ -324,7 +589,28 @@ export function openQuizStatistics(quizKey, pushHash = true, origin = null, opti
     persistStatsMeta({ mode: 'solo', originView: state.statsOriginView, quizKey });
 
     applyStatisticsViewMode('solo');
+    updateStatsR2DegradedBanner();
+    soloTakesPaginationKey = quizKey;
+    soloTakesVisibleLimit = STATS_TAKES_PAGE_SIZE;
     renderQuizStatistics(quizKey);
+
+    // Lazy-load solo takes for THIS quiz only if not yet loaded into local session cache
+    const uid = state.currentUser?.uid || null;
+    const localTakes = getQuizTakes(quizKey) || [];
+    if (uid && isAppOnline() && localTakes.length === 0) {
+        firebaseAdapter.loadTakesForKeys(uid, [quizKey])
+            .then((takesMap) => {
+                if (state.statsViewMode !== 'solo' || state.currentStatsQuizKey !== quizKey) return;
+                const fetched = Array.isArray(takesMap?.[quizKey]) ? takesMap[quizKey] : [];
+                if (fetched.length > 0) {
+                    const dbAll = getAllQuizTakesDb() || {};
+                    dbAll[quizKey] = fetched;
+                    persistQuizTakesDb(dbAll);
+                    renderQuizStatistics(quizKey);
+                }
+            })
+            .catch(() => {});
+    }
 
     if (pushHash) {
         if (window.location.hash !== '#statistics') {
@@ -444,9 +730,15 @@ export function renderQuizStatistics(quizKey) {
             return;
         }
 
+        if (soloTakesPaginationKey !== quizKey) {
+            soloTakesPaginationKey = quizKey;
+            soloTakesVisibleLimit = STATS_TAKES_PAGE_SIZE;
+        }
         const reversedTakes = [...takes].reverse();
+        const visibleTakes = reversedTakes.slice(0, soloTakesVisibleLimit);
+        const remainingCount = Math.max(0, reversedTakes.length - visibleTakes.length);
 
-        const rowsHtml = reversedTakes.map((take) => {
+        const rowsHtml = visibleTakes.map((take) => {
             const perc = typeof take.percentage === 'number' ? take.percentage : Math.round((take.score / (take.totalQuestions || 1)) * 100);
             const percBadgeClass = perc >= 80
                 ? 'sem-pill-tier-high'
@@ -479,7 +771,7 @@ export function renderQuizStatistics(quizKey) {
                             <span class="text-xs text-gray-400 block sm:hidden">Score</span>
                             <span class="text-sm font-mono font-medium tabular-nums text-gray-200">${escapeHtml(scoreDisplay)}</span>
                         </div>
-                        <button class="review-take-btn sem-btn-review text-xs font-medium py-1.5 px-3 rounded-lg flex items-center gap-1.5 cursor-pointer" data-take-id="${safeTakeId}">
+                        <button type="button" class="review-take-btn sem-btn-review text-xs font-medium py-1.5 px-3 rounded-lg flex items-center gap-1.5 cursor-pointer" data-take-id="${safeTakeId}">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path>
@@ -491,16 +783,108 @@ export function renderQuizStatistics(quizKey) {
             `;
         }).join('');
 
-        elements.statisticsTakesList.innerHTML = rowsHtml;
+        const loadMoreHtml = remainingCount > 0 ? `
+            <div class="p-3.5 flex flex-col sm:flex-row items-center justify-between gap-2 bg-white/[0.015]">
+                <span class="text-xs text-gray-400 tabular-nums">Showing ${visibleTakes.length} of ${reversedTakes.length} takes</span>
+                <button type="button" id="stats-solo-load-more-btn" class="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-white/[0.05] hover:bg-white/[0.09] text-gray-200 border border-white/[0.1] transition-colors cursor-pointer">
+                    Load ${Math.min(STATS_TAKES_PAGE_SIZE, remainingCount)} more (${remainingCount} left)
+                </button>
+            </div>
+        ` : '';
+
+        elements.statisticsTakesList.innerHTML = rowsHtml + loadMoreHtml;
+
+        const loadMoreBtn = elements.statisticsTakesList.querySelector('#stats-solo-load-more-btn');
+        if (loadMoreBtn) {
+            loadMoreBtn.addEventListener('click', () => {
+                soloTakesVisibleLimit += STATS_TAKES_PAGE_SIZE;
+                renderQuizStatistics(quizKey);
+            });
+        }
 
         elements.statisticsTakesList.querySelectorAll('.review-take-btn').forEach(btn => {
-            btn.addEventListener('click', () => {
+            btn.addEventListener('click', async () => {
                 const takeId = btn.dataset.takeId;
-                const foundTake = takes.find(t => t.id === takeId);
-                if (foundTake) {
-                    state.reviewOriginScrollY = window.scrollY || document.documentElement.scrollTop || 0;
-                    openTestReview(foundTake, 'statistics');
+                let foundTake = takes.find(t => String(t.id) === String(takeId));
+                if (!foundTake) return;
+
+                // Hydrate full solo take / quiz questions only on-demand when opening Review
+                const offlineTakes = getOfflineDownloadedTakes()?.[quizKey];
+                const offlineMatch = Array.isArray(offlineTakes)
+                    ? offlineTakes.find((t) => String(t?.id) === String(takeId))
+                    : null;
+                const offlineQuiz = getOfflineDownloadedQuizzes()?.[quizKey] || null;
+                let quizQuestions = Array.isArray(foundTake.questions) && foundTake.questions.length > 0
+                    ? foundTake.questions
+                    : (Array.isArray(state.quizHistory?.[quizKey]?.questions) && state.quizHistory[quizKey].questions.length > 0
+                        ? state.quizHistory[quizKey].questions
+                        : (Array.isArray(offlineMatch?.questions) && offlineMatch.questions.length > 0
+                            ? offlineMatch.questions
+                            : (Array.isArray(offlineQuiz?.questions) ? offlineQuiz.questions : [])));
+
+                let resolvedTake = (Array.isArray(foundTake.userAnswers) && foundTake.userAnswers.length > 0)
+                    ? foundTake
+                    : (offlineMatch && Array.isArray(offlineMatch.userAnswers) && offlineMatch.userAnswers.length > 0 ? { ...foundTake, ...offlineMatch } : foundTake);
+
+                const needsTakeHydration = Boolean(resolvedTake.archivedToR2 || resolvedTake.r2Key) && (!Array.isArray(resolvedTake.userAnswers) || resolvedTake.userAnswers.length === 0);
+                const needsQuizHydration = quizQuestions.length === 0 && Boolean(state.quizHistory?.[quizKey]?.archivedToR2 || state.quizHistory?.[quizKey]?.r2Key);
+
+                if ((needsTakeHydration || needsQuizHydration) && isAppOnline()) {
+                    const labelEl = btn.querySelector('span');
+                    const prevLabel = labelEl ? labelEl.textContent : 'Review';
+                    btn.disabled = true;
+                    if (labelEl) labelEl.textContent = 'Loading…';
+                    try {
+                        if (needsTakeHydration) {
+                            const archivedItems = await firebaseAdapter.hydrateArchivedSoloTakes(quizKey, {
+                                r2Key: resolvedTake.r2Key || null
+                            }).catch(() => null);
+                            if (Array.isArray(archivedItems)) {
+                                const hydratedMatch = archivedItems.find((t) => String(t?.id) === String(takeId));
+                                if (hydratedMatch) {
+                                    resolvedTake = { ...resolvedTake, ...hydratedMatch };
+                                    if (Array.isArray(hydratedMatch.questions) && hydratedMatch.questions.length > 0) {
+                                        quizQuestions = hydratedMatch.questions;
+                                    }
+                                    const dbAll = getAllQuizTakesDb() || {};
+                                    const curList = Array.isArray(dbAll[quizKey]) ? dbAll[quizKey] : [];
+                                    dbAll[quizKey] = curList.map((t) => (String(t?.id) === String(takeId) ? resolvedTake : t));
+                                    persistQuizTakesDb(dbAll);
+                                }
+                            }
+                        }
+                        if (quizQuestions.length === 0 && needsQuizHydration) {
+                            const fullQuiz = await firebaseAdapter.hydrateArchivedSoloQuiz(quizKey).catch(() => null);
+                            if (Array.isArray(fullQuiz?.questions) && fullQuiz.questions.length > 0) {
+                                quizQuestions = fullQuiz.questions;
+                                if (state.quizHistory?.[quizKey]) {
+                                    state.quizHistory[quizKey] = { ...state.quizHistory[quizKey], ...fullQuiz };
+                                }
+                            }
+                        }
+                    } finally {
+                        btn.disabled = false;
+                        if (labelEl) labelEl.textContent = prevLabel;
+                    }
                 }
+
+                if ((!Array.isArray(resolvedTake.userAnswers) || resolvedTake.userAnswers.length === 0) && quizQuestions.length === 0) {
+                    updateStatsR2DegradedBanner({ forceShow: isR2Degraded() });
+                    showToast(
+                        isR2Degraded()
+                            ? 'Archive storage is unreachable right now. Summary stats are shown, and full review will load once reconnected.'
+                            : 'Detailed answer review is unavailable for this archived take.',
+                        4200,
+                        'warning'
+                    );
+                    return;
+                }
+
+                state.reviewOriginScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+                const takeWithQuestions = quizQuestions.length > 0 && (!Array.isArray(resolvedTake.questions) || resolvedTake.questions.length === 0)
+                    ? { ...resolvedTake, questions: quizQuestions }
+                    : resolvedTake;
+                openTestReview(takeWithQuestions, 'statistics');
             });
         });
     }
@@ -762,8 +1146,17 @@ export function renderLiveTakenStatistics(context) {
             return;
         }
 
+        const seriesSig = String(context?.seriesKey || latest.sessionId || '');
+        if (takenTakesPaginationSeries !== seriesSig) {
+            takenTakesPaginationSeries = seriesSig;
+            takenTakesVisibleLimit = STATS_TAKES_PAGE_SIZE;
+        }
+
         const reversedTakes = [...takes].reverse();
-        elements.statisticsTakesList.innerHTML = reversedTakes.map((take, revIdx) => {
+        const visibleTakes = reversedTakes.slice(0, takenTakesVisibleLimit);
+        const remainingCount = Math.max(0, reversedTakes.length - visibleTakes.length);
+
+        const rowsHtml = visibleTakes.map((take, revIdx) => {
             const takeNum = take.takeNumber || (takesCount - revIdx);
             const acc = Number(take.accuracyPct) || 0;
             const percBadgeClass = acc >= 80
@@ -781,7 +1174,7 @@ export function renderLiveTakenStatistics(context) {
             const correctCount = Number(take.correctCount) || 0;
             const scorePts = Number(take.score) || 0;
             const sid = String(take.sessionId || take.id || `session-${takeNum}`);
-            const hasReview = Array.isArray(take.answerReview) && take.answerReview.length > 0;
+            const hasReview = (Array.isArray(take.answerReview) && take.answerReview.length > 0) || Boolean(take.archivedToR2 || take.r2Key);
             const hostPart = take.hostName ? ` • Host: ${take.hostName}` : '';
 
             return `
@@ -818,11 +1211,67 @@ export function renderLiveTakenStatistics(context) {
             `;
         }).join('');
 
+        const loadMoreHtml = remainingCount > 0 ? `
+            <div class="p-3.5 flex flex-col sm:flex-row items-center justify-between gap-2 bg-white/[0.015]">
+                <span class="text-xs text-gray-400 tabular-nums">Showing ${visibleTakes.length} of ${reversedTakes.length} sessions</span>
+                <button type="button" id="stats-taken-load-more-btn" class="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-white/[0.05] hover:bg-white/[0.09] text-gray-200 border border-white/[0.1] transition-colors cursor-pointer">
+                    Load ${Math.min(STATS_TAKES_PAGE_SIZE, remainingCount)} more (${remainingCount} left)
+                </button>
+            </div>
+        ` : '';
+
+        elements.statisticsTakesList.innerHTML = rowsHtml + loadMoreHtml;
+        updateStatsR2DegradedBanner();
+
+        const loadMoreBtn = elements.statisticsTakesList.querySelector('#stats-taken-load-more-btn');
+        if (loadMoreBtn) {
+            loadMoreBtn.addEventListener('click', () => {
+                takenTakesVisibleLimit += STATS_TAKES_PAGE_SIZE;
+                renderLiveTakenStatistics(context);
+            });
+        }
+
         elements.statisticsTakesList.querySelectorAll('.review-live-take-btn').forEach((btn) => {
-            btn.addEventListener('click', () => {
+            btn.addEventListener('click', async () => {
                 const sid = btn.dataset.sessionId;
-                const found = takes.find((t, idx) => String(t.sessionId || t.id || `session-${t.takeNumber || idx + 1}`) === sid);
+                const foundIdx = takes.findIndex((t, idx) => String(t.sessionId || t.id || `session-${t.takeNumber || idx + 1}`) === sid);
+                let found = foundIdx >= 0 ? takes[foundIdx] : null;
                 if (!found) return;
+
+                // Hydrate archived (>30d R2) joined live record ONLY when user clicks Review Test
+                const needsHydration = Boolean(found.archivedToR2 || found.r2Key) && (!Array.isArray(found.answerReview) || found.answerReview.length === 0);
+                if (needsHydration) {
+                    if (!isAppOnline()) {
+                        showToast('Connect to the internet to load archived session review details.', 3500, 'info');
+                        return;
+                    }
+                    const labelEl = btn.querySelector('span');
+                    const prevLabel = labelEl ? labelEl.textContent : 'Review Test';
+                    btn.disabled = true;
+                    if (labelEl) labelEl.textContent = 'Loading…';
+                    try {
+                        const hydrated = await firebaseAdapter.hydrateLiveJoinedRecord(found);
+                        if (hydrated && hydrated !== found) {
+                            found = hydrated;
+                            takes[foundIdx] = hydrated;
+                        }
+                    } finally {
+                        btn.disabled = false;
+                        if (labelEl) labelEl.textContent = prevLabel;
+                    }
+                    if (!Array.isArray(found.answerReview) || found.answerReview.length === 0) {
+                        updateStatsR2DegradedBanner({ forceShow: Boolean(found._r2HydrationFailed || isR2Degraded()) });
+                        showToast(
+                            found._r2HydrationFailed || isR2Degraded()
+                                ? 'Archive storage is unreachable right now. Summary stats remain visible; full review will load once reconnected.'
+                                : 'Detailed answer review is unavailable for this older session.',
+                            4200,
+                            'warning'
+                        );
+                        return;
+                    }
+                }
+
                 state.reviewOriginScrollY = window.scrollY || document.documentElement.scrollTop || 0;
                 const payload = normalizeLiveAttemptToReviewPayload(found);
                 openTestReview(payload, 'statistics');
@@ -1076,7 +1525,8 @@ export function openLiveHostedStatistics(bundleOrRecord, selectedRecord = null, 
         seriesKey: bundle.seriesKey || anchor?.liveSeriesKey || anchor?.sessionId || '',
         bundle,
         selectedRecord: anchor,
-        selectedSelection: resolvedSelection
+        selectedSelection: resolvedSelection,
+        hostedWindowLimit: HOSTED_RECENT_WINDOW_SIZE
     };
     state.currentLiveStatsContext = context;
     persistStatsMeta({
@@ -1095,10 +1545,10 @@ export function openLiveHostedStatistics(bundleOrRecord, selectedRecord = null, 
     );
     const sourceQuizKey = anchor?.sourceQuizKey || takes.find((t) => t?.sourceQuizKey)?.sourceQuizKey || null;
     const needsSeriesFetch = Boolean(uid && isAppOnline() && !hasFullHostedHistory && (context.seriesKey || sourceQuizKey));
-    const needsR2Hydration = takes.some((t) => (
-        Boolean(t?.archivedToR2 || t?.r2Key)
-        && (!Array.isArray(t.topLeaderboard) || !Array.isArray(t.questionBreakdown))
-    ));
+    const initialWindowTargets = resolvedSelection === 'all'
+        ? takes.slice(-HOSTED_RECENT_WINDOW_SIZE)
+        : [anchor].filter(Boolean);
+    const needsR2Hydration = initialWindowTargets.some((t) => hostedSessionNeedsR2Hydration(t));
 
     renderLiveHostedStatistics(context);
     if (needsSeriesFetch || needsR2Hydration) {
@@ -1146,45 +1596,52 @@ export function openLiveHostedStatistics(bundleOrRecord, selectedRecord = null, 
                 }
             }
 
-            const shouldHydrateWorking = workingTakes.some((t) => (
-                Boolean(t?.archivedToR2 || t?.r2Key)
-                && (!Array.isArray(t.topLeaderboard) || !Array.isArray(t.questionBreakdown))
-            ));
-            const hydratedTakes = shouldHydrateWorking
-                ? await firebaseAdapter.hydrateLiveReports(workingTakes).catch(() => workingTakes)
-                : workingTakes;
-
-            if (!Array.isArray(hydratedTakes) || hydratedTakes.length === 0) return;
-
-            const hydratedById = new Map();
-            for (const ht of hydratedTakes) {
-                const key = String(ht?.sessionId || ht?.id || '');
-                if (key) hydratedById.set(key, ht);
-            }
-            if (Array.isArray(state.liveHosted?.items)) {
-                state.liveHosted.items = state.liveHosted.items.map((item) => {
-                    const key = String(item?.sessionId || item?.id || '');
-                    return (key && hydratedById.has(key)) ? { ...item, ...hydratedById.get(key) } : item;
-                });
-            }
             if (state.statsViewMode !== 'live-hosted' || state.currentLiveStatsContext !== context) {
                 return;
             }
 
+            // Update metadata & KPIs first, then hydrate ONLY the active window (recent 10 or single selected session)
+            const activeSelNow = (!selectedSelection && workingTakes.length > 1)
+                ? 'all'
+                : (context.selectedSelection || (workingTakes.length > 1 ? 'all' : String(workingTakes[0]?.sessionId || workingTakes[0]?.id || 'take-0')));
+
+            const targetsToHydrate = activeSelNow === 'all'
+                ? workingTakes.slice(-(Number(context.hostedWindowLimit) || HOSTED_RECENT_WINDOW_SIZE))
+                : workingTakes.filter((t, idx) => String(t.sessionId || t.id || `take-${idx}`) === String(activeSelNow));
+
+            const unhydratedTargets = targetsToHydrate.filter((t) => hostedSessionNeedsR2Hydration(t));
+            let hydratedSlice = [];
+            if (unhydratedTargets.length > 0 && isAppOnline()) {
+                hydratedSlice = await firebaseAdapter.hydrateLiveReports(unhydratedTargets, { concurrency: 4 }).catch(() => unhydratedTargets);
+            }
+
+            if (state.statsViewMode !== 'live-hosted' || state.currentLiveStatsContext !== context) {
+                return;
+            }
+
+            const hydratedById = new Map();
+            for (const ht of hydratedSlice) {
+                const key = String(ht?.sessionId || ht?.id || '');
+                if (key) hydratedById.set(key, ht);
+            }
+
+            const finalTakes = workingTakes.map((item) => {
+                const key = String(item?.sessionId || item?.id || '');
+                return (key && hydratedById.has(key)) ? { ...item, ...hydratedById.get(key) } : item;
+            });
+
             context.bundle = {
                 ...context.bundle,
-                takes: hydratedTakes,
-                summary: summarizeHostedTakes(hydratedTakes)
+                takes: finalTakes,
+                summary: summarizeHostedTakes(finalTakes)
             };
-            if (!selectedSelection && hydratedTakes.length > 1) {
-                context.selectedSelection = 'all';
-            }
+            context.selectedSelection = activeSelNow;
+            mergeHydratedHostedSessionsIntoContext(context, hydratedSlice);
+
             const anchorKey = String(context.selectedRecord?.sessionId || context.selectedRecord?.id || '');
-            if (anchorKey && hydratedById.has(anchorKey)) {
-                context.selectedRecord = hydratedById.get(anchorKey);
-            } else {
-                context.selectedRecord = hydratedTakes[hydratedTakes.length - 1];
-            }
+            const matchedAnchor = finalTakes.find((t) => String(t?.sessionId || t?.id || '') === anchorKey);
+            context.selectedRecord = matchedAnchor || finalTakes[finalTakes.length - 1];
+
             persistStatsMeta({
                 mode: 'live-hosted',
                 originView: resolvedOriginView,
@@ -1192,6 +1649,9 @@ export function openLiveHostedStatistics(bundleOrRecord, selectedRecord = null, 
                 selectedSelection: context.selectedSelection
             });
             renderLiveHostedStatistics(context);
+            if (hydratedSlice.some((t) => t?._r2HydrationFailed)) {
+                updateStatsR2DegradedBanner({ forceShow: true });
+            }
         })()
             .catch(() => {})
             .finally(() => {
@@ -1247,11 +1707,20 @@ export function renderLiveHostedStatistics(context) {
     }
     const isAllTakes = hasMultiTakes && activeSelection === 'all';
     const currentRec = !isAllTakes ? (takes[selectedTakeIdx >= 0 ? selectedTakeIdx : takes.length - 1] || takes[takes.length - 1]) : takes[takes.length - 1];
+    const windowLimit = Math.min(
+        takes.length,
+        Math.max(HOSTED_RECENT_WINDOW_SIZE, Number(context?.hostedWindowLimit) || HOSTED_RECENT_WINDOW_SIZE)
+    );
+    const visibleTakes = isAllTakes ? takes.slice(-windowLimit) : [currentRec];
+    const hiddenOlderSessionsCount = isAllTakes ? Math.max(0, takes.length - visibleTakes.length) : 0;
 
     if (context) {
         context.selectedSelection = activeSelection;
         context.selectedRecord = currentRec;
+        context.hostedWindowLimit = windowLimit;
     }
+
+    updateStatsR2DegradedBanner({ forceShow: visibleTakes.some((t) => Boolean(t?._r2HydrationFailed)) });
 
     const quizTitle = currentRec.quizTitle || 'Live Quiz';
     if (elements.statisticsTitle) {
@@ -1287,7 +1756,7 @@ export function renderLiveHostedStatistics(context) {
                 <div class="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2 min-w-0 w-full lg:w-auto">
                     <label for="stats-host-session-select" class="text-xs font-semibold text-gray-300 shrink-0">Session:</label>
                     <select id="stats-host-session-select" class="rounded-lg px-2.5 py-1.5 text-xs font-semibold cursor-pointer min-w-0 w-full sm:w-auto sm:max-w-xs">
-                        <option value="all"${isAllTakes ? ' selected' : ''}>All Takes (${takes.length} sessions)</option>
+                        <option value="all"${isAllTakes ? ' selected' : ''}>${hiddenOlderSessionsCount > 0 ? `Recent ${visibleTakes.length} of ${takes.length} sessions` : `All Takes (${takes.length} sessions)`}</option>
                         ${[...takes].reverse().map((t, revIdx) => {
                             const origIdx = takes.length - 1 - revIdx;
                             const sid = String(t.sessionId || t.id || `take-${origIdx}`);
@@ -1355,10 +1824,11 @@ export function renderLiveHostedStatistics(context) {
 
         const sessionSelect = liveHostSections.querySelector('#stats-host-session-select');
         if (sessionSelect) {
-            sessionSelect.addEventListener('change', () => {
+            sessionSelect.addEventListener('change', async () => {
                 const nextSelection = sessionSelect.value || 'all';
-                if (state.currentLiveStatsContext) {
-                    state.currentLiveStatsContext.selectedSelection = nextSelection;
+                const targetContext = state.currentLiveStatsContext || context;
+                if (targetContext) {
+                    targetContext.selectedSelection = nextSelection;
                 }
                 persistStatsMeta({
                     mode: 'live-hosted',
@@ -1372,7 +1842,27 @@ export function renderLiveHostedStatistics(context) {
                         selectedSelection: nextSelection
                     }, '', '#statistics');
                 }
-                renderLiveHostedStatistics(state.currentLiveStatsContext || context);
+                renderLiveHostedStatistics(targetContext);
+
+                // Lazy-hydrate ONLY the newly selected archived session(s) if not yet hydrated
+                const nextTargets = nextSelection === 'all'
+                    ? (targetContext?.bundle?.takes || takes).slice(-(Number(targetContext?.hostedWindowLimit) || HOSTED_RECENT_WINDOW_SIZE))
+                    : (targetContext?.bundle?.takes || takes).filter((t, idx) => String(t.sessionId || t.id || `take-${idx}`) === String(nextSelection));
+                const unhydrated = nextTargets.filter((t) => hostedSessionNeedsR2Hydration(t));
+                if (unhydrated.length > 0 && isAppOnline()) {
+                    setStatisticsLoading(true);
+                    try {
+                        const hydrated = await firebaseAdapter.hydrateLiveReports(unhydrated, { concurrency: 4 });
+                        if (state.statsViewMode === 'live-hosted' && state.currentLiveStatsContext === targetContext) {
+                            mergeHydratedHostedSessionsIntoContext(targetContext, hydrated);
+                            renderLiveHostedStatistics(targetContext);
+                        }
+                    } finally {
+                        if (state.currentLiveStatsContext === targetContext) {
+                            setStatisticsLoading(false);
+                        }
+                    }
+                }
             });
         }
 
@@ -1406,7 +1896,13 @@ export function renderLiveHostedStatistics(context) {
         const exportCsvBtn = liveHostSections.querySelector('#stats-host-export-csv-btn');
         if (exportCsvBtn) {
             exportCsvBtn.addEventListener('click', () => {
-                downloadLiveRecordCsv(isAllTakes ? takes : currentRec);
+                openHostExportCsvModal({
+                    context: state.currentLiveStatsContext || context,
+                    takes,
+                    isAllTakes,
+                    currentRec,
+                    visibleTakes
+                });
             });
         }
 
@@ -1535,9 +2031,15 @@ export function renderLiveHostedStatistics(context) {
 
     // Participant Leaderboard Card & Per-Question Accuracy Breakdown Card
     if (liveHostPanels) {
+        const lbPagSig = `${bundle.seriesKey}:${activeSelection}:${visibleTakes.length}`;
+        if (hostedLeaderboardPaginationSig !== lbPagSig) {
+            hostedLeaderboardPaginationSig = lbPagSig;
+            hostedLeaderboardVisibleLimit = HOSTED_LEADERBOARD_PAGE_SIZE;
+        }
+
         const leaderboardEntries = [];
         if (isAllTakes) {
-            [...takes].reverse().forEach((take) => {
+            [...visibleTakes].reverse().forEach((take) => {
                 const lb = normalizeRtdbArray(take.topLeaderboard);
                 lb.forEach((p, idx) => {
                     leaderboardEntries.push({
@@ -1563,20 +2065,41 @@ export function renderLiveHostedStatistics(context) {
             });
         }
 
+        const visibleLeaderboardEntries = leaderboardEntries.slice(0, hostedLeaderboardVisibleLimit);
+        const remainingLeaderboardCount = Math.max(0, leaderboardEntries.length - visibleLeaderboardEntries.length);
+
         const breakdownRows = isAllTakes
-            ? aggregateQuestionBreakdownAcrossTakes(takes)
+            ? aggregateQuestionBreakdownAcrossTakes(visibleTakes)
             : normalizeRtdbArray(currentRec.questionBreakdown);
+
+        const anyVisibleR2Failed = visibleTakes.some((t) => Boolean(t?._r2HydrationFailed));
+
+        const windowBannerHtml = (isAllTakes && hiddenOlderSessionsCount > 0) ? `
+            <div class="mb-4 p-3 rounded-xl bg-white/[0.02] border border-white/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+                <span class="text-gray-300">
+                    Showing leaderboard &amp; question breakdown for the <strong class="text-white">latest ${visibleTakes.length} of ${takes.length} sessions</strong>
+                </span>
+                <div class="flex items-center gap-2 shrink-0">
+                    <button type="button" id="stats-host-load-older-sessions-btn" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-white/[0.05] hover:bg-white/[0.09] text-gray-200 border border-white/[0.1] transition-colors cursor-pointer">
+                        Load ${Math.min(HOSTED_RECENT_WINDOW_SIZE, hiddenOlderSessionsCount)} older
+                    </button>
+                    <button type="button" id="stats-host-load-all-sessions-btn" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-white/[0.03] hover:bg-white/[0.07] text-gray-300 border border-white/[0.08] transition-colors cursor-pointer">
+                        Load all ${takes.length}
+                    </button>
+                </div>
+            </div>
+        ` : '';
 
         const leaderboardHtml = leaderboardEntries.length === 0
             ? `
                 <div class="p-8 text-center text-gray-400 space-y-2">
-                    <p class="text-sm font-medium text-gray-300">No participants submitted answers for this session.</p>
-                    <p class="text-xs text-gray-500">When participants join and answer questions, their standings and individual test reviews appear here.</p>
+                    <p class="text-sm font-medium text-gray-300">${anyVisibleR2Failed ? 'Archive details are temporarily unreachable.' : 'No participants submitted answers for this session.'}</p>
+                    <p class="text-xs text-gray-500">${anyVisibleR2Failed ? 'Summary KPIs from cloud are shown above. Participant standings for archived sessions will load once archive storage reconnects.' : 'When participants join and answer questions, their standings and individual test reviews appear here.'}</p>
                 </div>
             `
             : `
                 <div class="divide-y divide-white/[0.06]">
-                    ${leaderboardEntries.map((entry, displayIdx) => {
+                    ${visibleLeaderboardEntries.map((entry, displayIdx) => {
                         const { sessionRec, participant: p, rankInSession, participantIdx } = entry;
                         const rankDisplay = isAllTakes ? (displayIdx + 1) : rankInSession;
                         const rankBadgeCls = rankDisplay === 1
@@ -1598,53 +2121,54 @@ export function renderLiveHostedStatistics(context) {
                         const takeTag = isAllTakes
                             ? `<span class="sem-pill-neutral text-[10px] font-mono font-medium px-1.5 py-0.5 rounded-md shrink-0">Take #${escapeHtml(sessionRec.takeNumber || 1)} • ${escapeHtml(sessionRec.roomCode || 'LIVE')}</span>`
                             : '';
-                        const panelId = `stats-host-p-panel-${displayIdx}`;
 
                         return `
-                            <div class="stats-host-participant-item">
-                                <button type="button"
-                                    class="stats-host-participant-row min-h-[52px] p-3.5 sm:px-4 sm:py-3.5 flex items-center justify-between gap-3 cursor-pointer"
-                                    data-session-id="${escapeHtml(sid)}"
-                                    data-participant-idx="${participantIdx}"
-                                    data-rank="${rankInSession}"
-                                    data-panel-id="${panelId}"
-                                    aria-expanded="false"
-                                    aria-controls="${panelId}"
-                                    aria-label="Inspect ${escapeHtml(pName)}'s answers">
-                                    <div class="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
-                                        <span class="w-8 h-8 rounded-lg text-xs font-mono font-medium tabular-nums flex items-center justify-center shrink-0 ${rankBadgeCls}">#${rankDisplay}</span>
-                                        <div class="min-w-0 flex-1">
-                                            <div class="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-wrap">
-                                                <span class="text-sm font-medium text-white truncate min-w-0">${escapeHtml(pName)}${p?.isHost ? ' (Host)' : ''}</span>
-                                                ${takeTag}
-                                                <span class="text-[11px] font-medium px-2 py-0.5 rounded-md tabular-nums shrink-0 ${accBadgeCls}">${acc}%</span>
-                                            </div>
-                                            <p class="text-[11px] text-gray-400 mt-0.5 truncate tabular-nums">
-                                                ${correctCnt}/${sessionTotalQ || answeredCnt} correct${streakCnt > 0 ? ` • ${streakCnt}x best streak` : ''}${answeredCnt === 0 ? ' • No answers submitted' : ''}
-                                            </p>
+                            <button type="button"
+                                class="stats-host-participant-row w-full text-left min-h-[54px] p-3.5 sm:px-4 sm:py-3.5 hover:bg-white/[0.03] transition-colors flex items-center justify-between gap-3 ${canReview ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'}"
+                                data-session-id="${escapeHtml(sid)}"
+                                data-participant-idx="${participantIdx}"
+                                data-rank="${rankInSession}"
+                                aria-label="Open full test review for ${escapeHtml(pName)}">
+                                <div class="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+                                    <span class="w-8 h-8 rounded-lg text-xs font-mono font-medium tabular-nums flex items-center justify-center shrink-0 ${rankBadgeCls}">#${rankDisplay}</span>
+                                    <div class="min-w-0 flex-1">
+                                        <div class="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-wrap">
+                                            <span class="text-sm font-medium text-white truncate min-w-0">${escapeHtml(pName)}${p?.isHost ? ' (Host)' : ''}</span>
+                                            ${takeTag}
+                                            <span class="text-[11px] font-medium px-2 py-0.5 rounded-md tabular-nums shrink-0 ${accBadgeCls}">${acc}%</span>
                                         </div>
+                                        <p class="text-[11px] text-gray-400 mt-0.5 truncate tabular-nums">
+                                            ${correctCnt}/${sessionTotalQ || answeredCnt} correct${streakCnt > 0 ? ` • ${streakCnt}x best streak` : ''}${answeredCnt === 0 ? ' • No answers submitted' : ''}
+                                        </p>
                                     </div>
-                                    <div class="flex items-center gap-2.5 sm:gap-3 shrink-0">
-                                        <div class="text-right">
-                                            <span class="text-sm font-mono font-medium tabular-nums sem-text-neutral block">${Number(p?.score) || 0} pts</span>
-                                            <span class="stats-host-p-toggle-label text-[10px] font-medium ${canReview ? 'text-gray-300' : 'text-gray-500'}">${canReview ? 'View answers' : 'No snapshot'}</span>
-                                        </div>
-                                        <svg class="live-collapsible-chevron w-4 h-4 ${canReview ? 'text-gray-400' : 'text-gray-600'} shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                            <polyline points="6 9 12 15 18 9"></polyline>
-                                        </svg>
+                                </div>
+                                <div class="flex items-center gap-2.5 sm:gap-3 shrink-0">
+                                    <div class="text-right">
+                                        <span class="text-sm font-mono font-medium tabular-nums sem-text-neutral block">${Number(p?.score) || 0} pts</span>
+                                        <span class="text-[10px] font-medium ${canReview ? 'text-gray-300' : 'text-gray-500'}">${canReview ? 'Review' : 'No snapshot'}</span>
                                     </div>
-                                </button>
-                                <div id="${panelId}" class="hidden border-t border-white/[0.06] bg-white/[0.015] px-3.5 sm:px-4 py-3 space-y-2.5"></div>
-                            </div>
+                                    <svg class="w-4 h-4 ${canReview ? 'text-gray-400' : 'text-gray-600'} shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <polyline points="9 18 15 12 9 6"></polyline>
+                                    </svg>
+                                </div>
+                            </button>
                         `;
                     }).join('')}
+                    ${remainingLeaderboardCount > 0 ? `
+                        <div class="p-3.5 flex flex-col sm:flex-row items-center justify-between gap-2 bg-white/[0.015]">
+                            <span class="text-xs text-gray-400 tabular-nums">Showing ${visibleLeaderboardEntries.length} of ${leaderboardEntries.length} participants</span>
+                            <button type="button" id="stats-host-lb-load-more-btn" class="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-white/[0.05] hover:bg-white/[0.09] text-gray-200 border border-white/[0.1] transition-colors cursor-pointer">
+                                Show ${Math.min(HOSTED_LEADERBOARD_PAGE_SIZE, remainingLeaderboardCount)} more (${remainingLeaderboardCount} left)
+                            </button>
+                        </div>
+                    ` : ''}
                 </div>
             `;
 
         const breakdownHtml = breakdownRows.length === 0
             ? `
                 <div class="p-6 text-center text-xs text-gray-400">
-                    Question accuracy breakdown is unavailable for this older session.
+                    ${anyVisibleR2Failed ? 'Question accuracy breakdown for archived sessions is temporarily unreachable.' : 'Question accuracy breakdown is unavailable for this older session.'}
                 </div>
             `
             : `
@@ -1689,6 +2213,7 @@ export function renderLiveHostedStatistics(context) {
             `;
 
         liveHostPanels.innerHTML = `
+            ${windowBannerHtml}
             <section aria-labelledby="stats-host-leaderboard-heading">
                 <div class="flex items-center justify-between gap-3 mb-3 px-1">
                     <h3 id="stats-host-leaderboard-heading" class="text-base sm:text-lg font-semibold leading-snug text-gray-200 min-w-0">
@@ -1720,13 +2245,63 @@ export function renderLiveHostedStatistics(context) {
             bar.style.width = `${pct}%`;
         });
 
+        const expandHostedWindow = async (nextLimit, triggerBtn) => {
+            const targetContext = state.currentLiveStatsContext || context;
+            if (!targetContext) return;
+            const prevLimit = Number(targetContext.hostedWindowLimit) || HOSTED_RECENT_WINDOW_SIZE;
+            const clampedNext = Math.min(takes.length, Math.max(prevLimit, nextLimit));
+            targetContext.hostedWindowLimit = clampedNext;
+
+            const newlyIncluded = takes.slice(-clampedNext).filter((t) => hostedSessionNeedsR2Hydration(t));
+            if (newlyIncluded.length > 0 && isAppOnline()) {
+                const origText = triggerBtn ? triggerBtn.textContent : '';
+                if (triggerBtn) {
+                    triggerBtn.disabled = true;
+                    triggerBtn.textContent = `Loading ${newlyIncluded.length}…`;
+                }
+                try {
+                    const hydrated = await firebaseAdapter.hydrateLiveReports(newlyIncluded, { concurrency: 4 });
+                    if (state.statsViewMode === 'live-hosted' && state.currentLiveStatsContext === targetContext) {
+                        mergeHydratedHostedSessionsIntoContext(targetContext, hydrated);
+                    }
+                } finally {
+                    if (triggerBtn) {
+                        triggerBtn.disabled = false;
+                        triggerBtn.textContent = origText;
+                    }
+                }
+            }
+            if (state.statsViewMode === 'live-hosted' && state.currentLiveStatsContext === targetContext) {
+                renderLiveHostedStatistics(targetContext);
+            }
+        };
+
+        const loadOlderBtn = liveHostPanels.querySelector('#stats-host-load-older-sessions-btn');
+        if (loadOlderBtn) {
+            loadOlderBtn.addEventListener('click', () => {
+                expandHostedWindow(windowLimit + HOSTED_RECENT_WINDOW_SIZE, loadOlderBtn);
+            });
+        }
+        const loadAllBtn = liveHostPanels.querySelector('#stats-host-load-all-sessions-btn');
+        if (loadAllBtn) {
+            loadAllBtn.addEventListener('click', () => {
+                expandHostedWindow(takes.length, loadAllBtn);
+            });
+        }
+
+        const lbMoreBtn = liveHostPanels.querySelector('#stats-host-lb-load-more-btn');
+        if (lbMoreBtn) {
+            lbMoreBtn.addEventListener('click', () => {
+                hostedLeaderboardVisibleLimit += HOSTED_LEADERBOARD_PAGE_SIZE;
+                renderLiveHostedStatistics(state.currentLiveStatsContext || context);
+            });
+        }
+
         liveHostPanels.querySelectorAll('.stats-host-participant-row').forEach((rowBtn) => {
             rowBtn.addEventListener('click', () => {
                 const sid = rowBtn.dataset.sessionId;
                 const pIdx = Number(rowBtn.dataset.participantIdx);
                 const rankNum = Number(rowBtn.dataset.rank) || 0;
-                const panelId = rowBtn.dataset.panelId;
-                const panelEl = panelId ? document.getElementById(panelId) : null;
                 const targetSession = takes.find((t, idx) => String(t.sessionId || t.id || `take-${idx}`) === sid) || currentRec;
                 const lb = normalizeRtdbArray(targetSession?.topLeaderboard);
                 const participant = Number.isFinite(pIdx) && pIdx >= 0 ? lb[pIdx] : null;
@@ -1734,80 +2309,11 @@ export function renderLiveHostedStatistics(context) {
                     showToast('Detailed answer snapshot is unavailable for this older session.', 3200, 'info');
                     return;
                 }
-                if (!panelEl) return;
-
-                const isCurrentlyExpanded = rowBtn.getAttribute('aria-expanded') === 'true';
-                const toggleLabel = rowBtn.querySelector('.stats-host-p-toggle-label');
-                if (isCurrentlyExpanded) {
-                    rowBtn.setAttribute('aria-expanded', 'false');
-                    panelEl.classList.add('hidden');
-                    if (toggleLabel) toggleLabel.textContent = 'View answers';
-                    return;
-                }
-
                 const reviewInput = buildHostedParticipantReviewInput(targetSession, participant, rankNum, lb.length);
-                const items = Array.isArray(reviewInput.answerReview) ? reviewInput.answerReview : [];
-                const pName = String(participant?.nickname || 'Participant');
-
-                const answersListHtml = items.length === 0
-                    ? '<p class="text-xs text-gray-400">No question breakdown recorded for this session.</p>'
-                    : items.map((item, idx) => {
-                        const isCorr = item.isCorrect === true;
-                        const isSkip = Boolean(item.isSkipped) || (!isCorr && (item.userChoice === null || item.userChoice === undefined || String(item.userChoice).trim() === ''));
-                        const userAnsText = isSkip
-                            ? 'No answer'
-                            : (Array.isArray(item.userChoice) ? item.userChoice.join(', ') : String(item.userChoice));
-                        const officialText = Array.isArray(item.correctAnswer)
-                            ? item.correctAnswer.join(', ')
-                            : String(item.correctAnswer ?? '—');
-                        const pts = Number(item.pointsAwarded) || 0;
-                        const statusHtml = isCorr
-                            ? `<span class="text-[11px] font-medium px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/25 shrink-0 tabular-nums">Correct${pts > 0 ? ` • +${pts}` : ''}</span>`
-                            : (isSkip
-                                ? '<span class="text-[11px] font-medium px-2 py-0.5 rounded-md bg-white/[0.05] text-gray-400 border border-white/[0.08] shrink-0">Skipped</span>'
-                                : '<span class="text-[11px] font-medium px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-400 border border-rose-500/25 shrink-0">Incorrect</span>');
-                        const userCls = isCorr ? 'text-emerald-300' : (isSkip ? 'text-gray-400' : 'text-rose-300');
-
-                        return `
-                            <div class="rounded-lg bg-white/[0.02] border border-white/[0.07] p-3 space-y-1.5 text-xs">
-                                <div class="flex items-start justify-between gap-2">
-                                    <p class="font-medium text-gray-100 leading-snug"><span class="font-mono text-gray-400 mr-1.5">Q${item.step || idx + 1}.</span>${escapeHtml(item.prompt || `Question ${idx + 1}`)}</p>
-                                    ${statusHtml}
-                                </div>
-                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1 text-xs">
-                                    <div class="text-gray-400">${escapeHtml(pName)}'s answer: <span class="font-medium ${userCls} break-words">${escapeHtml(userAnsText)}</span></div>
-                                    <div class="text-gray-400">Official answer: <span class="font-medium text-gray-100 break-words">${escapeHtml(officialText)}</span></div>
-                                </div>
-                                ${item.explanation ? `<p class="text-gray-400 text-xs leading-relaxed pt-1 border-t border-white/[0.05]">${escapeHtml(item.explanation)}</p>` : ''}
-                            </div>
-                        `;
-                    }).join('');
-
-                panelEl.innerHTML = `
-                    <div class="flex items-center justify-between gap-2 pb-1">
-                        <span class="text-xs font-medium text-gray-300">${escapeHtml(pName)}'s Answers</span>
-                        <button type="button" class="stats-host-open-full-review-btn sem-btn-review text-xs font-medium py-1 px-2.5 rounded-lg inline-flex items-center gap-1.5 cursor-pointer">
-                            <span>Full Test Review</span>
-                            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>
-                        </button>
-                    </div>
-                    <div class="space-y-2">${answersListHtml}</div>
-                `;
-
-                const fullReviewBtn = panelEl.querySelector('.stats-host-open-full-review-btn');
-                if (fullReviewBtn) {
-                    fullReviewBtn.addEventListener('click', (ev) => {
-                        ev.stopPropagation();
-                        state.reviewOriginView = 'statistics';
-                        state.reviewOriginScrollY = window.scrollY || document.documentElement.scrollTop || 0;
-                        const payload = normalizeLiveAttemptToReviewPayload(reviewInput);
-                        openTestReview(payload, 'statistics');
-                    });
-                }
-
-                rowBtn.setAttribute('aria-expanded', 'true');
-                panelEl.classList.remove('hidden');
-                if (toggleLabel) toggleLabel.textContent = 'Hide answers';
+                state.reviewOriginView = 'statistics';
+                state.reviewOriginScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+                const payload = normalizeLiveAttemptToReviewPayload(reviewInput);
+                openTestReview(payload, 'statistics');
             });
         });
 

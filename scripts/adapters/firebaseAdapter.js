@@ -14,6 +14,7 @@ import { state } from '../state.js';
 import {
     isAppOnline,
     reportNetworkFailure,
+    reportR2Status,
     isLikelyNetworkError,
     LAZY_LOAD_TIMEOUT_MS
 } from '../networkStatus.js';
@@ -2035,53 +2036,175 @@ export const firebaseAdapter = {
         });
     },
 
-    async _hydrateR2LiveReports(items = []) {
+    async _hydrateR2LiveReports(items = [], { concurrency = 4, onProgress = null } = {}) {
         if (!Array.isArray(items) || items.length === 0) return items;
-        return Promise.all(items.map(async (item) => {
-            if (!item || typeof item !== 'object') return item;
+        const result = items.slice();
+        const pendingIndices = [];
+
+        for (let i = 0; i < items.length; i++) {
+            const item = items[i];
+            if (!item || typeof item !== 'object') continue;
             const needsHydration = Boolean(item.archivedToR2 || item.r2Key)
                 && (!Array.isArray(item.topLeaderboard) || !Array.isArray(item.questionBreakdown));
-            if (!needsHydration) return item;
+            if (!needsHydration) continue;
             const sid = String(item.sessionId || item.id || '').trim();
-            if (!sid) return item;
+            if (!sid) continue;
             const cached = hydratedR2LiveReportCache.get(sid);
             if (cached) {
-                return {
+                result[i] = {
                     ...item,
                     ...cached,
                     id: item.id,
                     sessionId: cached.sessionId || item.sessionId || item.id
                 };
+                continue;
             }
-            if (!isAppOnline()) return item;
-            try {
-                const res = await callCloudSyncApi(this, 'GET', null, {
-                    query: `?liveStats=1&sessionId=${encodeURIComponent(sid)}`,
-                    timeoutMs: LAZY_LOAD_TIMEOUT_MS,
-                    reportFailure: false
-                });
-                if (res?.ok && res?.stats && typeof res.stats === 'object') {
-                    hydratedR2LiveReportCache.set(sid, res.stats);
-                    if (hydratedR2LiveReportCache.size > 200) {
-                        const firstKey = hydratedR2LiveReportCache.keys().next().value;
-                        if (firstKey !== undefined) hydratedR2LiveReportCache.delete(firstKey);
+            if (isAppOnline()) {
+                pendingIndices.push(i);
+            }
+        }
+
+        const totalToFetch = pendingIndices.length;
+        if (totalToFetch === 0) {
+            if (typeof onProgress === 'function') onProgress(0, 0);
+            return result;
+        }
+
+        let completed = 0;
+        let cursor = 0;
+        const workerCount = Math.max(1, Math.min(Number(concurrency) || 4, totalToFetch));
+
+        const runWorker = async () => {
+            while (cursor < totalToFetch) {
+                const idx = pendingIndices[cursor++];
+                const item = result[idx];
+                const sid = String(item?.sessionId || item?.id || '').trim();
+                if (sid && isAppOnline()) {
+                    try {
+                        const res = await callCloudSyncApi(this, 'GET', null, {
+                            query: `?liveStats=1&sessionId=${encodeURIComponent(sid)}`,
+                            timeoutMs: LAZY_LOAD_TIMEOUT_MS,
+                            reportFailure: false
+                        });
+                        if (res?.ok && res?.stats && typeof res.stats === 'object') {
+                            reportR2Status(true);
+                            hydratedR2LiveReportCache.set(sid, res.stats);
+                            if (hydratedR2LiveReportCache.size > 200) {
+                                const firstKey = hydratedR2LiveReportCache.keys().next().value;
+                                if (firstKey !== undefined) hydratedR2LiveReportCache.delete(firstKey);
+                            }
+                            result[idx] = {
+                                ...item,
+                                ...res.stats,
+                                id: item.id,
+                                sessionId: res.stats.sessionId || item.sessionId || item.id
+                            };
+                        }
+                    } catch (err) {
+                        const status = Number(err?.status || 0);
+                        if (status === 503 || status === 502 || status === 504 || isLikelyNetworkError(err)) {
+                            reportR2Status(false, status ? `http_${status}` : 'r2_network_error');
+                            result[idx] = { ...item, _r2HydrationFailed: true, _r2HydrationFailedAt: Date.now() };
+                        }
                     }
-                    return {
-                        ...item,
-                        ...res.stats,
-                        id: item.id,
-                        sessionId: res.stats.sessionId || item.sessionId || item.id
-                    };
                 }
-            } catch {
-                // Fall back to Firestore metadata if R2 hydration fails
+                completed++;
+                if (typeof onProgress === 'function') {
+                    try {
+                        onProgress(completed, totalToFetch);
+                    } catch {}
+                }
             }
-            return item;
-        }));
+        };
+
+        await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+        return result;
     },
 
-    async hydrateLiveReports(items = []) {
-        return this._hydrateR2LiveReports(items);
+    async hydrateLiveReports(items = [], options = {}) {
+        return this._hydrateR2LiveReports(items, options);
+    },
+
+    async hydrateLiveJoinedRecord(record) {
+        if (!record || typeof record !== 'object') return record;
+        const hasReview = Array.isArray(record.answerReview) && record.answerReview.length > 0;
+        const needsHydration = Boolean(record.archivedToR2 || record.r2Key) && !hasReview;
+        if (!needsHydration) return record;
+        const sid = String(record.sessionId || record.id || '').trim();
+        if (!sid || !isAppOnline()) return record;
+        try {
+            const res = await callCloudSyncApi(this, 'GET', null, {
+                query: `?liveJoined=1&sessionId=${encodeURIComponent(sid)}`,
+                timeoutMs: LAZY_LOAD_TIMEOUT_MS,
+                reportFailure: false
+            });
+            if (res?.ok && res?.record && typeof res.record === 'object') {
+                reportR2Status(true);
+                return {
+                    ...record,
+                    ...res.record,
+                    id: record.id,
+                    sessionId: res.record.sessionId || record.sessionId || record.id,
+                    _r2HydrationFailed: false
+                };
+            }
+        } catch (err) {
+            const status = Number(err?.status || 0);
+            if (status === 503 || status === 502 || status === 504 || isLikelyNetworkError(err)) {
+                reportR2Status(false, status ? `http_${status}` : 'r2_network_error');
+                return { ...record, _r2HydrationFailed: true };
+            }
+        }
+        return record;
+    },
+
+    async hydrateArchivedSoloQuiz(quizId) {
+        const cleanId = String(quizId || '').trim();
+        if (!cleanId || !isAppOnline()) return null;
+        try {
+            const res = await callCloudSyncApi(this, 'GET', null, {
+                query: `?quizId=${encodeURIComponent(cleanId)}`,
+                timeoutMs: LAZY_LOAD_TIMEOUT_MS,
+                reportFailure: false
+            });
+            if (res?.ok && res?.quiz && typeof res.quiz === 'object') {
+                if (res.source === 'r2') reportR2Status(true);
+                return res.quiz;
+            }
+        } catch (err) {
+            const status = Number(err?.status || 0);
+            if (status === 503 || status === 502 || status === 504 || isLikelyNetworkError(err)) {
+                reportR2Status(false, status ? `http_${status}` : 'r2_network_error');
+            }
+            throw err;
+        }
+        return null;
+    },
+
+    async hydrateArchivedSoloTakes(quizId, { r2Key = null, attemptId = null } = {}) {
+        const cleanId = String(quizId || '').trim();
+        if (!cleanId || !isAppOnline()) return null;
+        try {
+            const qs = new URLSearchParams({ quizTakes: '1', quizId: cleanId });
+            if (r2Key) qs.set('r2Key', String(r2Key));
+            if (attemptId) qs.set('attemptId', String(attemptId));
+            const res = await callCloudSyncApi(this, 'GET', null, {
+                query: `?${qs.toString()}`,
+                timeoutMs: LAZY_LOAD_TIMEOUT_MS,
+                reportFailure: false
+            });
+            if (res?.ok && Array.isArray(res?.items)) {
+                if (res.source === 'r2') reportR2Status(true);
+                return res.items;
+            }
+        } catch (err) {
+            const status = Number(err?.status || 0);
+            if (status === 503 || status === 502 || status === 504 || isLikelyNetworkError(err)) {
+                reportR2Status(false, status ? `http_${status}` : 'r2_network_error');
+            }
+            throw err;
+        }
+        return null;
     },
 
     async fetchHostedLiveSeriesTakes(uid = null, { seriesKey = null, sourceQuizKey = null } = {}) {
@@ -2096,14 +2219,20 @@ export const firebaseAdapter = {
             fsMod()
         ]);
         const colRef = collection(db, 'users', targetUid, 'liveReports');
-        const queries = [];
+        const snaps = [];
+        // Run a single primary query first (liveSeriesKey); only fall back to sourceQuizKey for legacy records
         if (cleanSeries) {
-            queries.push(getDocs(query(colRef, where('liveSeriesKey', '==', cleanSeries))).catch(() => null));
+            const primarySnap = await getDocs(query(colRef, where('liveSeriesKey', '==', cleanSeries))).catch(() => null);
+            if (primarySnap) snaps.push(primarySnap);
+            if ((!primarySnap || primarySnap.empty) && cleanQuizKey) {
+                const legacySnap = await getDocs(query(colRef, where('sourceQuizKey', '==', cleanQuizKey))).catch(() => null);
+                if (legacySnap) snaps.push(legacySnap);
+            }
+        } else if (cleanQuizKey) {
+            const quizSnap = await getDocs(query(colRef, where('sourceQuizKey', '==', cleanQuizKey))).catch(() => null);
+            if (quizSnap) snaps.push(quizSnap);
         }
-        if (cleanQuizKey) {
-            queries.push(getDocs(query(colRef, where('sourceQuizKey', '==', cleanQuizKey))).catch(() => null));
-        }
-        const snaps = await Promise.all(queries);
+
         const byId = new Map();
         for (const snap of snaps) {
             if (!snap) continue;
@@ -2135,14 +2264,20 @@ export const firebaseAdapter = {
             fsMod()
         ]);
         const colRef = collection(db, 'users', targetUid, 'liveJoinedHistory');
-        const queries = [];
+        const snaps = [];
+        // Run a single primary query first (liveSeriesKey); only fall back to sourceQuizKey for legacy records
         if (cleanSeries) {
-            queries.push(getDocs(query(colRef, where('liveSeriesKey', '==', cleanSeries))).catch(() => null));
+            const primarySnap = await getDocs(query(colRef, where('liveSeriesKey', '==', cleanSeries))).catch(() => null);
+            if (primarySnap) snaps.push(primarySnap);
+            if ((!primarySnap || primarySnap.empty) && cleanQuizKey) {
+                const legacySnap = await getDocs(query(colRef, where('sourceQuizKey', '==', cleanQuizKey))).catch(() => null);
+                if (legacySnap) snaps.push(legacySnap);
+            }
+        } else if (cleanQuizKey) {
+            const quizSnap = await getDocs(query(colRef, where('sourceQuizKey', '==', cleanQuizKey))).catch(() => null);
+            if (quizSnap) snaps.push(quizSnap);
         }
-        if (cleanQuizKey) {
-            queries.push(getDocs(query(colRef, where('sourceQuizKey', '==', cleanQuizKey))).catch(() => null));
-        }
-        const snaps = await Promise.all(queries);
+
         const byId = new Map();
         for (const snap of snaps) {
             if (!snap) continue;

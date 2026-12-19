@@ -17,6 +17,7 @@ function isFirebaseSignedIn() {
 }
 
 const connectivityListeners = new Set();
+const r2StatusListeners = new Set();
 let inFlightProbe = null;
 let initialProbePromise = null;
 let monitorInitialized = false;
@@ -125,6 +126,55 @@ export function isFirebaseReachable() {
 }
 
 /**
+ * Returns true when Firebase is reachable (app is online) but R2 cold archive storage
+ * failed or is currently unreachable (degraded mode — Firestore stubs still work).
+ * @returns {boolean}
+ */
+export function isR2Degraded() {
+    return Boolean(isAppOnline() && state.networkStatus?.r2Reachable === false);
+}
+
+/**
+ * Records R2 archive reachability without forcing the app into Offline Mode.
+ * @param {boolean} reachable
+ * @param {string} [reason='']
+ */
+export function reportR2Status(reachable, reason = '') {
+    const nextReachable = Boolean(reachable);
+    const prevReachable = state.networkStatus?.r2Reachable !== false;
+    if (state.networkStatus) {
+        state.networkStatus.r2Reachable = nextReachable;
+        state.networkStatus.r2Reason = nextReachable ? '' : String(reason || 'r2_unreachable');
+        state.networkStatus.r2UpdatedAt = Date.now();
+    }
+    if (prevReachable !== nextReachable) {
+        const info = {
+            reachable: nextReachable,
+            degraded: Boolean(isAppOnline() && !nextReachable),
+            reason: nextReachable ? '' : String(reason || 'r2_unreachable')
+        };
+        r2StatusListeners.forEach((cb) => {
+            try {
+                cb(info);
+            } catch (err) {
+                console.warn('[NetworkMonitor] R2 status listener error:', err);
+            }
+        });
+    }
+}
+
+/**
+ * Subscribes a callback to R2 archive reachability transitions.
+ * @param {(info: { reachable: boolean, degraded: boolean, reason: string }) => void} callback
+ * @returns {() => void}
+ */
+export function onR2StatusChange(callback) {
+    if (typeof callback !== 'function') return () => {};
+    r2StatusListeners.add(callback);
+    return () => r2StatusListeners.delete(callback);
+}
+
+/**
  * Subscribes a callback to connectivity transitions:
  * cb({ online, previousOnline, browserOnline, reason, status, silent })
  * @param {(info: object) => void} callback
@@ -173,8 +223,10 @@ function applyReachabilityState({
     }
 
     state.networkStatus = {
+        ...(state.networkStatus || {}),
         apiReachable: Boolean(browserOnline && apiReachable),
         firebaseReachable: Boolean(browserOnline && firebaseReachable),
+        r2Reachable: nextOnline ? (state.networkStatus?.r2Reachable ?? true) : false,
         lastCheckedAt: Date.now(),
         reason
     };

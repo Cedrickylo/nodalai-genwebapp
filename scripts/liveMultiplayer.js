@@ -5120,33 +5120,96 @@ function formatLiveSessionDate(ts) {
     }
 }
 
+const PICKER_SAVED_PAGE_SIZE = 20;
+const PICKER_ACTIVE_REUSABLE_PAGE_SIZE = 10;
+let pickerSavedVisibleCount = PICKER_SAVED_PAGE_SIZE;
+let pickerSavedLoadingMore = false;
+let pickerActiveReusableCursor = null;
+let pickerActiveReusableHasMore = false;
+let pickerActiveLoadedOnce = false;
+let pickerActiveLoadingMore = false;
+
+function isPickerQuizHostable(q) {
+    if (!q || typeof q !== 'object') return false;
+    if (Array.isArray(q.questions) && q.questions.length > 0) return true;
+    return Boolean((q.archivedToR2 || q.r2Key) && Number(q.questionCount) > 0);
+}
+
 function renderHostPickerQuizList(filterText = '') {
     const listEl = document.getElementById('live-picker-quiz-list');
     if (!listEl) return;
     const term = String(filterText || '').trim().toLowerCase();
     const entries = Object.entries(state.quizHistory || {})
-        .filter(([, q]) => q && Array.isArray(q.questions) && q.questions.length > 0)
+        .filter(([, q]) => isPickerQuizHostable(q))
         .filter(([, q]) => !term || String(q.fileName || '').toLowerCase().includes(term))
         .sort((a, b) => (Number(b[1].timestamp) || 0) - (Number(a[1].timestamp) || 0));
 
+    const hasMoreCloud = Boolean(state.cloudHistoryPaging?.hasMore && isAppOnline());
+
     if (entries.length === 0) {
-        saveLiveSkeletonHintCount(LIVE_SKELETON_HINTS.picker, 0, { max: 10 });
-        listEl.innerHTML = `<div class="bg-gray-900/50 border border-gray-700/60 rounded-xl p-4 text-center text-xs text-gray-400">${term ? 'No saved quizzes match your search.' : 'No saved quizzes yet. Switch to Create / Upload New to make one!'}</div>`;
+        if (!term) {
+            saveLiveSkeletonHintCount(LIVE_SKELETON_HINTS.picker, 0, { max: 10 });
+        }
+        listEl.innerHTML = `
+            <div class="bg-gray-900/50 border border-gray-700/60 rounded-xl p-4 text-center space-y-2.5">
+                <p class="text-xs text-gray-400">${term ? 'No loaded quizzes match your search.' : 'No saved quizzes yet. Switch to Create / Upload New to make one!'}</p>
+                ${term && hasMoreCloud ? `<button type="button" id="live-picker-load-more-saved-btn" class="px-3.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.1] text-xs font-medium text-gray-200 transition-colors cursor-pointer">Load more saved quizzes from cloud</button>` : ''}
+            </div>
+        `;
         return;
     }
 
     if (!term) {
         saveLiveSkeletonHintCount(LIVE_SKELETON_HINTS.picker, Math.min(10, entries.length), { max: 10 });
     }
-    listEl.innerHTML = entries.map(([key, q]) => `
-        <button type="button" class="live-picker-quiz-item w-full text-left bg-white/[0.02] hover:bg-white/[0.06] border border-white/[0.08] hover:border-white/[0.18] rounded-xl p-3.5 flex items-center justify-between gap-3 transition-colors cursor-pointer" data-quiz-key="${escapeHtml(key)}">
-            <div class="min-w-0">
-                <p class="text-sm font-medium text-white truncate">${escapeHtml(q.fileName || 'Untitled Quiz')}</p>
-                <p class="text-xs text-gray-400 mt-0.5 tabular-nums">${q.questions.length} questions • ${formatLiveSessionDate(q.timestamp)}</p>
-            </div>
-            <span class="px-3 py-1.5 rounded-lg bg-white/[0.05] text-gray-200 border border-white/[0.1] text-xs font-medium shrink-0">Select</span>
-        </button>
-    `).join('');
+    const visibleEntries = term ? entries : entries.slice(0, pickerSavedVisibleCount);
+    const hasMoreLocal = !term && entries.length > visibleEntries.length;
+    const showLoadMore = hasMoreLocal || hasMoreCloud;
+
+    const cardsHtml = visibleEntries.map(([key, q]) => {
+        const qCount = Array.isArray(q.questions) && q.questions.length > 0
+            ? q.questions.length
+            : (Number(q.questionCount) || 0);
+        return `
+            <button type="button" class="live-picker-quiz-item w-full text-left bg-white/[0.02] hover:bg-white/[0.06] border border-white/[0.08] hover:border-white/[0.18] rounded-xl p-3.5 flex items-center justify-between gap-3 transition-colors cursor-pointer" data-quiz-key="${escapeHtml(key)}">
+                <div class="min-w-0">
+                    <p class="text-sm font-medium text-white truncate">${escapeHtml(q.fileName || 'Untitled Quiz')}</p>
+                    <p class="text-xs text-gray-400 mt-0.5 tabular-nums">${qCount} questions • ${formatLiveSessionDate(q.timestamp)}</p>
+                </div>
+                <span class="px-3 py-1.5 rounded-lg bg-white/[0.05] text-gray-200 border border-white/[0.1] text-xs font-medium shrink-0">Select</span>
+            </button>
+        `;
+    }).join('');
+
+    const footerHtml = showLoadMore ? `
+        <div class="pt-1 flex justify-center">
+            <button type="button" id="live-picker-load-more-saved-btn" class="w-full px-3.5 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.09] text-xs font-medium text-gray-200 transition-colors cursor-pointer disabled:opacity-60" ${pickerSavedLoadingMore ? 'disabled' : ''}>
+                ${pickerSavedLoadingMore ? 'Loading more quizzes…' : 'Load more saved quizzes'}
+            </button>
+        </div>
+    ` : '';
+
+    listEl.innerHTML = cardsHtml + footerHtml;
+}
+
+async function loadMorePickerSavedQuizzes() {
+    if (pickerSavedLoadingMore) return;
+    const searchInput = document.getElementById('live-picker-search-input');
+    const term = String(searchInput?.value || '').trim();
+    const localCount = Object.values(state.quizHistory || {}).filter((q) => isPickerQuizHostable(q)).length;
+    const targetCount = pickerSavedVisibleCount + PICKER_SAVED_PAGE_SIZE;
+
+    pickerSavedLoadingMore = true;
+    renderHostPickerQuizList(term);
+    try {
+        if ((localCount < targetCount || term) && state.cloudHistoryPaging?.hasMore && isAppOnline()) {
+            await loadMoreCloudQuizHistory(PICKER_SAVED_PAGE_SIZE).catch(() => ({ hasMore: false }));
+        }
+        pickerSavedVisibleCount = targetCount;
+    } finally {
+        pickerSavedLoadingMore = false;
+        renderHostPickerQuizList(searchInput?.value || '');
+    }
 }
 
 function formatLiveRoomStatusBadge(room) {
@@ -5230,7 +5293,7 @@ function renderPickerActiveRoomsList(rooms = [], { loading = false } = {}) {
         return;
     }
 
-    listEl.innerHTML = rooms.map((room) => {
+    const cardsHtml = rooms.map((room) => {
         const isPrevious = room?._reuseKind === 'previous';
         const badge = isPrevious
             ? { label: 'Reusable Code', cls: 'bg-white/[0.05] text-gray-300 border-white/[0.1]' }
@@ -5262,10 +5325,28 @@ function renderPickerActiveRoomsList(rooms = [], { loading = false } = {}) {
             </div>
         `;
     }).join('');
+
+    const loadMoreActiveHtml = pickerActiveReusableHasMore ? `
+        <div class="pt-1 flex justify-center">
+            <button type="button" id="live-picker-load-more-active-btn" class="w-full px-3.5 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.09] text-xs font-medium text-gray-200 transition-colors cursor-pointer disabled:opacity-60" ${pickerActiveLoadingMore ? 'disabled' : ''}>
+                ${pickerActiveLoadingMore ? 'Loading more reusable codes…' : 'Load more reusable room codes'}
+            </button>
+        </div>
+    ` : '';
+
+    listEl.innerHTML = cardsHtml + loadMoreActiveHtml;
 }
 
-async function loadAndRenderPickerActiveRooms({ showLoading = false } = {}) {
-    if (showLoading) renderPickerActiveRoomsList([], { loading: true });
+async function loadAndRenderPickerActiveRooms({ showLoading = false, appendMore = false } = {}) {
+    if (appendMore && (pickerActiveLoadingMore || !pickerActiveReusableHasMore)) {
+        return lastPickerActiveRooms;
+    }
+    if (showLoading && !appendMore) renderPickerActiveRoomsList([], { loading: true });
+    if (appendMore) {
+        pickerActiveLoadingMore = true;
+        renderPickerActiveRoomsList(lastPickerActiveRooms);
+    }
+
     try {
         const identity = await withTimeout(
             resolveSignedInLiveIdentity(),
@@ -5276,32 +5357,80 @@ async function loadAndRenderPickerActiveRooms({ showLoading = false } = {}) {
         const hostUid = identity?.uid || state.currentUser?.uid || activeUid || null;
         if (!hostUid) {
             lastPickerActiveRooms = [];
+            pickerActiveReusableCursor = null;
+            pickerActiveReusableHasMore = false;
             updatePickerActiveCountBadge(0);
             renderPickerActiveRoomsList([]);
             return [];
         }
 
-        const activeRooms = (await getReusableHostedRooms({ hostUid }))
-            .map((r) => ({ ...r, _reuseKind: 'active' }));
-        const activeCodeSet = new Set(activeRooms.map((r) => String(r.roomCode || '').trim().toUpperCase()));
+        let baseRooms = appendMore ? [...lastPickerActiveRooms] : [];
+        if (!appendMore) {
+            pickerActiveReusableCursor = null;
+            pickerActiveReusableHasMore = false;
+            const activeRooms = (await getReusableHostedRooms({ hostUid }))
+                .map((r) => ({ ...r, _reuseKind: 'active' }));
+            baseRooms = activeRooms;
+        }
 
-        const { activeFromCandidates, previousAvailable } = await collectReusablePreviousHostedRooms({
-            hostUid,
-            quizKey: null,
-            excludeCodes: activeCodeSet,
-            verifyRtdb: true
-        });
+        const existingCodes = new Set(baseRooms.map((r) => String(r.roomCode || '').trim().toUpperCase()));
 
-        const combined = [...activeRooms, ...activeFromCandidates, ...previousAvailable];
+        // Paginate reusable previous room codes 10 at a time instead of scanning 200 liveReports
+        const pageRes = await withTimeout(
+            firebaseAdapter.fetchLiveHostedPage({
+                uid: hostUid,
+                limitCount: PICKER_ACTIVE_REUSABLE_PAGE_SIZE,
+                cursor: appendMore ? pickerActiveReusableCursor : null,
+                hydrateR2: false
+            }),
+            4500,
+            'firebase',
+            { reportFailure: false }
+        ).catch(() => ({ items: [], nextCursor: null, hasMore: false }));
+
+        pickerActiveReusableCursor = pageRes?.nextCursor || null;
+        pickerActiveReusableHasMore = Boolean(pageRes?.hasMore);
+
+        const pageItems = Array.isArray(pageRes?.items) ? pageRes.items : [];
+        const extraReusable = [];
+        for (const raw of pageItems) {
+            if (!raw || typeof raw !== 'object') continue;
+            const code = String(raw.roomCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+            if (!/^[A-Z0-9]{4,10}$/.test(code) || existingCodes.has(code)) continue;
+            const recKey = String(raw.sourceQuizKey || raw.quizId || '').trim();
+            if (!recKey) continue;
+            existingCodes.add(code);
+            extraReusable.push({
+                roomCode: code,
+                quizTitle: String(raw.quizTitle || 'Live Quiz'),
+                sourceQuizKey: recKey,
+                quizId: recKey,
+                playerCount: Number(raw.playerCount) || normalizeRtdbArray(raw.topLeaderboard).length || 0,
+                lastActivityAt: Number(raw.endedAt) || Number(raw.createdAt) || 0,
+                _reuseKind: 'previous'
+            });
+        }
+
+        const combined = [...baseRooms, ...extraReusable];
+        pickerActiveLoadedOnce = true;
         lastPickerActiveRooms = combined;
         updatePickerActiveCountBadge(combined.length);
         renderPickerActiveRoomsList(combined);
         return combined;
     } catch {
-        lastPickerActiveRooms = [];
-        updatePickerActiveCountBadge(0);
-        renderPickerActiveRoomsList([]);
-        return [];
+        if (!appendMore) {
+            lastPickerActiveRooms = [];
+            pickerActiveReusableCursor = null;
+            pickerActiveReusableHasMore = false;
+            updatePickerActiveCountBadge(0);
+            renderPickerActiveRoomsList([]);
+        }
+        return lastPickerActiveRooms;
+    } finally {
+        if (appendMore) {
+            pickerActiveLoadingMore = false;
+            renderPickerActiveRoomsList(lastPickerActiveRooms);
+        }
     }
 }
 
@@ -5470,7 +5599,22 @@ export async function startHostFlowForQuiz(quizKey, { originView = null, originS
             } catch {}
         }
 
-        const quiz = quizKey ? (state.quizHistory?.[quizKey] || null) : null;
+        let quiz = quizKey ? (state.quizHistory?.[quizKey] || null) : null;
+        // Hydrate >30-day R2-archived solo quiz on demand before hosting
+        if (quiz && (!Array.isArray(quiz.questions) || quiz.questions.length === 0) && (quiz.archivedToR2 || quiz.r2Key)) {
+            try {
+                const fullArchivedQuiz = await withTimeout(
+                    firebaseAdapter.hydrateArchivedSoloQuiz(quizKey),
+                    6000,
+                    'r2',
+                    { reportFailure: false }
+                ).catch(() => null);
+                if (fullArchivedQuiz && Array.isArray(fullArchivedQuiz.questions) && fullArchivedQuiz.questions.length > 0) {
+                    quiz = { ...quiz, ...fullArchivedQuiz };
+                    state.quizHistory[quizKey] = quiz;
+                }
+            } catch {}
+        }
         if (!quiz || !Array.isArray(quiz.questions) || quiz.questions.length === 0) {
             await openHostLiveSetup(quizKey, { originView, originScrollY, fromOptionsMenu, manageLoadingOverlay: false });
             return;
@@ -5531,28 +5675,22 @@ export async function startHostFlowForQuiz(quizKey, { originView = null, originS
     }
 }
 
-let pickerHistoryHydrationPromise = null;
+let pickerInitialPagePromise = null;
 
-async function hydrateAllSavedQuizzesForPicker() {
-    if (!state.cloudHistoryPaging?.hasMore || !isAppOnline()) return false;
-    if (pickerHistoryHydrationPromise) return pickerHistoryHydrationPromise;
-    pickerHistoryHydrationPromise = (async () => {
-        let loadedAny = false;
-        let safetySteps = 0;
-        while (state.cloudHistoryPaging?.hasMore && isAppOnline() && safetySteps < 20) {
-            safetySteps++;
-            const prevCount = Object.keys(state.quizHistory || {}).length;
-            const res = await loadMoreCloudQuizHistory(20).catch(() => ({ hasMore: false }));
-            const nextCount = Object.keys(state.quizHistory || {}).length;
-            if (nextCount > prevCount) loadedAny = true;
-            if (res && res.hasMore === false) break;
-            if (nextCount === prevCount && !res?.loadedCount) break;
-        }
-        return loadedAny;
+async function ensurePickerInitialSavedPage() {
+    const localCount = Object.values(state.quizHistory || {}).filter((q) => isPickerQuizHostable(q)).length;
+    if (localCount >= PICKER_SAVED_PAGE_SIZE || !state.cloudHistoryPaging?.hasMore || !isAppOnline()) {
+        return false;
+    }
+    if (pickerInitialPagePromise) return pickerInitialPagePromise;
+    pickerInitialPagePromise = (async () => {
+        const prevCount = Object.keys(state.quizHistory || {}).length;
+        await loadMoreCloudQuizHistory(PICKER_SAVED_PAGE_SIZE).catch(() => ({ hasMore: false }));
+        return Object.keys(state.quizHistory || {}).length > prevCount;
     })().finally(() => {
-        pickerHistoryHydrationPromise = null;
+        pickerInitialPagePromise = null;
     });
-    return pickerHistoryHydrationPromise;
+    return pickerInitialPagePromise;
 }
 
 export async function openHostQuizPickerModal(initialTab = 'saved') {
@@ -5568,38 +5706,50 @@ export async function openHostQuizPickerModal(initialTab = 'saved') {
 
     const modal = document.getElementById('live-host-picker-modal');
     const searchInput = document.getElementById('live-picker-search-input');
-    const listEl = document.getElementById('live-picker-quiz-list');
     const pickerSkeletonEl = document.getElementById('live-picker-quiz-skeleton');
 
     if (searchInput) searchInput.value = '';
-    const hasLocalSavedQuizzes = Object.values(state.quizHistory || {}).some((q) => q && Array.isArray(q.questions) && q.questions.length > 0);
+    pickerSavedVisibleCount = PICKER_SAVED_PAGE_SIZE;
+    pickerActiveLoadedOnce = false;
+    pickerActiveReusableCursor = null;
+    pickerActiveReusableHasMore = false;
+
+    const localSavedCount = Object.values(state.quizHistory || {}).filter((q) => isPickerQuizHostable(q)).length;
     renderHostPickerQuizList('');
     setPickerActiveTab(initialTab);
     if (modal) openLiveModalWithSubState(modal, LIVE_MODAL_HASHES.picker);
-    loadAndRenderPickerActiveRooms({ showLoading: initialTab === 'active' }).catch(() => {});
 
-    if (state.cloudHistoryPaging?.hasMore && isAppOnline()) {
-        if (!hasLocalSavedQuizzes && pickerSkeletonEl) {
+    // Lazy-load Active Quizzes tab ONLY when Active tab is opened; otherwise only fetch lightweight 1-doc active room count
+    if (initialTab === 'active') {
+        loadAndRenderPickerActiveRooms({ showLoading: true }).catch(() => {});
+    } else {
+        (async () => {
+            const hostUid = state.currentUser?.uid || activeUid || null;
+            if (!hostUid) return;
+            const liveRooms = await getReusableHostedRooms({ hostUid }).catch(() => []);
+            if (liveRooms.length > 0 && !pickerActiveLoadedOnce) {
+                updatePickerActiveCountBadge(liveRooms.length);
+            }
+        })();
+    }
+
+    // Fetch ONLY 1 page (20 quizzes) upfront instead of loading up to 400 quizzes at once
+    if (localSavedCount < PICKER_SAVED_PAGE_SIZE && state.cloudHistoryPaging?.hasMore && isAppOnline()) {
+        if (localSavedCount === 0 && pickerSkeletonEl) {
             const count = getLiveSkeletonHintCount(LIVE_SKELETON_HINTS.picker, { max: 10, fallback: 5 });
             populateLiveSkeleton(pickerSkeletonEl, 'picker', count);
             setRegionLoading('live-picker-saved-region', true, pickerSkeletonEl);
-        } else if (listEl && !listEl.querySelector('.live-picker-loading-row')) {
+        } else {
             setRegionLoading('live-picker-saved-region', false, pickerSkeletonEl);
-            const loadingRow = document.createElement('div');
-            loadingRow.className = 'live-picker-loading-row text-center text-[11px] text-gray-400 py-2';
-            loadingRow.textContent = 'Loading all saved quizzes...';
-            listEl.appendChild(loadingRow);
         }
-        hydrateAllSavedQuizzesForPicker()
+        ensurePickerInitialSavedPage()
             .then((loadedAny) => {
-                listEl?.querySelector('.live-picker-loading-row')?.remove();
                 if (loadedAny && modal && !modal.classList.contains('hidden')) {
                     renderHostPickerQuizList(searchInput?.value || '');
                 }
                 setRegionLoading('live-picker-saved-region', false, pickerSkeletonEl);
             })
             .catch(() => {
-                listEl?.querySelector('.live-picker-loading-row')?.remove();
                 setRegionLoading('live-picker-saved-region', false, pickerSkeletonEl);
             });
     } else {
@@ -5607,52 +5757,246 @@ export async function openHostQuizPickerModal(initialTab = 'saved') {
     }
 }
 
-export function downloadLiveRecordCsv(recordOrTakes) {
+export function downloadLiveRecordCsv(recordOrTakes, options = null) {
     if (!recordOrTakes) return;
     const records = Array.isArray(recordOrTakes) ? recordOrTakes.filter(Boolean) : [recordOrTakes];
     if (records.length === 0) return;
 
+    const safeTitle = String(records[0]?.quizTitle || 'live-quiz').replace(/[^a-z0-9_-]+/gi, '_').slice(0, 60) || 'live-quiz';
+
+    // When called with rich options from the Host Export CSV modal, build clean structured sections
+    const useCustomSections = Boolean(options && typeof options === 'object');
     let csv = '';
     let filename = '';
-    const safeTitle = String(records[0]?.quizTitle || 'live-quiz').replace(/[^a-z0-9_-]+/gi, '_');
 
-    if (records.length === 1) {
-        const record = records[0];
-        csv = buildLiveResultsCsv(
-            { quizTitle: record.quizTitle, totalQuestions: record.totalQuestions },
-            normalizeRtdbArray(record.topLeaderboard)
-        );
-        filename = `${safeTitle}_${record.roomCode || 'results'}.csv`;
-    } else {
-        const header = ['Take', 'Room Code', 'Ended At', 'Rank', 'Nickname', 'Role', 'Score', 'Correct', 'Answered', 'Accuracy (%)', 'Best Streak', 'Status'];
-        const rows = [header.map(neutralizeCsvCell).join(',')];
-        records.forEach((rec, recIdx) => {
-            const takeNum = rec.takeNumber || (recIdx + 1);
-            const totalQ = Number(rec.totalQuestions) || normalizeRtdbArray(rec.questionBreakdown).length || 0;
-            const endedStr = formatLiveSessionDate(rec.endedAt || rec.createdAt);
-            const lb = normalizeRtdbArray(rec.topLeaderboard);
-            lb.forEach((p, idx) => {
-                rows.push([
-                    `Take #${takeNum}`,
-                    rec.roomCode || 'LIVE',
-                    endedStr,
-                    idx + 1,
-                    p.nickname,
-                    p.isHost ? 'Host' : 'Player',
-                    p.score,
-                    p.correctCount,
-                    p.answeredCount,
-                    p.accuracyPct,
-                    p.bestStreak,
-                    p.finishedAt || p.currentStep >= totalQ ? 'Finished' : 'Active'
-                ].map(neutralizeCsvCell).join(','));
+    if (!useCustomSections) {
+        if (records.length === 1) {
+            const record = records[0];
+            csv = buildLiveResultsCsv(
+                { quizTitle: record.quizTitle, totalQuestions: record.totalQuestions },
+                normalizeRtdbArray(record.topLeaderboard)
+            );
+            filename = `${safeTitle}_${record.roomCode || 'results'}.csv`;
+        } else {
+            const header = ['Take', 'Room Code', 'Ended At', 'Rank', 'Nickname', 'Role', 'Score', 'Correct', 'Answered', 'Accuracy (%)', 'Best Streak', 'Status'];
+            const rows = [header.map(neutralizeCsvCell).join(',')];
+            records.forEach((rec, recIdx) => {
+                const takeNum = rec.takeNumber || (recIdx + 1);
+                const totalQ = Number(rec.totalQuestions) || normalizeRtdbArray(rec.questionBreakdown).length || 0;
+                const endedStr = formatLiveSessionDate(rec.endedAt || rec.createdAt);
+                const lb = normalizeRtdbArray(rec.topLeaderboard);
+                lb.forEach((p, idx) => {
+                    rows.push([
+                        `Take #${takeNum}`,
+                        rec.roomCode || 'LIVE',
+                        endedStr,
+                        idx + 1,
+                        p.nickname,
+                        p.isHost ? 'Host' : 'Player',
+                        p.score,
+                        p.correctCount,
+                        p.answeredCount,
+                        p.accuracyPct,
+                        p.bestStreak,
+                        p.finishedAt || p.currentStep >= totalQ ? 'Finished' : 'Active'
+                    ].map(neutralizeCsvCell).join(','));
+                });
             });
-        });
-        csv = rows.join('\r\n');
-        filename = `${safeTitle}_all_takes.csv`;
+            csv = rows.join('\r\n');
+            filename = `${safeTitle}_all_takes.csv`;
+        }
+    } else {
+        const includeSummary = options.includeSummary !== false;
+        const includeLeaderboard = options.includeLeaderboard !== false;
+        const includeParticipantAnswers = Boolean(options.includeParticipantAnswers);
+        const includeQuestionBreakdown = Boolean(options.includeQuestionBreakdown);
+        const scopeSlug = String(options.scopeSlug || (records.length === 1 ? (records[0]?.roomCode || 'session') : `${records.length}_sessions`))
+            .replace(/[^a-z0-9_-]+/gi, '_')
+            .slice(0, 40);
+
+        const sections = [];
+        const addRow = (arr) => arr.map(neutralizeCsvCell).join(',');
+
+        if (includeSummary) {
+            const summaryRows = [
+                addRow(['SESSION SUMMARY']),
+                addRow(['Quiz Title', 'Take', 'Session ID', 'Room Code', 'Ended At', 'Participants', 'Total Questions', 'Class Accuracy (%)', 'Top Score'])
+            ];
+            records.forEach((rec, recIdx) => {
+                const takeNum = rec.takeNumber || (recIdx + 1);
+                const lb = normalizeRtdbArray(rec.topLeaderboard);
+                const breakdown = normalizeRtdbArray(rec.questionBreakdown);
+                const totalQ = Number(rec.totalQuestions) || breakdown.length || 0;
+                const players = Number(rec.playerCount) || lb.length || 0;
+                summaryRows.push(addRow([
+                    rec.quizTitle || 'Live Quiz',
+                    `Take #${takeNum}`,
+                    rec.sessionId || rec.id || '',
+                    rec.roomCode || 'LIVE',
+                    formatLiveSessionDate(rec.endedAt || rec.createdAt),
+                    players,
+                    totalQ,
+                    Number(rec.classAccuracyPct) || 0,
+                    Number(rec.topScore ?? lb[0]?.score) || 0
+                ]));
+            });
+            sections.push(summaryRows.join('\r\n'));
+        }
+
+        if (includeLeaderboard) {
+            const lbRows = [
+                addRow(['PARTICIPANT STANDINGS']),
+                addRow(['Take', 'Room Code', 'Ended At', 'Rank', 'Nickname', 'Role', 'Score', 'Correct', 'Answered', 'Total Questions', 'Accuracy (%)', 'Best Streak', 'Status'])
+            ];
+            records.forEach((rec, recIdx) => {
+                const takeNum = rec.takeNumber || (recIdx + 1);
+                const totalQ = Number(rec.totalQuestions) || normalizeRtdbArray(rec.questionBreakdown).length || 0;
+                const endedStr = formatLiveSessionDate(rec.endedAt || rec.createdAt);
+                const lb = normalizeRtdbArray(rec.topLeaderboard);
+                lb.forEach((p, idx) => {
+                    lbRows.push(addRow([
+                        `Take #${takeNum}`,
+                        rec.roomCode || 'LIVE',
+                        endedStr,
+                        idx + 1,
+                        p.nickname || 'Participant',
+                        p.isHost ? 'Host' : 'Player',
+                        Number(p.score) || 0,
+                        Number(p.correctCount) || 0,
+                        Number(p.answeredCount) || 0,
+                        totalQ,
+                        Number(p.accuracyPct) || 0,
+                        Number(p.bestStreak) || 0,
+                        (p.finishedAt || Number(p.currentStep) >= totalQ) ? 'Finished' : 'Active'
+                    ]));
+                });
+            });
+            sections.push(lbRows.join('\r\n'));
+        }
+
+        if (includeParticipantAnswers) {
+            const ansRows = [
+                addRow(['PER-PARTICIPANT ANSWERS']),
+                addRow(['Take', 'Room Code', 'Ended At', 'Participant', 'Role', 'Question #', 'Question Prompt', 'Participant Answer', 'Official Answer', 'Result', 'Points Awarded'])
+            ];
+            records.forEach((rec, recIdx) => {
+                const takeNum = rec.takeNumber || (recIdx + 1);
+                const endedStr = formatLiveSessionDate(rec.endedAt || rec.createdAt);
+                const breakdown = normalizeRtdbArray(rec.questionBreakdown);
+                const lb = normalizeRtdbArray(rec.topLeaderboard);
+                lb.forEach((p) => {
+                    const rawAnswers = Array.isArray(p?.answers)
+                        ? p.answers
+                        : (p?.answers && typeof p.answers === 'object' ? Object.values(p.answers) : []);
+                    const byQIdx = new Map();
+                    rawAnswers.forEach((a) => {
+                        const qIdx = Number(a?.questionIndex);
+                        if (Number.isFinite(qIdx)) byQIdx.set(qIdx, a);
+                    });
+
+                    if (breakdown.length > 0) {
+                        breakdown.forEach((qSnap, bIdx) => {
+                            const qIdx = Number.isFinite(Number(qSnap?.questionIndex)) ? Number(qSnap.questionIndex) : bIdx;
+                            const pAns = byQIdx.get(qIdx) || null;
+                            const hasChoice = Boolean(
+                                pAns &&
+                                pAns.userChoice !== undefined &&
+                                pAns.userChoice !== null &&
+                                String(Array.isArray(pAns.userChoice) ? pAns.userChoice.join('') : pAns.userChoice).trim() !== ''
+                            );
+                            const choiceStr = hasChoice
+                                ? (Array.isArray(pAns.userChoice) ? pAns.userChoice.join('; ') : String(pAns.userChoice))
+                                : 'No answer';
+                            const officialStr = Array.isArray(qSnap?.correctAnswer)
+                                ? qSnap.correctAnswer.join('; ')
+                                : String(qSnap?.correctAnswer ?? '');
+                            const resultLabel = pAns?.isCorrect === true
+                                ? 'Correct'
+                                : (hasChoice ? 'Incorrect' : 'Skipped');
+                            ansRows.push(addRow([
+                                `Take #${takeNum}`,
+                                rec.roomCode || 'LIVE',
+                                endedStr,
+                                p.nickname || 'Participant',
+                                p.isHost ? 'Host' : 'Player',
+                                `Q${bIdx + 1}`,
+                                String(qSnap?.prompt || `Question ${bIdx + 1}`),
+                                choiceStr,
+                                officialStr,
+                                resultLabel,
+                                Number(pAns?.pointsAwarded) || 0
+                            ]));
+                        });
+                    } else if (rawAnswers.length > 0) {
+                        rawAnswers.forEach((pAns, aIdx) => {
+                            const hasChoice = Boolean(
+                                pAns &&
+                                pAns.userChoice !== undefined &&
+                                pAns.userChoice !== null &&
+                                String(Array.isArray(pAns.userChoice) ? pAns.userChoice.join('') : pAns.userChoice).trim() !== ''
+                            );
+                            const choiceStr = hasChoice
+                                ? (Array.isArray(pAns.userChoice) ? pAns.userChoice.join('; ') : String(pAns.userChoice))
+                                : 'No answer';
+                            ansRows.push(addRow([
+                                `Take #${takeNum}`,
+                                rec.roomCode || 'LIVE',
+                                endedStr,
+                                p.nickname || 'Participant',
+                                p.isHost ? 'Host' : 'Player',
+                                `Q${Number.isFinite(Number(pAns?.questionIndex)) ? Number(pAns.questionIndex) + 1 : aIdx + 1}`,
+                                '',
+                                choiceStr,
+                                '',
+                                pAns?.isCorrect === true ? 'Correct' : (hasChoice ? 'Incorrect' : 'Skipped'),
+                                Number(pAns?.pointsAwarded) || 0
+                            ]));
+                        });
+                    }
+                });
+            });
+            sections.push(ansRows.join('\r\n'));
+        }
+
+        if (includeQuestionBreakdown) {
+            const qRows = [
+                addRow(['PER-QUESTION ACCURACY BREAKDOWN']),
+                addRow(['Take', 'Room Code', 'Ended At', 'Question #', 'Question Prompt', 'Official Answer', 'Correct Responses', 'Total Responses', 'Accuracy (%)'])
+            ];
+            records.forEach((rec, recIdx) => {
+                const takeNum = rec.takeNumber || (recIdx + 1);
+                const endedStr = formatLiveSessionDate(rec.endedAt || rec.createdAt);
+                const breakdown = normalizeRtdbArray(rec.questionBreakdown);
+                breakdown.forEach((qSnap, idx) => {
+                    const correctCnt = Number(qSnap?.correctCount) || 0;
+                    const totalCnt = Number(qSnap?.totalCount) || 0;
+                    const accPct = totalCnt > 0
+                        ? Math.round((correctCnt / totalCnt) * 100)
+                        : (Number(qSnap?.accuracyPct) || 0);
+                    const officialStr = Array.isArray(qSnap?.correctAnswer)
+                        ? qSnap.correctAnswer.join('; ')
+                        : String(qSnap?.correctAnswer ?? '');
+                    qRows.push(addRow([
+                        `Take #${takeNum}`,
+                        rec.roomCode || 'LIVE',
+                        endedStr,
+                        `Q${idx + 1}`,
+                        String(qSnap?.prompt || `Question ${idx + 1}`),
+                        officialStr,
+                        correctCnt,
+                        totalCnt,
+                        accPct
+                    ]));
+                });
+            });
+            sections.push(qRows.join('\r\n'));
+        }
+
+        csv = sections.join('\r\n\r\n');
+        filename = `${safeTitle}_${scopeSlug}_report.csv`;
     }
 
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const blob = new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -7967,7 +8311,7 @@ export function initLiveMultiplayer() {
     if (pickerTabActive) {
         pickerTabActive.onclick = () => {
             setPickerActiveTab('active');
-            loadAndRenderPickerActiveRooms({ showLoading: lastPickerActiveRooms.length === 0 }).catch(() => {});
+            loadAndRenderPickerActiveRooms({ showLoading: !pickerActiveLoadedOnce }).catch(() => {});
         };
     }
     if (pickerTabCreate) {
@@ -7975,6 +8319,11 @@ export function initLiveMultiplayer() {
     }
     if (pickerActiveList && hostPickerModal) {
         pickerActiveList.onclick = async (e) => {
+            const loadMoreActiveBtn = e.target.closest('#live-picker-load-more-active-btn');
+            if (loadMoreActiveBtn) {
+                await loadAndRenderPickerActiveRooms({ showLoading: false, appendMore: true });
+                return;
+            }
             const reuseBtn = e.target.closest('.live-picker-reuse-room-btn');
             if (reuseBtn && reuseBtn.dataset.roomCode) {
                 const code = String(reuseBtn.dataset.roomCode).trim().toUpperCase();
@@ -8023,11 +8372,29 @@ export function initLiveMultiplayer() {
     }
     if (pickerQuizList && hostPickerModal) {
         pickerQuizList.onclick = async (e) => {
+            const loadMoreBtn = e.target.closest('#live-picker-load-more-saved-btn');
+            if (loadMoreBtn) {
+                await loadMorePickerSavedQuizzes();
+                return;
+            }
             const btn = e.target.closest('.live-picker-quiz-item');
             if (!btn || !btn.dataset.quizKey) return;
             const selectedKey = btn.dataset.quizKey;
             await startHostFlowForQuiz(selectedKey);
         };
+        const pickerScrollParent = pickerQuizList.closest('.overflow-y-auto') || pickerQuizList;
+        pickerScrollParent.addEventListener('scroll', () => {
+            if (pickerSavedLoadingMore) return;
+            const savedPanel = document.getElementById('live-picker-panel-saved');
+            if (!savedPanel || savedPanel.classList.contains('hidden')) return;
+            const remainingPx = pickerScrollParent.scrollHeight - (pickerScrollParent.scrollTop + pickerScrollParent.clientHeight);
+            if (remainingPx < 120) {
+                const loadMoreBtn = pickerQuizList.querySelector('#live-picker-load-more-saved-btn');
+                if (loadMoreBtn && !loadMoreBtn.disabled) {
+                    loadMorePickerSavedQuizzes();
+                }
+            }
+        }, { passive: true });
     }
     if (reuseChoiceModal) {
         const dismissReuseChoiceModal = () => {

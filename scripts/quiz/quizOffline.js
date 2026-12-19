@@ -3,7 +3,7 @@ import { attachBottomSheetGestures } from '../bottomSheet.js';
 import { isAnyCloudAccountSignedIn, getActiveAuthProvider } from '../authProvider.js';
 import { getEncryptedStorageItem, setEncryptedStorageItem } from './quizCrypto.js';
 import { firebaseAdapter } from '../adapters/firebaseAdapter.js';
-import { isAppOnline, withTimeout, LAZY_LOAD_TIMEOUT_MS } from '../networkStatus.js';
+import { isAppOnline, isR2Degraded, withTimeout, LAZY_LOAD_TIMEOUT_MS } from '../networkStatus.js';
 import {
     showView,
     showToast,
@@ -385,13 +385,9 @@ export async function downloadQuizForOffline(quizKey, onProgress, { auditAction 
         throw new Error('Storage caching is disabled in Cookie Settings.');
     }
 
-    const quiz = state.quizHistory && state.quizHistory[quizKey];
+    let quiz = state.quizHistory && state.quizHistory[quizKey];
     if (!quiz) throw new Error('Quiz not found in history');
 
-    const takes = getQuizTakes(quizKey) || [];
-    const storageInfo = calculateQuizStorageBytes(quizKey);
-
-    // Simulate progress steps
     const setProg = (p) => {
         if (onProgress) onProgress(p);
         if (elements.offlineModalProgressBar) {
@@ -400,11 +396,122 @@ export async function downloadQuizForOffline(quizKey, onProgress, { auditAction 
     };
 
     setProg(15);
-    await new Promise((r) => setTimeout(r, 120));
-    setProg(55);
-    await new Promise((r) => setTimeout(r, 150));
-    setProg(90);
-    await new Promise((r) => setTimeout(r, 100));
+
+    // 1. Hydrate full quiz payload from R2 if this quiz was archived (>30 days)
+    const quizNeedsR2 = (!Array.isArray(quiz.questions) || quiz.questions.length === 0)
+        && Boolean(quiz.archivedToR2 || quiz.r2Key);
+    if (quizNeedsR2) {
+        if (!isAppOnline()) {
+            throw new Error('An internet connection is required to download an archived quiz for offline use.');
+        }
+        try {
+            const fullQuiz = await withTimeout(
+                firebaseAdapter.hydrateArchivedSoloQuiz(quizKey),
+                LAZY_LOAD_TIMEOUT_MS,
+                'r2',
+                { reportFailure: false }
+            );
+            if (fullQuiz && Array.isArray(fullQuiz.questions) && fullQuiz.questions.length > 0) {
+                quiz = { ...quiz, ...fullQuiz };
+                state.quizHistory[quizKey] = quiz;
+                persistQuizHistoryState();
+            }
+        } catch {
+            throw new Error(
+                isR2Degraded()
+                    ? 'Archive storage is temporarily unreachable — cannot download this archived quiz right now.'
+                    : 'Failed to download archived quiz questions from cloud.'
+            );
+        }
+    }
+
+    setProg(40);
+
+    // 2. Fetch and hydrate ALL solo review takes (Firestore hot + any >30d R2 archived takes)
+    let takes = Array.isArray(getQuizTakes(quizKey)) ? [...getQuizTakes(quizKey)] : [];
+    const uid = state.currentUser?.uid || null;
+    if (uid && isAppOnline() && getActiveAuthProvider() === 'firebase') {
+        try {
+            const remoteTakesMap = await withTimeout(
+                firebaseAdapter.loadTakesForKeys(uid, [quizKey]),
+                LAZY_LOAD_TIMEOUT_MS,
+                'firebase',
+                { reportFailure: false }
+            ).catch(() => ({}));
+            const remoteTakes = Array.isArray(remoteTakesMap?.[quizKey]) ? remoteTakesMap[quizKey] : [];
+            if (remoteTakes.length > 0) {
+                const mergedById = new Map();
+                for (const t of [...takes, ...remoteTakes]) {
+                    if (!t || typeof t !== 'object') continue;
+                    const tid = String(t.id || `take_${t.completedAt || t.timestamp || 0}_${t.score || 0}`);
+                    const prev = mergedById.get(tid);
+                    // Prefer whichever copy has full userAnswers
+                    if (!prev || (!Array.isArray(prev.userAnswers) && Array.isArray(t.userAnswers))) {
+                        mergedById.set(tid, t);
+                    }
+                }
+                takes = Array.from(mergedById.values())
+                    .sort((a, b) => (Number(a.completedAt || a.timestamp) || 0) - (Number(b.completedAt || b.timestamp) || 0));
+                takes.forEach((t, idx) => { t.takeNumber = idx + 1; });
+            }
+        } catch {}
+
+        setProg(65);
+
+        // Hydrate any >30-day R2-archived solo review takes grouped by r2Key
+        const archivedR2Keys = Array.from(new Set(
+            takes
+                .filter((t) => Boolean(t?.archivedToR2 || t?.r2Key) && (!Array.isArray(t.userAnswers) || t.userAnswers.length === 0))
+                .map((t) => String(t.r2Key || '').trim())
+                .filter(Boolean)
+        ));
+        if (archivedR2Keys.length > 0) {
+            const hydratedTakeById = new Map();
+            let anyTakeArchiveFailed = false;
+            for (const r2Key of archivedR2Keys) {
+                try {
+                    const archivedItems = await withTimeout(
+                        firebaseAdapter.hydrateArchivedSoloTakes(quizKey, { r2Key }),
+                        LAZY_LOAD_TIMEOUT_MS,
+                        'r2',
+                        { reportFailure: false }
+                    );
+                    if (Array.isArray(archivedItems)) {
+                        archivedItems.forEach((item) => {
+                            if (item?.id) hydratedTakeById.set(String(item.id), item);
+                        });
+                    }
+                } catch {
+                    anyTakeArchiveFailed = true;
+                }
+            }
+            if (hydratedTakeById.size > 0) {
+                takes = takes.map((t) => {
+                    const full = t?.id ? hydratedTakeById.get(String(t.id)) : null;
+                    return full ? { ...t, ...full, archivedToR2: false } : t;
+                });
+            }
+            if (anyTakeArchiveFailed) {
+                showToast('Quiz saved offline, but some older archived (>30d) review takes could not be fetched while archive storage is unreachable.', 4500, 'warning');
+            }
+        }
+    }
+
+    // Ensure offline review takes always carry questions context for full standalone offline review
+    const quizQuestions = Array.isArray(quiz.questions) ? quiz.questions : [];
+    if (takes.length > 0) {
+        takes = takes.map((t) => (
+            quizQuestions.length > 0 && (!Array.isArray(t.questions) || t.questions.length === 0)
+                ? { ...t, questions: quizQuestions }
+                : t
+        ));
+        const allTakesDb = getAllQuizTakesDb() || {};
+        allTakesDb[quizKey] = takes;
+        persistQuizTakesDb(allTakesDb);
+    }
+
+    setProg(88);
+    const storageInfo = calculateQuizStorageBytes(quizKey, takes);
 
     const now = Date.now();
     const expiryMs = constants.OFFLINE_EXPIRATION_MS || (7 * 24 * 60 * 60 * 1000);
@@ -416,6 +523,7 @@ export async function downloadQuizForOffline(quizKey, onProgress, { auditAction 
         downloadedAt: now,
         expiresAt,
         sizeBytes: storageInfo.totalBytes,
+        takesCount: takes.length,
         isManual: true,
         isOptedOut: false
     };
@@ -423,11 +531,12 @@ export async function downloadQuizForOffline(quizKey, onProgress, { auditAction 
     writeQuizToPersistentOfflineStores(quizKey, quiz, takes, record);
 
     setProg(100);
-    await new Promise((r) => setTimeout(r, 100));
+    await new Promise((r) => setTimeout(r, 80));
 
     logAuditEvent(auditAction, {
         fileName: quiz.fileName || 'Untitled Quiz',
-        sizeBytes: storageInfo.totalBytes
+        sizeBytes: storageInfo.totalBytes,
+        takesCount: takes.length
     }, { targetId: quizKey }).catch(() => {});
 
     return record;

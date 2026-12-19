@@ -48,6 +48,7 @@ import {
     buildGeneratedQuizKey,
     buildQuizStatsKey,
     buildLiveStatsKey,
+    buildLiveJoinedKey,
     buildLogArchiveKey,
     buildLiveQuizKey,
     getJson as defaultGetR2Json,
@@ -89,6 +90,7 @@ const GUEST_ALLOWED_AUDIT_ACTIONS = new Set([
 ]);
 
 const MAX_CLOUD_SYNC_BODY_BYTES = Math.floor(2.5 * 1024 * 1024);
+const FIRESTORE_SAFE_HOT_DOC_BYTES = 750 * 1024;
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 const LIVE_ROOM_CODE_REGEX = /^[A-Z0-9]{4,10}$/;
 
@@ -300,6 +302,391 @@ async function sweepOldQuizzesToR2({
     return { ok: true, skipped: false, scanned, archived, usersScanned, capped };
 }
 
+async function sweepOldLiveReportsToR2({
+    listFirestoreCollection,
+    setFirestoreDoc,
+    writeSystemAuditLog,
+    archiveR2Json,
+    isR2Configured,
+    r2Context,
+    now = Date.now(),
+    maxUsers = 200,
+    maxArchives = 100
+}) {
+    if (!isR2Configured(r2Context)) {
+        return { ok: true, skipped: true, reason: 'r2_unbound', scanned: 0, archived: 0 };
+    }
+
+    let scanned = 0;
+    let archived = 0;
+    let usersScanned = 0;
+    let capped = false;
+    let userPageToken = '';
+
+    do {
+        const userPage = await listFirestoreCollection('users', { pageSize: 100, pageToken: userPageToken });
+        const users = Array.isArray(userPage?.docs) ? userPage.docs : [];
+        for (const userDoc of users) {
+            if (usersScanned >= maxUsers || archived >= maxArchives) {
+                capped = true;
+                break;
+            }
+            const uid = String(userDoc?._id || userDoc?.uid || '').trim();
+            if (!uid) continue;
+            usersScanned++;
+
+            let pageToken = '';
+            do {
+                const page = await listFirestoreCollection(`users/${uid}/liveReports`, {
+                    pageSize: 100,
+                    pageToken
+                }).catch(() => ({ docs: [] }));
+                const docs = Array.isArray(page?.docs) ? page.docs : [];
+
+                for (const doc of docs) {
+                    if (!doc?._id) continue;
+                    scanned++;
+                    if (doc.archivedToR2 === true && !doc.pendingR2Archive) continue;
+
+                    const docTs = parseTimestampMs(doc.endedAt) || parseTimestampMs(doc.createdAt) || parseTimestampMs(doc.archivedAt);
+                    const isPendingFailover = doc.pendingR2Archive === true;
+                    if (!isPendingFailover && (!docTs || (now - docTs) <= THIRTY_DAYS_MS)) continue;
+
+                    if (archived >= maxArchives) {
+                        capped = true;
+                        break;
+                    }
+
+                    const rawSessionId = String(doc.sessionId || decodeFirestoreDocId(doc._id));
+                    const r2Key = buildLiveStatsKey(rawSessionId);
+                    const fullPayload = { ...doc };
+                    delete fullPayload._id;
+                    delete fullPayload.pendingR2Archive;
+
+                    const archiveRes = await archiveR2Json(
+                        r2Key,
+                        fullPayload,
+                        { sessionId: rawSessionId, hostUid: uid, type: 'live-stats' },
+                        { bucket: r2Context?.bucket || r2Context, env: r2Context?.env, verifyContent: true }
+                    );
+                    if (!archiveRes?.ok) continue;
+
+                    const sizeBytes = Number(archiveRes.size) || measureUtf8Bytes(fullPayload);
+                    const stubDoc = sanitizeForServerFirestore({
+                        sessionId: rawSessionId,
+                        roomCode: doc.roomCode || null,
+                        quizTitle: doc.quizTitle || 'Live Quiz',
+                        hostUid: String(doc.hostUid || uid),
+                        hostName: doc.hostName || 'Host',
+                        sourceQuizKey: doc.sourceQuizKey || null,
+                        liveSeriesKey: doc.liveSeriesKey || null,
+                        rematchCount: Number(doc.rematchCount) || 0,
+                        playerCount: doc.playerCount ?? null,
+                        totalQuestions: doc.totalQuestions ?? null,
+                        classAccuracyPct: doc.classAccuracyPct ?? 0,
+                        topScore: doc.topScore ?? 0,
+                        archivedToR2: true,
+                        r2Key,
+                        sizeBytes,
+                        endedAt: doc.endedAt || null,
+                        createdAt: doc.createdAt || null,
+                        archivedAt: new Date(now).toISOString()
+                    });
+
+                    await setFirestoreDoc(`users/${uid}/liveReports/${doc._id}`, stubDoc);
+                    archived++;
+                }
+
+                if (capped) break;
+                pageToken = page?.nextPageToken || '';
+            } while (pageToken);
+
+            if (capped) break;
+        }
+        if (capped) break;
+        userPageToken = userPage?.nextPageToken || '';
+    } while (userPageToken);
+
+    if (archived > 0 && typeof writeSystemAuditLog === 'function') {
+        writeSystemAuditLog({
+            category: 'system',
+            action: 'live_reports_r2_archived_sweep',
+            severity: 'info',
+            actorType: 'system',
+            summary: `Archived ${archived} hosted live report${archived === 1 ? '' : 's'} (>30 days or failover) to R2`,
+            details: { scanned, archived, usersScanned, capped },
+            source: 'server'
+        }).catch(() => {});
+    }
+
+    return { ok: true, skipped: false, scanned, archived, usersScanned, capped };
+}
+
+async function sweepOldLiveJoinedToR2({
+    listFirestoreCollection,
+    setFirestoreDoc,
+    writeSystemAuditLog,
+    archiveR2Json,
+    isR2Configured,
+    r2Context,
+    now = Date.now(),
+    maxUsers = 200,
+    maxArchives = 100
+}) {
+    if (!isR2Configured(r2Context)) {
+        return { ok: true, skipped: true, reason: 'r2_unbound', scanned: 0, archived: 0 };
+    }
+
+    let scanned = 0;
+    let archived = 0;
+    let usersScanned = 0;
+    let capped = false;
+    let userPageToken = '';
+
+    do {
+        const userPage = await listFirestoreCollection('users', { pageSize: 100, pageToken: userPageToken });
+        const users = Array.isArray(userPage?.docs) ? userPage.docs : [];
+        for (const userDoc of users) {
+            if (usersScanned >= maxUsers || archived >= maxArchives) {
+                capped = true;
+                break;
+            }
+            const uid = String(userDoc?._id || userDoc?.uid || '').trim();
+            if (!uid) continue;
+            usersScanned++;
+
+            let pageToken = '';
+            do {
+                const page = await listFirestoreCollection(`users/${uid}/liveJoinedHistory`, {
+                    pageSize: 100,
+                    pageToken
+                }).catch(() => ({ docs: [] }));
+                const docs = Array.isArray(page?.docs) ? page.docs : [];
+
+                for (const doc of docs) {
+                    if (!doc?._id) continue;
+                    scanned++;
+                    if (doc.archivedToR2 === true && !doc.pendingR2Archive) continue;
+
+                    const docTs = parseTimestampMs(doc.endedAt) || parseTimestampMs(doc.createdAt) || parseTimestampMs(doc.savedAt);
+                    const isPendingFailover = doc.pendingR2Archive === true;
+                    if (!isPendingFailover && (!docTs || (now - docTs) <= THIRTY_DAYS_MS)) continue;
+
+                    if (archived >= maxArchives) {
+                        capped = true;
+                        break;
+                    }
+
+                    const rawSessionId = String(doc.sessionId || decodeFirestoreDocId(doc._id));
+                    const r2Key = buildLiveJoinedKey(uid, rawSessionId);
+                    const fullPayload = { ...doc };
+                    delete fullPayload._id;
+                    delete fullPayload.pendingR2Archive;
+
+                    const archiveRes = await archiveR2Json(
+                        r2Key,
+                        fullPayload,
+                        { sessionId: rawSessionId, uid, type: 'live-joined' },
+                        { bucket: r2Context?.bucket || r2Context, env: r2Context?.env, verifyContent: true }
+                    );
+                    if (!archiveRes?.ok) continue;
+
+                    const sizeBytes = Number(archiveRes.size) || measureUtf8Bytes(fullPayload);
+                    const stubDoc = sanitizeForServerFirestore({
+                        sessionId: rawSessionId,
+                        roomCode: doc.roomCode || null,
+                        quizTitle: doc.quizTitle || 'Live Quiz',
+                        hostUid: doc.hostUid || null,
+                        hostName: doc.hostName || null,
+                        participantUid: String(doc.participantUid || uid),
+                        participantName: doc.participantName || doc.nickname || null,
+                        nickname: doc.nickname || doc.participantName || null,
+                        sourceQuizKey: doc.sourceQuizKey || null,
+                        liveSeriesKey: doc.liveSeriesKey || null,
+                        rematchCount: Number(doc.rematchCount) || 0,
+                        score: Number(doc.score) || 0,
+                        correctCount: Number(doc.correctCount) || 0,
+                        answeredCount: Number(doc.answeredCount) || 0,
+                        totalQuestions: Number(doc.totalQuestions) || (Array.isArray(doc.answerReview) ? doc.answerReview.length : 0),
+                        accuracyPct: Number(doc.accuracyPct) || 0,
+                        rank: Number(doc.rank) || 0,
+                        playerCount: Number(doc.playerCount) || 0,
+                        bestStreak: Number(doc.bestStreak) || 0,
+                        durationMs: doc.durationMs ?? doc.elapsedMs ?? null,
+                        didParticipate: doc.didParticipate !== false,
+                        endedAt: doc.endedAt || null,
+                        createdAt: doc.createdAt || null,
+                        savedAt: doc.savedAt || null,
+                        archivedToR2: true,
+                        r2Key,
+                        sizeBytes,
+                        archivedAt: new Date(now).toISOString()
+                    });
+
+                    await setFirestoreDoc(`users/${uid}/liveJoinedHistory/${doc._id}`, stubDoc);
+                    archived++;
+                }
+
+                if (capped) break;
+                pageToken = page?.nextPageToken || '';
+            } while (pageToken);
+
+            if (capped) break;
+        }
+        if (capped) break;
+        userPageToken = userPage?.nextPageToken || '';
+    } while (userPageToken);
+
+    if (archived > 0 && typeof writeSystemAuditLog === 'function') {
+        writeSystemAuditLog({
+            category: 'system',
+            action: 'live_joined_r2_archived_sweep',
+            severity: 'info',
+            actorType: 'system',
+            summary: `Archived ${archived} taken live record${archived === 1 ? '' : 's'} (>30 days) to R2`,
+            details: { scanned, archived, usersScanned, capped },
+            source: 'server'
+        }).catch(() => {});
+    }
+
+    return { ok: true, skipped: false, scanned, archived, usersScanned, capped };
+}
+
+async function sweepOldSoloTakesToR2({
+    listFirestoreCollection,
+    setFirestoreDoc,
+    writeSystemAuditLog,
+    archiveR2Json,
+    isR2Configured,
+    r2Context,
+    now = Date.now(),
+    maxUsers = 200,
+    maxArchives = 100
+}) {
+    if (!isR2Configured(r2Context)) {
+        return { ok: true, skipped: true, reason: 'r2_unbound', scanned: 0, archived: 0 };
+    }
+
+    let scanned = 0;
+    let archived = 0;
+    let usersScanned = 0;
+    let capped = false;
+    let userPageToken = '';
+
+    do {
+        const userPage = await listFirestoreCollection('users', { pageSize: 100, pageToken: userPageToken });
+        const users = Array.isArray(userPage?.docs) ? userPage.docs : [];
+        for (const userDoc of users) {
+            if (usersScanned >= maxUsers || archived >= maxArchives) {
+                capped = true;
+                break;
+            }
+            const uid = String(userDoc?._id || userDoc?.uid || '').trim();
+            if (!uid) continue;
+            usersScanned++;
+
+            let pageToken = '';
+            do {
+                const page = await listFirestoreCollection(`users/${uid}/takes`, {
+                    pageSize: 100,
+                    pageToken
+                }).catch(() => ({ docs: [] }));
+                const docs = Array.isArray(page?.docs) ? page.docs : [];
+
+                for (const doc of docs) {
+                    if (!doc?._id || !Array.isArray(doc.items) || doc.items.length === 0) continue;
+                    scanned++;
+
+                    const oldHotTakes = [];
+                    const keepIdxMap = new Map();
+                    doc.items.forEach((t, idx) => {
+                        if (!t || typeof t !== 'object') return;
+                        if (t.archivedToR2 === true && !t.pendingR2Archive) return;
+                        const ts = parseTimestampMs(t.completedAt) || parseTimestampMs(t.timestamp) || parseTimestampMs(doc.updatedAt);
+                        if (t.pendingR2Archive === true || (ts && (now - ts) > THIRTY_DAYS_MS)) {
+                            oldHotTakes.push({ idx, take: t });
+                            keepIdxMap.set(idx, t);
+                        }
+                    });
+
+                    if (oldHotTakes.length === 0) continue;
+                    if (archived >= maxArchives) {
+                        capped = true;
+                        break;
+                    }
+
+                    const quizId = String(doc._quizKey || decodeFirestoreDocId(doc._id));
+                    const batchId = `archive_${now}`;
+                    const r2Key = buildQuizStatsKey(uid, quizId, batchId);
+                    const archivePayload = {
+                        uid,
+                        quizId,
+                        attemptId: batchId,
+                        archivedAt: new Date(now).toISOString(),
+                        items: oldHotTakes.map((entry) => entry.take)
+                    };
+
+                    const archiveRes = await archiveR2Json(
+                        r2Key,
+                        archivePayload,
+                        { uid, quizId, attemptId: batchId, type: 'quiz-stats-archive' },
+                        { bucket: r2Context?.bucket || r2Context, env: r2Context?.env, verifyContent: true }
+                    );
+                    if (!archiveRes?.ok) continue;
+
+                    const nextItems = doc.items.map((t, idx) => {
+                        if (!keepIdxMap.has(idx)) return t;
+                        return sanitizeForServerFirestore({
+                            id: t.id || `take_${idx + 1}`,
+                            takeNumber: Number(t.takeNumber) || (idx + 1),
+                            fileName: t.fileName || null,
+                            score: Number(t.score) || 0,
+                            totalQuestions: Number(t.totalQuestions) || (Array.isArray(t.questions) ? t.questions.length : 0),
+                            percentage: Number(t.percentage) || 0,
+                            timestamp: t.timestamp || t.completedAt || null,
+                            completedAt: t.completedAt || t.timestamp || null,
+                            formattedDate: t.formattedDate || null,
+                            archivedToR2: true,
+                            r2Key
+                        });
+                    });
+
+                    const nextDoc = {
+                        ...doc,
+                        items: nextItems,
+                        latestR2Key: r2Key,
+                        updatedAt: doc.updatedAt || new Date(now).toISOString()
+                    };
+                    delete nextDoc._id;
+                    await setFirestoreDoc(`users/${uid}/takes/${doc._id}`, nextDoc);
+                    archived++;
+                }
+
+                if (capped) break;
+                pageToken = page?.nextPageToken || '';
+            } while (pageToken);
+
+            if (capped) break;
+        }
+        if (capped) break;
+        userPageToken = userPage?.nextPageToken || '';
+    } while (userPageToken);
+
+    if (archived > 0 && typeof writeSystemAuditLog === 'function') {
+        writeSystemAuditLog({
+            category: 'system',
+            action: 'solo_takes_r2_archived_sweep',
+            severity: 'info',
+            actorType: 'system',
+            summary: `Archived >30-day solo takes across ${archived} quiz take bundle${archived === 1 ? '' : 's'} to R2`,
+            details: { scanned, archived, usersScanned, capped },
+            source: 'server'
+        }).catch(() => {});
+    }
+
+    return { ok: true, skipped: false, scanned, archived, usersScanned, capped };
+}
+
 async function sweepOldAuditLogsToR2({
     listFirestoreCollection,
     deleteFirestoreDoc,
@@ -327,8 +714,9 @@ async function sweepOldAuditLogsToR2({
 
         for (const doc of docs) {
             if (!doc?._id) continue;
-            const logTs = parseTimestampMs(doc.createdAtMs) || parseTimestampMs(doc.createdAt);
-            if (!logTs || (now - logTs) <= THIRTY_DAYS_MS) continue;
+            const logTs = parseTimestampMs(doc.createdAtMs) || parseTimestampMs(doc.createdAt) || now;
+            const isPendingFailover = doc.pendingR2Archive === true;
+            if (!isPendingFailover && (!logTs || (now - logTs) <= THIRTY_DAYS_MS)) continue;
 
             if (archivedDeleted >= maxArchives) {
                 capped = true;
@@ -625,8 +1013,40 @@ export async function handleCloudSync(req, res, deps = {}) {
         env: req.env || process.env
     };
 
+    // Route audit/activity logs directly to R2 first; fail over to Firestore (pendingR2Archive: true) only if R2 is unavailable
+    const writeAuditLogR2First = async (entry) => {
+        const nowMs = Date.now();
+        const logId = `log_${nowMs}_${Math.random().toString(36).slice(2, 10)}`;
+        const normalizedEntry = {
+            ...(entry && typeof entry === 'object' ? entry : {}),
+            id: logId,
+            createdAtMs: nowMs,
+            createdAt: new Date(nowMs).toISOString()
+        };
+        if (isR2ConfiguredFn(r2Context) || typeof deps.putR2Json === 'function') {
+            try {
+                const r2Key = buildLogArchiveKey(nowMs, logId);
+                const putRes = await putR2JsonFn(
+                    r2Key,
+                    normalizedEntry,
+                    {
+                        logId,
+                        category: normalizedEntry.category || 'system',
+                        action: normalizedEntry.action || 'unknown',
+                        type: 'audit-log'
+                    },
+                    { bucket: r2Context?.bucket || r2Context, env: r2Context?.env }
+                ).catch(() => null);
+                if (putRes?.ok) {
+                    return { ok: true, source: 'r2', r2Key, id: logId };
+                }
+            } catch {}
+        }
+        return writeSystemAuditLogFn({ ...normalizedEntry, pendingR2Archive: true }).catch(() => null);
+    };
+
     const recordUserAuditAndTouchOnline = async (targetUid, entry, touchOnline = true) => {
-        const resLog = await writeSystemAuditLogFn(entry).catch(() => null);
+        const resLog = await writeAuditLogR2First(entry).catch(() => null);
         if (touchOnline && targetUid && serverConfigured) {
             const touchMs = Date.now();
             await patchFirestoreDocFn(`users/${targetUid}`, {
@@ -656,18 +1076,18 @@ export async function handleCloudSync(req, res, deps = {}) {
             if (!serverConfigured) {
                 return res.status(503).json({ error: 'Firebase server credentials not configured.' });
             }
-            const [summary, liveRooms, quizArchiving, auditArchiving] = await Promise.all([
+            const [summary, liveRooms, quizArchiving, liveReportArchiving, liveJoinedArchiving, soloTakesArchiving, auditArchiving] = await Promise.all([
                 sweepExpiredSharedQuizzes({
                     listFirestoreCollection: listFirestoreCollectionFn,
                     getFirestoreDoc: getFirestoreDocFn,
                     deleteFirestoreDoc: deleteFirestoreDocFn,
                     patchFirestoreDoc: patchFirestoreDocFn,
-                    writeSystemAuditLog: writeSystemAuditLogFn
+                    writeSystemAuditLog: writeAuditLogR2First
                 }),
                 sweepAndArchiveLiveRooms({
                     getRtdbJson: getRtdbJsonFn,
                     deleteRtdbNode: deleteRtdbNodeFn,
-                    writeSystemAuditLog: writeSystemAuditLogFn,
+                    writeSystemAuditLog: writeAuditLogR2First,
                     archiveR2Json: archiveR2JsonFn,
                     isR2Configured: isR2ConfiguredFn,
                     r2Context
@@ -679,7 +1099,31 @@ export async function handleCloudSync(req, res, deps = {}) {
                 sweepOldQuizzesToR2({
                     listFirestoreCollection: listFirestoreCollectionFn,
                     setFirestoreDoc: setFirestoreDocFn,
-                    writeSystemAuditLog: writeSystemAuditLogFn,
+                    writeSystemAuditLog: writeAuditLogR2First,
+                    archiveR2Json: archiveR2JsonFn,
+                    isR2Configured: isR2ConfiguredFn,
+                    r2Context
+                }).catch((err) => ({ ok: false, error: err?.message })),
+                sweepOldLiveReportsToR2({
+                    listFirestoreCollection: listFirestoreCollectionFn,
+                    setFirestoreDoc: setFirestoreDocFn,
+                    writeSystemAuditLog: writeAuditLogR2First,
+                    archiveR2Json: archiveR2JsonFn,
+                    isR2Configured: isR2ConfiguredFn,
+                    r2Context
+                }).catch((err) => ({ ok: false, error: err?.message })),
+                sweepOldLiveJoinedToR2({
+                    listFirestoreCollection: listFirestoreCollectionFn,
+                    setFirestoreDoc: setFirestoreDocFn,
+                    writeSystemAuditLog: writeAuditLogR2First,
+                    archiveR2Json: archiveR2JsonFn,
+                    isR2Configured: isR2ConfiguredFn,
+                    r2Context
+                }).catch((err) => ({ ok: false, error: err?.message })),
+                sweepOldSoloTakesToR2({
+                    listFirestoreCollection: listFirestoreCollectionFn,
+                    setFirestoreDoc: setFirestoreDocFn,
+                    writeSystemAuditLog: writeAuditLogR2First,
                     archiveR2Json: archiveR2JsonFn,
                     isR2Configured: isR2ConfiguredFn,
                     r2Context
@@ -687,13 +1131,21 @@ export async function handleCloudSync(req, res, deps = {}) {
                 sweepOldAuditLogsToR2({
                     listFirestoreCollection: listFirestoreCollectionFn,
                     deleteFirestoreDoc: deleteFirestoreDocFn,
-                    writeSystemAuditLog: writeSystemAuditLogFn,
+                    writeSystemAuditLog: writeAuditLogR2First,
                     archiveAndDeleteR2Source: archiveAndDeleteR2SourceFn,
                     isR2Configured: isR2ConfiguredFn,
                     r2Context
                 }).catch((err) => ({ ok: false, error: err?.message }))
             ]);
-            return res.status(200).json({ ...summary, liveRooms, quizArchiving, auditArchiving });
+            return res.status(200).json({
+                ...summary,
+                liveRooms,
+                quizArchiving,
+                liveReportArchiving,
+                liveJoinedArchiving,
+                soloTakesArchiving,
+                auditArchiving
+            });
         }
 
         if (req.query?.sharedId !== undefined) {
@@ -743,7 +1195,7 @@ export async function handleCloudSync(req, res, deps = {}) {
         const now = Date.now();
 
         // Authenticated on-demand quiz fetch (transparently resolves R2-archived quizzes without re-writing to Firestore)
-        if (req.query?.quizId !== undefined && String(req.query?.quizStats || '') !== '1') {
+        if (req.query?.quizId !== undefined && String(req.query?.quizStats || '') !== '1' && String(req.query?.quizTakes || '') !== '1') {
             if (!caller.uid) {
                 return res.status(401).json({ error: 'Unauthorized: Sign in required to read saved quizzes.' });
             }
@@ -764,8 +1216,16 @@ export async function handleCloudSync(req, res, deps = {}) {
             }
             res.setHeader('Cache-Control', 'no-store');
             if (doc.archivedToR2 === true || (!Array.isArray(doc.questions) && doc.r2Key)) {
+                if (!isR2ConfiguredFn(r2Context) && typeof deps.getR2Json !== 'function') {
+                    return res.status(503).json({ error: 'Archive storage (R2) is temporarily unavailable.', code: 'R2_UNAVAILABLE' });
+                }
                 const r2Key = String(doc.r2Key || buildGeneratedQuizKey(caller.uid, quizId));
-                const r2Quiz = await getR2JsonFn(r2Key, r2Context).catch(() => null);
+                let r2Quiz = null;
+                try {
+                    r2Quiz = await getR2JsonFn(r2Key, r2Context);
+                } catch {
+                    return res.status(503).json({ error: 'Archive storage (R2) is temporarily unavailable.', code: 'R2_UNAVAILABLE' });
+                }
                 if (!r2Quiz) {
                     return res.status(404).json({ error: 'Archived quiz payload not found in R2.' });
                 }
@@ -778,6 +1238,97 @@ export async function handleCloudSync(req, res, deps = {}) {
                 });
             }
             return res.status(200).json({ ok: true, source: 'firestore', archivedToR2: false, quiz: doc });
+        }
+
+        // Authenticated R2 read endpoint: archived >30-day solo quiz takes
+        if (String(req.query?.quizTakes || '') === '1') {
+            if (!caller.uid) {
+                return res.status(401).json({ error: 'Unauthorized: Sign in required to read archived takes.' });
+            }
+            if (caller.role !== 'admin' && caller.decoded?.ageVerified !== true) {
+                return res.status(403).json(buildAgeVerificationRequiredBody(caller.decoded));
+            }
+            const quizId = String(req.query?.quizId || '').trim();
+            if (!quizId) {
+                return res.status(400).json({ error: 'Missing quizId.' });
+            }
+            if (!serverConfigured) {
+                return res.status(503).json({ error: 'Cloud storage unavailable.' });
+            }
+            const docId = encodeFirestoreDocId(quizId);
+            const takesDoc = await getFirestoreDocFn(`users/${caller.uid}/takes/${docId}`).catch(() => null);
+            if (!takesDoc) {
+                return res.status(404).json({ error: 'Takes document not found.' });
+            }
+            const requestedR2Key = String(req.query?.r2Key || '').trim();
+            const allowedKeys = new Set();
+            if (takesDoc.latestR2Key) allowedKeys.add(String(takesDoc.latestR2Key));
+            if (Array.isArray(takesDoc.items)) {
+                takesDoc.items.forEach((it) => {
+                    if (it?.r2Key) allowedKeys.add(String(it.r2Key));
+                });
+            }
+            const targetKey = requestedR2Key && allowedKeys.has(requestedR2Key)
+                ? requestedR2Key
+                : (takesDoc.latestR2Key ? String(takesDoc.latestR2Key) : Array.from(allowedKeys)[0] || '');
+            if (!targetKey) {
+                return res.status(200).json({ ok: true, source: 'firestore', items: Array.isArray(takesDoc.items) ? takesDoc.items : [] });
+            }
+            if (!isR2ConfiguredFn(r2Context) && typeof deps.getR2Json !== 'function') {
+                return res.status(503).json({ error: 'Archive storage (R2) is temporarily unavailable.', code: 'R2_UNAVAILABLE' });
+            }
+            let archivedPayload = null;
+            try {
+                archivedPayload = await getR2JsonFn(targetKey, r2Context);
+            } catch {
+                return res.status(503).json({ error: 'Archive storage (R2) is temporarily unavailable.', code: 'R2_UNAVAILABLE' });
+            }
+            if (!archivedPayload || !Array.isArray(archivedPayload.items)) {
+                return res.status(404).json({ error: 'Archived quiz takes not found in R2.' });
+            }
+            res.setHeader('Cache-Control', 'no-store');
+            return res.status(200).json({ ok: true, source: 'r2', r2Key: targetKey, items: archivedPayload.items });
+        }
+
+        // Authenticated R2 read endpoint: archived >30-day taken live quiz record
+        if (String(req.query?.liveJoined || '') === '1') {
+            if (!caller.uid) {
+                return res.status(401).json({ error: 'Unauthorized: Sign in required to read archived live session.' });
+            }
+            if (caller.role !== 'admin' && caller.decoded?.ageVerified !== true) {
+                return res.status(403).json(buildAgeVerificationRequiredBody(caller.decoded));
+            }
+            const sessionId = String(req.query?.sessionId || '').trim();
+            if (!sessionId) {
+                return res.status(400).json({ error: 'Missing sessionId.' });
+            }
+            if (!serverConfigured) {
+                return res.status(503).json({ error: 'Cloud storage unavailable.' });
+            }
+            const docId = encodeFirestoreDocId(sessionId);
+            const joinedDoc = await getFirestoreDocFn(`users/${caller.uid}/liveJoinedHistory/${docId}`).catch(() => null);
+            if (!joinedDoc) {
+                return res.status(404).json({ error: 'Taken live record not found.' });
+            }
+            if (!joinedDoc.archivedToR2 && Array.isArray(joinedDoc.answerReview) && joinedDoc.answerReview.length > 0) {
+                res.setHeader('Cache-Control', 'no-store');
+                return res.status(200).json({ ok: true, source: 'firestore', record: joinedDoc });
+            }
+            if (!isR2ConfiguredFn(r2Context) && typeof deps.getR2Json !== 'function') {
+                return res.status(503).json({ error: 'Archive storage (R2) is temporarily unavailable.', code: 'R2_UNAVAILABLE' });
+            }
+            const r2Key = String(joinedDoc.r2Key || buildLiveJoinedKey(caller.uid, sessionId));
+            let r2Record = null;
+            try {
+                r2Record = await getR2JsonFn(r2Key, r2Context);
+            } catch {
+                return res.status(503).json({ error: 'Archive storage (R2) is temporarily unavailable.', code: 'R2_UNAVAILABLE' });
+            }
+            if (!r2Record) {
+                return res.status(404).json({ error: 'Archived taken live record not found in R2.' });
+            }
+            res.setHeader('Cache-Control', 'no-store');
+            return res.status(200).json({ ok: true, source: 'r2', r2Key, record: r2Record });
         }
 
         // Authenticated R2 read endpoint: standard quiz attempt stats
@@ -822,10 +1373,15 @@ export async function handleCloudSync(req, res, deps = {}) {
                 return res.status(400).json({ error: 'Missing sessionId.' });
             }
             if (!isR2ConfiguredFn(r2Context) && typeof deps.getR2Json !== 'function') {
-                return res.status(503).json({ error: 'R2 storage is not configured.' });
+                return res.status(503).json({ error: 'Archive storage (R2) is temporarily unavailable.', code: 'R2_UNAVAILABLE' });
             }
             const statsKey = buildLiveStatsKey(sessionId);
-            const stats = await getR2JsonFn(statsKey, r2Context).catch(() => null);
+            let stats = null;
+            try {
+                stats = await getR2JsonFn(statsKey, r2Context);
+            } catch {
+                return res.status(503).json({ error: 'Archive storage (R2) is temporarily unavailable.', code: 'R2_UNAVAILABLE' });
+            }
             if (!stats) {
                 return res.status(404).json({ error: 'Live statistics not found.' });
             }
@@ -1389,6 +1945,10 @@ export async function handleCloudSync(req, res, deps = {}) {
             }
 
             await Promise.all(targetDocIds.map(async (docId) => {
+                const rawSid = decodeFirestoreDocId(docId);
+                if (isR2ConfiguredFn(r2Context) || typeof deps.deleteR2Key === 'function') {
+                    await deleteR2KeyFn(buildLiveJoinedKey(uid, rawSid), r2Context).catch(() => {});
+                }
                 await deleteFirestoreDocFn(`users/${uid}/liveJoinedHistory/${docId}`);
                 delete nextDocBytes[`liveJoinedHistory/${docId}`];
             }));
@@ -1888,20 +2448,27 @@ export async function handleCloudSync(req, res, deps = {}) {
                 ...(sanitizeForServerFirestore(reportData) || {}),
                 sessionId: rawSessionId,
                 hostUid: String(reportData.hostUid || uid),
-                archivedAt: nowIso
+                archivedToR2: false,
+                storageTier: 'hot',
+                savedAt: nowIso
             };
 
             const r2Key = buildLiveStatsKey(rawSessionId);
-            const existingR2Report = await getR2JsonFn(r2Key, r2Context).catch(() => null);
-            if (existingR2Report && existingR2Report.hostUid && String(existingR2Report.hostUid) !== String(uid)) {
-                return res.status(403).json({
-                    error: 'Forbidden: Only the original host can overwrite this live report.'
-                });
+            const projectedSizeBytes = measureUtf8Bytes(fullReport);
+            const r2Available = Boolean(isR2ConfiguredFn(r2Context) || typeof deps.putR2Json === 'function');
+            // Keep <=30-day hosted live reports HOT in Firebase; offload immediately to R2 only if a single session nears Firestore's 1 MiB limit
+            const shouldOffloadOversizedToR2 = Boolean(r2Available && projectedSizeBytes > FIRESTORE_SAFE_HOT_DOC_BYTES);
+
+            if (shouldOffloadOversizedToR2) {
+                const existingR2Report = await getR2JsonFn(r2Key, r2Context).catch(() => null);
+                if (existingR2Report && existingR2Report.hostUid && String(existingR2Report.hostUid) !== String(uid)) {
+                    return res.status(403).json({
+                        error: 'Forbidden: Only the original host can overwrite this live report.'
+                    });
+                }
             }
 
-            const r2WillWrite = Boolean(isR2ConfiguredFn(r2Context) || typeof deps.putR2Json === 'function');
-            const projectedSizeBytes = measureUtf8Bytes(fullReport);
-            let payload = r2WillWrite
+            let payload = shouldOffloadOversizedToR2
                 ? sanitizeForServerFirestore({
                     sessionId: rawSessionId,
                     roomCode: reportData.roomCode || null,
@@ -1924,18 +2491,18 @@ export async function handleCloudSync(req, res, deps = {}) {
                 })
                 : fullReport;
 
-            nextDocBytes[`liveReports/${sessionId}`] = r2WillWrite
+            nextDocBytes[`liveReports/${sessionId}`] = shouldOffloadOversizedToR2
                 ? Math.max(measureUtf8Bytes(payload), Number(payload.sizeBytes) || 0)
-                : measureUtf8Bytes(payload);
+                : projectedSizeBytes;
 
             const quotaErr = assertQuotaAllowsProjected();
             if (quotaErr) return res.status(413).json(quotaErr);
 
             let r2WriteOk = false;
-            if (r2WillWrite) {
+            if (shouldOffloadOversizedToR2) {
                 const putRes = await putR2JsonFn(
                     r2Key,
-                    fullReport,
+                    { ...fullReport, archivedToR2: true, archivedAt: nowIso },
                     { sessionId: rawSessionId, hostUid: uid, type: 'live-stats' },
                     { bucket: r2Context?.bucket || r2Context, env: r2Context?.env }
                 ).catch(() => null);
@@ -1945,13 +2512,14 @@ export async function handleCloudSync(req, res, deps = {}) {
                     payload.sizeBytes = actualSizeBytes;
                     nextDocBytes[`liveReports/${sessionId}`] = Math.max(measureUtf8Bytes(payload), actualSizeBytes);
                 } else {
-                    payload = fullReport;
+                    // Failover to Firestore with pendingR2Archive so recovery sweep moves it to R2
+                    payload = { ...fullReport, pendingR2Archive: true };
                     nextDocBytes[`liveReports/${sessionId}`] = measureUtf8Bytes(payload);
                 }
             }
 
             const statsResult = await saveHostedLiveReportWithStatsFn(uid, sessionId, payload, liveStatsDeps);
-            nextDocBytes[`liveReports/${sessionId}`] = r2WillWrite
+            nextDocBytes[`liveReports/${sessionId}`] = r2WriteOk
                 ? Math.max(measureUtf8Bytes(statsResult?.payload || payload), Number(payload.sizeBytes) || 0)
                 : measureUtf8Bytes(statsResult?.payload || payload);
             const updatedLedger = await checkAndCommitLedger();
@@ -1964,12 +2532,12 @@ export async function handleCloudSync(req, res, deps = {}) {
                 actorEmail,
                 targetUid: uid,
                 targetId: reportData.roomCode || sessionId,
-                summary: `Archived hosted live quiz report (${reportData.roomCode || sessionId})`,
-                details: { roomCode: reportData.roomCode || null, sessionId, playerCount: reportData.playerCount || null, r2Key: r2WriteOk ? r2Key : null },
+                summary: `Saved hosted live quiz report (${reportData.roomCode || sessionId})`,
+                details: { roomCode: reportData.roomCode || null, sessionId, playerCount: reportData.playerCount || null, r2Key: r2WriteOk ? r2Key : null, storageTier: r2WriteOk ? 'cold' : 'hot' },
                 source: 'server',
                 ipHash: shortIpHash
             }).catch(() => {});
-            return res.status(200).json({ ok: true, sessionId, r2Key: r2WriteOk ? r2Key : null, storage: formatStorageStatus(updatedLedger, tierInfo) });
+            return res.status(200).json({ ok: true, sessionId, r2Key: r2WriteOk ? r2Key : null, storageTier: r2WriteOk ? 'cold' : 'hot', storage: formatStorageStatus(updatedLedger, tierInfo) });
         }
 
         if (action === 'saveJoinedLiveRecord') {

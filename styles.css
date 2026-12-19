@@ -3376,6 +3376,40 @@ html.reduce-motion .nodal-skeleton-group .nodal-skeleton-rm-overlay {
     display: flex !important;
 }
 
+/* Smooth fade-in when transitioning from lazy skeleton to rendered cards */
+@keyframes nodalLazyReveal {
+    from {
+        opacity: 0;
+        transform: translateY(3px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+#history-full-region[data-loading="false"] > #history-full-list {
+    animation: nodalLazyReveal 160ms ease-out both;
+}
+
+.history-card-enter {
+    animation: nodalLazyReveal 150ms ease-out both;
+}
+
+.reduce-motion #history-full-region[data-loading="false"] > #history-full-list,
+html.reduce-motion #history-full-region[data-loading="false"] > #history-full-list,
+.reduce-motion .history-card-enter,
+html.reduce-motion .history-card-enter {
+    animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #history-full-region[data-loading="false"] > #history-full-list,
+    .history-card-enter {
+        animation: none !important;
+    }
+}
+
 /* Keep light paper theme skeleton bars crisp & readable */
 html[data-theme="paper"] .nodal-skeleton {
     background: linear-gradient(

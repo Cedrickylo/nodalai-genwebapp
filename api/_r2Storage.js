@@ -94,6 +94,10 @@ export function buildLiveStatsKey(sessionId) {
     return `stats/live/${sanitizeKeySegment(sessionId, 'sessionId')}.json`;
 }
 
+export function buildLiveJoinedKey(uid, sessionId) {
+    return `stats/live-joined/${sanitizeKeySegment(uid, 'uid')}/${sanitizeKeySegment(sessionId, 'sessionId')}.json`;
+}
+
 export function buildLogArchiveKey(dateOrTimestamp, logId) {
     const dateStr = formatArchiveDate(dateOrTimestamp ?? new Date());
     return `logs/archive/${dateStr}/${sanitizeKeySegment(logId, 'logId')}.json`;
@@ -107,6 +111,7 @@ export const R2_KEY_BUILDERS = {
     generatedQuiz: buildGeneratedQuizKey,
     quizStats: buildQuizStatsKey,
     liveStats: buildLiveStatsKey,
+    liveJoined: buildLiveJoinedKey,
     logArchive: buildLogArchiveKey,
     liveQuiz: buildLiveQuizKey
 };
