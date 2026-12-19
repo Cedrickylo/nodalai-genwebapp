@@ -463,6 +463,8 @@ initAutoReduceTransparencyCheck();
             if (e.ctrlKey || e.metaKey || e.altKey || isEditable || hasModalOpen || isNavLocked || isAdminView) return;
 
             if (e.key === '/') {
+                const slashAllowedViews = new Set(['start', 'home', 'history-fullscreen', 'history', 'live-taken', 'live-hosted']);
+                if (!slashAllowedViews.has(activeView)) return;
                 e.preventDefault();
                 openSearchFromShortcut();
                 return;
