@@ -22,6 +22,7 @@ import {
     OTP_ALLOWED_ACTIONS,
     verifyOtpChallenge
 } from './_otp.js';
+import { buildEmailErrorResponsePayload, isResendEmailErrorCode } from './_resend.js';
 
 const SEND_IP_MAX = 10;
 const SEND_IP_WINDOW_MS = 15 * 60 * 1000;
@@ -202,13 +203,21 @@ export default async function handler(req, res, context = {}) {
                 message: err?.message || String(err)
             });
             const status = err?.status || 500;
+            if (isResendEmailErrorCode(err?.code)) {
+                if (err.retryAfterSeconds) {
+                    res.setHeader('Retry-After', String(err.retryAfterSeconds));
+                }
+                return res.status(status).json(buildEmailErrorResponsePayload(err));
+            }
             if (status === 503 || err?.code === 'SERVER_NOT_CONFIGURED') {
                 return res.status(503).json({
+                    ok: false,
                     error: err?.message || 'OTP service is not configured on this server.',
                     code: 'SERVER_NOT_CONFIGURED'
                 });
             }
             return res.status(status).json({
+                ok: false,
                 error: status >= 500
                     ? 'Failed to send verification code.'
                     : (err?.message || 'Failed to send verification code.')

@@ -22,7 +22,7 @@ import {
 import { logAuditEvent } from '../auditLogger.js';
 import { isAppOnline, withTimeout, checkServerReachability } from '../networkStatus.js';
 import { deferTutorialPromptIfOpen } from '../tutorial.js';
-import { promptOtpVerification } from '../authOtp.js';
+import { formatEmailServiceError, promptOtpVerification } from '../authOtp.js';
 import { attachBottomSheetGestures } from '../bottomSheet.js';
 import {
     escapeHtml,
@@ -391,7 +391,7 @@ export async function handleDeleteProfile() {
             });
             const payload = await res.json().catch(() => ({}));
             if (!res.ok) {
-                throw new Error(payload?.message || payload?.error || 'Failed to schedule account deletion.');
+                throw new Error(formatEmailServiceError(payload, payload?.message || payload?.error || 'Failed to schedule account deletion.'));
             }
             scheduledData = payload;
         } catch (reqErr) {
@@ -2067,8 +2067,14 @@ export function attachAuthHandlers() {
                     state.currentUser = null;
                     state.pendingLoginOtp = false;
                     throw Object.assign(
-                        new Error(otpErr?.message || 'Email verification required to complete sign in.'),
-                        { code: 'otp_required', otpCancelled: Boolean(otpErr?.cancelled) }
+                        new Error(formatEmailServiceError(otpErr, otpErr?.message || 'Email verification required to complete sign in.')),
+                        {
+                            code: 'otp_required',
+                            otpCancelled: Boolean(otpErr?.cancelled),
+                            emailErrorCode: otpErr?.code || null,
+                            retryAt: otpErr?.retryAt || null,
+                            retryAfterSeconds: otpErr?.retryAfterSeconds ?? null
+                        }
                     );
                 }
 

@@ -23,13 +23,13 @@ import {
     getJson as defaultGetR2Json
 } from './_r2Storage.js';
 import { decodeFirestoreDocId } from './_quotas.js';
+import { sendResendEmail as sendResendEmailShared } from './_resend.js';
 
 export const DELETION_COLLECTION = 'pendingAccountDeletions';
 export const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 export const DEFAULT_APP_ORIGIN = 'https://nodal.cedrickylo.cc';
 export const DEFAULT_ADMIN_NOTIFY_EMAIL = 'support@nodal.cedrickylo.cc';
 
-const RESEND_API_URL = 'https://api.resend.com/emails';
 const VALID_UID_REGEX = /^[a-zA-Z0-9:_-]{1,128}$/;
 const VALID_TOKEN_REGEX = /^[A-Za-z0-9_-]{20,128}$/;
 
@@ -186,44 +186,25 @@ function getResendConfig(env = null) {
     };
 }
 
-export async function sendResendEmail({ to, subject, text, html }, env = null) {
-    const { apiKey, fromEmail } = getResendConfig(env);
+export async function sendResendEmail({ to, subject, text, html, idempotencyKey = null }, env = null) {
     const normalizedTo = String(to || '').trim().toLowerCase();
     if (!isValidEmail(normalizedTo)) {
         const err = new Error('Valid recipient email is required.');
         err.status = 400;
+        err.code = 'EMAIL_INVALID_INPUT';
         throw err;
     }
 
-    const res = await fetch(RESEND_API_URL, {
-        method: 'POST',
-        headers: {
-            Authorization: `Bearer ${apiKey}`,
-            'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-            from: fromEmail,
-            to: [normalizedTo],
+    return sendResendEmailShared(
+        {
+            to: normalizedTo,
             subject: sanitizePlainText(subject, 240),
             text: String(text || ''),
-            html: String(html || '')
-        })
-    });
-
-    if (!res.ok) {
-        const errBody = await res.text().catch(() => '');
-        let detail = '';
-        try {
-            const parsed = JSON.parse(errBody);
-            detail = parsed?.message ? ` ${parsed.message}` : '';
-        } catch {}
-        const err = new Error(`Failed to send email via Resend (${res.status}).${detail}`);
-        err.status = res.status >= 500 ? 502 : 400;
-        err.upstreamBody = errBody;
-        throw err;
-    }
-
-    return res.json().catch(() => ({}));
+            html: String(html || ''),
+            idempotencyKey
+        },
+        env
+    );
 }
 
 function formatUtcDate(tsMs) {
@@ -600,7 +581,7 @@ export async function requestAccountDeletion(env, uid, opts = {}) {
     });
 
     try {
-        await sendEmailFn({ to: email, ...emailPayload }, env);
+        await sendEmailFn({ to: email, ...emailPayload, idempotencyKey: `del-req-${requestId}` }, env);
     } catch (emailErr) {
         // Roll back disable & pending deletion record so the user is not locked out without their cancel link
         await Promise.all([

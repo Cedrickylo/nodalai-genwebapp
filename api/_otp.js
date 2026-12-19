@@ -9,6 +9,7 @@ import {
     patchFirestoreDoc,
     setFirestoreDoc
 } from './_firebaseServer.js';
+import { sendResendEmail } from './_resend.js';
 
 export const OTP_ALLOWED_ACTIONS = Object.freeze([
     'login',
@@ -26,7 +27,6 @@ export const ADMIN_OTP_COOKIE_NAME = 'nodal_admin_otp';
 export const ADMIN_OTP_SESSION_TTL_SECONDS = 12 * 60 * 60; // 12 hours
 
 const OTP_COLLECTION = 'otpChallenges';
-const RESEND_API_URL = 'https://api.resend.com/emails';
 
 const ACTION_LABELS = Object.freeze({
     login: 'Sign in to Nodal AI',
@@ -579,40 +579,19 @@ function buildOtpEmailContent({ code, action }) {
 /**
  * Sends a 6-digit OTP email via Resend REST API.
  */
-export async function sendOtpEmail({ to, code, action }, env = null) {
-    const { apiKey, fromEmail } = getResendConfig(env);
+export async function sendOtpEmail({ to, code, action, idempotencyKey = null }, env = null) {
     const normalizedTo = normalizeEmail(to);
     const { subject, text, html } = buildOtpEmailContent({ code, action });
-
-    const res = await fetch(RESEND_API_URL, {
-        method: 'POST',
-        headers: {
-            Authorization: `Bearer ${apiKey}`,
-            'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-            from: fromEmail,
-            to: [normalizedTo],
+    return sendResendEmail(
+        {
+            to: normalizedTo,
             subject,
             text,
-            html
-        })
-    });
-
-    if (!res.ok) {
-        const errBody = await res.text().catch(() => '');
-        let detail = '';
-        try {
-            const parsed = JSON.parse(errBody);
-            detail = parsed?.message ? ` ${parsed.message}` : '';
-        } catch {}
-        const err = new Error(`Failed to send verification email via Resend (${res.status}).${detail}`);
-        err.status = res.status >= 500 ? 502 : 400;
-        err.upstreamBody = errBody;
-        throw err;
-    }
-
-    return res.json().catch(() => ({}));
+            html,
+            idempotencyKey
+        },
+        env
+    );
 }
 
 /**
@@ -675,7 +654,10 @@ export async function createAndSendOtpChallenge(
     );
 
     try {
-        await sendOtpEmail({ to: normalizedEmail, code, action: cleanAction }, env);
+        await sendOtpEmail(
+            { to: normalizedEmail, code, action: cleanAction, idempotencyKey: `otp-${challengeId}` },
+            env
+        );
     } catch (sendErr) {
         // Best-effort cleanup so failed email sends do not leave orphaned challenges
         await deleteFirestoreDoc(docPath, env).catch(() => {});

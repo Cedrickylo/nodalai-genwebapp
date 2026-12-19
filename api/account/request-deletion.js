@@ -15,6 +15,7 @@ import {
 } from '../_firebaseServer.js';
 import { hashClientIp } from '../_quotas.js';
 import { requestAccountDeletion as defaultRequestAccountDeletion } from '../_accountDeletion.js';
+import { buildEmailErrorResponsePayload, isResendEmailErrorCode } from '../_resend.js';
 
 export async function handleRequestAccountDeletion(req, res, deps = {}) {
     if (!applyCors(req, res)) {
@@ -102,7 +103,14 @@ export async function handleRequestAccountDeletion(req, res, deps = {}) {
     } catch (err) {
         const status = Number(err?.status) || 500;
         console.error('[api/account/request-deletion] Error:', err);
+        if (isResendEmailErrorCode(err?.code)) {
+            if (err.retryAfterSeconds) {
+                res.setHeader('Retry-After', String(err.retryAfterSeconds));
+            }
+            return res.status(status).json(buildEmailErrorResponsePayload(err));
+        }
         return res.status(status).json({
+            ok: false,
             error: status < 500 ? err.message : 'Failed to schedule account deletion.'
         });
     }

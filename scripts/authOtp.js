@@ -11,6 +11,44 @@ let resendTimerInterval = null;
 let activeEscapeHandler = null;
 let activeOverlayObserver = null;
 
+function formatLocalDateTime(isoString, includeTime = true) {
+    if (!isoString) return '';
+    const date = new Date(isoString);
+    if (Number.isNaN(date.getTime())) return '';
+    const options = includeTime
+        ? { dateStyle: 'medium', timeStyle: 'short' }
+        : { dateStyle: 'long' };
+    try {
+        return new Intl.DateTimeFormat(undefined, options).format(date);
+    } catch {
+        return date.toLocaleString();
+    }
+}
+
+export function formatEmailServiceError(errOrPayload, fallback = 'Email delivery is temporarily unavailable. Please try again shortly.') {
+    const code = String(errOrPayload?.code || '').trim();
+    const retryAt = errOrPayload?.retryAt || null;
+
+    if (code === 'EMAIL_DAILY_LIMIT') {
+        const formatted = formatLocalDateTime(retryAt, true);
+        if (formatted) {
+            return `Our daily email limit has been reached. Please try again tomorrow (available after ${formatted}), or sign in using your connected sign-in options if you've already set them up.`;
+        }
+        return "Our daily email limit has been reached. Please try again tomorrow, or sign in using your connected sign-in options if you've already set them up.";
+    } else if (code === 'EMAIL_MONTHLY_LIMIT') {
+        const formatted = formatLocalDateTime(retryAt, false);
+        const when = formatted ? `on ${formatted}` : 'at the next monthly reset';
+        return `Our monthly email limit has been reached. Email sign-in will be available again ${when}. For now, please sign in using your connected sign-in options if you've already set them up.`;
+    } else if (code === 'EMAIL_RATE_LIMITED') {
+        return 'Too many email requests at once. Please wait a few seconds and try again.';
+    } else if (code === 'EMAIL_SERVICE_UNAVAILABLE' || code === 'EMAIL_PROVIDER_ERROR') {
+        return "Email delivery is temporarily unavailable. Please try again shortly or use your connected sign-in options if you've already set them up.";
+    } else if (code === 'EMAIL_INVALID_INPUT') {
+        return 'Please enter a valid email address.';
+    }
+    return errOrPayload?.error || errOrPayload?.message || fallback;
+}
+
 export function promptOtpVerification({ email, securityAction = 'login', idToken = null, getIdToken = null }) {
     return new Promise(async (resolve, reject) => {
         if (activeOtpReject) {
@@ -124,8 +162,11 @@ export function promptOtpVerification({ email, securityAction = 'login', idToken
             });
             const sendData = await sendRes.json().catch(() => ({}));
             if (!sendRes.ok) {
-                const err = new Error(sendData.error || `Failed to dispatch verification code (${sendRes.status}).`);
+                const err = new Error(formatEmailServiceError(sendData, sendData.error || `Failed to dispatch verification code (${sendRes.status}).`));
                 err.status = sendRes.status;
+                if (sendData.code) err.code = sendData.code;
+                if (sendData.retryAt) err.retryAt = sendData.retryAt;
+                if (sendData.retryAfterSeconds !== undefined) err.retryAfterSeconds = sendData.retryAfterSeconds;
                 return finishReject(err);
             }
             activeChallengeId = sendData.challengeId || null;
@@ -231,7 +272,7 @@ export function promptOtpVerification({ email, securityAction = 'login', idToken
                     if (!resendRes.ok) {
                         if (feedback) {
                             feedback.className = 'text-xs text-center p-2 rounded-lg bg-red-900/40 text-red-300 border border-red-700/60';
-                            feedback.textContent = resendData.error || 'Failed to resend verification code.';
+                            feedback.textContent = formatEmailServiceError(resendData, resendData.error || 'Failed to resend verification code.');
                             feedback.classList.remove('hidden');
                         }
                         resendBtn.classList.remove('hidden');
