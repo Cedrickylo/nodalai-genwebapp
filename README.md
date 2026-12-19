@@ -1,19 +1,22 @@
 # Nodal AI — AI-Powered Quiz Generator & Interactive Study Companion
 
 <div align="center">
-  <img src="icons/icon-192.png" alt="Nodal AI Logo" />
-  <br />
-  <a href="#installable-pwa"><img src="https://img.shields.io/badge/Platform-Web%20%7C%20PWA-blue.svg" alt="Platform" /></a>
-  <a href="https://deepmind.google/technologies/gemini/"><img src="https://img.shields.io/badge/AI%20Engine-Google%20Gemini%20%2F%20Gemma%20AI-4285F4.svg" alt="AI Engine" /></a>
-  <a href="https://workers.cloudflare.com/"><img src="https://img.shields.io/badge/Cloud%20%26%20Edge-Cloudflare%20Workers%20%2B%20R2-F38020.svg" alt="Cloud & Edge" /></a>
+  <img src="icons/icon.svg" width="112" height="112" alt="Nodal AI Logo" />
+  <br /><br />
+  <a href="#10-nodal-cloud-sync-firebase--r2--account-dashboard"><img src="https://img.shields.io/badge/Platform-Web%20%7C%20PWA-blue.svg" alt="Platform" /></a>
+  <a href="https://deepmind.google/technologies/gemini/"><img src="https://img.shields.io/badge/AI%20Engine-Gemini%20%2F%20Gemma%204-4285F4.svg" alt="AI Engine" /></a>
+  <a href="https://workers.cloudflare.com/"><img src="https://img.shields.io/badge/Edge%20%26%20Storage-Cloudflare%20Workers%20%2B%20R2-F38020.svg" alt="Cloudflare Workers + R2" /></a>
+  <a href="https://firebase.google.com/"><img src="https://img.shields.io/badge/Auth%20%26%20Sync-Firebase%20%28Auth%20%7C%20Firestore%20%7C%20RTDB%29-FFCA28.svg" alt="Firebase" /></a>
   <a href="#8-1-week-offline-retention--downloads"><img src="https://img.shields.io/badge/Offline%20Mode-1--Week%20Retention-success.svg" alt="Offline Mode" /></a>
   <a href="#terms-of-use"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License" /></a>
   <br /><br />
-  <p><b>Transform any lecture slide, PDF, textbook chapter, or notes into tailored, interactive practice quizzes in seconds.</b></p>
+  <p><b>Turn notes, PDFs, DOCX, and slides into tailored practice quizzes, live multiplayer classroom sessions, and mastery tracking — in seconds.</b></p>
   <p>
-    <a href="https://nodal.cedrickylo.cc/"><b>Explore Live App</b></a> • 
-    <a href="https://github.com/cedrickylo/nodalai-genwebapp/issues"><b>Report Bug</b></a> • 
-    <a href="https://github.com/cedrickylo/nodalai-genwebapp/issues"><b>Request Feature</b></a>
+    <a href="https://nodal.cedrickylo.cc/"><b>Explore Live App</b></a> •
+    <a href="https://github.com/cedrickylo/nodalai-genwebapp/issues"><b>Report Bug</b></a> •
+    <a href="https://github.com/cedrickylo/nodalai-genwebapp/issues"><b>Request Feature</b></a> •
+    <a href="privacy.html"><b>Privacy Policy</b></a> •
+    <a href="terms.html"><b>Terms of Use</b></a>
   </p>
 </div>
 
@@ -25,16 +28,19 @@
 - [Key Features](#key-features)
   - [1. Universal Multi-Format Document Ingestion](#1-universal-multi-format-document-ingestion)
   - [2. Raw Quiz JSON Pasting & Unified Import Modal](#2-raw-quiz-json-pasting--unified-import-modal)
-  - [3. Google Gemini / Gemma AI Quiz Engine](#3-google-gemini--gemma-ai-quiz-engine)
-  - [4. 4 Flexible Question Formats](#4-4-flexible-question-formats)
-  - [5. Live Quiz Execution & Audio Feedback](#5-live-quiz-execution--audio-feedback)
-  - [6. Remedial Quiz Generator](#6-remedial-quiz-generator)
-  - [7. Quiz Statistics & Test Review](#7-quiz-statistics--test-review)
+  - [3. Multi-Model Google Gemini & Gemma 4 AI Engine](#3-multi-model-google-gemini--gemma-4-ai-engine)
+  - [4. Flexible Question Formats](#4-flexible-question-formats)
+  - [5. Live Quiz Execution, Shortcuts & Native Web Audio](#5-live-quiz-execution-shortcuts--native-web-audio)
+  - [6. Live Multiplayer Quizzes Hub](#6-live-multiplayer-quizzes-hub)
+  - [7. Remedial Quiz Generator](#7-remedial-quiz-generator)
   - [8. 1-Week Offline Retention & Downloads](#8-1-week-offline-retention--downloads)
-  - [9. Portable Data Migration (.nodal)](#9-portable-data-migration-nodal)
+  - [9. Quiz Statistics, Test Review & Incremental Loading](#9-quiz-statistics-test-review--incremental-loading)
   - [10. Nodal Cloud Sync (Firebase + R2) & Account Dashboard](#10-nodal-cloud-sync-firebase--r2--account-dashboard)
-  - [11. Device Orientation Lock Check & Auto-Rotation Guard](#11-device-orientation-lock-check--auto-rotation-guard)
-  - [12. Fluid 60fps GPU Transitions & Accessibility](#12-fluid-60fps-gpu-transitions--accessibility)
+  - [11. Portable Backups (.nodal) & Legacy Puter Migration](#11-portable-backups-nodal--legacy-puter-migration)
+  - [12. Standalone Admin Console (`/admin`)](#12-standalone-admin-console-admin)
+  - [13. Privacy, COPPA Compliance & Cookie Controls](#13-privacy-coppa-compliance--cookie-controls)
+  - [14. Accessibility, Fluid GPU Transitions & Orientation Guard](#14-accessibility-fluid-gpu-transitions--orientation-guard)
+- [Project Structure](#project-structure)
 - [System Architecture & Data Handling](#system-architecture--data-handling)
 - [Privacy Policy](#privacy-policy)
 - [User Data Deletion](#user-data-deletion)
@@ -49,49 +55,93 @@
 ## Purpose of the Website
 
 ### The Problem
-Studying from dense lecture presentations, 60-page PDF textbooks, and technical documents is inherently passive. Active recall and self-testing are proven to be the most effective study techniques, yet creating practice questions manually is exhausting, time-consuming, and takes hours away from actual learning. Existing automated tools frequently suffer from:
-- Forcing mandatory paid subscriptions or accounts before allowing a single question to be generated.
-- Storing users' private documents and study materials on insecure, centralized servers.
-- Failing without an active internet connection, leaving students stranded before exams.
-- Producing malformed, repetitive, or hallucinated questions without recovery mechanisms.
+Studying from dense lecture presentations, 60-page PDF textbooks, and technical documents is inherently passive. Active recall and self-testing are proven to be among the most effective study techniques, yet creating practice questions manually takes hours away from actual learning. Existing automated tools frequently suffer from:
+- Requiring paid subscriptions or accounts before allowing a single question to be generated.
+- Retaining users' private study documents on external servers.
+- Failing completely offline or on unstable classroom networks.
+- Returning malformed, repetitive, or truncated AI responses without recovery mechanisms.
 
 ### The Nodal AI Solution
-**Nodal AI** is a free, privacy-first, client-driven interactive study companion and assessment platform. It allows students, educators, and lifelong learners to drag and drop their study documents and immediately receive structured, high-yield practice quizzes.
+**Nodal AI** is a privacy-first, client-driven interactive study companion, solo quiz engine, and live multiplayer classroom platform. Students, educators, and lifelong learners can drop in their study documents and immediately generate structured practice assessments.
 
-- **Zero Friction**: Works instantly in any modern browser without mandatory sign-up. Guest mode provides full generation, testing, and offline caching capabilities.
-- **Client-Side Document Parsing**: Documents are extracted directly in the browser; source documents never get permanently stored on external database servers.
-- **Resilient AI Generation**: Integrated self-correction loops detect malformed JSON from the AI and automatically heal responses to maximize generation reliability and completion rates.
-- **True Offline Practice**: Quizzes, scoring histories, and answer keys remain fully interactive on your device even without an internet connection.
+- **Zero Friction**: Works immediately in guest mode with full document parsing, local quiz storage, testing, review, and offline caching — no mandatory sign-up required.
+- **Client-Side Document Parsing**: Source documents are parsed directly in the browser and never permanently stored on remote servers.
+- **Resilient Multi-Model AI Engine**: Server-authoritative routing across Google Gemini and Gemma 4 models with cooldown failover and automatic JSON self-correction.
+- **Live Multiplayer & Solo Mastery**: Study solo with remedial missed-question quizzes and retake analytics, or host real-time multiplayer rooms with QR invites and live leaderboards.
+- **True Offline Practice**: Installed PWA shell plus cached offline quizzes let you practice, score, and review with zero internet connection.
 
 ---
 
 ## Screenshots & Visual Gallery
 
-<div align="center">
+All screenshots below are full-page captures of the current Nodal AI interface, featuring the updated logo, refined dark slate design system (`#0f1115` / `#161920`), and new navigation layout.
 
 ### Homepage & Document Ingestion
-*Drag & drop lecture slides, PDFs, Word docs, or paste raw AI prompt JSON.*
+*Refreshed sidebar navigation with the new Nodal AI logo, quick **Select Documents**, **Import Quiz**, **Join Live Quiz**, and saved **Quiz History** cards.*
 
-![Homepage Preview](docs/screenshots/homepage_preview.png)
+![Homepage Full-Page Preview](docs/screenshots/homepage_preview.png)
 
 ---
 
-### Interactive Quiz Engine
-*Live countdown timers, real-time score counters, Tone.js audio synth feedback, and instant solution validation.*
+### Nodal Account Sign-In Portal
+*Unified authentication portal with Email & Password, **Continue as guest**, **Google**, **GitHub**, and **Microsoft** OAuth, plus the **Migrate from Legacy Puter Account** wizard for returning users.*
 
-![Quiz Interface Preview](docs/screenshots/quiz_interface.png)
+![Sign-In Portal Full-Page Preview](docs/screenshots/signin_portal.png)
 
-</div>
+---
+
+### Live Multiplayer Quizzes Hub (`#live-quizzes`)
+*Dedicated hub for hosting real-time multiplayer quiz rooms, joining by 6-character code, tracking hosted/joined KPIs, average accuracy, `#1` wins, and reviewing past sessions.*
+
+![Live Quizzes Hub Full-Page Preview](docs/screenshots/live_quizzes_hub.png)
+
+---
+
+### Interactive Quiz Engine (`#quiz`)
+*Focused quiz card with question/type badges, live correct/wrong counters, `1`–`4` keyboard shortcuts, native Web Audio SFX toggle, save & sync, and verification disclaimer.*
+
+![Interactive Quiz Interface Full-Page Preview](docs/screenshots/quiz_interface.png)
+
+---
+
+### Quiz Results & Remedial Actions (`#results`)
+*Instant accuracy breakdown with progress bar, stat tiles, **Review Quiz**, **Create Remedial Quiz** for missed items, and 1-click **Host Live Quiz**.*
+
+![Quiz Results Full-Page Preview](docs/screenshots/quiz_results.png)
+
+---
+
+### Full-Page Quiz Review & Answer Explanations (`#review`)
+*Complete question-by-question answer key covering Multiple Choice, True/False, and Identification items with color-coded grading and explanations.*
+
+![Quiz Review Full-Page Preview](docs/screenshots/quiz_review.png)
+
+---
+
+### Quiz Statistics & Retake History (`#statistics`)
+*Longitudinal retake metrics (Total Retakes, Average Score, Best Score, Latest Session) paired with per-take review shortcuts.*
+
+![Quiz Statistics Full-Page Preview](docs/screenshots/quiz_statistics.png)
+
+---
+
+### Standalone Admin Console (`/admin`)
+*Isolated administrator authentication gate backed by verified admin claims, CSRF checks, live room moderation, user quota controls, and redacted audit logging.*
+
+![Admin Console Full-Page Preview](docs/screenshots/admin_console.png)
 
 ```mermaid
 flowchart LR
-    A[📄 PDF / DOCX / PPT / Text] --> B[💻 Client-Side Extraction]
-    B --> C[⚡ Cloudflare Workers + Gemini / Gemma API]
-    C --> D[🔄 Intelligent Self-Correction]
-    D --> E[🎯 Interactive Quiz Assessment]
-    E --> F[📊 Statistics & Answer Keys]
-    E --> G[🔄 Remedial Missed-Question Quizzes]
-    E --> H[💾 1-Week Offline Storage]
+    A["PDF / DOCX / PPTX / Notes / CSV / HTML"] --> B["Client-Side Browser Extraction"]
+    B --> C["Cloudflare Workers Edge Proxy"]
+    C --> D["Gemini / Gemma 4 Multi-Model Router"]
+    D --> E["Self-Correction & Validation"]
+    E --> F["Solo Interactive Quiz & Native Web Audio"]
+    E --> G["Live Multiplayer Rooms (RTDB + QR)"]
+    F --> H["Results, Remedial Quizzes & Statistics"]
+    F --> I["1-Week Offline Storage (Cache API)"]
+    G --> H
+    H --> J["Firebase Sync + Cloudflare R2 Archives"]
 ```
 
 ---
@@ -99,91 +149,275 @@ flowchart LR
 ## Key Features
 
 ### 1. Universal Multi-Format Document Ingestion
-- **Document Support**: Native support for `.pdf`, `.docx`, `.doc`, `.pptx`, `.ppt`, `.txt`, `.md`, `.rtf`, and `.odt`.
-- **PowerPoint Slide XML Parsing**: Uses `JSZip` to traverse presentation XML trees, extracting headers, body content, and bullet hierarchies from slide decks.
-- **Homepage Drag & Drop Overlay**: Seamlessly drop files anywhere on the start screen with visual backdrop guidance (`#home-drag-overlay`).
-- **In-Memory WeakMap Text Cache**: Re-parsing the same document in a session takes `0ms` via in-memory caching.
-- **Multi-File Uploads**: Combine multiple lecture slides or notes into a unified study set using "Add More".
+- **Supported Extensions**: `.pdf`, `.docx`, `.doc`, `.pptx`, `.ppt`, `.txt`, `.md`, `.rtf`, `.odt`, `.csv`, and `.html` (validated in `scripts/quiz/fileHandling.js`).
+- **In-Browser Extraction**: Uses `pdf.js` for PDFs, `mammoth.js` for Word documents, and `JSZip` to parse PowerPoint slide XML trees — raw files are never uploaded to external file storage.
+- **Drag & Drop Overlay**: Drop files anywhere on the Home screen with visual guidance (`#home-drag-overlay`).
+- **Multi-File Combining & Caching**: Combine multiple lecture slides or notes into one unified quiz set, with session caching for instant re-parsing.
 
 ### 2. Raw Quiz JSON Pasting & Unified Import Modal
-- **Pasting External AI Prompts**: If you prefer generating questions with external tools (ChatGPT, Claude, Gemini Web, DeepSeek), copy the JSON or markdown code block (` ```json `) and paste it directly into the app.
-- **Unified Import Modal (`#import-choice-modal`)**: Clean popup interface letting you select between importing a saved `.json` file from disk or pasting raw text.
+- **External AI Compatibility**: Generate quizzes in ChatGPT, Claude, Gemini Web, or DeepSeek and paste raw JSON or markdown-fenced ```` ```json ```` blocks straight into Nodal AI.
+- **Unified Import Dialog (`#import-choice-modal`)**: Pick between importing a saved `.json` / `.nodal` file from disk or pasting raw quiz JSON text directly.
 
-### 3. Google Gemini / Gemma AI Quiz Engine
-- **Cloudflare Workers Edge Proxy**: Hosted on Cloudflare Workers (`/api/generate-quiz`), keeping API credentials strictly secured away from client inspection.
-- **Intelligent Self-Correction Loop**: If the AI model returns malformed JSON or partial arrays, the engine automatically catches syntax errors, re-queries the model with missing indices, and truncates excess questions to precisely match your target question count.
-- **Zero-Wait AI Prompt Fallback**: If the edge endpoint experiences temporary network outages, the app offers an instantaneous "Copy Prompt & Paste JSON" fallback flow.
+### 3. Multi-Model Google Gemini & Gemma 4 AI Engine
+- **Cloudflare Workers Edge Proxy (`/api/generate-quiz`)**: Keeps API keys and server secrets strictly isolated away from client code.
+- **Server-Authoritative Multi-Model Router (`api/_modelRouter.js`)**: Dynamically routes across Gemini workhorse/smart models (`gemini-2.5-flash`, `gemini-2.5-flash-lite`, `gemini-3.5-flash-lite`, `gemini-3.6-flash`, `gemini-3.8-flash`, `gemini-4-hydrogen`, etc.) with Gemma 4 overflow (`gemma-4-31b-it`, `gemma-4-26b-a4b-it`) and per-model cooldown tracking.
+- **Intelligent Self-Correction Loop**: Detects malformed or partial JSON, heals responses, and aligns question counts to your configured target.
+- **Copy Prompt & Paste JSON Fallback**: Provides an instant offline/outage fallback so generation workflows never dead-end.
 
-### 4. 4 Flexible Question Formats
-- **Multiple Choice**: 4 distinct, randomized choices with clean radio selection.
-- **Identification**: Free-form text input with intelligent whitespace and case-insensitive normalization.
-- **Enumeration**: Multi-item answer challenges requiring recall of lists and sequences.
-- **Mixed Mode**: Automatically distributes and balances questions across Multiple Choice, Identification, and Enumeration with real-time breakdown badges.
+### 4. Flexible Question Formats
+- **Multiple Choice**: Randomized 4-option choices with keyboard shortcuts (`1`–`4`).
+- **True / False**: Binary recall items automatically normalized from boolean or text answers.
+- **Identification**: Free-form input with case-insensitive and whitespace normalization.
+- **Enumeration**: Multi-item sequence and list recall questions.
+- **Mixed Mode**: Balances multiple formats together with clear type breakdown badges.
 
-### 5. Live Quiz Execution & Audio Feedback
-- **Timer Modes**: Choose between *Per-Question Countdown* or *Total Quiz Duration* with live progress badges.
-- **Interactive Audio Feedback**: Built-in `Tone.js` synthesizer plays gentle harmonic chimes on correct answers and soft chords on misses (fully toggleable via mute button).
-- **Auto-Validation & Modification Controls**: Instantly reveal explanations or test yourself under strict exam conditions with locked answers.
-- **Question Navigator Drawer**: Jump between answered, skipped, and flagged questions at any time.
+### 5. Live Quiz Execution, Shortcuts & Native Web Audio
+- **Native Web Audio Synthesizer (`scripts/quizAudio.js`)**: Zero-dependency Web Audio API chimes for correct/wrong feedback — completely offline-capable, zero latency, and mute-toggleable (replaces legacy Tone.js CDN).
+- **Timer & Grading Controls**: Choose Per-Question Countdown, Total Quiz Duration, or Untimed modes, plus Summary-Only, Second Chance, and Allow Change rules.
+- **Save, Sync & Resume**: Pause mid-quiz, save locally or to cloud, and resume seamlessly where you left off.
+- **AI Accuracy Notice**: Subtle verification reminders directly beneath quiz and review views.
 
-### 6. Remedial Quiz Generator
-- When finishing a quiz, missed questions are automatically categorized.
-- Click **"Generate Remedial Quiz"** to instantly spawn a focused practice exam containing exclusively the questions you answered incorrectly, allowing rapid mastery of weak areas.
+### 6. Live Multiplayer Quizzes Hub
+- **Dedicated `#live-quizzes` View**: Summary KPIs (Hosted, Joined, Avg Accuracy, `#1` Wins), 1-click **Host a Live Quiz**, and upfront room-availability checking when joining by 6-character code or `?join=CODE` invite link.
+- **Inline QR Invites (`scripts/liveQr.js`)**: Generates crisp vector SVG QR codes right in the lobby for fast classroom joining.
+- **Rich Host & Pacing Controls**: Host-as-Player mode, Synchronized Wait vs. Self-Paced Race progression, Per-Player Random Question Order, Lobby Settings editing, Lock Room, Pause / Resume / `+10s`, Retry Same Room rematch, and CSV report export.
+- **Always-Accessible Standings & Reactions**: Live leaderboard modal, mobile React popover, screen-level floating emoji reactions, and audio cues.
+- **Consolidated Multi-Take Live Stats & 7-Day Expiry**: Repeated takes from *Host Again* / *Retry Same Room* roll into a single card with a take selector (`All Takes` / `Take N`), strict per-user privacy filtering, dedicated `#live-taken` and `#live-hosted` full-list views, and automatic room closure after 7 days of inactivity.
 
-### 7. Quiz Statistics & Test Review
-- **Retake Tracking**: Compare first-attempt scores against subsequent retakes to measure learning retention over time.
-- **Full Historical Test Review**: Reopen any past quiz attempt with complete answer keys, your submitted choices, and detailed explanations.
-- **Screen-Centered Responsive Headers**: Smooth sticky navigation headers with auto-collapsing icon controls.
+### 7. Remedial Quiz Generator
+- Missed questions are automatically grouped after each finished attempt.
+- Click **Create Remedial Quiz** on the Results screen to launch a focused practice session containing only the questions you missed.
 
 ### 8. 1-Week Offline Retention & Downloads
-- **Standalone Offline Practice**: Save your generated quizzes to your device for offline study during commutes, flights, or study sessions with spotty Wi-Fi.
-- **1-Week Retention Policy**: Automatic calculation of offline cache lifetime, complete with a one-click "Renew for 1 Week" extension button in the Downloads view.
-- **Downloads Storage Manager**: Real-time storage calculation showing disk space consumed by cached exams.
+- **Offline Quiz Cache (`nodal-offline-quizzes-v1`)**: Save quizzes directly to device storage for offline practice during commutes or exams.
+- **1-Week Retention & Renewal**: Tracks cache expiry with a 1-click **Renew** option and real-time storage usage view.
 
-### 9. Portable Data Migration (.nodal)
-- **Domain-to-Domain Portability**: Export your complete quiz database, retake histories, and statistics into a `.nodal` backup file.
-- **AES-256 Encoding & Cryptographic Checksums**: Client-side AES-256 encoded/obfuscated and verified with cryptographic hashes to prevent accidental data corruption during migration (not user-keyed zero-knowledge encryption; keep `.nodal` files private).
+### 9. Quiz Statistics, Test Review & Incremental Loading
+- **Per-Quiz Retake Tracking**: Compares Total Retakes, Average Score, Best Score, and Latest Session timestamps.
+- **Full Historical Test Review**: Reopen any past take with complete answer keys, graded highlights, and explanations.
+- **Non-Blocking Startup & Skeleton Loaders**: Shimmer skeletons across Account, History, Live Quizzes, and Load More controls; desktop Home displays the 3 most recent quizzes while full lists load 10 cards at a time on demand.
 
 ### 10. Nodal Cloud Sync (Firebase + R2) & Account Dashboard
-- **Cross-Device Syncing**: Sign in via Firebase Auth (Email/Password, Google, GitHub, or Microsoft) to automatically sync quizzes and scores across desktop, laptop, and mobile devices, with automated Cloudflare R2 archiving for quizzes and audit logs older than 30 days and Resend Email OTP step-up verification.
-- **Storage Meter & Profile Management**: Real-time calculation of cloud storage used across quizzes, takes, and cache files (50 MB Free / 250 MB Pro), with direct profile edit shortcuts.
-- **Server-Enforced Quotas & Cooldowns**: Guest (1 generation per 3 hours, max 10 questions, local-only), Free (5 generations per 3 hours, max 1 per 3 minutes, up to 50 questions, 50 MB cloud), and Pro (25 generations per 3 hours, max 5 per 3 minutes, up to 100 questions, 250 MB cloud), with live countdown timers ensuring failed network requests never penalize your allowance.
-- **Permanent Profile Deletion (Signed-In & Signed-Out)**: Dedicated "Delete Nodal Profile" option protected by two-step verification and typing confirmation (`CONFIRM`). For signed-in users, it wipes Firebase Auth, Firestore, Cloudflare R2 archives, local/session storage, caches, and signs out. For guests, it skips cloud calls and purges all local quizzes, takes, and caches.
+- **Multi-Provider Authentication**: Sign in or link/unlink **Email & Password**, **Google**, **GitHub**, and **Microsoft** accounts (plus Anonymous Auth for temporary Live guests).
+- **Unique Usernames & Custom Display Names**: Live availability checks on `@username` paired with customizable display names, Add Password, Email Verification, and 2-Step Change Email.
+- **Cloud Sync + Automated R2 Archiving**: Syncs across devices via Cloud Firestore & Realtime Database with adaptive long-polling fallback, incremental batching, and automatic Cloudflare R2 archiving for quizzes and audit logs older than 30 days.
+- **Resend Email OTP Step-Up Verification**: Salted SHA-256 6-digit OTP codes (10-minute TTL, single-use, 5-attempt lockout) protect sensitive account operations.
+- **Server-Enforced Quotas & Cooldowns (`api/_quotas.js`)**:
+  - **Guest**: `1` generation / `3 hours`, max `10` questions, local-only storage (HMAC-pseudonymized IP rate limit).
+  - **Free**: `5` generations / `3 hours` (max `1` / `3 minutes`), max `50` questions, `50 MB` cloud storage.
+  - **Pro**: `25` generations / `3 hours` (max `5` / `3 minutes`), max `100` questions, `250 MB` cloud storage.
+  - **Admin Overrides**: Per-account custom quota overrides configurable in `/admin`.
+- **Storage Breakdown & Self-Service Deletion**: View per-collection cloud storage usage (`scripts/storageBreakdown.js`) and permanently erase your account via **Delete Nodal Profile** or GDPR/CCPA `REQ-DEL-...` deletion requests.
 
-### 11. Device Orientation Lock Check & Auto-Rotation Guard
-- **Respects Device Orientation Lock**: Detects whether your mobile device or operating system has orientation lock enabled (e.g., Portrait Lock / Auto-rotate OFF).
-- **Eliminated PWA Manifest Auto-Rotate Overrides**: Removed manifest directives that previously caused mobile Chromium on Android to bypass user system locks and rotate layouts against the user's explicit preference.
-- **Layout Stability**: Active orientation monitoring ensures stable portrait viewing geometry with zero awkward reflows.
+### 11. Portable Backups (`.nodal`) & Legacy Puter Migration
+- **Domain-to-Domain `.nodal` Portability**: Export and import your quiz library, retake histories, and statistics into a single portable `.nodal` file (client-side AES-256 encoded/obfuscated via CryptoJS — not user-keyed zero-knowledge encryption; keep exported files private).
+- **Legacy Puter Migration Wizard**: Guided migration flow for returning Nodal AI Puter users to safely transfer existing quizzes and history into a Nodal Account.
 
-### 12. Fluid 60fps GPU Transitions & Accessibility
-- **Compositor Animations**: Modal dialogs, dropdowns, and toast notifications enter and exit using hardware-accelerated CSS transforms (`translate3d`, `opacity`) for smooth 60fps rendering.
-- **Reduce Motion Accessibility Setting**: Website-wide toggle in Account settings that respects `prefers-reduced-motion` and disables all animations. Includes a measured 30Hz stepped transition for sticky header resizing.
+### 12. Standalone Admin Console (`/admin`)
+- Completely isolated from standard user sessions (`admin.html`, `scripts/adminPage.js`, `api/admin/*`).
+- Provides live KPI metrics, Live Multiplayer room monitoring and moderation, user account management (plans, quota overrides, suspension, session revocation), pending deletion request execution/cancellation, and archived audit logs.
+
+### 13. Privacy, COPPA Compliance & Cookie Controls
+- **Age Verification & Minor Protection (`api/compliance/*`)**: Users under 13 are blocked from accounts and guest logs; users aged 13–17 require parent/guardian email approval for full accounts or attestation for temporary guest sessions (auto-expiring after 30 days).
+- **Cookie & Storage Preferences**: Granular local cache and authentication persistence controls.
+- **Dedicated Legal & AI Discovery Docs**: Standalone [privacy.html](privacy.html), [terms.html](terms.html), [llms.txt](llms.txt), [robots.txt](robots.txt), and [sitemap.xml](sitemap.xml).
+
+### 14. Accessibility, Fluid GPU Transitions & Orientation Guard
+- **Reduce Motion & Reduce Transparency/Blur**: Account-level toggles honoring `prefers-reduced-motion` and `prefers-reduced-transparency` (auto-enabling reduced blur on low-memory/low-core or Save-Data devices before first paint to prevent flash).
+- **60fps Compositor Transitions & Typography**: Hardware-accelerated transforms (`translate3d`, `opacity`), keyboard skip links, ARIA labeling, and `DM Sans` / `Plus Jakarta Sans` fonts.
+- **Device Orientation Lock Check**: Respects OS portrait/orientation locks without forcing PWA auto-rotation overrides.
+
+---
+
+## Project Structure
+
+Complete repository structure (**136 tracked files**, excluding all entries matched by [`.gitignore`](.gitignore) such as `.env.local`, `node_modules/`, and `scripts/firebaseConfig.local.js`):
+
+```text
+nodalai-genwebapp/
+├── .well-known/
+│   └── web-app-origin-association      # Web app origin association metadata
+├── api/
+│   ├── account/
+│   │   ├── deletion-action.js          # Confirm/cancel user account deletion actions
+│   │   └── request-deletion.js         # Create GDPR/CCPA/RA 10173 deletion requests
+│   ├── admin/
+│   │   ├── _adminGuard.js              # Server-side admin auth, RBAC & CSRF guard
+│   │   ├── audit-logs.js               # Admin audit log retrieval
+│   │   ├── cancel-deletion.js          # Cancel scheduled account deletion
+│   │   ├── deletion-requests.js        # List formal deletion requests
+│   │   ├── execute-deletion.js         # Execute cascading account/data purge
+│   │   ├── live-actions.js             # Moderate/pause/lock/close Live Quiz rooms
+│   │   ├── live-sessions.js            # Monitor active & archived Live Quiz rooms
+│   │   ├── logout.js                   # Isolated admin session logout
+│   │   ├── metrics.js                  # Platform KPI & usage metrics endpoint
+│   │   ├── pending-deletions.js        # List pending 30-day scheduled deletions
+│   │   ├── session.js                  # Verify/create isolated admin session
+│   │   ├── user-actions.js             # Plan, quota override, suspend & role actions
+│   │   ├── user-detail.js              # Inspect single user account record
+│   │   └── users.js                    # Paginated admin user directory
+│   ├── compliance/
+│   │   ├── guardian-action.js          # Handle parent/guardian approval actions
+│   │   ├── guardian-approve.js         # Guardian email approval endpoint
+│   │   ├── resend-guardian-email.js    # Re-send guardian verification email
+│   │   ├── resend-guardian.js          # Guardian resend compatibility handler
+│   │   ├── upgrade-guest.js            # Upgrade verified guest session to full account
+│   │   └── verify-age.js               # COPPA / minor age verification handler
+│   ├── _accountDeletion.js             # Shared cascading deletion & 30-day sweep logic
+│   ├── _audit.js                       # Redacted structured audit logger
+│   ├── _compliance.js                  # Age-gate & guardian compliance helpers
+│   ├── _expiredShares.js               # Expired share links & R2/room cleanup
+│   ├── _firebaseServer.js              # Firebase Admin/REST verification & Firestore ops
+│   ├── _liveStats.js                   # Server-side Live Quiz statistics helpers
+│   ├── _migrateSession.js              # Legacy Puter migration session handling
+│   ├── _modelRouter.js                 # Multi-model Gemini & Gemma 4 routing + cooldowns
+│   ├── _otp.js                         # Salted SHA-256 6-digit OTP generation/verify
+│   ├── _quotas.js                      # Server-authoritative tier quotas & cooldowns
+│   ├── _r2Storage.js                   # Cloudflare R2 archive read/write/delete helpers
+│   ├── _resend.js                      # Resend transactional email client
+│   ├── _security.js                    # CORS, CSRF, IP HMAC & security headers
+│   ├── cloud-sync.js                   # Cloud sync API & daily scheduled cleanup route
+│   ├── data-deletion-request.js        # Public/in-app deletion request handler
+│   ├── firebase-config.js              # Runtime Firebase config & migration routing
+│   ├── generate-quiz.js                # Edge AI quiz generation endpoint
+│   └── otp.js                          # Email OTP verification endpoint
+├── docs/
+│   ├── screenshots/
+│   │   ├── admin_console.png           # Standalone /admin console screenshot
+│   │   ├── homepage_preview.png        # Homepage & Quiz History screenshot
+│   │   ├── live_quizzes_hub.png        # Live Quizzes Hub screenshot
+│   │   ├── quiz_interface.png          # Interactive Quiz Engine screenshot
+│   │   ├── quiz_results.png            # Quiz Results & Remedial Actions screenshot
+│   │   ├── quiz_review.png             # Full-page Quiz Review screenshot
+│   │   ├── quiz_statistics.png         # Quiz Statistics & Retake History screenshot
+│   │   └── signin_portal.png           # Nodal Account Sign-In Portal screenshot
+│   └── SECURITY_AUDIT.md               # Third-party SDK & subprocessor security audit
+├── icons/
+│   ├── icon-180.png                    # Apple Touch icon (180x180)
+│   ├── icon-192.png                    # PWA icon (192x192)
+│   ├── icon-512.png                    # PWA icon (512x512)
+│   ├── icon-maskable-192.png           # Maskable PWA icon (192x192)
+│   ├── icon-maskable-512.png           # Maskable PWA icon (512x512)
+│   ├── icon.svg                        # Primary vector logo (new Nodal AI "N" icon)
+│   └── og-preview.jpg                  # Open Graph / Twitter social preview card
+├── scripts/
+│   ├── adapters/
+│   │   └── firebaseAdapter.js          # Firebase Auth, Firestore & RTDB client adapter
+│   ├── admin/
+│   │   ├── deployRtdbRules.mjs         # CLI helper to deploy RTDB security rules
+│   │   └── setAdminClaim.mjs           # CLI helper to grant admin custom claims
+│   ├── helpers/
+│   │   ├── accountUi.js                # Account dashboard, OAuth linking & settings UI
+│   │   ├── appBootstrap.js             # App startup, splash & non-blocking boot flow
+│   │   ├── bridges.js                  # Cross-module UI/state helper bridges
+│   │   ├── cloudSync.js                # Incremental sync, batching & polling fallback
+│   │   ├── compliance.js               # Age verification, guardian & cookie modals
+│   │   ├── deepLinks.js                # ?s=, ?share= & ?join= deep-link capture
+│   │   ├── deviceAndSw.js              # SW updates, orientation & reduced-motion checks
+│   │   ├── formatters.js               # Date, text & badge formatting utilities
+│   │   ├── modals.js                   # GPU modal animations, alerts & keyboard offset
+│   │   ├── quizCustomize.js            # Quiz customization panel & rules controls
+│   │   ├── quotas.js                   # Client-side quota display & cooldown timers
+│   │   ├── router.js                   # Hash routing & view transition management
+│   │   ├── shareModal.js               # Quiz share link compression & dialog UI
+│   │   └── stickyHeader.js             # Scroll-reactive sticky header transitions
+│   ├── quiz/
+│   │   ├── fileHandling.js             # Multi-format parsing, drag-drop & JSON import
+│   │   ├── quizCrypto.js               # AES-256 client-side encoding & DB migration
+│   │   ├── quizExecution.js            # Live quiz loop, grading, timers & shortcuts
+│   │   ├── quizGeneration.js           # AI generation flow, progress UI & self-healing
+│   │   ├── quizHistory.js              # Home/History rendering & 10-item pagination
+│   │   ├── quizHistorySearch.js        # Filtering & search across solo/live history
+│   │   ├── quizMigration.js            # .nodal backup export/import logic
+│   │   ├── quizOffline.js              # 1-week offline download cache & renewal
+│   │   ├── quizResults.js              # Score summary & remedial quiz generation
+│   │   ├── quizStatistics.js           # Per-quiz retake analytics & review launcher
+│   │   └── quizUtils.js                # Quiz normalization & option reset helpers
+│   ├── adminPage.js                    # Standalone Admin Console client controller
+│   ├── aiService.js                    # Client wrapper for /api/generate-quiz
+│   ├── auditLogger.js                  # Client-side redacted event logging
+│   ├── authOtp.js                      # Email OTP step-up verification modal logic
+│   ├── authProvider.js                 # Unified Auth state & feature-access checks
+│   ├── bottomSheet.js                  # Mobile bottom-sheet gesture controller
+│   ├── cloudStorage.js                 # Cloud storage quota & persistence manager
+│   ├── deleteNotification.js           # Optimistic delete notifications with undo
+│   ├── domainMigration.js              # Legacy Puter → Nodal Account migration wizard
+│   ├── firebaseConfig.js               # Runtime Firebase SDK initialization
+│   ├── firebaseConfig.local.example.js # Template for local Firebase override config
+│   ├── helpers.js                      # Re-export hub for scripts/helpers/*
+│   ├── liveMultiplayer.js              # Full Live Multiplayer quiz engine (RTDB)
+│   ├── liveQr.js                       # Zero-dependency SVG QR code generator
+│   ├── liveStats.js                    # Consolidated multi-take Live statistics
+│   ├── main.js                         # Application entry point & event wiring
+│   ├── networkStatus.js                # Connectivity probing, timeouts & offline guard
+│   ├── quiz.js                         # Re-export hub for scripts/quiz/*
+│   ├── quizAudio.js                    # Native Web Audio API synthesizer (offline SFX)
+│   ├── spring.js                       # Physics-based spring animation utilities
+│   ├── state.js                        # Shared app state, DOM refs & constants
+│   ├── storageBreakdown.js             # Cloud/local storage breakdown view controller
+│   └── tutorial.js                     # First-launch & Live interactive tours
+├── src/
+│   └── worker.js                       # Cloudflare Worker entry, API router & cron jobs
+├── _headers                            # HTTP security & CSP headers configuration
+├── .assetsignore                       # Static asset exclusions for Cloudflare Workers
+├── .env.example                        # Example environment variable template
+├── .gitignore                          # Git ignore rules
+├── 404.html                            # Custom offline-aware 404 page
+├── admin.html                          # Standalone Nodal AI Admin Console page
+├── bitbucket-pipelines.yml             # CI/CD pipeline configuration
+├── CODE_OF_CONDUCT.md                  # Community Code of Conduct
+├── database.rules.json                 # Firebase Realtime Database security rules
+├── deploy.sh                           # Deployment automation script
+├── dev-migration-servers.mjs           # Local helper servers for migration testing
+├── dev-server.mjs                      # Zero-dependency local dev server (static + /api/*)
+├── FIREBASE_MIGRATION_PLAN.md          # Firebase migration documentation
+├── firestore.indexes.json              # Cloud Firestore composite index definitions
+├── firestore.rules                     # Cloud Firestore security rules
+├── index.html                          # Main SPA shell & views
+├── LICENSE-ASSETS.md                   # Visual asset & icon licensing notice
+├── llms.txt                            # Machine-readable summary for AI assistants
+├── manifest.json                       # PWA Web App Manifest
+├── privacy.html                        # Standalone Privacy Policy page
+├── README.md                           # Project documentation (this file)
+├── robots.txt                          # Crawler indexing directives
+├── sitemap.xml                         # XML sitemap
+├── styles.css                          # Custom styles, tokens, themes & GPU animations
+├── sw.js                               # Service Worker (nodal-ai-cache-v216)
+├── terms.html                          # Standalone Terms & Conditions page
+└── wrangler.jsonc                      # Cloudflare Workers, R2 & cron configuration
+```
 
 ---
 
 ## System Architecture & Data Handling
 
-### Local Storage Architecture
-Nodal AI prioritizes client-side data sovereignty. Data is structured across modern web storage layers:
+### Storage Layers
+Nodal AI prioritizes client-side data sovereignty with optional isolated cloud sync:
 
 | Storage Layer | Key / Resource | Purpose |
 | :--- | :--- | :--- |
-| **`localStorage`** | `AIQuizGeneratorDB_v4` | Local quiz library, questions, choices, explanations |
-| **`localStorage`** | `nodal_quiz_takes_v1` | Longitudinal score logs, timestamps, user response records |
+| **`localStorage`** | `AIQuizGeneratorDB_v4` | AES-256 encoded local quiz library, questions, choices, and explanations |
+| **`localStorage`** | `nodal_quiz_takes_v1` | Longitudinal score logs, timestamps, and user response records |
+| **`localStorage`** | `AIQuizInProgress` | Auto-saved in-progress quiz state for seamless resume |
 | **`localStorage`** | `nodal_offline_downloads_v1` | 1-week offline retention registry and renewal metadata |
-| **`localStorage`** | `nodal_reduce_motion` | User accessibility animation preferences |
+| **`localStorage`** | `nodal_live_hosted_history_v1`, `nodal_live_joined_history_v1`, `nodal_live_active_rooms_v1` | Cached Live Multiplayer history and active room pointers |
+| **`localStorage`** | `nodal_reduce_motion`, `nodal_reduce_transparency` | Accessibility preferences for motion and blur/transparency |
 | **`sessionStorage`** | `nodal_last_review_take` | Active review take payload preserved across tab refreshes |
-| **Cache API** | `nodal-ai-cache-v44` | Pre-cached PWA app shell, scripts, styles, and font icons |
-| **Firebase (Firestore & RTDB)** | `users/{uid}/...`, `liveRooms/...` | Cloud-synced quizzes, retake logs, and Live Multiplayer state |
-| **Cloudflare R2** | `archives/...` | Cold object storage for >30-day archived quizzes, live session archives, and >30-day audit logs |
+| **Cache API** | `nodal-ai-cache-v216` | Pre-cached PWA app shell, ES modules, styles, icons, and Firebase SDK |
+| **Cache API** | `nodal-offline-quizzes-v1` | Downloaded offline quiz payloads and take histories |
+| **Firebase (Firestore & RTDB)** | `users/{uid}/...`, `liveRooms/...` | Isolated cloud-synced quizzes, retake logs, and Live Multiplayer state |
+| **Cloudflare R2** | `nodal-quiz-storage` | Cold object storage for >30-day archived quizzes, live session archives, and >30-day audit logs |
+
+### Scheduled Cloudflare Worker Jobs (`src/worker.js` & `wrangler.jsonc`)
+- **`0 3 * * *` (Daily)**: Cleans up expired share links, stale R2 artifacts, and inactive Live Multiplayer rooms (>7 days).
+- **`0 */6 * * *` (Every 6 hours)**: Sweeps and executes expired 30-day pending account deletions.
 
 ### Client-Side Document Processing
-When you select a document (PDF, Word, PowerPoint, or text):
-
-1. The file is read into memory using HTML5 `FileReader` and parsed strictly inside the browser worker/thread (`pdf.js` for PDFs, `mammoth.js` for Word, and `JSZip` for PowerPoint XML).
-2. The raw document file is **never uploaded** to an external file server.
-3. Only the sanitized, extracted text content required for question generation is sent over TLS to the Cloudflare Workers AI edge endpoint (`/api/generate-quiz`).
-4. Once the questions are generated, the in-memory text buffer is discarded unless cached in local session memory.
+When you select a document (PDF, Word, PowerPoint, text, CSV, or HTML):
+1. The file is read directly in browser memory and parsed strictly client-side (`pdf.js`, `mammoth.js`, and `JSZip`).
+2. Raw source files are **never uploaded** to an external file server.
+3. Only the sanitized, extracted text required to generate questions is sent ephemerally over TLS to `/api/generate-quiz` on Cloudflare Workers.
+4. Once generation completes, the temporary text buffer is discarded.
 
 ---
 
@@ -191,39 +425,37 @@ When you select a document (PDF, Word, PowerPoint, or text):
 
 **Effective Date:** December 11, 2026
 
-At Nodal AI, we believe your educational materials and study habits are strictly your private business.
+At Nodal AI, your educational materials and study habits are strictly your private business. See the full standalone [Privacy Policy](privacy.html) for complete details.
 
-1. **Zero Tracking & Zero Advertising**: We do not run third-party advertising networks, tracker pixels, cross-site telemetry, or data brokerage analytics.
-2. **No Document Retention**: We do not store, catalog, or train public AI models on the source documents you process. Document text is converted in your local browser and sent ephemerally to the AI generation function solely to create your quiz.
-3. **Guest Mode Sovereignty**: You can use Nodal AI completely anonymously without an account. All your quizzes, scores, and offline downloads remain safely contained within your local browser storage.
-4. **Cloud Sync Transparency & Right to Erasure**: If you choose to log in, your synced quizzes and take histories are stored in isolated Firebase Firestore / Realtime Database records (and archived to Cloudflare R2 after 30 days), with Email OTP verification delivered via Resend. You can delete individual quizzes, export your entire library, or use the "Delete Nodal Profile" button to permanently erase all cloud and local records simultaneously.
-5. **Portable Backups**: The `.nodal` backup file format uses client-side AES-256 encoding/obfuscation (not user-keyed zero-knowledge encryption) to transport your personal data between devices; keep exported `.nodal` files private.
+1. **Zero Tracking & Zero Advertising**: No third-party ad networks, tracking pixels, cross-site telemetry, or data brokerage analytics.
+2. **No Document Retention**: Source documents are extracted locally in your browser and transmitted ephemerally for quiz generation without permanent storage or AI model training retention.
+3. **Guest Mode Sovereignty**: Use Nodal AI anonymously without an account; local quizzes, scores, and offline downloads stay on your device.
+4. **Cloud Sync Transparency & Right to Erasure**: Signed-in libraries are isolated in Firebase Firestore / RTDB (with >30-day archiving to Cloudflare R2) and protected by Resend Email OTP step-up verification.
+5. **Portable Backups**: `.nodal` files use client-side AES-256 encoding/obfuscation (not user-keyed zero-knowledge encryption); keep exported `.nodal` files private.
 
 ---
 
 ## User Data Deletion
 
-Nodal AI supports both **instant self-service deletion** directly from the website and **manual deletion requests** by email under GDPR Article 17, CCPA, COPPA, and the Philippine Data Privacy Act of 2012 (RA 10173).
+Nodal AI supports both **instant self-service deletion** directly in the app and **manual email requests** under GDPR Article 17, CCPA, COPPA, and the Philippine Data Privacy Act of 2012 (RA 10173).
 
-### Method 1: Instant Self-Service Deletion on the Website (`Delete Nodal Profile` / `Request Data Deletion`)
-1. Open [Nodal AI](https://nodal.cedrickylo.cc/) and go to **Account** (either from the top-right **Sign In / Account** button or the **Account** navigation item).
-2. Scroll to **Advanced Options** (available both when signed in and when signed out) and click to expand it.
+### Method 1: Instant Self-Service Deletion (`Delete Nodal Profile` / `Request Data Deletion`)
+1. Open [Nodal AI](https://nodal.cedrickylo.cc/) and navigate to **Account**.
+2. Expand **Advanced Options** (available both when signed in and when signed out).
 3. Choose either:
    - **Delete Nodal Profile** for direct permanent erasure, or
-   - **Request Data Deletion (GDPR / CCPA)** to generate a `REQ-DEL-...` deletion receipt reference first and then click **Execute Instant Cascading Data Purge**.
+   - **Request Data Deletion (GDPR / CCPA)** to generate a `REQ-DEL-...` deletion receipt reference first and execute an instant cascading purge.
 4. Confirm the two-step prompt by typing `CONFIRM`.
 
 **What is permanently erased:**
 - Your Nodal Account authentication profile and reserved `@username` (when signed in)
-- All cloud-synced quizzes, attempt/retake histories, Cloudflare R2 archives, consent metadata, and live quiz statistics/reports
+- All cloud-synced quizzes, retake histories, Cloudflare R2 archives, compliance/consent metadata, and Live Quiz statistics/reports
 - All local browser data (`localStorage`, `sessionStorage`), Service Worker caches, and offline downloaded quizzes on that device
 
 ### Method 2: Manual Data Deletion Request (Via Email)
-If you cannot access your account or prefer to request deletion manually:
-1. Send an email to **[jc.siason08@gmail.com](mailto:jc.siason08@gmail.com)** with the subject line: **`Nodal AI Data Deletion Request`**.
-2. Include the **email address** or **`@username`** associated with your account (and your `REQ-DEL-...` deletion receipt reference, if you generated one in the app).
-3. To protect your account from unauthorized deletion, we will verify account ownership before removing your records.
-4. Once verified, your Nodal Account profile and all associated cloud quizzes, retake history, and metadata will be permanently erased within **7–30 days**, and you will receive a confirmation reply.
+1. Email **[jc.siason08@gmail.com](mailto:jc.siason08@gmail.com)** with the subject **`Nodal AI Data Deletion Request`**.
+2. Include the **email address** or **`@username`** associated with your account (and your `REQ-DEL-...` reference, if generated).
+3. After ownership verification, your account and all associated cloud data are permanently erased within **7–30 days**, with confirmation reply.
 
 ---
 
@@ -232,69 +464,57 @@ If you cannot access your account or prefer to request deletion manually:
 <details>
 <summary><strong>1. Is Nodal AI free to use?</strong></summary>
 
-Yes! Nodal AI is free to use. There are no paywalls, hidden subscriptions, or premium-tier restrictions.
+Yes! Nodal AI is free to use in both **Guest** mode and with a **Free Nodal Account**, with generous server-enforced generation and cloud storage quotas. An optional **Pro** tier increases generation limits (up to 100 questions per generation) and cloud storage from 50 MB to 250 MB.
 
 </details>
 
 <details>
 <summary><strong>2. Do I need to create an account to take quizzes?</strong></summary>
 
-No. You can generate, customize, take, review, and save quizzes completely as a guest. An optional Nodal Account (via Firebase Auth: Email/Password, Google, GitHub, or Microsoft) is only needed if you want your quizzes and scores to automatically synchronize across multiple devices.
+No. You can generate, customize, import, take, review, and save quizzes locally as a guest. A Nodal Account (Email & Password, Google, GitHub, or Microsoft) is only needed for cross-device cloud sync, expanded generation limits, and hosting persistent Live Multiplayer history.
 
 </details>
 
 <details>
-<summary><strong>3. What file formats are supported?</strong></summary>
+<summary><strong>3. What file formats and question types are supported?</strong></summary>
 
-Nodal AI supports:
-- **PDF Documents** (`.pdf`)
-- **Microsoft Word** (`.docx`, `.doc`)
-- **Microsoft PowerPoint** (`.pptx`, `.ppt`)
-- **Plain Text & Markdown** (`.txt`, `.md`)
-- **Rich Text & OpenDocument** (`.rtf`, `.odt`)
-- **Raw JSON Prompts** pasted directly into the import dialog.
+- **File formats**: `.pdf`, `.docx`, `.doc`, `.pptx`, `.ppt`, `.txt`, `.md`, `.rtf`, `.odt`, `.csv`, `.html`, plus pasted raw JSON / markdown code blocks and `.nodal` backups.
+- **Question formats**: Multiple Choice, True / False, Identification, Enumeration, and Mixed Mode.
 
 </details>
 
 <details>
-<summary><strong>4. Why did the app not rotate when I tilted my phone?</strong></summary>
+<summary><strong>4. How do Live Multiplayer Quizzes work?</strong></summary>
 
-Nodal AI features an automatic **Device Orientation Lock Check**. If your phone's operating system has orientation lock enabled (such as "Portrait Lock" on iOS or "Auto-rotate: OFF" on Android), Nodal AI honors your system preference and prevents the website from rotating sideways. To allow the website to rotate into landscape, simply turn on Auto-rotate in your phone's quick settings / control center.
+Open **Live Quizzes** from the sidebar (or click **Host Live Quiz** on any saved quiz or Results screen) to launch a real-time room with a 6-character join code and SVG QR code. Players join from any device without mandatory accounts, compete with speed/streak scoring and live leaderboards, and inactive rooms auto-expire after **7 days**.
 
 </details>
 
 <details>
 <summary><strong>5. How does the Generation Cooldown work?</strong></summary>
 
-To ensure reliable edge performance and fair access for all users, Nodal AI enforces server-side quotas: **Guest** (1 generation per 3 hours, max 10 questions, local-only), **Free** (5 generations per 3 hours, max 1 per 3 minutes, up to 50 questions, 50 MB cloud), and **Pro** (25 generations per 3 hours, max 5 per 3 minutes, up to 100 questions, 250 MB cloud). If an AI request fails due to an upstream network timeout or temporary outage, it **does not** count against your quota.
+Server-side quotas ensure reliable performance for everyone: **Guest** (1/3h, max 10 Qs, local-only), **Free** (5/3h, max 1/3min, up to 50 Qs, 50 MB cloud), and **Pro** (25/3h, max 5/3min, up to 100 Qs, 250 MB cloud). Failed requests caused by upstream outages do **not** consume your quota.
 
 </details>
 
 <details>
 <summary><strong>6. Can I study completely offline?</strong></summary>
 
-Yes! As an installable Progressive Web App (PWA), Nodal AI caches its core interface via Service Worker. Quizzes saved to your device have a 1-week offline retention period. You can take downloaded quizzes, review answers, and track retake scores with zero internet connectivity. Generating *new* quizzes with Gemini requires an active internet connection.
+Yes! As an installable PWA, Nodal AI pre-caches its core shell (`nodal-ai-cache-v216`) and native Web Audio synthesizer. Quizzes saved to your device remain available offline for **1 week** (renewable anytime). Generating *new* quizzes with AI or joining Live rooms requires an internet connection.
 
 </details>
 
 <details>
-<summary><strong>7. How do Remedial Quizzes work?</strong></summary>
+<summary><strong>7. How do I transfer my quizzes to another device?</strong></summary>
 
-After completing any quiz, the results screen identifies all questions answered incorrectly. Clicking "Generate Remedial Quiz" automatically extracts those exact missed items and packages them into a fresh assessment so you can practice until you achieve 100% mastery.
-
-</details>
-
-<details>
-<summary><strong>8. How do I transfer my quizzes to a new computer?</strong></summary>
-
-Open the Account modal and click **Migrate Data (Import / Export)**. Choose **Export** to download your client-side AES-256 encoded `.nodal` backup file (keep it private, as it is not protected by a user-chosen passphrase). On your new device, open the same menu, choose **Import**, and select your `.nodal` file to restore your library.
+Sign in with a Nodal Account for automatic cloud sync across devices, or use **Migrate Data (Import / Export)** in Account settings to download and restore a portable `.nodal` backup file.
 
 </details>
 
 <details>
-<summary><strong>9. How do I delete my profile and all stored data?</strong></summary>
+<summary><strong>8. How do I delete my profile and all stored data?</strong></summary>
 
-Open the Account modal (available for both signed-in users and signed-out guests) and click <strong>Delete Nodal Profile</strong>. You will be guided through a two-step confirmation, requiring you to type <code>CONFIRM</code> to proceed. If signed in, this permanently deletes your Firebase Auth account, Firestore records, and Cloudflare R2 archives, erases your local quiz library and retakes, wipes offline caches, signs you out, and severs website association. If signed out as a guest, it skips cloud deletion and purges all local storage and caches.
+Open **Account** → **Advanced Options** → **Delete Nodal Profile** and type `CONFIRM` at the two-step prompt. Signed-in users have their Firebase Auth, Firestore, R2 archives, and local browser data wiped; guests have all local quizzes, takes, and caches purged.
 
 </details>
 
@@ -302,75 +522,71 @@ Open the Account modal (available for both signed-in users and signed-out guests
 
 ## Contributing Guide
 
-We welcome contributions from educators, designers, and developers! Follow these instructions to contribute to Nodal AI:
+We welcome contributions from educators, designers, and developers!
 
 ### Prerequisites
-- [Node.js](https://nodejs.org/) (version 18+ recommended)
+- [Node.js](https://nodejs.org/) (v18+ recommended)
 - Modern web browser (Chrome, Edge, Firefox, or Safari)
-- Optional: [Wrangler CLI](https://developers.cloudflare.com/workers/wrangler/) for testing Cloudflare Workers & R2 locally (`npm install -g wrangler`)
+- Optional: [Wrangler CLI](https://developers.cloudflare.com/workers/wrangler/) for Cloudflare Workers & R2 local development (`npm install -g wrangler`)
 
 ### Local Setup & Development
-1. **Fork and Clone the Repository**:
+1. **Fork and Clone**:
    ```bash
    git clone https://github.com/cedrickylo/nodalai-genwebapp.git
    cd nodalai-genwebapp
    ```
 
-2. **Run a Local Development Server**:
-   Because Nodal AI uses standard ES6 modules (`import`/`export`) and Service Workers, run it through any local HTTP server:
-   ```bash
-   # Using Python 3
-   python -m http.server 8080
+2. **Configure Environment Variables (Optional for AI / Cloud / Auth APIs)**:
+   Copy `.env.example` to `.env.local` (gitignored) and populate the keys you need. For local Firebase config overrides, copy `scripts/firebaseConfig.local.example.js` to `scripts/firebaseConfig.local.js` (also gitignored).
 
-   # Or using npx serve
+3. **Run the Local Dev Server**:
+   ```bash
+   # Recommended: zero-dependency dev server mimicking static hosting + /api/* routes
+   node dev-server.mjs
+
+   # Or static-only alternatives:
+   python -m http.server 8080
    npx serve .
    ```
-   Open `http://localhost:8080` in your browser.
+   `dev-server.mjs` listens on `http://localhost:3000` by default (override with `PORT=4173 node dev-server.mjs`).
 
-3. **Running Cloudflare Workers Locally (Optional)**:
-   If developing features that modify the Workers API endpoints in `/api/`:
+4. **Run Cloudflare Workers Locally (Optional)**:
    ```bash
    npx wrangler dev
    ```
-   Provide your `GEMINI_API_KEY` (and any Firebase / Resend secrets) in a local `.dev.vars` file:
-   ```env
-   GEMINI_API_KEY=your_google_gemini_api_key_here
-   ```
 
 ### Code Guidelines & Architecture
-- **Vanilla ES6 Modules**: All client logic is organized into modular ES6 files under `scripts/`. Avoid introducing heavy runtime frameworks (React, Vue, etc.) to preserve the lightning-fast loading speed and zero-build simplicity.
-- **Tailwind CSS Utility Classes**: Layout styling is built using Tailwind CSS utility classes supplemented by custom CSS in `styles.css` for GPU keyframe animations.
-- **Accessibility**: Preserve keyboard navigation, ARIA attributes, semantic header hierarchies, and the `reduce-motion` accessibility classes.
-- **Service Worker Protocol**: If modifying pre-cached assets in `scripts/`, `styles.css`, or `index.html`, increment `CACHE_NAME` in `sw.js` (e.g., `nodal-ai-cache-v43`) so browsers immediately activate the changes.
+- **Zero-Build Vanilla ES6 Modules**: Client code is modularized across `scripts/`, `scripts/helpers/`, `scripts/quiz/`, and `scripts/adapters/`. Avoid introducing heavy runtime frameworks.
+- **Tailwind CSS + Custom Design Tokens**: Layout uses Tailwind utilities paired with CSS variables and GPU animations in `styles.css`.
+- **Accessibility**: Preserve keyboard shortcuts, skip links, ARIA labels, `reduce-motion`, and `reduce-transparency` support.
+- **Service Worker Protocol**: Whenever modifying pre-cached files (`index.html`, `styles.css`, `scripts/*`, `icons/*`), increment `CACHE_NAME` in `sw.js` (e.g., `nodal-ai-cache-v217`).
+- **Keep `/api/` & `/admin` Isolated**: Shared server helpers live in `_`-prefixed modules inside `api/`; admin routes must stay guarded by `api/admin/_adminGuard.js`.
 
 ### Submitting a Pull Request
 1. Create a feature branch: `git checkout -b feature/your-feature-name`.
-2. Commit your changes with clear, descriptive commit messages.
-3. Test your changes across desktop and mobile viewports.
-4. Push to your fork: `git push origin feature/your-feature-name`.
-5. Open a Pull Request on GitHub describing your changes and testing results.
-
+2. Commit changes with clear, descriptive messages.
+3. Verify across desktop and mobile viewports (plus offline behavior if touching cached assets).
+4. Push to your fork and open a Pull Request describing your changes and testing steps.
 
 ---
 
 ## Code of Conduct
 
-We are committed to fostering a welcoming, inclusive, and harassment-free educational community. Please read our [Code of Conduct](CODE_OF_CONDUCT.md) to understand the standards of behavior we expect from all contributors and users interacting with the Nodal AI platform and its repository.
+We are committed to fostering a welcoming, inclusive, and harassment-free educational community. Please read our [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ---
 
 ## Legal Disclaimer
 
 > [!IMPORTANT]
-> **Educational Use Notice:** Nodal AI is provided as an educational study and assessment aid. Quizzes generated by artificial intelligence are synthesized from the source text you provide. While Google Gemini / Gemma AI are advanced reasoning models, automated systems may occasionally produce factual imprecisions, ambiguous answer keys, or context misinterpretations. Always cross-reference generated quiz questions against your official primary textbooks, syllabus materials, and course instructor guidance.
+> **Educational Use Notice:** Nodal AI is provided as an educational study and assessment aid. Quizzes and explanations synthesized by Google Gemini / Gemma AI may occasionally contain factual imprecisions, ambiguous answer keys, or context misinterpretations. Always cross-reference generated content against official textbooks, syllabus materials, and instructor guidance.
 
 ### Limitation of Liability
 The creator, developers, and contributors of Nodal AI shall not be held liable for:
-
-- Any academic examination results, grades, or certifications obtained by users.
-- Loss of unsynced local data resulting from clearing browser caches, private browsing sessions, or device resets.
+- Academic examination results, grades, or certifications obtained by users.
+- Loss of unsynced local data caused by clearing browser caches, private browsing sessions, or device resets.
 - Service interruptions, upstream AI API deprecations, or network downtime.
-- Any unauthorized uploading of proprietary, confidential, or copyrighted material by third parties.
+- Unauthorized uploading of proprietary, confidential, or copyrighted material by third parties.
 
 ---
 
@@ -378,29 +594,26 @@ The creator, developers, and contributors of Nodal AI shall not be held liable f
 
 **Last Updated:** December 11, 2026
 
-By accessing or using **Nodal AI** (the "Service"), you agree to be bound by these Terms of Use ("Terms"). If you do not agree to these Terms, please do not use the Service.
+By accessing or using **Nodal AI**, you agree to these Terms of Use and the full standalone [Terms & Conditions](terms.html).
 
 ### 1. Permitted Use
-- Nodal AI is licensed for personal educational study, classroom formative assessments, and professional self-improvement.
-- You agree to use the Service in compliance with all applicable local, state, national, and international laws and regulations.
+- Licensed for personal educational study, classroom formative assessments, and professional self-improvement in compliance with applicable laws.
 
 ### 2. User Content & Intellectual Property
-- **Ownership**: You retain full ownership of the documents, slides, and study notes you upload into the application.
-- **Copyright Compliance**: You represent and warrant that you possess the necessary rights, licenses, or fair-use permissions to parse and convert any documents you upload. You agree not to upload materials that infringe on the intellectual property, copyrights, or privacy rights of any third party.
-- **Service Trademarks & Code**: The Nodal AI brand, logo, application architecture, styling, and codebase are licensed under the MIT License unless otherwise noted.
+- You retain full ownership of all documents, slides, and notes you process, and represent that you hold the rights or fair-use permissions to use them.
+- The Nodal AI brand, logo, architecture, styling, and codebase are licensed under the MIT License unless otherwise noted.
 
 ### 3. Fair Use & Prohibited Activities
 You agree not to:
-- Abuse, flood, or programmatically exploit the AI generation endpoints (`/api/generate-quiz`) using bots, scrapers, or automated request scripts.
-- Attempt to reverse-engineer, bypass, or tamper with the fair-use cooldown limits or serverless security headers.
-- Upload malicious payloads, corrupted archives, or files containing viruses, Trojans, or destructive scripts.
-- Use the Service to generate defamatory, obscene, harassing, or unlawful content.
+- Abuse, flood, scrape, or programmatically exploit `/api/generate-quiz`, Live Quiz, or cloud-sync endpoints.
+- Attempt prompt injections, jailbreaks, or bypassing of server-enforced quotas, OTP verification, CSP, or access controls.
+- Upload malicious payloads or defamatory, obscene, harassing, or unlawful content.
 
-### 4. Third-Party Services & Dependency Audits
-Nodal AI integrates third-party services, including Google Gemini / Gemma AI, Firebase, Cloudflare Workers & R2, and Resend. For our exhaustive security and data privacy assessment of all external CDNs and subprocessors, review the official [Third-Party Security Audit](docs/SECURITY_AUDIT.md). All visual assets and icons are unencumbered, public domain, or open-source permissive as declared in the [Asset Licensing Notice](LICENSE-ASSETS.md).
+### 4. Third-Party Services & Asset Licensing
+Nodal AI integrates Google Gemini / Gemma 4, Firebase, Cloudflare Workers & R2, and Resend. Review the [Third-Party Security Audit](docs/SECURITY_AUDIT.md) for dependency and subprocessor details, and [LICENSE-ASSETS.md](LICENSE-ASSETS.md) for visual asset licensing.
 
 ### 5. Termination & Modifications
-We reserve the right to suspend or restrict access to the Service for any user who violates these Terms or engages in abusive API consumption. We may update these Terms periodically; continued use of the Service following published updates constitutes acceptance of the modified Terms.
+Accounts or Live rooms violating Acceptable Use may be suspended, moderated, or revoked. Terms may be updated periodically; continued use constitutes acceptance.
 
 ### 6. Developer & Business Contact
 - **Project Maintainer**: John Cedrick Siason ([@cedrickylo](https://github.com/cedrickylo))
