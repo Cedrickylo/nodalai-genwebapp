@@ -1,4 +1,4 @@
-:root {
+﻿:root {
             /* Surfaces */
             --surface-canvas: #0f172a;
             --surface-card: #1f2937;
@@ -409,30 +409,7 @@
             background: radial-gradient(circle, rgba(20, 184, 166, 0.3), rgba(20, 184, 166, 0));
         }
 
-        .page-shell-glow {
-            position: absolute !important;
-            width: 12rem;
-            height: 12rem;
-            border-radius: 9999px;
-            filter: blur(48px);
-            opacity: 0.2;
-            pointer-events: none;
-            z-index: 0 !important;
-        }
-
-        .page-shell-glow-left {
-            top: 1rem;
-            left: 1rem;
-            background: rgba(59, 130, 246, 0.55);
-        }
-
-        .page-shell-glow-right {
-            right: 1rem;
-            bottom: 1rem;
-            background: rgba(20, 184, 166, 0.35);
-        }
-
-        .page-shell > *:not(.page-shell-glow):not(.live-offline-overlay) {
+        .page-shell > *:not(.live-offline-overlay) {
             position: relative;
             z-index: 1;
         }
@@ -2428,8 +2405,8 @@ html[data-theme="classic"] {
     --sem-neutral-text-secondary: #cbd5e1;
     --sem-neutral-text-muted: #94a3b8;
 
-    --sem-primary: #7c3aed;
-    --sem-primary-text: #c4b5fd;
+    --sem-primary: #2563eb;
+    --sem-primary-text: #93c5fd;
     --sem-primary-soft: color-mix(in srgb, var(--sem-primary) 15%, transparent);
     --sem-primary-border: color-mix(in srgb, var(--sem-primary) 38%, transparent);
 
@@ -4539,9 +4516,7 @@ html.reduce-motion .history-floating-search-btn:active {
     width: min(22.5rem, calc(100vw - 2rem));
     padding: 0.875rem;
     border-radius: 1rem;
-    background: color-mix(in srgb, var(--surface-card, #111827) 96%, transparent);
-    backdrop-filter: blur(18px) saturate(160%);
-    -webkit-backdrop-filter: blur(18px) saturate(160%);
+    background: var(--surface-card, #111827);
     border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.3));
     box-shadow: 0 18px 44px rgba(0, 0, 0, 0.48), 0 4px 14px rgba(0, 0, 0, 0.28);
     transform-origin: top right;
@@ -4701,9 +4676,9 @@ html.reduce-motion .history-floating-search-btn:active {
         z-index: 42;
         margin-bottom: 0;
         padding: 0.75rem 1rem calc(0.875rem + env(safe-area-inset-bottom, 0px));
-        background: color-mix(in srgb, var(--surface-canvas, #0f172a) 88%, transparent);
-        backdrop-filter: blur(18px) saturate(165%);
-        -webkit-backdrop-filter: blur(18px) saturate(165%);
+        background: color-mix(in srgb, var(--surface-canvas, #0f172a) 94%, transparent);
+        backdrop-filter: blur(8px) saturate(120%);
+        -webkit-backdrop-filter: blur(8px) saturate(120%);
         border-top: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.24));
         box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.28);
         transition: bottom 160ms ease-out;
@@ -5193,7 +5168,7 @@ html.reduce-motion .history-search-recent-remove-btn {
 }
 
 /* ==========================================================================
-   ADMIN CONSOLE — RESTRAINED NEUTRAL SURFACE SYSTEM & MOBILE-FIRST LAYOUT
+   ADMIN CONSOLE â€” RESTRAINED NEUTRAL SURFACE SYSTEM & MOBILE-FIRST LAYOUT
    ========================================================================== */
 :root,
 html[data-theme="classic"] {
@@ -5599,61 +5574,7 @@ body.admin-body {
     cursor: not-allowed;
 }
 
-/* Optimistic Delete Toast (moved from admin.html inline <style> for CSP) */
-.optimistic-delete-toast-stack {
-    position: fixed;
-    top: max(1rem, env(safe-area-inset-top));
-    right: 1rem;
-    z-index: 10000;
-    width: min(24rem, calc(100vw - 1.5rem));
-    display: flex;
-    flex-direction: column;
-    gap: 0.625rem;
-    pointer-events: none;
-}
-@media (max-width: 639px) {
-    .optimistic-delete-toast-stack {
-        top: max(0.75rem, env(safe-area-inset-top));
-        left: 0.75rem;
-        right: 0.75rem;
-        width: auto;
-    }
-}
-.optimistic-delete-toast {
-    pointer-events: auto;
-    background: rgba(31, 41, 55, 0.94);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
-    box-shadow: 0 16px 38px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-    opacity: 1;
-    translate: 0 0;
-    transition: opacity 0.35s ease-in-out, translate 0.38s ease-in-out, border-color 0.25s ease-in-out;
-    transition-behavior: allow-discrete;
-}
-@starting-style {
-    .optimistic-delete-toast {
-        opacity: 0;
-        translate: 110% 0;
-    }
-}
-.optimistic-delete-toast[data-closing] {
-    opacity: 0;
-    translate: 110% 0;
-    pointer-events: none;
-}
-@keyframes deleteNotifCountdown {
-    from { transform: scaleX(1); }
-    to { transform: scaleX(0); }
-}
-.delete-toast-progress-bar {
-    transform-origin: left center;
-    animation-name: deleteNotifCountdown;
-    animation-timing-function: linear;
-    animation-fill-mode: forwards;
-}
-.delete-toast-progress-bar.is-paused {
-    animation-play-state: paused;
-}
+/* Optimistic Delete Toast deduplicated into canonical block at lines 2335-2396 */
 
 html.reduce-motion .admin-tab-btn,
 html.reduce-motion .admin-btn,
@@ -5728,8 +5649,8 @@ html[data-theme="classic"] {
     --sem-neutral-text-secondary: #cbd5e1;
     --sem-neutral-text-muted: #94a3b8;
 
-    --sem-primary: #7c3aed;
-    --sem-primary-text: #c4b5fd;
+    --sem-primary: #2563eb;
+    --sem-primary-text: #93c5fd;
     --sem-primary-soft: color-mix(in srgb, var(--sem-primary) 15%, transparent);
     --sem-primary-border: color-mix(in srgb, var(--sem-primary) 38%, transparent);
 
@@ -5959,136 +5880,7 @@ html.reduce-transparency[data-theme="studio"] {
     --sem-neutral-hover: #1f2c44;
 }
 
-html.reduce-transparency[data-theme="paper"] {
-    --rt-surface: #ffffff;
-    --rt-surface-elevated: #f1f5f9;
-    --rt-canvas: #f6f7f9;
-    --rt-border: rgba(15, 23, 42, 0.2);
-    --rt-scrim: rgba(15, 23, 42, 0.58);
-    --sem-neutral-surface: #ffffff;
-    --sem-neutral-surface-muted: #f1f5f9;
-    --sem-neutral-hover: #e2e8f0;
-}
-
-/* Disable ALL backdrop-filter GPU blur */
-html.reduce-transparency *,
-html.reduce-transparency *::before,
-html.reduce-transparency *::after,
-html.reduce-transparency [class*="backdrop-blur"],
-html.reduce-transparency dialog::backdrop,
-html.reduce-transparency dialog.tutorial-prompt-dialog::backdrop,
-html.reduce-transparency .admin-detail-dialog::backdrop {
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-}
-
-/* Hide heavy decorative ambient filter: blur(...) glow orbs */
-html.reduce-transparency .page-shell::before,
-html.reduce-transparency .page-shell::after,
-html.reduce-transparency .page-shell-glow {
-    display: none !important;
-    filter: none !important;
-    opacity: 0 !important;
-}
-
-/* Category A: Overlays & Backdrops (no blur, alpha-dark scrim keeping behind-page visible) */
-html.reduce-transparency [data-modal-backdrop],
-html.reduce-transparency .modal-backdrop,
-html.reduce-transparency .sheet-backdrop,
-html.reduce-transparency #mobile-menu-backdrop,
-html.reduce-transparency #history-actions-backdrop,
-html.reduce-transparency #offline-modal-backdrop,
-html.reduce-transparency #live-join-modal-backdrop,
-html.reduce-transparency #live-reuse-choice-backdrop,
-html.reduce-transparency #otp-modal-backdrop,
-html.reduce-transparency #account-deletion-action-backdrop,
-html.reduce-transparency #guardian-consent-backdrop,
-html.reduce-transparency #guest-age-gate-backdrop,
-html.reduce-transparency #share-modal-backdrop,
-html.reduce-transparency #migration-backdrop,
-html.reduce-transparency #import-choice-backdrop,
-html.reduce-transparency #custom-confirm-backdrop,
-html.reduce-transparency #cookie-preferences-backdrop,
-html.reduce-transparency #privacy-modal-backdrop,
-html.reduce-transparency #terms-modal-backdrop,
-html.reduce-transparency #data-deletion-modal-backdrop,
-html.reduce-transparency dialog.tutorial-prompt-dialog::backdrop,
-html.reduce-transparency .admin-detail-dialog::backdrop,
-html.reduce-transparency #live-host-setup-modal,
-html.reduce-transparency #live-leaderboard-modal,
-html.reduce-transparency #live-qr-modal,
-html.reduce-transparency #live-host-picker-modal,
-html.reduce-transparency #account-modal-overlay,
-html.reduce-transparency #migration-error-modal,
-html.reduce-transparency #ai-choice-modal,
-html.reduce-transparency #ai-prompt-modal,
-html.reduce-transparency #paste-json-modal,
-html.reduce-transparency #remedial-setup-modal,
-html.reduce-transparency #unanswered-modal,
-html.reduce-transparency #question-limit-modal,
-html.reduce-transparency #imported-quiz-modal,
-html.reduce-transparency #shared-quiz-modal,
-html.reduce-transparency #loading-overlay {
-    background: var(--rt-scrim) !important;
-}
-
-/* Category B: Headers, Nav Bars, Floating Bars, Popovers, Toasts, Overlays, Cards & Glass Surfaces (100% solid opaque + 1px border) */
-html.reduce-transparency .apple-glass,
-html.reduce-transparency .page-sticky-header,
-html.reduce-transparency .page-sticky-header.is-scrolled,
-html.reduce-transparency .page-sticky-header.is-stuck,
-html.reduce-transparency .scroll-reactive-header.is-scrolled,
-html.reduce-transparency .scroll-reactive-header.is-stuck,
-html.reduce-transparency #mobile-bottom-nav,
-html.reduce-transparency .admin-header,
-html.reduce-transparency .history-floating-search-btn,
-html.reduce-transparency .history-search-filter-menu,
-html.reduce-transparency .optimistic-delete-toast,
-html.reduce-transparency #tutorial-tour-popover,
-html.reduce-transparency #live-reaction-popover,
-html.reduce-transparency #cookie-consent-banner,
-html.reduce-transparency .nodal-skeleton-rm-pill,
-html.reduce-transparency #help-back-btn,
-html.reduce-transparency #about-back-btn {
-    background: var(--rt-surface) !important;
-    background-color: var(--rt-surface) !important;
-    border-color: var(--rt-border) !important;
-}
-
-html.reduce-transparency .history-search-bar-dock,
-html.reduce-transparency #database-migration-loader,
-html.reduce-transparency #home-drag-overlay,
-html.reduce-transparency .live-offline-overlay {
-    background: var(--rt-canvas) !important;
-    background-color: var(--rt-canvas) !important;
-    border-color: var(--rt-border) !important;
-}
-
-html.reduce-transparency .page-sticky-header,
-html.reduce-transparency #mobile-bottom-nav,
-html.reduce-transparency .history-floating-search-btn,
-html.reduce-transparency .history-search-filter-menu,
-html.reduce-transparency .optimistic-delete-toast,
-html.reduce-transparency #tutorial-tour-popover,
-html.reduce-transparency #live-reaction-popover,
-html.reduce-transparency #cookie-consent-banner {
-    border-style: solid;
-    border-width: 1px;
-}
-
-html.reduce-transparency .history-search-bar-dock {
-    border-top: 1px solid var(--rt-border) !important;
-}
-
-html.reduce-transparency .admin-header {
-    border-bottom: 1px solid var(--rt-border) !important;
-}
-
-/* Solid fallback for translucent modal cards carrying backdrop-blur */
-html.reduce-transparency [class*="backdrop-blur"]:not([data-modal-backdrop]):not([role="dialog"]):not(.modal-backdrop):not(.sheet-backdrop):not(#database-migration-loader):not(#home-drag-overlay):not(.live-offline-overlay) {
-    background-color: var(--rt-surface) !important;
-    border-color: var(--rt-border) !important;
-}
+/* Reduce transparency rules deduplicated into canonical block at lines 2650-2768 */
 
 
 
