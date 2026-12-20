@@ -12,8 +12,6 @@ let scriptLoadPromise = null;
 let tokenQueue = Promise.resolve();
 let hostWrapperEl = null;
 let hostMountEl = null;
-let interactiveDialogEl = null;
-let interactiveDialogSlotEl = null;
 let interactiveBackdropEl = null;
 let interactiveCardEl = null;
 let interactiveCancelBtn = null;
@@ -49,7 +47,10 @@ function loadTurnstileScript() {
 
         const timer = setTimeout(() => {
             scriptLoadPromise = null;
-            finish(reject, new Error('Timed out loading Cloudflare Turnstile verification script.'));
+            const err = new Error('Timed out loading Cloudflare Turnstile verification script.');
+            err.status = 403;
+            err.code = 'BOT_VERIFICATION_TIMEOUT';
+            finish(reject, err);
         }, SCRIPT_LOAD_TIMEOUT_MS);
 
         const existing = document.querySelector(`script[src^="${TURNSTILE_SCRIPT_SRC.split('?')[0]}"]`);
@@ -62,12 +63,18 @@ function loadTurnstileScript() {
                     finish(resolve, window.turnstile);
                 } else {
                     scriptLoadPromise = null;
-                    finish(reject, new Error('Cloudflare Turnstile API unavailable after script load.'));
+                    const err = new Error('Cloudflare Turnstile API unavailable after script load.');
+                    err.status = 403;
+                    err.code = 'BOT_VERIFICATION_UNAVAILABLE';
+                    finish(reject, err);
                 }
             }, { once: true });
             existing.addEventListener('error', () => {
                 scriptLoadPromise = null;
-                finish(reject, new Error('Failed to load Cloudflare Turnstile verification script.'));
+                const err = new Error('Failed to load Cloudflare Turnstile verification script.');
+                err.status = 403;
+                err.code = 'BOT_VERIFICATION_UNAVAILABLE';
+                finish(reject, err);
             }, { once: true });
             return;
         }
@@ -82,12 +89,18 @@ function loadTurnstileScript() {
                 finish(resolve, window.turnstile);
             } else {
                 scriptLoadPromise = null;
-                finish(reject, new Error('Cloudflare Turnstile API unavailable after script load.'));
+                const err = new Error('Cloudflare Turnstile API unavailable after script load.');
+                err.status = 403;
+                err.code = 'BOT_VERIFICATION_UNAVAILABLE';
+                finish(reject, err);
             }
         };
         script.onerror = () => {
             scriptLoadPromise = null;
-            finish(reject, new Error('Failed to load Cloudflare Turnstile verification script.'));
+            const err = new Error('Failed to load Cloudflare Turnstile verification script.');
+            err.status = 403;
+            err.code = 'BOT_VERIFICATION_UNAVAILABLE';
+            finish(reject, err);
         };
         (document.head || document.documentElement).appendChild(script);
     });
@@ -108,6 +121,7 @@ function ensureHostElements() {
 
         interactiveCardEl = document.createElement('div');
         interactiveCardEl.className = 'turnstile-challenge-card';
+        interactiveCardEl.setAttribute('aria-labelledby', 'nodal-turnstile-title');
 
         const heading = document.createElement('h1');
         heading.id = 'nodal-turnstile-title';
@@ -141,30 +155,17 @@ function ensureHostElements() {
         document.body.appendChild(hostWrapperEl);
     }
 
-    if (!interactiveDialogEl && typeof HTMLDialogElement !== 'undefined' && typeof Element.prototype.moveBefore === 'function') {
-        interactiveDialogEl = document.createElement('dialog');
-        interactiveDialogEl.id = 'nodal-turnstile-dialog';
-        interactiveDialogEl.className = 'turnstile-dialog';
-        interactiveDialogEl.setAttribute('aria-labelledby', 'nodal-turnstile-title');
-        interactiveDialogSlotEl = document.createElement('div');
-        interactiveDialogSlotEl.className = 'turnstile-dialog-slot';
-        interactiveDialogEl.appendChild(interactiveDialogSlotEl);
-        document.body.appendChild(interactiveDialogEl);
-    }
-
     return {
         wrapper: hostWrapperEl,
         mount: hostMountEl,
         card: interactiveCardEl,
-        cancelBtn: interactiveCancelBtn,
-        dialog: interactiveDialogEl,
-        dialogSlot: interactiveDialogSlotEl
+        cancelBtn: interactiveCancelBtn
     };
 }
 
 function showInteractiveChallenge(els, onCancel) {
     if (!els) return () => {};
-    let usingNativeDialog = false;
+    let active = true;
 
     const handleKeyDown = (e) => {
         if (e.key === 'Escape') {
@@ -173,53 +174,20 @@ function showInteractiveChallenge(els, onCancel) {
         }
     };
 
-    const handleDialogCancel = (e) => {
-        e.preventDefault();
-        onCancel();
-    };
-
     els.cancelBtn.onclick = () => onCancel();
-
-    if (els.dialog && els.dialogSlot && typeof els.dialogSlot.moveBefore === 'function') {
-        try {
-            els.dialogSlot.moveBefore(els.card, null);
-            els.dialog.addEventListener('cancel', handleDialogCancel);
-            if (!els.dialog.open) {
-                els.dialog.showModal();
-            }
-            usingNativeDialog = true;
-        } catch {
-            usingNativeDialog = false;
-        }
-    }
-
-    if (!usingNativeDialog) {
-        els.wrapper.classList.add('is-interactive');
-        document.addEventListener('keydown', handleKeyDown);
-    }
+    els.wrapper.classList.add('is-interactive');
+    document.addEventListener('keydown', handleKeyDown);
 
     return () => {
+        if (!active) return;
+        active = false;
         els.cancelBtn.onclick = null;
         document.removeEventListener('keydown', handleKeyDown);
-        if (usingNativeDialog && els.dialog) {
-            els.dialog.removeEventListener('cancel', handleDialogCancel);
-            if (els.dialog.open) {
-                els.dialog.returnValue = '';
-                els.dialog.close();
-            }
-            try {
-                if (typeof els.wrapper.moveBefore === 'function') {
-                    els.wrapper.moveBefore(els.card, null);
-                } else if (els.card.parentNode !== els.wrapper) {
-                    els.wrapper.appendChild(els.card);
-                }
-            } catch {}
-        }
         els.wrapper.classList.remove('is-interactive');
     };
 }
 
-function runSingleTurnstileChallenge(siteKey, { action = 'submit', signal = null } = {}) {
+function runTurnstileAttempt(siteKey, { action = 'submit', signal = null, forceVisible = false } = {}) {
     return new Promise(async (resolve, reject) => {
         if (signal?.aborted) {
             return reject(createAbortError());
@@ -236,7 +204,10 @@ function runSingleTurnstileChallenge(siteKey, { action = 'submit', signal = null
             return reject(createAbortError());
         }
         if (!turnstile || typeof turnstile.render !== 'function') {
-            return reject(new Error('Verification service is temporarily unavailable.'));
+            const err = new Error('Verification service is temporarily unavailable.');
+            err.status = 403;
+            err.code = 'BOT_VERIFICATION_UNAVAILABLE';
+            return reject(err);
         }
 
         const els = ensureHostElements();
@@ -288,31 +259,44 @@ function runSingleTurnstileChallenge(siteKey, { action = 'submit', signal = null
 
         const timeoutId = setTimeout(() => {
             const err = new Error('Bot verification timed out. Please try again.');
+            err.status = 403;
             err.code = 'BOT_VERIFICATION_TIMEOUT';
             finishReject(err);
         }, CHALLENGE_TIMEOUT_MS);
+
+        const openChallengeUi = () => {
+            if (settled) return;
+            hideInteractive = showInteractiveChallenge(els, () => {
+                const cancelErr = new Error('Human verification was cancelled.');
+                cancelErr.status = 403;
+                cancelErr.code = 'BOT_VERIFICATION_CANCELLED';
+                cancelErr.cancelled = true;
+                finishReject(cancelErr);
+            });
+        };
 
         const safeAction = String(action || 'submit').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 32) || 'submit';
 
         try {
             els.mount.textContent = '';
+            if (forceVisible) {
+                openChallengeUi();
+            }
+
+            // Use execution: 'render' so Turnstile manages its own lifecycle cleanly
+            // inside an opacity:1, positive z-index host (avoids anti-clickjacking 600010 errors).
             widgetId = turnstile.render(els.mount, {
                 sitekey: siteKey,
                 action: safeAction,
-                execution: 'execute',
-                appearance: 'interaction-only',
+                execution: 'render',
+                appearance: forceVisible ? 'always' : 'interaction-only',
+                retry: 'never',
                 theme: document.documentElement?.getAttribute('data-resolved-mode') === 'light' ? 'light' : 'dark',
                 callback: (token) => {
                     finishResolve(token);
                 },
                 'before-interactive-callback': () => {
-                    if (settled) return;
-                    hideInteractive = showInteractiveChallenge(els, () => {
-                        const cancelErr = new Error('Human verification was cancelled.');
-                        cancelErr.code = 'BOT_VERIFICATION_CANCELLED';
-                        cancelErr.cancelled = true;
-                        finishReject(cancelErr);
-                    });
+                    openChallengeUi();
                 },
                 'after-interactive-callback': () => {
                     try { hideInteractive(); } catch {}
@@ -320,24 +304,42 @@ function runSingleTurnstileChallenge(siteKey, { action = 'submit', signal = null
                 },
                 'expired-callback': () => {
                     const err = new Error('Verification token expired. Please try again.');
+                    err.status = 403;
                     err.code = 'BOT_VERIFICATION_EXPIRED';
                     finishReject(err);
                 },
                 'error-callback': (errCode) => {
                     const err = new Error('Human verification could not be completed. Please try again.');
+                    err.status = 403;
                     err.code = 'BOT_VERIFICATION_FAILED';
-                    err.turnstileErrorCode = errCode || null;
+                    err.turnstileErrorCode = errCode ? String(errCode) : null;
                     finishReject(err);
                 }
             });
-
-            if (typeof turnstile.execute === 'function') {
-                turnstile.execute(widgetId);
-            }
         } catch (renderErr) {
+            if (renderErr && !renderErr.status) renderErr.status = 403;
             finishReject(renderErr);
         }
     });
+}
+
+async function runSingleTurnstileChallenge(siteKey, { action = 'submit', signal = null } = {}) {
+    try {
+        return await runTurnstileAttempt(siteKey, { action, signal, forceVisible: false });
+    } catch (err) {
+        const codeStr = String(err?.turnstileErrorCode || '');
+        const shouldRetryVisible =
+            !signal?.aborted &&
+            !err?.cancelled &&
+            err?.code === 'BOT_VERIFICATION_FAILED' &&
+            (codeStr.startsWith('600') || codeStr.startsWith('300'));
+        if (!shouldRetryVisible) {
+            throw err;
+        }
+        // Fallback once to a clearly visible Turnstile widget so users with DevTools
+        // or strict browser privacy settings can complete the challenge interactively.
+        return await runTurnstileAttempt(siteKey, { action, signal, forceVisible: true });
+    }
 }
 
 /**

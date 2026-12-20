@@ -9553,30 +9553,30 @@ html.reduce-motion .account-appearance-disclosure[open] .appearance-theme-card {
 }
 
 /* ==========================================================================
-   CLOUDFLARE TURNSTILE CHALLENGE HOST & NATIVE MODAL DIALOG
+   CLOUDFLARE TURNSTILE CHALLENGE HOST
+   Keep host opacity:1, positive z-index, and pointer-events:auto so Turnstile's
+   own interaction-only visibility checks never trigger Error 600010.
    ========================================================================== */
 .turnstile-host-wrapper {
     position: fixed;
-    right: 0.75rem;
-    bottom: 0.75rem;
-    width: 310px;
-    min-height: 70px;
-    opacity: 0;
-    pointer-events: none;
-    z-index: -1;
+    right: 1rem;
+    bottom: 1rem;
+    width: auto;
+    height: auto;
+    opacity: 1;
+    pointer-events: auto;
+    z-index: 9999;
 }
 
 .turnstile-host-wrapper.is-interactive {
     inset: 0;
     width: auto;
     height: auto;
-    opacity: 1;
-    pointer-events: auto;
-    z-index: 950;
     display: flex;
     align-items: center;
     justify-content: center;
     padding: 1rem;
+    overscroll-behavior: contain;
 }
 
 .turnstile-fallback-backdrop {
@@ -9589,24 +9589,6 @@ html.reduce-motion .account-appearance-disclosure[open] .appearance-theme-card {
     inset: 0;
     background: rgba(2, 6, 23, 0.72);
     backdrop-filter: blur(4px);
-}
-
-.turnstile-dialog {
-    padding: 0;
-    border: 0;
-    background: transparent;
-    max-width: min(24rem, calc(100vw - 2rem));
-    width: 100%;
-    overflow: visible;
-}
-
-.turnstile-dialog:modal {
-    overscroll-behavior: contain;
-}
-
-.turnstile-dialog::backdrop {
-    background: rgba(2, 6, 23, 0.72);
-    backdrop-filter: blur(4px);
     overflow: hidden;
     overscroll-behavior: contain;
 }
@@ -9614,6 +9596,13 @@ html.reduce-motion .account-appearance-disclosure[open] .appearance-theme-card {
 .turnstile-challenge-card {
     position: relative;
     z-index: 1;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+}
+
+.turnstile-host-wrapper.is-interactive .turnstile-challenge-card {
     width: 100%;
     max-width: 24rem;
     padding: 1.25rem;
@@ -9627,14 +9616,22 @@ html.reduce-motion .account-appearance-disclosure[open] .appearance-theme-card {
     gap: 0.75rem;
 }
 
-.turnstile-challenge-title {
+.turnstile-challenge-title,
+.turnstile-challenge-subtitle,
+.turnstile-challenge-actions {
+    display: none;
+}
+
+.turnstile-host-wrapper.is-interactive .turnstile-challenge-title {
+    display: block;
     margin: 0;
     font-size: 1rem;
     font-weight: 600;
     color: var(--text-primary, #f9fafb);
 }
 
-.turnstile-challenge-subtitle {
+.turnstile-host-wrapper.is-interactive .turnstile-challenge-subtitle {
+    display: block;
     margin: 0;
     font-size: 0.8125rem;
     color: var(--text-secondary, #9ca3af);
@@ -9642,13 +9639,16 @@ html.reduce-motion .account-appearance-disclosure[open] .appearance-theme-card {
 }
 
 .turnstile-mount-slot {
-    min-height: 65px;
     display: flex;
     align-items: center;
     justify-content: center;
 }
 
-.turnstile-challenge-actions {
+.turnstile-host-wrapper.is-interactive .turnstile-mount-slot {
+    min-height: 65px;
+}
+
+.turnstile-host-wrapper.is-interactive .turnstile-challenge-actions {
     display: flex;
     justify-content: flex-end;
 }
