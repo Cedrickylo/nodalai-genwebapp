@@ -8098,8 +8098,33 @@ export function initLiveMultiplayer() {
             await openJoinLiveModal(rawCode, { validateRoomFirst: true });
         };
     }
+    const runLiveRefreshWithSpin = async (btn, refreshFn) => {
+        if (!btn || btn.disabled) return;
+        const svg = btn.querySelector('svg');
+        const reducedMotion = document.documentElement?.classList.contains('reduce-motion')
+            || (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+        btn.disabled = true;
+        btn.setAttribute('aria-busy', 'true');
+        btn.classList.add('opacity-60');
+        if (svg && !reducedMotion) svg.classList.add('animate-spin');
+        const minSpinDelay = reducedMotion
+            ? Promise.resolve()
+            : new Promise((resolve) => setTimeout(resolve, 420));
+        try {
+            await Promise.all([Promise.resolve().then(() => refreshFn()), minSpinDelay]);
+        } finally {
+            btn.disabled = false;
+            btn.removeAttribute('aria-busy');
+            btn.classList.remove('opacity-60');
+            if (svg) svg.classList.remove('animate-spin');
+        }
+    };
+
     if (liveHubRefreshBtn) {
-        liveHubRefreshBtn.onclick = () => renderLiveHubView({ forceCloudRefresh: true });
+        liveHubRefreshBtn.onclick = () => runLiveRefreshWithSpin(
+            liveHubRefreshBtn,
+            () => renderLiveHubView({ forceCloudRefresh: true })
+        );
     }
 
     const showAllTakenBtn = document.getElementById('live-hub-show-all-taken-btn');
@@ -8212,10 +8237,16 @@ export function initLiveMultiplayer() {
 
     syncLiveOfflineOverlays();
     if (liveTakenRefreshBtn) {
-        liveTakenRefreshBtn.onclick = () => renderLiveTakenView({ forceCloudRefresh: true });
+        liveTakenRefreshBtn.onclick = () => runLiveRefreshWithSpin(
+            liveTakenRefreshBtn,
+            () => renderLiveTakenView({ forceCloudRefresh: true })
+        );
     }
     if (liveHostedRefreshBtn) {
-        liveHostedRefreshBtn.onclick = () => renderLiveHostedView({ forceCloudRefresh: true });
+        liveHostedRefreshBtn.onclick = () => runLiveRefreshWithSpin(
+            liveHostedRefreshBtn,
+            () => renderLiveHostedView({ forceCloudRefresh: true })
+        );
     }
     if (liveTakenLoadMoreBtn) {
         liveTakenLoadMoreBtn.onclick = () => loadNextLiveTakenPage();

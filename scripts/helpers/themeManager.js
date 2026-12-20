@@ -33,8 +33,9 @@ let currentMode = 'system';
 let currentTheme = 'modern';
 let isInitialized = false;
 let themeTransitionTimer = null;
+let activeViewTransition = null;
 
-function triggerSmoothThemeTransition() {
+function triggerFallbackThemeTransition() {
     if (typeof document === 'undefined' || !document.documentElement) return;
     if (isReducedMotionPreferred()) return;
     const root = document.documentElement;
@@ -46,7 +47,7 @@ function triggerSmoothThemeTransition() {
     themeTransitionTimer = setTimeout(() => {
         root.classList.remove('theme-transitioning');
         themeTransitionTimer = null;
-    }, 280);
+    }, 170);
 }
 
 function getOsPrefersDark() {
@@ -210,27 +211,47 @@ export function applyAppearance(mode = currentMode, theme = currentTheme, { pers
     const nextResolved = resolveColorMode(nextMode);
     const visualChanged = prevResolved !== nextResolved || currentTheme !== nextTheme;
 
-    if (animate && visualChanged) {
-        triggerSmoothThemeTransition();
-    }
-
     currentMode = nextMode;
     currentTheme = nextTheme;
     const resolvedMode = nextResolved;
 
-    if (typeof document !== 'undefined' && document.documentElement) {
-        const root = document.documentElement;
-        root.dataset.mode = currentMode;
-        root.dataset.resolvedMode = resolvedMode;
-        root.dataset.theme = currentTheme;
-        updateHeadMeta(currentMode, resolvedMode, currentTheme);
+    const commitDomUpdate = () => {
+        if (typeof document !== 'undefined' && document.documentElement) {
+            const root = document.documentElement;
+            root.dataset.mode = currentMode;
+            root.dataset.resolvedMode = resolvedMode;
+            root.dataset.theme = currentTheme;
+            updateHeadMeta(currentMode, resolvedMode, currentTheme);
+        }
+        syncThemeControlsUi();
+    };
+
+    const shouldAnimate = animate && visualChanged && !isReducedMotionPreferred() && typeof document !== 'undefined';
+    if (shouldAnimate && typeof document.startViewTransition === 'function') {
+        if (activeViewTransition && typeof activeViewTransition.skipTransition === 'function') {
+            try { activeViewTransition.skipTransition(); } catch {}
+        }
+        try {
+            const vt = document.startViewTransition(() => {
+                commitDomUpdate();
+            });
+            activeViewTransition = vt;
+            vt.finished?.finally?.(() => {
+                if (activeViewTransition === vt) activeViewTransition = null;
+            });
+        } catch {
+            commitDomUpdate();
+        }
+    } else {
+        if (shouldAnimate) {
+            triggerFallbackThemeTransition();
+        }
+        commitDomUpdate();
     }
 
     if (persist) {
         persistAppearance(currentMode, currentTheme);
     }
-
-    syncThemeControlsUi();
 
     if (typeof window !== 'undefined') {
         try {
@@ -239,16 +260,6 @@ export function applyAppearance(mode = currentMode, theme = currentTheme, { pers
             }));
         } catch {}
     }
-
-    // Sync sliding pill inside Display Mode segmented bar when Appearance <details> opens
-    document.querySelectorAll('.account-appearance-disclosure').forEach((detailsEl) => {
-        detailsEl.addEventListener('toggle', () => {
-            if (detailsEl.open) {
-                requestAnimationFrame(() => syncThemeControlsUi());
-                setTimeout(() => syncThemeControlsUi(), 120);
-            }
-        });
-    });
 
     return getThemeState();
 }
