@@ -471,7 +471,7 @@ Nodal AI supports both **instant self-service deletion** directly in the app and
 - All local browser data (`localStorage`, `sessionStorage`), Service Worker caches, and offline downloaded quizzes on that device
 
 ### Method 2: Manual Data Deletion Request (Via Email)
-1. Email **[jc.siason08@gmail.com](mailto:jc.siason08@gmail.com)** with the subject **`Nodal AI Data Deletion Request`**.
+1. Email **[support@nodal.cedrickylo.cc](mailto:support@nodal.cedrickylo.cc)** with the subject **`Nodal AI Data Deletion Request`**.
 2. Include the **email address** or **`@username`** associated with your account (and your `REQ-DEL-...` reference, if generated).
 3. After ownership verification, your account and all associated cloud data are permanently erased within **7–30 days**, with confirmation reply.
 
@@ -636,5 +636,5 @@ Accounts or Live rooms violating Acceptable Use may be suspended, moderated, or 
 
 ### 6. Developer & Business Contact
 - **Project Maintainer**: John Cedrick Siason ([@cedrickylo](https://github.com/cedrickylo))
-- **Support & Privacy Email**: [jc.siason08@gmail.com](mailto:jc.siason08@gmail.com)
+- **Support & Privacy Email**: [support@nodal.cedrickylo.cc](mailto:support@nodal.cedrickylo.cc)
 - **Official Repository & Issue Tracker**: [GitHub Repository](https://github.com/cedrickylo/nodalai-genwebapp/issues)

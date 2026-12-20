@@ -15,5 +15,5 @@ Canonical URL: https://nodal.cedrickylo.cc/
 - [Terms & Conditions of Use](https://nodal.cedrickylo.cc/terms)
 
 ## Contact
-- Support & Privacy Inquiries: jc.siason08@gmail.com
+- Support & Privacy Inquiries: support@nodal.cedrickylo.cc
 - Repository: https://github.com/cedrickylo/nodalai-genwebapp
