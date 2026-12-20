@@ -867,9 +867,27 @@ export function attachQuizEventListeners() {
                 await openAccountAsView();
             });
 
+            const SAFE_TOP_LEVEL_BACK_ORIGINS = new Set([
+                'start',
+                'history-fullscreen',
+                'downloads',
+                'live-hub',
+                'help',
+                'about',
+                'account'
+            ]);
+
             // Downloads Back button
             elements.downloadsBackBtn?.addEventListener('click', () => {
-                if (window.history.length > 1 && window.location.hash === '#downloads') {
+                const fromView = window.history.state?.fromView;
+                if (
+                    window.history.length > 1 &&
+                    window.location.hash === '#downloads' &&
+                    window.history.state?.view === 'downloads' &&
+                    fromView &&
+                    fromView !== 'downloads' &&
+                    SAFE_TOP_LEVEL_BACK_ORIGINS.has(fromView)
+                ) {
                     window.history.back();
                 } else {
                     setDesktopNavActive('home'); setMobileNavActive('home');
@@ -878,7 +896,15 @@ export function attachQuizEventListeners() {
             });
 
             elements.liveHubBackBtn?.addEventListener('click', () => {
-                if (window.history.length > 1 && window.location.hash === '#live-quizzes') {
+                const fromView = window.history.state?.fromView;
+                if (
+                    window.history.length > 1 &&
+                    window.location.hash === '#live-quizzes' &&
+                    window.history.state?.view === 'live-hub' &&
+                    fromView &&
+                    fromView !== 'live-hub' &&
+                    SAFE_TOP_LEVEL_BACK_ORIGINS.has(fromView)
+                ) {
                     window.history.back();
                 } else {
                     setDesktopNavActive('home'); setMobileNavActive('home');

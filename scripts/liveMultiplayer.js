@@ -1729,7 +1729,8 @@ export async function returnFromLiveSession() {
         showView('start', false, { restoreScrollY: originScrollY });
         return;
     }
-    showView('live-hub');
+    window.history.replaceState({ view: 'live-hub' }, '', viewToHash('live-hub'));
+    showView('live-hub', false, { restoreScrollY: originScrollY });
 }
 
 export function navigateToLiveHub({ forceCloudRefresh = true } = {}) {
@@ -8270,17 +8271,34 @@ export function initLiveMultiplayer() {
             }
         };
     }
+    const navigateBackToLiveHub = (expectedView, expectedHash) => {
+        const returnY = typeof state.liveHubScrollY === 'number' && Number.isFinite(state.liveHubScrollY)
+            ? state.liveHubScrollY
+            : 0;
+        if (
+            window.history.length > 1 &&
+            window.location.hash === expectedHash &&
+            window.history.state?.view === expectedView &&
+            window.history.state?.fromView === 'live-hub'
+        ) {
+            window.history.back();
+            return;
+        }
+        state._pendingLiveReturnScroll = { view: 'live-hub', y: returnY };
+        window.history.replaceState({ view: 'live-hub' }, '', viewToHash('live-hub'));
+        showView('live-hub', false, { restoreScrollY: returnY });
+    };
     if (liveTakenBackBtn) {
-        liveTakenBackBtn.onclick = () => showView('live-hub', true, { restoreScrollY: state.liveHubScrollY ?? 0 });
+        liveTakenBackBtn.onclick = () => navigateBackToLiveHub('live-taken', '#live-taken');
     }
     if (liveHostedBackBtn) {
-        liveHostedBackBtn.onclick = () => showView('live-hub', true, { restoreScrollY: state.liveHubScrollY ?? 0 });
+        liveHostedBackBtn.onclick = () => navigateBackToLiveHub('live-hosted', '#live-hosted');
     }
     if (liveTakenCrumbHub) {
-        liveTakenCrumbHub.onclick = () => showView('live-hub', true, { restoreScrollY: state.liveHubScrollY ?? 0 });
+        liveTakenCrumbHub.onclick = () => navigateBackToLiveHub('live-taken', '#live-taken');
     }
     if (liveHostedCrumbHub) {
-        liveHostedCrumbHub.onclick = () => showView('live-hub', true, { restoreScrollY: state.liveHubScrollY ?? 0 });
+        liveHostedCrumbHub.onclick = () => navigateBackToLiveHub('live-hosted', '#live-hosted');
     }
 
     document.querySelectorAll('.live-offline-retry-btn').forEach((btn) => {

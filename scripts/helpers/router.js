@@ -438,11 +438,29 @@ export async function closeSearchToPreviousRoute() {
         ? target.scrollY
         : null;
 
+    if (
+        window.history.length > 1 &&
+        window.history.state?.view === 'history-search' &&
+        window.history.state?.fromView === targetViewId
+    ) {
+        if (restoreScrollY !== null) {
+            state.searchOriginView = targetViewId;
+            state.searchOriginScrollY = restoreScrollY;
+            state.historySearchOriginScrollY = restoreScrollY;
+            if (targetViewId === 'live-taken' || targetViewId === 'live-hosted') {
+                state._pendingLiveReturnScroll = { view: targetViewId, y: restoreScrollY };
+            }
+        }
+        window.history.back();
+        return;
+    }
+
     if (targetViewId === 'live-taken' || targetViewId === 'live-hosted') {
         if (restoreScrollY !== null) {
             state._pendingLiveReturnScroll = { view: targetViewId, y: restoreScrollY };
         }
-        showView(targetViewId, true, { restoreScrollY });
+        window.history.replaceState({ view: targetViewId }, '', viewToHash(targetViewId));
+        showView(targetViewId, false, { restoreScrollY });
         return;
     }
 
@@ -608,8 +626,8 @@ export function showView(id, pushHash = true, options = {}) {
         const targetHash = viewToHash(id);
         if (window.location.hash !== targetHash) {
             const historyState = id === 'history-search'
-                ? { view: id, mode: state.searchMode || 'history' }
-                : { view: id };
+                ? { view: id, mode: state.searchMode || 'history', fromView: previousViewId || null }
+                : { view: id, fromView: previousViewId || null };
             window.history.pushState(historyState, '', targetHash);
         }
     }

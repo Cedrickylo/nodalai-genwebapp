@@ -1643,7 +1643,12 @@ export function initHistorySearch() {
     if (dom.crumbHub) {
         dom.crumbHub.addEventListener('click', () => {
             resetHistorySearchState();
-            showView('live-hub', true);
+            const returnY = typeof state.liveHubScrollY === 'number' && Number.isFinite(state.liveHubScrollY)
+                ? state.liveHubScrollY
+                : 0;
+            state._pendingLiveReturnScroll = { view: 'live-hub', y: returnY };
+            window.history.replaceState({ view: 'live-hub' }, '', '#live-quizzes');
+            showView('live-hub', false, { restoreScrollY: returnY });
         });
     }
 
