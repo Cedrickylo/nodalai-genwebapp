@@ -1,0 +1,13 @@
+title = "Gitleaks config for Nodal AI"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allowlist known false positives (localStorage key names and R2 object key references)"
+regexTarget = "secret"
+regexes = [
+  '''^nodal_age_consent_v1$''',
+  '''^nodal_quiz_takes_v1$''',
+  '''^resolvedTake\.r2Key$''',
+]
