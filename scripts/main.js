@@ -17,6 +17,7 @@ import { initNetworkMonitor, onConnectivityChange, isAppOnline, checkServerReach
 import { cancelPendingNotification } from './deleteNotification.js';
 import { initHistorySearch, openHistorySearchView, clearLocalSearchHistory } from './quiz/quizHistorySearch.js';
 import { hasOpenModal } from './helpers/modals.js';
+import { initThemeManager } from './helpers/themeManager.js';
 
 // ==================================================================
 // GLOBAL UNHANDLED REJECTION SAFETY NET
@@ -189,7 +190,8 @@ async function initApp() {
 
         initNetworkMonitor();
 
-        // Initialize core interactive UI, navbar navigation, and routing immediately (0ms non-blocking boot)
+        // Initialize core interactive UI, appearance, navbar navigation, and routing immediately (0ms non-blocking boot)
+        initThemeManager();
         initializeAppState();
         initAutoReduceMotionCheck();
 initAutoReduceTransparencyCheck();

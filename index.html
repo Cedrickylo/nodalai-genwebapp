@@ -58,7 +58,32 @@
 
     <!-- Web App Manifest & Standalone App Meta Tags -->
     <link rel="manifest" href="manifest.json?v=2">
+    <meta name="color-scheme" content="light dark">
     <meta name="theme-color" content="#0f1115">
+    <script>
+        (function() {
+            try {
+                var r = document.documentElement;
+                var m = localStorage.getItem('nodal_color_mode');
+                if (m !== 'light' && m !== 'dark') {
+                    var leg = localStorage.getItem('nodal_theme') || localStorage.getItem('nodal-theme') || localStorage.getItem('theme');
+                    m = (leg === 'paper' || leg === 'light') ? 'light' : ((leg === 'classic' || leg === 'editorial' || leg === 'studio' || leg === 'dark') ? 'dark' : 'system');
+                }
+                var t = localStorage.getItem('nodal_theme_preset');
+                if (t !== 'modern' && t !== 'matcha' && t !== 'sienna' && t !== 'iris') t = 'modern';
+                var osDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+                var res = (m === 'light' || m === 'dark') ? m : (osDark ? 'dark' : 'light');
+                r.dataset.mode = m;
+                r.dataset.resolvedMode = res;
+                r.dataset.theme = t;
+                var csm = document.querySelector('meta[name="color-scheme"]');
+                if (csm) csm.content = (m === 'system') ? 'light dark' : m;
+                var bg = { modern: { light: '#f6f7f9', dark: '#0f1115' }, matcha: { light: '#f7f6f2', dark: '#0f1411' }, sienna: { light: '#f5f1e6', dark: '#241e1a' }, iris: { light: '#f6f6fe', dark: '#0c0b14' } };
+                var tcm = document.querySelector('meta[name="theme-color"]');
+                if (tcm) tcm.content = bg[t][res];
+            } catch (e) {}
+        })();
+    </script>
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="application-name" content="Nodal AI">
     <!-- Apple / iOS Standalone Web App Meta Tags -->
@@ -394,7 +419,7 @@
                     <path d="M5 19V5l14 14V5"></path>
                     <circle cx="5" cy="5" r="2" fill="currentColor"></circle>
                     <circle cx="19" cy="19" r="2" fill="currentColor"></circle>
-                    <circle cx="12" cy="12" r="2" fill="#3b82f6" stroke="#3b82f6"></circle>
+                    <circle cx="12" cy="12" r="2" fill="var(--accent)" stroke="var(--accent)"></circle>
                 </svg>
                 <span class="text-base font-semibold tracking-tight text-white">Nodal AI</span>
             </div>
@@ -4580,6 +4605,97 @@
         </div>
 
         <div id="account-footer-actions" class="account-footer-block lg:col-span-2 w-full lg:pt-2 space-y-4">
+
+            <!-- Appearance Preferences (Display Mode + Workspace Theme) -->
+            <section id="account-appearance-section" class="account-appearance-card space-y-4" aria-labelledby="account-appearance-heading">
+                <div class="appearance-card-header">
+                    <h4 id="account-appearance-heading" class="appearance-card-title">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <circle cx="12" cy="12" r="4"></circle>
+                            <path d="M12 2v2"></path>
+                            <path d="M12 20v2"></path>
+                            <path d="m4.93 4.93 1.41 1.41"></path>
+                            <path d="m17.66 17.66 1.41 1.41"></path>
+                            <path d="M2 12h2"></path>
+                            <path d="M20 12h2"></path>
+                            <path d="m6.34 17.66-1.41 1.41"></path>
+                            <path d="m19.07 4.93-1.41 1.41"></path>
+                        </svg>
+                        <span>Appearance</span>
+                    </h4>
+                    <span class="appearance-summary-pill" data-appearance-summary>Modern · System</span>
+                </div>
+
+                <!-- Axis 1: Display Mode -->
+                <div>
+                    <span id="appearance-mode-label" class="appearance-section-label">Display Mode</span>
+                    <div class="appearance-mode-segmented" role="radiogroup" aria-labelledby="appearance-mode-label" data-appearance-mode-group>
+                        <button type="button" role="radio" aria-checked="true" tabindex="0" class="appearance-mode-btn is-active" data-appearance-mode-option="system">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
+                            <span>System</span>
+                            <span class="appearance-system-os-badge" data-appearance-system-badge>Dark</span>
+                        </button>
+                        <button type="button" role="radio" aria-checked="false" tabindex="-1" class="appearance-mode-btn" data-appearance-mode-option="light">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path></svg>
+                            <span>Light</span>
+                        </button>
+                        <button type="button" role="radio" aria-checked="false" tabindex="-1" class="appearance-mode-btn" data-appearance-mode-option="dark">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path></svg>
+                            <span>Dark</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Axis 2: Workspace Theme -->
+                <div>
+                    <span id="appearance-theme-label" class="appearance-section-label">Workspace Theme</span>
+                    <div class="appearance-theme-grid" role="radiogroup" aria-labelledby="appearance-theme-label" data-appearance-theme-group>
+                        <button type="button" role="radio" aria-checked="true" tabindex="0" class="appearance-theme-card is-active" data-appearance-theme-option="modern">
+                            <div class="appearance-theme-preview" data-preview-theme="modern" aria-hidden="true">
+                                <div class="appearance-preview-sidebar"><span class="appearance-preview-nav-pill"></span><span class="appearance-preview-nav-line"></span><span class="appearance-preview-nav-line"></span></div>
+                                <div class="appearance-preview-main"><span class="appearance-preview-heading"></span><span class="appearance-preview-subline"></span><div class="appearance-preview-footer"><span class="appearance-preview-chip"></span><span class="appearance-preview-check"></span></div></div>
+                            </div>
+                            <div class="appearance-theme-meta">
+                                <div><div class="appearance-theme-name">Modern</div><div class="appearance-theme-desc">Crisp neutral workspace</div></div>
+                                <span class="appearance-theme-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                            </div>
+                        </button>
+
+                        <button type="button" role="radio" aria-checked="false" tabindex="-1" class="appearance-theme-card" data-appearance-theme-option="matcha">
+                            <div class="appearance-theme-preview" data-preview-theme="matcha" aria-hidden="true">
+                                <div class="appearance-preview-sidebar"><span class="appearance-preview-nav-pill"></span><span class="appearance-preview-nav-line"></span><span class="appearance-preview-nav-line"></span></div>
+                                <div class="appearance-preview-main"><span class="appearance-preview-heading"></span><span class="appearance-preview-subline"></span><div class="appearance-preview-footer"><span class="appearance-preview-chip"></span><span class="appearance-preview-check"></span></div></div>
+                            </div>
+                            <div class="appearance-theme-meta">
+                                <div><div class="appearance-theme-name">Matcha Desk</div><div class="appearance-theme-desc">Botanical calm study</div></div>
+                                <span class="appearance-theme-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                            </div>
+                        </button>
+
+                        <button type="button" role="radio" aria-checked="false" tabindex="-1" class="appearance-theme-card" data-appearance-theme-option="sienna">
+                            <div class="appearance-theme-preview" data-preview-theme="sienna" aria-hidden="true">
+                                <div class="appearance-preview-sidebar"><span class="appearance-preview-nav-pill"></span><span class="appearance-preview-nav-line"></span><span class="appearance-preview-nav-line"></span></div>
+                                <div class="appearance-preview-main"><span class="appearance-preview-heading"></span><span class="appearance-preview-subline"></span><div class="appearance-preview-footer"><span class="appearance-preview-chip"></span><span class="appearance-preview-check"></span></div></div>
+                            </div>
+                            <div class="appearance-theme-meta">
+                                <div><div class="appearance-theme-name">Sienna Paper</div><div class="appearance-theme-desc">Editorial notebook</div></div>
+                                <span class="appearance-theme-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                            </div>
+                        </button>
+
+                        <button type="button" role="radio" aria-checked="false" tabindex="-1" class="appearance-theme-card" data-appearance-theme-option="iris">
+                            <div class="appearance-theme-preview" data-preview-theme="iris" aria-hidden="true">
+                                <div class="appearance-preview-sidebar"><span class="appearance-preview-nav-pill"></span><span class="appearance-preview-nav-line"></span><span class="appearance-preview-nav-line"></span></div>
+                                <div class="appearance-preview-main"><span class="appearance-preview-heading"></span><span class="appearance-preview-subline"></span><div class="appearance-preview-footer"><span class="appearance-preview-chip"></span><span class="appearance-preview-check"></span></div></div>
+                            </div>
+                            <div class="appearance-theme-meta">
+                                <div><div class="appearance-theme-name">Iris Studio</div><div class="appearance-theme-desc">Academic linen &amp; indigo</div></div>
+                                <span class="appearance-theme-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                            </div>
+                        </button>
+                    </div>
+                </div>
+            </section>
             
             <!-- Primary Sign Out Action -->
             <button id="logout-btn" class="w-full bg-red-600/10 hover:bg-red-600/30 text-red-400 hover:text-white border border-red-500/20 hover:border-transparent font-bold py-3 px-4 rounded-xl transition-colors flex items-center justify-center gap-2 text-sm cursor-pointer">
@@ -4878,6 +4994,97 @@
             <button id="account-login-btn" type="button" class="w-full bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/40 font-semibold py-2.5 px-4 rounded-xl transition text-xs sm:text-sm text-center cursor-pointer">Migrate from Legacy Puter Account</button>
         </div>
 
+        <!-- Appearance Preferences (Guest / Logged-Out) -->
+        <section id="account-appearance-section-logged-out" class="account-appearance-card space-y-4" aria-labelledby="account-appearance-heading-logged-out">
+            <div class="appearance-card-header">
+                <h4 id="account-appearance-heading-logged-out" class="appearance-card-title">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="4"></circle>
+                        <path d="M12 2v2"></path>
+                        <path d="M12 20v2"></path>
+                        <path d="m4.93 4.93 1.41 1.41"></path>
+                        <path d="m17.66 17.66 1.41 1.41"></path>
+                        <path d="M2 12h2"></path>
+                        <path d="M20 12h2"></path>
+                        <path d="m6.34 17.66-1.41 1.41"></path>
+                        <path d="m19.07 4.93-1.41 1.41"></path>
+                    </svg>
+                    <span>Appearance</span>
+                </h4>
+                <span class="appearance-summary-pill" data-appearance-summary>Modern · System</span>
+            </div>
+
+            <!-- Axis 1: Display Mode -->
+            <div>
+                <span id="appearance-mode-label-logged-out" class="appearance-section-label">Display Mode</span>
+                <div class="appearance-mode-segmented" role="radiogroup" aria-labelledby="appearance-mode-label-logged-out" data-appearance-mode-group>
+                    <button type="button" role="radio" aria-checked="true" tabindex="0" class="appearance-mode-btn is-active" data-appearance-mode-option="system">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
+                        <span>System</span>
+                        <span class="appearance-system-os-badge" data-appearance-system-badge>Dark</span>
+                    </button>
+                    <button type="button" role="radio" aria-checked="false" tabindex="-1" class="appearance-mode-btn" data-appearance-mode-option="light">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path></svg>
+                        <span>Light</span>
+                    </button>
+                    <button type="button" role="radio" aria-checked="false" tabindex="-1" class="appearance-mode-btn" data-appearance-mode-option="dark">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path></svg>
+                        <span>Dark</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Axis 2: Workspace Theme -->
+            <div>
+                <span id="appearance-theme-label-logged-out" class="appearance-section-label">Workspace Theme</span>
+                <div class="appearance-theme-grid" role="radiogroup" aria-labelledby="appearance-theme-label-logged-out" data-appearance-theme-group>
+                    <button type="button" role="radio" aria-checked="true" tabindex="0" class="appearance-theme-card is-active" data-appearance-theme-option="modern">
+                        <div class="appearance-theme-preview" data-preview-theme="modern" aria-hidden="true">
+                            <div class="appearance-preview-sidebar"><span class="appearance-preview-nav-pill"></span><span class="appearance-preview-nav-line"></span><span class="appearance-preview-nav-line"></span></div>
+                            <div class="appearance-preview-main"><span class="appearance-preview-heading"></span><span class="appearance-preview-subline"></span><div class="appearance-preview-footer"><span class="appearance-preview-chip"></span><span class="appearance-preview-check"></span></div></div>
+                        </div>
+                        <div class="appearance-theme-meta">
+                            <div><div class="appearance-theme-name">Modern</div><div class="appearance-theme-desc">Crisp neutral workspace</div></div>
+                            <span class="appearance-theme-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                        </div>
+                    </button>
+
+                    <button type="button" role="radio" aria-checked="false" tabindex="-1" class="appearance-theme-card" data-appearance-theme-option="matcha">
+                        <div class="appearance-theme-preview" data-preview-theme="matcha" aria-hidden="true">
+                            <div class="appearance-preview-sidebar"><span class="appearance-preview-nav-pill"></span><span class="appearance-preview-nav-line"></span><span class="appearance-preview-nav-line"></span></div>
+                            <div class="appearance-preview-main"><span class="appearance-preview-heading"></span><span class="appearance-preview-subline"></span><div class="appearance-preview-footer"><span class="appearance-preview-chip"></span><span class="appearance-preview-check"></span></div></div>
+                        </div>
+                        <div class="appearance-theme-meta">
+                            <div><div class="appearance-theme-name">Matcha Desk</div><div class="appearance-theme-desc">Botanical calm study</div></div>
+                            <span class="appearance-theme-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                        </div>
+                    </button>
+
+                    <button type="button" role="radio" aria-checked="false" tabindex="-1" class="appearance-theme-card" data-appearance-theme-option="sienna">
+                        <div class="appearance-theme-preview" data-preview-theme="sienna" aria-hidden="true">
+                            <div class="appearance-preview-sidebar"><span class="appearance-preview-nav-pill"></span><span class="appearance-preview-nav-line"></span><span class="appearance-preview-nav-line"></span></div>
+                            <div class="appearance-preview-main"><span class="appearance-preview-heading"></span><span class="appearance-preview-subline"></span><div class="appearance-preview-footer"><span class="appearance-preview-chip"></span><span class="appearance-preview-check"></span></div></div>
+                        </div>
+                        <div class="appearance-theme-meta">
+                            <div><div class="appearance-theme-name">Sienna Paper</div><div class="appearance-theme-desc">Editorial notebook</div></div>
+                            <span class="appearance-theme-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                        </div>
+                    </button>
+
+                    <button type="button" role="radio" aria-checked="false" tabindex="-1" class="appearance-theme-card" data-appearance-theme-option="iris">
+                        <div class="appearance-theme-preview" data-preview-theme="iris" aria-hidden="true">
+                            <div class="appearance-preview-sidebar"><span class="appearance-preview-nav-pill"></span><span class="appearance-preview-nav-line"></span><span class="appearance-preview-nav-line"></span></div>
+                            <div class="appearance-preview-main"><span class="appearance-preview-heading"></span><span class="appearance-preview-subline"></span><div class="appearance-preview-footer"><span class="appearance-preview-chip"></span><span class="appearance-preview-check"></span></div></div>
+                        </div>
+                        <div class="appearance-theme-meta">
+                            <div><div class="appearance-theme-name">Iris Studio</div><div class="appearance-theme-desc">Academic linen &amp; indigo</div></div>
+                            <span class="appearance-theme-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                        </div>
+                    </button>
+                </div>
+            </div>
+        </section>
+
         <details id="account-advanced-options-logged-out" class="advanced-options-disclosure advanced-settings-details bg-gray-900/40 border border-gray-700/70 rounded-xl overflow-hidden">
             <summary class="advanced-options-summary px-4 py-3.5 text-sm font-semibold text-gray-200 hover:bg-gray-800/60 transition-colors select-none">
                 <span>Advanced Options</span>
@@ -4946,7 +5153,7 @@
                     <path d="M5 19V5l14 14V5"></path>
                     <circle cx="5" cy="5" r="2" fill="currentColor"></circle>
                     <circle cx="19" cy="19" r="2" fill="currentColor"></circle>
-                    <circle cx="12" cy="12" r="2" fill="#3b82f6" stroke="#3b82f6"></circle>
+                    <circle cx="12" cy="12" r="2" fill="var(--accent)" stroke="var(--accent)"></circle>
                 </svg>
             </div>
             <h4 class="text-xl font-semibold tracking-tight text-white">Sign In to Nodal AI</h4>

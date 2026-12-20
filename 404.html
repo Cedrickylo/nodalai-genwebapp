@@ -3,6 +3,40 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light dark">
+    <meta name="theme-color" content="#0f1115">
+    <script>
+        (function() {
+            var bg = { modern: { light: '#f6f7f9', dark: '#0f1115' }, matcha: { light: '#f7f6f2', dark: '#0f1411' }, sienna: { light: '#f5f1e6', dark: '#241e1a' }, iris: { light: '#f6f6fe', dark: '#0c0b14' } };
+            function sync() {
+                try {
+                    var r = document.documentElement;
+                    var m = localStorage.getItem('nodal_color_mode');
+                    if (m !== 'light' && m !== 'dark') {
+                        var leg = localStorage.getItem('nodal_theme') || localStorage.getItem('nodal-theme') || localStorage.getItem('theme');
+                        m = (leg === 'paper' || leg === 'light') ? 'light' : ((leg === 'classic' || leg === 'editorial' || leg === 'studio' || leg === 'dark') ? 'dark' : 'system');
+                    }
+                    var t = localStorage.getItem('nodal_theme_preset');
+                    if (t !== 'modern' && t !== 'matcha' && t !== 'sienna' && t !== 'iris') t = 'modern';
+                    var osDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+                    var res = (m === 'light' || m === 'dark') ? m : (osDark ? 'dark' : 'light');
+                    r.dataset.mode = m;
+                    r.dataset.resolvedMode = res;
+                    r.dataset.theme = t;
+                    var csm = document.querySelector('meta[name="color-scheme"]');
+                    if (csm) csm.content = (m === 'system') ? 'light dark' : m;
+                    var tcm = document.querySelector('meta[name="theme-color"]');
+                    if (tcm) tcm.content = bg[t][res];
+                } catch (e) {}
+            }
+            sync();
+            try {
+                var mq = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+                if (mq && mq.addEventListener) mq.addEventListener('change', sync);
+                window.addEventListener('storage', sync);
+            } catch (e) {}
+        })();
+    </script>
     <title>Page Not Found (404) - Nodal AI</title>
     <meta name="description" content="The page you requested could not be found. Return to Nodal AI to continue generating practice quizzes.">
     <meta name="robots" content="noindex, follow">
@@ -17,8 +51,8 @@
         body { font-family: var(--font-body, 'DM Sans', -apple-system, BlinkMacSystemFont, system-ui, sans-serif); }
     </style>
 </head>
-<body class="bg-gray-900 text-white min-h-screen flex items-center justify-center p-4">
-    <main id="main-content" class="max-w-md w-full text-center space-y-6 bg-[#161920] border border-white/[0.08] rounded-xl p-8">
+<body class="bg-gray-900 text-gray-100 min-h-screen flex items-center justify-center p-4">
+    <main id="main-content" class="max-w-md w-full text-center space-y-6 bg-gray-800 border border-white/[0.08] rounded-xl p-8 page-shell">
         <div class="w-14 h-14 mx-auto flex items-center justify-center rounded-xl bg-white/[0.05] border border-white/[0.08] text-gray-200">
             <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Question mark icon">
                 <circle cx="12" cy="12" r="10"></circle>

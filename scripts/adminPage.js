@@ -7,6 +7,7 @@ import { FIREBASE_SDK_VERSION, loadFirebaseConfig, getFirebaseConfig } from './f
 import { showToastNotification } from './deleteNotification.js';
 import { promptOtpVerification } from './authOtp.js';
 import { syncSlidingTabIndicator, animateNumberCounter, triggerDirectionalSlide, morphButtonIconToCheck } from './helpers/uiMotion.js';
+import { initThemeManager } from './helpers/themeManager.js';
 
 const ADMIN_TAB_ORDER = ['users', 'live', 'deletions', 'pending-deletions', 'audit'];
 const ADMIN_ANIMATED_METRIC_IDS = new Set([
@@ -2395,10 +2396,7 @@ function setAdminTab(tabName) {
 
 async function bootstrapAdminPage() {
     try {
-        const savedTheme = localStorage.getItem('nodal-theme') || localStorage.getItem('theme');
-        if (savedTheme && ['editorial', 'studio', 'paper', 'classic'].includes(savedTheme)) {
-            document.documentElement.dataset.theme = savedTheme;
-        }
+        initThemeManager();
         const savedReduceMotion = localStorage.getItem('nodal_reduce_motion')
             || localStorage.getItem('nodal-reduce-motion')
             || localStorage.getItem('reduceMotion');

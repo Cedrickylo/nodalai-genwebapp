@@ -163,9 +163,12 @@ function collectPortablePreferences(snapshotOverride = null) {
     const isMuted = (localStorage.getItem('nodal_quiz_muted') === 'true')
         || (localStorage.getItem('nodal_is_muted') === 'true')
         || Boolean(state.isMuted);
-    const themeVal = localStorage.getItem('nodal_theme')
-        || (typeof document !== 'undefined' ? document.documentElement?.getAttribute('data-theme') : null)
-        || null;
+    const colorModeVal = localStorage.getItem('nodal_color_mode')
+        || (typeof document !== 'undefined' ? document.documentElement?.dataset?.mode : null)
+        || 'system';
+    const themePresetVal = localStorage.getItem('nodal_theme_preset')
+        || (typeof document !== 'undefined' ? document.documentElement?.dataset?.theme : null)
+        || 'modern';
     const quizDefaults = collectPortableQuizDefaults();
 
     return {
@@ -174,7 +177,8 @@ function collectPortablePreferences(snapshotOverride = null) {
         reduceMotion: localStorage.getItem('nodal_reduce_motion') === 'true',
         isMuted,
         welcomeDismissed: localStorage.getItem(constants.WELCOME_DISMISSED_KEY) === 'true',
-        ...(themeVal ? { theme: String(themeVal).slice(0, 32) } : {}),
+        colorMode: String(colorModeVal).slice(0, 16),
+        themePreset: String(themePresetVal).slice(0, 32),
         ...(quizDefaults ? { quizDefaults } : {})
     };
 }
@@ -1263,8 +1267,23 @@ export async function executeImport(_ageVerifiedBypass = false) {
                 localStorage.setItem(constants.WELCOME_DISMISSED_KEY, 'true');
             }
 
-            if (typeof prefs.theme === 'string' && ['dark', 'light'].includes(prefs.theme)) {
-                localStorage.setItem('nodal_theme', prefs.theme);
+            const importedMode = typeof prefs.colorMode === 'string' && ['system', 'light', 'dark'].includes(prefs.colorMode)
+                ? prefs.colorMode
+                : (typeof prefs.theme === 'string' && ['dark', 'light'].includes(prefs.theme) ? prefs.theme : null);
+            const importedPreset = typeof prefs.themePreset === 'string' && ['modern', 'matcha', 'sienna', 'iris'].includes(prefs.themePreset)
+                ? prefs.themePreset
+                : null;
+            if (importedMode || importedPreset) {
+                import('../helpers/themeManager.js').then(({ applyAppearance, getThemeState }) => {
+                    const curr = getThemeState();
+                    applyAppearance(importedMode || curr.mode, importedPreset || curr.theme, { persist: true });
+                }).catch(() => {
+                    try {
+                        if (importedMode === 'system') localStorage.removeItem('nodal_color_mode');
+                        else if (importedMode) localStorage.setItem('nodal_color_mode', importedMode);
+                        if (importedPreset) localStorage.setItem('nodal_theme_preset', importedPreset);
+                    } catch {}
+                });
             }
 
             if (prefs.deletedKeys) {
