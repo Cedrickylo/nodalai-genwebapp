@@ -1284,15 +1284,15 @@ export function resetAndStartTutorial(preferredViewId = null) {
 
     closeActiveTutorial({ markComplete: false, restoreFocus: false });
 
-    if (targetView !== 'start') {
-        import('./helpers.js').then(({ showView }) => {
-            showView(targetView);
-        });
-    } else {
-        import('./helpers.js').then(({ showView }) => {
-            showView('start');
-        });
-    }
+    import('./helpers.js').then(({ showView }) => {
+        showView(targetView);
+        // Ensure the tour reliably starts even if the target view was already active
+        setTimeout(() => {
+            if (!state.isTutorialActive && !isFirstLaunchOverlayVisible()) {
+                startPageTour(targetView);
+            }
+        }, 360);
+    }).catch(() => {});
 }
 
 function stepForward() {
@@ -1440,11 +1440,17 @@ export function initTutorialSystem() {
     const replayLoggedInBtn = document.getElementById('replay-tutorial-btn');
     const replayLoggedOutBtn = document.getElementById('replay-tutorial-logged-out-btn');
     const handleReplayClick = async () => {
-        const accountModalOverlay = document.getElementById('account-modal-overlay');
-        if (accountModalOverlay && !accountModalOverlay.classList.contains('hidden')) {
-            const { closeAccountHandler } = await import('./helpers.js');
-            closeAccountHandler(false);
-        }
+        try {
+            const accountModalOverlay = document.getElementById('account-modal-overlay');
+            if (accountModalOverlay && !accountModalOverlay.classList.contains('hidden')) {
+                const { closeAccountHandler } = await import('./helpers/accountUi.js');
+                if (typeof closeAccountHandler === 'function') {
+                    closeAccountHandler(false);
+                } else {
+                    accountModalOverlay.classList.add('hidden');
+                }
+            }
+        } catch {}
         resetAndStartTutorial('start');
     };
     if (replayLoggedInBtn) replayLoggedInBtn.addEventListener('click', handleReplayClick);

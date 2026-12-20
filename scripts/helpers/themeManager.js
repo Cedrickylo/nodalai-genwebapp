@@ -14,6 +14,7 @@
  */
 
 import { isStorageCacheAllowed } from './deviceAndSw.js';
+import { syncSlidingTabIndicator, isReducedMotionPreferred } from './uiMotion.js';
 
 export const COLOR_MODE_STORAGE_KEY = 'nodal_color_mode';
 export const THEME_PRESET_STORAGE_KEY = 'nodal_theme_preset';
@@ -31,6 +32,22 @@ export const THEME_CANVAS_COLORS = Object.freeze({
 let currentMode = 'system';
 let currentTheme = 'modern';
 let isInitialized = false;
+let themeTransitionTimer = null;
+
+function triggerSmoothThemeTransition() {
+    if (typeof document === 'undefined' || !document.documentElement) return;
+    if (isReducedMotionPreferred()) return;
+    const root = document.documentElement;
+    if (themeTransitionTimer) {
+        clearTimeout(themeTransitionTimer);
+        themeTransitionTimer = null;
+    }
+    root.classList.add('theme-transitioning');
+    themeTransitionTimer = setTimeout(() => {
+        root.classList.remove('theme-transitioning');
+        themeTransitionTimer = null;
+    }, 280);
+}
 
 function getOsPrefersDark() {
     try {
@@ -164,6 +181,14 @@ export function syncThemeControlsUi() {
         btn.classList.toggle('is-active', active);
     });
 
+    document.querySelectorAll('[data-appearance-mode-group]').forEach((group) => {
+        const activeBtn = group.querySelector('[data-appearance-mode-option].is-active');
+        if (activeBtn && activeBtn.offsetWidth > 0) {
+            group.dataset.slidingTabs = 'true';
+            syncSlidingTabIndicator(group, activeBtn, { mode: 'pill' });
+        }
+    });
+
     document.querySelectorAll('[data-appearance-summary]').forEach((el) => {
         const themeNames = {
             modern: 'Modern',
@@ -178,10 +203,20 @@ export function syncThemeControlsUi() {
     });
 }
 
-export function applyAppearance(mode = currentMode, theme = currentTheme, { persist = false } = {}) {
-    currentMode = normalizeColorMode(mode);
-    currentTheme = normalizeThemePreset(theme);
-    const resolvedMode = resolveColorMode(currentMode);
+export function applyAppearance(mode = currentMode, theme = currentTheme, { persist = false, animate = false } = {}) {
+    const nextMode = normalizeColorMode(mode);
+    const nextTheme = normalizeThemePreset(theme);
+    const prevResolved = resolveColorMode(currentMode);
+    const nextResolved = resolveColorMode(nextMode);
+    const visualChanged = prevResolved !== nextResolved || currentTheme !== nextTheme;
+
+    if (animate && visualChanged) {
+        triggerSmoothThemeTransition();
+    }
+
+    currentMode = nextMode;
+    currentTheme = nextTheme;
+    const resolvedMode = nextResolved;
 
     if (typeof document !== 'undefined' && document.documentElement) {
         const root = document.documentElement;
@@ -205,15 +240,25 @@ export function applyAppearance(mode = currentMode, theme = currentTheme, { pers
         } catch {}
     }
 
+    // Sync sliding pill inside Display Mode segmented bar when Appearance <details> opens
+    document.querySelectorAll('.account-appearance-disclosure').forEach((detailsEl) => {
+        detailsEl.addEventListener('toggle', () => {
+            if (detailsEl.open) {
+                requestAnimationFrame(() => syncThemeControlsUi());
+                setTimeout(() => syncThemeControlsUi(), 120);
+            }
+        });
+    });
+
     return getThemeState();
 }
 
-export function setColorMode(mode, { persist = true } = {}) {
-    return applyAppearance(mode, currentTheme, { persist });
+export function setColorMode(mode, { persist = true, animate = true } = {}) {
+    return applyAppearance(mode, currentTheme, { persist, animate });
 }
 
-export function setThemePreset(theme, { persist = true } = {}) {
-    return applyAppearance(currentMode, theme, { persist });
+export function setThemePreset(theme, { persist = true, animate = true } = {}) {
+    return applyAppearance(currentMode, theme, { persist, animate });
 }
 
 function handleRadioGroupKeydown(event, groupAttr, optionAttr, onSelect) {
@@ -258,7 +303,7 @@ export function initThemeManager() {
         const media = window.matchMedia?.('(prefers-color-scheme: dark)');
         if (media) {
             const onOsChange = () => {
-                applyAppearance(currentMode, currentTheme, { persist: false });
+                applyAppearance(currentMode, currentTheme, { persist: false, animate: true });
             };
             if (typeof media.addEventListener === 'function') {
                 media.addEventListener('change', onOsChange);
@@ -303,6 +348,16 @@ export function initThemeManager() {
                 setThemePreset(val, { persist: true });
             });
         }
+    });
+
+    // Sync sliding pill inside Display Mode segmented bar when Appearance <details> opens
+    document.querySelectorAll('.account-appearance-disclosure').forEach((detailsEl) => {
+        detailsEl.addEventListener('toggle', () => {
+            if (detailsEl.open) {
+                requestAnimationFrame(() => syncThemeControlsUi());
+                setTimeout(() => syncThemeControlsUi(), 120);
+            }
+        });
     });
 
     return getThemeState();
