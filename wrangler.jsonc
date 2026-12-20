@@ -18,5 +18,9 @@
   ],
   "triggers": {
     "crons": ["0 3 * * *", "0 */6 * * *"]
+  },
+  "vars": {
+    "ADMIN_NOTIFICATION_EMAIL": "admin@nodal.cedrickylo.cc",
+    "APP_ORIGIN": "https://nodal.cedrickylo.cc"
   }
 }
