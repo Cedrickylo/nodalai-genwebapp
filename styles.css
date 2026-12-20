@@ -130,6 +130,7 @@
     /* Typography */
     --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
     --font-body: 'DM Sans', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
     accent-color: var(--accent);
 }
@@ -757,6 +758,710 @@ html[data-theme="iris"][data-resolved-mode="dark"] {
     --selection-bg: rgba(144, 124, 245, 0.34);
     --skeleton-base: rgba(152, 151, 186, 0.14);
     --skeleton-highlight: rgba(181, 167, 250, 0.25);
+}
+
+/* ==========================================================================
+   THEME 5: NOTEBOOK (21st.dev "Notebook" — Ruled Study Sketchbook)
+   ========================================================================== */
+html[data-theme="notebook"][data-resolved-mode="light"] {
+    --ink-950: 235 234 226;  /* #ebeae2 */
+    --ink-900: 249 249 246;  /* #f9f9f6 — ruled loose-leaf canvas */
+    --ink-800: 255 255 253;  /* #fffffd — crisp index card */
+    --ink-700: 242 240 232;  /* #f2f0e8 — elevated paper strip */
+    --ink-600: 196 192 182;  /* #c4c0b6 — pencil hairline */
+    --ink-500: 118 114 106;
+    --ink-400: 92 88 81;     /* #5c5851 — muted graphite (>=6.3:1) */
+    --ink-300: 68 65 60;     /* #44413c — secondary graphite */
+    --ink-200: 52 50 46;
+    --ink-100: 42 40 36;     /* #2a2824 — dark pencil ink */
+
+    --surface-sidebar: #f4f3ec;
+    --surface-sunken: #f3f1e9;
+    --surface-hover: rgba(42, 40, 36, 0.055);
+    --surface-active: rgba(236, 212, 114, 0.42);
+    --surface-subtle-tint: #f8f7f1;
+    --surface-glass: rgba(255, 255, 253, 0.94);
+    --surface-sticky: rgba(249, 249, 246, 0.95);
+    --surface-scrim: rgba(34, 32, 28, 0.46);
+
+    --border-subtle: rgba(68, 65, 60, 0.22);
+    --border-control: rgba(68, 65, 60, 0.42);
+    --border-strong: rgba(42, 40, 36, 0.62);
+    --focus-ring: #6b591d;
+
+    --accent: #4b4a45;
+    --accent-hover: #35342f;
+    --accent-soft: rgba(243, 234, 200, 0.72);
+    --accent-border: rgba(128, 108, 42, 0.52);
+    --accent-text: #4c3d12;
+    --accent-ring: rgba(184, 152, 40, 0.34);
+    --text-on-accent: #ffffff;
+
+    --sem-secondary: #2e6b4a;
+    --sem-secondary-text: #275d40;
+    --sem-secondary-soft: rgba(46, 107, 74, 0.11);
+    --sem-secondary-border: rgba(46, 107, 74, 0.4);
+
+    --sem-tertiary: #9a5b13;
+    --sem-tertiary-strong: #7d470c;
+    --sem-tertiary-text: #8c510f;
+    --sem-tertiary-low-text: #7d470c;
+    --sem-tertiary-soft: rgba(235, 198, 92, 0.24);
+    --sem-tertiary-low-soft: rgba(154, 91, 19, 0.14);
+    --sem-tertiary-border: rgba(154, 91, 19, 0.4);
+    --sem-tertiary-low-border: rgba(125, 71, 12, 0.46);
+
+    --sem-danger: #b54545;
+    --sem-danger-hover: #963636;
+    --sem-danger-text: #a33737;
+    --sem-danger-soft: rgba(181, 69, 69, 0.1);
+    --sem-danger-border: rgba(181, 69, 69, 0.38);
+
+    --font-display: 'Architects Daughter', 'Plus Jakarta Sans', cursive, sans-serif;
+    --font-body: 'DM Sans', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    --font-mono: 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+    --radius-card: 0.625rem;
+    --radius-control: 0.5rem;
+    --radius-checkbox: 0.25rem;
+    --shadow-card: 2px 3px 0 rgba(58, 56, 50, 0.12), 0 4px 12px rgba(58, 56, 50, 0.05);
+    --shadow-popover: 3px 5px 0 rgba(58, 56, 50, 0.14), 0 10px 26px rgba(58, 56, 50, 0.12);
+    --shadow-dock: 0 -2px 0 rgba(58, 56, 50, 0.12), 0 8px 20px rgba(58, 56, 50, 0.12);
+
+    --nav-active-bg: #f3eac8;
+    --nav-active-border: #8d7632;
+    --nav-active-shadow: 2px 2px 0 rgba(58, 56, 50, 0.12);
+    --nav-active-text: #2a2824;
+    --nav-active-icon: #5d4037;
+
+    --nb-rule-line: rgba(92, 118, 148, 0.11);
+    --nb-margin-rule: rgba(196, 86, 86, 0.32);
+    --nb-highlighter: #f3eac8;
+    --nb-highlighter-border: #8d7632;
+
+    --scrollbar-thumb: rgba(92, 88, 81, 0.42);
+    --scrollbar-thumb-hover: rgba(58, 56, 50, 0.68);
+    --selection-bg: rgba(243, 224, 130, 0.65);
+    --skeleton-base: rgba(118, 114, 106, 0.18);
+    --skeleton-highlight: rgba(243, 234, 200, 0.65);
+
+    --pro-badge-bg: rgba(243, 234, 200, 0.8);
+    --pro-badge-border: rgba(141, 118, 50, 0.5);
+    --pro-badge-icon-fill: rgba(217, 178, 70, 0.25);
+    --pro-badge-ink: #5c4612;
+}
+
+html[data-theme="notebook"][data-resolved-mode="dark"] {
+    --ink-950: 28 27 25;     /* #1c1b19 */
+    --ink-900: 37 36 34;     /* #252422 — charcoal notebook page */
+    --ink-800: 47 46 43;     /* #2f2e2b — dark index card */
+    --ink-700: 60 58 54;     /* #3c3a36 — elevated chalk card */
+    --ink-600: 88 85 79;     /* #58554f — chalk hairline */
+    --ink-500: 125 121 114;
+    --ink-400: 166 162 154;  /* #a6a29a — muted chalk (>=5.7:1) */
+    --ink-300: 204 200 192;  /* #ccc8c0 — secondary chalk */
+    --ink-200: 222 219 212;
+    --ink-100: 235 232 225;  /* #ebe8e1 — primary chalk ink */
+
+    --surface-sidebar: #21201e;
+    --surface-sunken: #1d1c1a;
+    --surface-hover: rgba(235, 232, 225, 0.065);
+    --surface-active: rgba(217, 200, 122, 0.2);
+    --surface-subtle-tint: rgba(235, 232, 225, 0.035);
+    --surface-glass: rgba(47, 46, 43, 0.94);
+    --surface-sticky: rgba(37, 36, 34, 0.95);
+    --surface-scrim: rgba(14, 13, 12, 0.74);
+
+    --border-subtle: rgba(235, 232, 225, 0.16);
+    --border-control: rgba(235, 232, 225, 0.3);
+    --border-strong: rgba(235, 232, 225, 0.48);
+    --focus-ring: #e2d183;
+
+    --accent: #d9c87a;
+    --accent-hover: #e4d58f;
+    --accent-soft: rgba(217, 200, 122, 0.18);
+    --accent-border: rgba(217, 200, 122, 0.48);
+    --accent-text: #e8d994;
+    --accent-ring: rgba(217, 200, 122, 0.32);
+    --text-on-accent: #1d1c19;
+
+    --sem-secondary: #5eb882;
+    --sem-secondary-text: #7bd19c;
+    --sem-secondary-soft: rgba(94, 184, 130, 0.16);
+    --sem-secondary-border: rgba(123, 209, 156, 0.38);
+
+    --sem-tertiary: #e6ba62;
+    --sem-tertiary-strong: #c99635;
+    --sem-tertiary-text: #edd087;
+    --sem-tertiary-low-text: #f0be75;
+    --sem-tertiary-soft: rgba(230, 186, 98, 0.16);
+    --sem-tertiary-low-soft: rgba(201, 150, 53, 0.2);
+    --sem-tertiary-border: rgba(230, 186, 98, 0.4);
+    --sem-tertiary-low-border: rgba(240, 190, 117, 0.44);
+
+    --sem-danger: #d46a6a;
+    --sem-danger-hover: #be5757;
+    --sem-danger-text: #f3a6a6;
+    --sem-danger-soft: rgba(212, 106, 106, 0.17);
+    --sem-danger-border: rgba(243, 166, 166, 0.4);
+
+    --font-display: 'Architects Daughter', 'Plus Jakarta Sans', cursive, sans-serif;
+    --font-body: 'DM Sans', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    --font-mono: 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+    --radius-card: 0.625rem;
+    --radius-control: 0.5rem;
+    --radius-checkbox: 0.25rem;
+    --shadow-card: 2px 3px 0 rgba(0, 0, 0, 0.34), 0 8px 22px rgba(0, 0, 0, 0.28);
+    --shadow-popover: 3px 5px 0 rgba(0, 0, 0, 0.44), 0 14px 32px rgba(0, 0, 0, 0.46);
+    --shadow-dock: 0 10px 28px rgba(0, 0, 0, 0.46);
+
+    --nav-active-bg: rgba(217, 200, 122, 0.2);
+    --nav-active-border: rgba(232, 217, 148, 0.52);
+    --nav-active-shadow: 2px 2px 0 rgba(0, 0, 0, 0.32);
+    --nav-active-text: #f4eed2;
+    --nav-active-icon: #e8d994;
+
+    --nb-rule-line: rgba(235, 232, 225, 0.055);
+    --nb-margin-rule: rgba(224, 118, 118, 0.32);
+    --nb-highlighter: rgba(217, 200, 122, 0.22);
+    --nb-highlighter-border: rgba(232, 217, 148, 0.56);
+
+    --scrollbar-thumb: rgba(166, 162, 154, 0.42);
+    --scrollbar-thumb-hover: rgba(232, 217, 148, 0.66);
+    --selection-bg: rgba(217, 200, 122, 0.32);
+    --skeleton-base: rgba(166, 162, 154, 0.16);
+    --skeleton-highlight: rgba(217, 200, 122, 0.26);
+
+    --pro-badge-bg: rgba(217, 200, 122, 0.16);
+    --pro-badge-border: rgba(232, 217, 148, 0.45);
+    --pro-badge-icon-fill: rgba(232, 217, 148, 0.22);
+    --pro-badge-ink: #e8d994;
+}
+
+/* ==========================================================================
+   THEME 6: RETRO ARCADE (21st.dev "Retro Arcade" — Solarized 3D Keycap UI)
+   ========================================================================== */
+html[data-theme="arcade"][data-resolved-mode="light"] {
+    --ink-950: 235 227 204;  /* #ebe3cc */
+    --ink-900: 253 246 227;  /* #fdf6e3 — Solarized parchment canvas */
+    --ink-800: 245 239 221;  /* #f5efdd — arcade cartridge panel */
+    --ink-700: 235 228 206;  /* #ebe4ce — elevated row */
+    --ink-600: 147 161 161;  /* #93a1a1 — structural border */
+    --ink-500: 101 123 131;
+    --ink-400: 68 95 102;    /* #445f66 — muted slate-teal (>=5.9:1) */
+    --ink-300: 36 74 84;     /* #244a54 — secondary ink */
+    --ink-200: 16 62 74;
+    --ink-100: 7 54 66;      /* #073642 — deep Solarized ink */
+
+    --surface-sidebar: #f2ebd6;
+    --surface-sunken: #fcf8eb;
+    --surface-hover: rgba(7, 54, 66, 0.06);
+    --surface-active: rgba(194, 37, 114, 0.13);
+    --surface-subtle-tint: #f8f2e0;
+    --surface-glass: rgba(245, 239, 221, 0.95);
+    --surface-sticky: rgba(253, 246, 227, 0.96);
+    --surface-scrim: rgba(7, 40, 50, 0.54);
+
+    --border-subtle: rgba(7, 54, 66, 0.22);
+    --border-control: rgba(7, 54, 66, 0.44);
+    --border-strong: rgba(7, 54, 66, 0.68);
+    --focus-ring: #c22572;
+
+    --accent: #c22572;
+    --accent-hover: #a61c60;
+    --accent-soft: rgba(194, 37, 114, 0.12);
+    --accent-border: rgba(194, 37, 114, 0.48);
+    --accent-text: #a61c60;
+    --accent-ring: rgba(194, 37, 114, 0.28);
+    --text-on-accent: #ffffff;
+
+    --sem-secondary: #1b7e76;
+    --sem-secondary-text: #146a63;
+    --sem-secondary-soft: rgba(42, 161, 152, 0.14);
+    --sem-secondary-border: rgba(27, 126, 118, 0.44);
+
+    --sem-tertiary: #b54312;
+    --sem-tertiary-strong: #96340b;
+    --sem-tertiary-text: #a43b0e;
+    --sem-tertiary-low-text: #96340b;
+    --sem-tertiary-soft: rgba(203, 75, 22, 0.13);
+    --sem-tertiary-low-soft: rgba(181, 67, 18, 0.16);
+    --sem-tertiary-border: rgba(181, 67, 18, 0.42);
+    --sem-tertiary-low-border: rgba(150, 52, 11, 0.48);
+
+    --sem-danger: #c62826;
+    --sem-danger-hover: #a61f1d;
+    --sem-danger-text: #b22220;
+    --sem-danger-soft: rgba(220, 50, 47, 0.12);
+    --sem-danger-border: rgba(198, 40, 38, 0.42);
+
+    --font-display: 'Outfit', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-body: 'DM Sans', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    --font-mono: 'Space Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+    --radius-card: 0.25rem;
+    --radius-control: 0.25rem;
+    --radius-checkbox: 0.1875rem;
+    --shadow-card: 3px 3px 0 rgba(7, 54, 66, 0.26);
+    --shadow-popover: 4px 4px 0 rgba(7, 54, 66, 0.34);
+    --shadow-dock: 0 -2px 0 rgba(7, 54, 66, 0.28);
+
+    --nav-active-bg: #e7f3f0;
+    --nav-active-border: #1b7e76;
+    --nav-active-shadow: 2px 2px 0 rgba(7, 54, 66, 0.22);
+    --nav-active-text: #073642;
+    --nav-active-icon: #c22572;
+
+    --arcade-teal: #1b7e76;
+    --arcade-key-lip: #7e1347;
+    --arcade-ctrl-lip: rgba(7, 54, 66, 0.42);
+    --arcade-step-shadow: rgba(7, 54, 66, 0.24);
+
+    --scrollbar-thumb: rgba(68, 95, 102, 0.48);
+    --scrollbar-thumb-hover: rgba(194, 37, 114, 0.72);
+    --selection-bg: rgba(42, 161, 152, 0.28);
+    --skeleton-base: rgba(131, 148, 150, 0.26);
+    --skeleton-highlight: rgba(42, 161, 152, 0.28);
+
+    --pro-badge-bg: rgba(203, 75, 22, 0.13);
+    --pro-badge-border: rgba(181, 67, 18, 0.44);
+    --pro-badge-icon-fill: rgba(203, 75, 22, 0.2);
+    --pro-badge-ink: #96340b;
+}
+
+html[data-theme="arcade"][data-resolved-mode="dark"] {
+    --ink-950: 0 32 41;      /* #002029 */
+    --ink-900: 0 43 54;      /* #002b36 — Solarized deep console canvas */
+    --ink-800: 7 54 66;      /* #073642 — cartridge card */
+    --ink-700: 14 70 84;     /* #0e4654 — raised arcade button/row */
+    --ink-600: 44 102 114;   /* #2c6672 — console border */
+    --ink-500: 88 128 134;
+    --ink-400: 136 168 172;  /* #88a8ac — muted phosphor (>=5.2:1) */
+    --ink-300: 186 206 208;  /* #baced0 — secondary phosphor */
+    --ink-200: 214 226 226;
+    --ink-100: 234 240 237;  /* #eaf0ed — crisp arcade ink */
+
+    --surface-sidebar: #032f3a;
+    --surface-sunken: #00212a;
+    --surface-hover: rgba(45, 212, 191, 0.09);
+    --surface-active: rgba(232, 72, 148, 0.2);
+    --surface-subtle-tint: rgba(234, 240, 237, 0.035);
+    --surface-glass: rgba(7, 54, 66, 0.95);
+    --surface-sticky: rgba(0, 43, 54, 0.96);
+    --surface-scrim: rgba(0, 18, 24, 0.78);
+
+    --border-subtle: rgba(136, 168, 172, 0.24);
+    --border-control: rgba(136, 168, 172, 0.44);
+    --border-strong: rgba(45, 212, 191, 0.62);
+    --focus-ring: #2dd4bf;
+
+    --accent: #e84894;
+    --accent-hover: #f262a6;
+    --accent-soft: rgba(232, 72, 148, 0.2);
+    --accent-border: rgba(232, 72, 148, 0.56);
+    --accent-text: #ff7ab8;
+    --accent-ring: rgba(232, 72, 148, 0.34);
+    --text-on-accent: #14040c;
+
+    --sem-secondary: #2aa198;
+    --sem-secondary-text: #45d8cc;
+    --sem-secondary-soft: rgba(42, 161, 152, 0.2);
+    --sem-secondary-border: rgba(69, 216, 204, 0.48);
+
+    --sem-tertiary: #e67e35;
+    --sem-tertiary-strong: #cb5d1c;
+    --sem-tertiary-text: #f69d5c;
+    --sem-tertiary-low-text: #f9b17b;
+    --sem-tertiary-soft: rgba(230, 126, 53, 0.18);
+    --sem-tertiary-low-soft: rgba(203, 93, 28, 0.22);
+    --sem-tertiary-border: rgba(246, 157, 92, 0.45);
+    --sem-tertiary-low-border: rgba(249, 177, 123, 0.5);
+
+    --sem-danger: #e24a47;
+    --sem-danger-hover: #c93734;
+    --sem-danger-text: #ff8f8c;
+    --sem-danger-soft: rgba(226, 74, 71, 0.2);
+    --sem-danger-border: rgba(255, 143, 140, 0.46);
+
+    --font-display: 'Outfit', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-body: 'DM Sans', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    --font-mono: 'Space Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+    --radius-card: 0.25rem;
+    --radius-control: 0.25rem;
+    --radius-checkbox: 0.1875rem;
+    --shadow-card: 3px 3px 0 rgba(0, 16, 22, 0.72);
+    --shadow-popover: 4px 4px 0 rgba(0, 16, 22, 0.82);
+    --shadow-dock: 0 -2px 0 rgba(45, 212, 191, 0.36);
+
+    --nav-active-bg: #0c4755;
+    --nav-active-border: #2dd4bf;
+    --nav-active-shadow: 2px 2px 0 rgba(0, 16, 22, 0.65);
+    --nav-active-text: #eaf0ed;
+    --nav-active-icon: #ff7ab8;
+
+    --arcade-teal: #2dd4bf;
+    --arcade-key-lip: #8e1851;
+    --arcade-ctrl-lip: rgba(0, 16, 22, 0.78);
+    --arcade-step-shadow: rgba(0, 16, 22, 0.72);
+
+    --scrollbar-thumb: rgba(45, 212, 191, 0.42);
+    --scrollbar-thumb-hover: rgba(232, 72, 148, 0.72);
+    --selection-bg: rgba(232, 72, 148, 0.34);
+    --skeleton-base: rgba(136, 168, 172, 0.18);
+    --skeleton-highlight: rgba(45, 212, 191, 0.28);
+
+    --pro-badge-bg: rgba(230, 126, 53, 0.18);
+    --pro-badge-border: rgba(246, 157, 92, 0.48);
+    --pro-badge-icon-fill: rgba(246, 157, 92, 0.22);
+    --pro-badge-ink: #f69d5c;
+}
+
+/* ==========================================================================
+   THEME 7: CLAY SOFT (21st.dev "Claymorphism" — Sculpted 3D Tactile Soft UI)
+   ========================================================================== */
+html[data-theme="clay"][data-resolved-mode="light"] {
+    --ink-950: 214 211 209;  /* #d6d3d1 */
+    --ink-900: 231 229 228;  /* #e7e5e4 — ceramic stone canvas */
+    --ink-800: 246 245 244;  /* #f6f5f4 — molded porcelain card */
+    --ink-700: 237 235 233;  /* #edebe9 — elevated clay pill */
+    --ink-600: 196 192 188;  /* #c4c0bc — soft border */
+    --ink-500: 112 117 126;
+    --ink-400: 78 86 99;     /* #4e5663 — muted slate (>=6.5:1) */
+    --ink-300: 55 65 81;     /* #374151 — secondary slate */
+    --ink-200: 38 48 64;
+    --ink-100: 30 41 59;     /* #1e293b — crisp clay ink */
+
+    --surface-sidebar: #e2dfdd;
+    --surface-sunken: #dcd9d6;
+    --surface-hover: rgba(30, 41, 59, 0.055);
+    --surface-active: rgba(79, 70, 229, 0.13);
+    --surface-subtle-tint: #efedeb;
+    --surface-glass: rgba(246, 245, 244, 0.94);
+    --surface-sticky: rgba(231, 229, 228, 0.95);
+    --surface-scrim: rgba(28, 25, 23, 0.46);
+
+    --border-subtle: rgba(120, 113, 108, 0.2);
+    --border-control: rgba(100, 94, 88, 0.34);
+    --border-strong: rgba(87, 83, 78, 0.48);
+    --focus-ring: #4f46e5;
+
+    --accent: #4f46e5;
+    --accent-hover: #4338ca;
+    --accent-soft: rgba(79, 70, 229, 0.12);
+    --accent-border: rgba(79, 70, 229, 0.38);
+    --accent-text: #4338ca;
+    --accent-ring: rgba(79, 70, 229, 0.25);
+    --text-on-accent: #ffffff;
+
+    --sem-secondary: #0f766e;
+    --sem-secondary-text: #0f766e;
+    --sem-secondary-soft: rgba(15, 118, 110, 0.11);
+    --sem-secondary-border: rgba(15, 118, 110, 0.34);
+
+    --sem-tertiary: #b45309;
+    --sem-tertiary-strong: #92400e;
+    --sem-tertiary-text: #a34908;
+    --sem-tertiary-low-text: #92400e;
+    --sem-tertiary-soft: rgba(180, 83, 9, 0.11);
+    --sem-tertiary-low-soft: rgba(146, 64, 14, 0.14);
+    --sem-tertiary-border: rgba(180, 83, 9, 0.34);
+    --sem-tertiary-low-border: rgba(146, 64, 14, 0.4);
+
+    --sem-danger: #d62f2f;
+    --sem-danger-hover: #b91c1c;
+    --sem-danger-text: #b91c1c;
+    --sem-danger-soft: rgba(214, 47, 47, 0.11);
+    --sem-danger-border: rgba(214, 47, 47, 0.34);
+
+    --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    --font-body: 'Plus Jakarta Sans', 'DM Sans', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+
+    --radius-card: 1.35rem;
+    --radius-control: 0.95rem;
+    --radius-checkbox: 0.45rem;
+    --shadow-card: 8px 10px 20px rgba(120, 113, 108, 0.22), -4px -4px 12px rgba(255, 255, 255, 0.78), inset 0 2px 3px rgba(255, 255, 255, 0.92), inset 0 -4px 8px rgba(120, 113, 108, 0.14);
+    --shadow-popover: 10px 14px 28px rgba(100, 94, 88, 0.26), inset 0 2px 3px rgba(255, 255, 255, 0.92), inset 0 -4px 8px rgba(120, 113, 108, 0.14);
+    --shadow-dock: 0 -4px 18px rgba(120, 113, 108, 0.22), inset 0 2px 2px rgba(255, 255, 255, 0.85);
+
+    --clay-btn-shadow: 4px 6px 12px rgba(120, 113, 108, 0.2), -2px -2px 8px rgba(255, 255, 255, 0.72), inset 0 2px 3px rgba(255, 255, 255, 0.88), inset 0 -3px 6px rgba(120, 113, 108, 0.16);
+    --clay-btn-pressed: 1px 2px 5px rgba(120, 113, 108, 0.2), inset 2px 3px 6px rgba(120, 113, 108, 0.24), inset -1px -1px 4px rgba(255, 255, 255, 0.7);
+    --clay-accent-shadow: 4px 6px 14px rgba(79, 70, 229, 0.34), inset 0 2px 3px rgba(255, 255, 255, 0.36), inset 0 -4px 6px rgba(49, 46, 129, 0.34);
+    --clay-accent-pressed: 1px 2px 6px rgba(79, 70, 229, 0.3), inset 2px 3px 6px rgba(49, 46, 129, 0.42);
+    --clay-inset-shadow: inset 3px 3px 7px rgba(120, 113, 108, 0.24), inset -2px -2px 6px rgba(255, 255, 255, 0.8);
+
+    --nav-active-bg: #f6f5f4;
+    --nav-active-border: rgba(79, 70, 229, 0.34);
+    --nav-active-shadow: 3px 5px 12px rgba(120, 113, 108, 0.22), inset 0 2px 2px rgba(255, 255, 255, 0.92), inset 0 -2px 5px rgba(79, 70, 229, 0.14);
+    --nav-active-text: #1e293b;
+    --nav-active-icon: #4f46e5;
+
+    --scrollbar-thumb: rgba(100, 94, 88, 0.44);
+    --scrollbar-thumb-hover: rgba(79, 70, 229, 0.65);
+    --selection-bg: rgba(79, 70, 229, 0.2);
+    --skeleton-base: rgba(168, 162, 158, 0.28);
+    --skeleton-highlight: rgba(255, 255, 255, 0.72);
+}
+
+html[data-theme="clay"][data-resolved-mode="dark"] {
+    --ink-950: 22 19 17;     /* #161311 */
+    --ink-900: 30 27 24;     /* #1e1b18 — deep obsidian clay canvas */
+    --ink-800: 44 40 37;     /* #2c2825 — molded dark ceramic card */
+    --ink-700: 58 54 51;     /* #3a3633 — raised clay pill */
+    --ink-600: 82 77 73;     /* #524d49 — control border */
+    --ink-500: 120 116 112;
+    --ink-400: 166 162 158;  /* #a6a29e — muted stone (>=5.9:1) */
+    --ink-300: 206 210 218;  /* #ced2da — secondary ink */
+    --ink-200: 224 229 237;
+    --ink-100: 235 239 245;  /* #ebeff5 — soft chalk ink */
+
+    --surface-sidebar: #26221f;
+    --surface-sunken: #191614;
+    --surface-hover: rgba(235, 239, 245, 0.065);
+    --surface-active: rgba(129, 140, 248, 0.18);
+    --surface-subtle-tint: rgba(255, 248, 240, 0.035);
+    --surface-glass: rgba(44, 40, 37, 0.94);
+    --surface-sticky: rgba(30, 27, 24, 0.95);
+    --surface-scrim: rgba(12, 10, 9, 0.74);
+
+    --border-subtle: rgba(255, 248, 240, 0.1);
+    --border-control: rgba(255, 248, 240, 0.22);
+    --border-strong: rgba(255, 248, 240, 0.34);
+    --focus-ring: #a5b4fc;
+
+    --accent: #818cf8;
+    --accent-hover: #96a0fa;
+    --accent-soft: rgba(129, 140, 248, 0.17);
+    --accent-border: rgba(129, 140, 248, 0.44);
+    --accent-text: #a5b4fc;
+    --accent-ring: rgba(129, 140, 248, 0.32);
+    --text-on-accent: #141224;
+
+    --sem-secondary: #34b399;
+    --sem-secondary-text: #5eead4;
+    --sem-secondary-soft: rgba(52, 179, 153, 0.15);
+    --sem-secondary-border: rgba(94, 234, 212, 0.38);
+
+    --sem-tertiary: #f0b956;
+    --sem-tertiary-strong: #d4942a;
+    --sem-tertiary-text: #f3c46c;
+    --sem-tertiary-low-text: #f6cd84;
+    --sem-tertiary-soft: rgba(240, 185, 86, 0.15);
+    --sem-tertiary-low-soft: rgba(212, 148, 42, 0.2);
+    --sem-tertiary-border: rgba(243, 196, 108, 0.38);
+    --sem-tertiary-low-border: rgba(246, 205, 132, 0.44);
+
+    --sem-danger: #e45858;
+    --sem-danger-hover: #cc4444;
+    --sem-danger-text: #fca5a5;
+    --sem-danger-soft: rgba(228, 88, 88, 0.16);
+    --sem-danger-border: rgba(252, 165, 165, 0.38);
+
+    --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    --font-body: 'Plus Jakarta Sans', 'DM Sans', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+
+    --radius-card: 1.35rem;
+    --radius-control: 0.95rem;
+    --radius-checkbox: 0.45rem;
+    --shadow-card: 10px 12px 26px rgba(0, 0, 0, 0.5), -3px -3px 10px rgba(255, 245, 235, 0.04), inset 0 2px 3px rgba(255, 248, 240, 0.1), inset 0 -4px 10px rgba(0, 0, 0, 0.42);
+    --shadow-popover: 12px 16px 34px rgba(0, 0, 0, 0.58), inset 0 2px 3px rgba(255, 248, 240, 0.12), inset 0 -4px 10px rgba(0, 0, 0, 0.45);
+    --shadow-dock: 0 -6px 24px rgba(0, 0, 0, 0.52), inset 0 1px 2px rgba(255, 248, 240, 0.1);
+
+    --clay-btn-shadow: 4px 6px 14px rgba(0, 0, 0, 0.44), -2px -2px 8px rgba(255, 245, 235, 0.03), inset 0 2px 2px rgba(255, 248, 240, 0.1), inset 0 -3px 6px rgba(0, 0, 0, 0.38);
+    --clay-btn-pressed: 1px 2px 6px rgba(0, 0, 0, 0.44), inset 2px 3px 6px rgba(0, 0, 0, 0.48), inset -1px -1px 4px rgba(255, 248, 240, 0.06);
+    --clay-accent-shadow: 4px 6px 16px rgba(99, 102, 241, 0.34), inset 0 2px 3px rgba(255, 255, 255, 0.34), inset 0 -4px 6px rgba(30, 27, 75, 0.38);
+    --clay-accent-pressed: 1px 2px 6px rgba(99, 102, 241, 0.28), inset 2px 3px 6px rgba(30, 27, 75, 0.48);
+    --clay-inset-shadow: inset 3px 3px 8px rgba(0, 0, 0, 0.52), inset -2px -2px 6px rgba(255, 248, 240, 0.05);
+
+    --nav-active-bg: #3a3633;
+    --nav-active-border: rgba(165, 180, 252, 0.36);
+    --nav-active-shadow: 4px 5px 14px rgba(0, 0, 0, 0.42), inset 0 2px 2px rgba(255, 248, 240, 0.12), inset 0 -2px 5px rgba(0, 0, 0, 0.35);
+    --nav-active-text: #ebeff5;
+    --nav-active-icon: #a5b4fc;
+
+    --scrollbar-thumb: rgba(166, 162, 158, 0.42);
+    --scrollbar-thumb-hover: rgba(165, 180, 252, 0.68);
+    --selection-bg: rgba(129, 140, 248, 0.32);
+    --skeleton-base: rgba(166, 162, 158, 0.16);
+    --skeleton-highlight: rgba(165, 180, 252, 0.26);
+}
+
+/* ==========================================================================
+   THEME 8: SEA GLASS (21st.dev "Sea Glass" — Frosted Translucent Glass UI)
+   ========================================================================== */
+html[data-theme="seaglass"][data-resolved-mode="light"] {
+    --ink-950: 224 237 236;  /* #e0edec */
+    --ink-900: 242 247 247;  /* #f2f7f7 — misty coastal glass canvas */
+    --ink-800: 255 255 255;  /* #ffffff — opaque fallback for glass panels */
+    --ink-700: 228 240 239;  /* #e4f0ef — frosted elevated chip */
+    --ink-600: 186 212 212;  /* #bad4d4 — frosted hairline border */
+    --ink-500: 96 122 124;
+    --ink-400: 68 94 96;     /* #445e60 — muted sea slate (>=6.4:1) */
+    --ink-300: 42 66 70;     /* #2a4246 — secondary sea ink */
+    --ink-200: 32 52 56;
+    --ink-100: 26 44 48;     /* #1a2c30 — deep coastal ink */
+
+    --surface-sidebar: #edf5f5;
+    --surface-sunken: rgba(226, 239, 238, 0.72);
+    --surface-hover: rgba(26, 44, 48, 0.055);
+    --surface-active: rgba(45, 106, 92, 0.13);
+    --surface-subtle-tint: rgba(255, 255, 255, 0.56);
+    --surface-glass: rgba(255, 255, 255, 0.72);
+    --surface-sticky: rgba(242, 247, 247, 0.78);
+    --surface-scrim: rgba(18, 36, 40, 0.44);
+
+    --border-subtle: rgba(42, 82, 86, 0.16);
+    --border-control: rgba(42, 82, 86, 0.3);
+    --border-strong: rgba(42, 82, 86, 0.44);
+    --focus-ring: #2d6a5c;
+
+    --accent: #2d6a5c;
+    --accent-hover: #215448;
+    --accent-soft: rgba(45, 106, 92, 0.12);
+    --accent-border: rgba(45, 106, 92, 0.38);
+    --accent-text: #215448;
+    --accent-ring: rgba(45, 106, 92, 0.25);
+    --text-on-accent: #ffffff;
+
+    --sem-secondary: #1e6e58;
+    --sem-secondary-text: #1b634f;
+    --sem-secondary-soft: rgba(30, 110, 88, 0.11);
+    --sem-secondary-border: rgba(30, 110, 88, 0.36);
+
+    --sem-tertiary: #a65712;
+    --sem-tertiary-strong: #87440b;
+    --sem-tertiary-text: #964c0d;
+    --sem-tertiary-low-text: #87440b;
+    --sem-tertiary-soft: rgba(166, 87, 18, 0.1);
+    --sem-tertiary-low-soft: rgba(135, 68, 11, 0.13);
+    --sem-tertiary-border: rgba(166, 87, 18, 0.35);
+    --sem-tertiary-low-border: rgba(135, 68, 11, 0.4);
+
+    --sem-danger: #c63622;
+    --sem-danger-hover: #a62a19;
+    --sem-danger-text: #b02d1b;
+    --sem-danger-soft: rgba(198, 54, 34, 0.1);
+    --sem-danger-border: rgba(198, 54, 34, 0.35);
+
+    --font-display: 'Tomorrow', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-body: 'DM Sans', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+    --radius-card: 0.75rem;
+    --radius-control: 0.5rem;
+    --radius-checkbox: 0.3125rem;
+    --shadow-card: 0 8px 28px rgba(20, 56, 58, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.88);
+    --shadow-popover: 0 14px 36px rgba(20, 56, 58, 0.15), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    --shadow-dock: 0 -6px 24px rgba(20, 56, 58, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+
+    --sg-card-bg: rgba(255, 255, 255, 0.66);
+    --sg-sidebar-bg: rgba(244, 250, 250, 0.72);
+    --sg-option-bg: rgba(255, 255, 255, 0.74);
+    --sg-glass-border: rgba(255, 255, 255, 0.72);
+    --sg-glass-outer: rgba(45, 106, 92, 0.24);
+    --sg-aura: radial-gradient(circle at 12% 14%, rgba(112, 208, 194, 0.36), transparent 44%),
+               radial-gradient(circle at 86% 18%, rgba(158, 226, 206, 0.32), transparent 42%),
+               radial-gradient(circle at 72% 86%, rgba(132, 204, 220, 0.3), transparent 48%);
+
+    --nav-active-bg: rgba(209, 237, 225, 0.76);
+    --nav-active-border: rgba(45, 106, 92, 0.36);
+    --nav-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 4px 12px rgba(45, 106, 92, 0.1);
+    --nav-active-text: #1a2c30;
+    --nav-active-icon: #215448;
+
+    --scrollbar-thumb: rgba(68, 94, 96, 0.42);
+    --scrollbar-thumb-hover: rgba(45, 106, 92, 0.68);
+    --selection-bg: rgba(112, 208, 194, 0.38);
+    --skeleton-base: rgba(135, 183, 159, 0.22);
+    --skeleton-highlight: rgba(255, 255, 255, 0.7);
+}
+
+html[data-theme="seaglass"][data-resolved-mode="dark"] {
+    --ink-950: 11 17 20;     /* #0b1114 */
+    --ink-900: 16 23 27;     /* #10171b — deep sea-slate canvas */
+    --ink-800: 26 40 46;     /* #1a282e — opaque fallback card */
+    --ink-700: 36 55 62;     /* #24373e — frosted elevated surface */
+    --ink-600: 66 96 102;    /* #426066 — frosted border */
+    --ink-500: 102 134 138;
+    --ink-400: 144 179 181;  /* #90b3b5 — muted sea mist (>=6.5:1) */
+    --ink-300: 186 218 216;  /* #badad8 — secondary mist */
+    --ink-200: 204 234 230;
+    --ink-100: 214 245 240;  /* #d6f5f0 — luminous sea-mist ink */
+
+    --surface-sidebar: #152126;
+    --surface-sunken: rgba(14, 22, 26, 0.72);
+    --surface-hover: rgba(0, 223, 196, 0.08);
+    --surface-active: rgba(0, 223, 196, 0.16);
+    --surface-subtle-tint: rgba(214, 245, 240, 0.045);
+    --surface-glass: rgba(24, 38, 44, 0.72);
+    --surface-sticky: rgba(16, 23, 27, 0.78);
+    --surface-scrim: rgba(6, 12, 15, 0.74);
+
+    --border-subtle: rgba(169, 240, 234, 0.14);
+    --border-control: rgba(169, 240, 234, 0.28);
+    --border-strong: rgba(0, 223, 196, 0.44);
+    --focus-ring: #00dfc4;
+
+    --accent: #00dfc4;
+    --accent-hover: #29ecd4;
+    --accent-soft: rgba(0, 223, 196, 0.15);
+    --accent-border: rgba(0, 223, 196, 0.44);
+    --accent-text: #5ef2df;
+    --accent-ring: rgba(0, 223, 196, 0.3);
+    --text-on-accent: #07221d;
+
+    --sem-secondary: #22c49e;
+    --sem-secondary-text: #5ce6c4;
+    --sem-secondary-soft: rgba(34, 196, 158, 0.16);
+    --sem-secondary-border: rgba(92, 230, 196, 0.4);
+
+    --sem-tertiary: #f0a848;
+    --sem-tertiary-strong: #d48824;
+    --sem-tertiary-text: #f6bd6f;
+    --sem-tertiary-low-text: #f9ca8a;
+    --sem-tertiary-soft: rgba(240, 168, 72, 0.16);
+    --sem-tertiary-low-soft: rgba(212, 136, 36, 0.2);
+    --sem-tertiary-border: rgba(246, 189, 111, 0.4);
+    --sem-tertiary-low-border: rgba(249, 202, 138, 0.46);
+
+    --sem-danger: #e2584d;
+    --sem-danger-hover: #c9443a;
+    --sem-danger-text: #ffa29a;
+    --sem-danger-soft: rgba(226, 88, 77, 0.17);
+    --sem-danger-border: rgba(255, 162, 154, 0.4);
+
+    --font-display: 'Tomorrow', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-body: 'DM Sans', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+    --radius-card: 0.75rem;
+    --radius-control: 0.5rem;
+    --radius-checkbox: 0.3125rem;
+    --shadow-card: 0 12px 32px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(184, 255, 249, 0.16);
+    --shadow-popover: 0 16px 40px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(184, 255, 249, 0.2);
+    --shadow-dock: 0 -8px 28px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(184, 255, 249, 0.16);
+
+    --sg-card-bg: rgba(24, 38, 44, 0.64);
+    --sg-sidebar-bg: rgba(20, 33, 38, 0.68);
+    --sg-option-bg: rgba(30, 48, 55, 0.66);
+    --sg-glass-border: rgba(169, 240, 234, 0.22);
+    --sg-glass-outer: rgba(0, 223, 196, 0.24);
+    --sg-aura: radial-gradient(circle at 14% 12%, rgba(0, 223, 196, 0.16), transparent 44%),
+               radial-gradient(circle at 86% 20%, rgba(56, 189, 178, 0.13), transparent 42%),
+               radial-gradient(circle at 68% 88%, rgba(22, 134, 152, 0.16), transparent 48%);
+
+    --nav-active-bg: rgba(0, 223, 196, 0.16);
+    --nav-active-border: rgba(0, 223, 196, 0.42);
+    --nav-active-shadow: inset 0 1px 0 rgba(184, 255, 249, 0.24), 0 4px 16px rgba(0, 223, 196, 0.12);
+    --nav-active-text: #d6f5f0;
+    --nav-active-icon: #5ef2df;
+
+    --scrollbar-thumb: rgba(144, 179, 181, 0.42);
+    --scrollbar-thumb-hover: rgba(0, 223, 196, 0.72);
+    --selection-bg: rgba(0, 223, 196, 0.28);
+    --skeleton-base: rgba(144, 179, 181, 0.16);
+    --skeleton-highlight: rgba(0, 223, 196, 0.24);
 }
 
 input[type="number"] {
@@ -7676,7 +8381,7 @@ select option {
     color: var(--text-primary);
 }
 
-/* 4. Theme-Distinct Personality Accents (Nav Bars, Menus, Cards, Disclosures) */
+/* 4. Theme-Distinct Personality Accents & Stylized UI Architecture (All 8 Themes) */
 html[data-theme="sienna"] aside nav button.bg-blue-600 {
     border-left: 3px solid var(--accent) !important;
     padding-left: calc(0.75rem - 2px);
@@ -7699,6 +8404,392 @@ html[data-theme="matcha"] .sem-kpi-card {
 html[data-theme="iris"] aside nav button.bg-blue-600,
 html[data-theme="iris"] #mobile-menu-modal button[id^="mobile-menu-"].bg-blue-600 {
     box-shadow: inset 0 0 0 1px var(--nav-active-border);
+}
+
+/* --------------------------------------------------------------------------
+   4A. NOTEBOOK UI STYLE — Ruled Paper Canvas, Dashed Sketch Borders,
+       Index-Card Margin Rules, Handwritten Headers & Highlighter Active States
+   -------------------------------------------------------------------------- */
+html[data-theme="notebook"] body {
+    background-image: repeating-linear-gradient(
+        to bottom,
+        transparent 0,
+        transparent 27px,
+        var(--nb-rule-line) 27px,
+        var(--nb-rule-line) 28px
+    );
+    background-attachment: fixed;
+}
+
+html[data-theme="notebook"] h1,
+html[data-theme="notebook"] h2,
+html[data-theme="notebook"] h3,
+html[data-theme="notebook"] .heading-tight {
+    font-family: var(--font-display);
+    font-size-adjust: from-font;
+    letter-spacing: 0.02em;
+    font-weight: 400;
+}
+
+html[data-theme="notebook"] kbd.option-shortcut-key,
+html[data-theme="notebook"] .appearance-summary-pill,
+html[data-theme="notebook"] .appearance-system-os-badge {
+    font-family: var(--font-mono);
+}
+
+html[data-theme="notebook"] .page-shell,
+html[data-theme="notebook"] #start-view-card {
+    border: 1.5px dashed var(--border-control) !important;
+    border-left: 3.5px solid var(--nb-margin-rule) !important;
+    border-radius: var(--radius-card) !important;
+    box-shadow: var(--shadow-card);
+}
+
+html[data-theme="notebook"] aside,
+html[data-theme="notebook"] .sem-kpi-card,
+html[data-theme="notebook"] .info-card,
+html[data-theme="notebook"] .account-adv-card,
+html[data-theme="notebook"] .advanced-settings-details,
+html[data-theme="notebook"] .account-appearance-disclosure,
+html[data-theme="notebook"] [role="dialog"] > div:last-child,
+html[data-theme="notebook"] dialog {
+    border: 1.5px dashed var(--border-control) !important;
+    border-radius: var(--radius-card) !important;
+    box-shadow: var(--shadow-card);
+}
+
+html[data-theme="notebook"] aside nav button.bg-blue-600,
+html[data-theme="notebook"] #mobile-menu-modal button[id^="mobile-menu-"].bg-blue-600 {
+    background-color: var(--nb-highlighter) !important;
+    border: 1.5px dashed var(--nb-highlighter-border) !important;
+    border-bottom: 2.5px solid var(--nb-highlighter-border) !important;
+    box-shadow: var(--nav-active-shadow);
+}
+
+html[data-theme="notebook"] .option-btn:not(.correct):not(.incorrect):not(.correct-answer):not(.wrong-answer) {
+    border: 1.5px dashed var(--border-control) !important;
+    border-radius: var(--radius-control) !important;
+    box-shadow: 2px 2px 0 rgba(58, 56, 50, 0.08);
+}
+
+html[data-theme="notebook"] .option-btn:not(.correct):not(.incorrect):not(.correct-answer):not(.wrong-answer):hover:not(:disabled) {
+    background-color: var(--nb-highlighter) !important;
+    border-style: solid !important;
+    border-color: var(--nb-highlighter-border) !important;
+}
+
+html[data-theme="notebook"] :where(input[type="text"], input[type="email"], input[type="password"], input[type="search"], input[type="number"], input[type="url"], textarea, select):not(.otp-digit-input):not(.admin-input) {
+    border: 1.5px dashed var(--border-control) !important;
+    border-radius: var(--radius-control) !important;
+}
+
+html[data-theme="notebook"] :where(input[type="text"], input[type="email"], input[type="password"], input[type="search"], input[type="number"], input[type="url"], textarea, select):not(.otp-digit-input):focus {
+    border-style: solid !important;
+    border-color: var(--nb-highlighter-border) !important;
+}
+
+html[data-theme="notebook"] #mobile-bottom-nav {
+    border-top: 1.5px dashed var(--border-control) !important;
+}
+
+html[data-theme="notebook"] .appearance-theme-card {
+    border-style: dashed;
+}
+
+html[data-theme="notebook"] .appearance-theme-card.is-active,
+html[data-theme="notebook"] .appearance-theme-card[aria-checked="true"] {
+    border-style: solid;
+    border-color: var(--nb-highlighter-border);
+}
+
+/* --------------------------------------------------------------------------
+   4B. RETRO ARCADE UI STYLE — Solarized Cartridge Corners, 3D Beveled Keycaps,
+       Physical Press-Down Physics, Stepped Shadows & Console Top Stripe
+   -------------------------------------------------------------------------- */
+html[data-theme="arcade"] h1,
+html[data-theme="arcade"] h2,
+html[data-theme="arcade"] h3,
+html[data-theme="arcade"] .heading-tight {
+    font-family: var(--font-display);
+    font-size-adjust: from-font;
+    letter-spacing: -0.01em;
+    font-weight: 700;
+}
+
+html[data-theme="arcade"] kbd.option-shortcut-key,
+html[data-theme="arcade"] .appearance-summary-pill,
+html[data-theme="arcade"] .appearance-system-os-badge,
+html[data-theme="arcade"] .appearance-section-label {
+    font-family: var(--font-mono);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+html[data-theme="arcade"] .page-shell,
+html[data-theme="arcade"] #start-view-card {
+    border: 2px solid var(--border-control) !important;
+    border-top: 3px solid var(--arcade-teal) !important;
+    border-radius: var(--radius-card) !important;
+    box-shadow: var(--shadow-card) !important;
+}
+
+html[data-theme="arcade"] aside,
+html[data-theme="arcade"] .sem-kpi-card,
+html[data-theme="arcade"] .info-card,
+html[data-theme="arcade"] .account-adv-card,
+html[data-theme="arcade"] .advanced-settings-details,
+html[data-theme="arcade"] .account-appearance-disclosure,
+html[data-theme="arcade"] [role="dialog"] > div:last-child,
+html[data-theme="arcade"] dialog {
+    border: 2px solid var(--border-control) !important;
+    border-radius: var(--radius-card) !important;
+    box-shadow: var(--shadow-card) !important;
+}
+
+html[data-theme="arcade"] :where(button, a, [role="button"]).bg-blue-600:not(aside nav button):not(#mobile-menu-modal button[id^="mobile-menu-"]):not(#mobile-bottom-nav button):not(#history-list button):not(#history-full-list button):not(#history-search-results button):not(#downloads-list button):not(#history-offline-downloaded-list button),
+html[data-theme="arcade"] :where(button, a, [role="button"]).bg-indigo-600 {
+    border: 1.5px solid var(--arcade-key-lip) !important;
+    border-bottom-width: 4px !important;
+    border-radius: var(--radius-control) !important;
+    box-shadow: 0 2px 0 var(--arcade-step-shadow);
+    transition: transform 90ms ease, border-bottom-width 90ms ease, background-color 140ms ease;
+}
+
+html[data-theme="arcade"] :where(button, a, [role="button"]).bg-blue-600:not(aside nav button):not(#mobile-menu-modal button[id^="mobile-menu-"]):not(#mobile-bottom-nav button):not(#history-list button):not(#history-full-list button):not(#history-search-results button):not(#downloads-list button):not(#history-offline-downloaded-list button):active:not(:disabled),
+html[data-theme="arcade"] :where(button, a, [role="button"]).bg-indigo-600:active:not(:disabled) {
+    scale: 1 !important;
+    transform: translateY(2px);
+    border-bottom-width: 1.5px !important;
+    box-shadow: none;
+}
+
+html[data-theme="arcade"] .option-btn:not(.correct):not(.incorrect):not(.correct-answer):not(.wrong-answer) {
+    border: 1.5px solid var(--border-control) !important;
+    border-bottom: 3.5px solid var(--arcade-ctrl-lip) !important;
+    border-radius: var(--radius-control) !important;
+    box-shadow: 2px 2px 0 var(--arcade-step-shadow);
+    transition: transform 90ms ease, border-color 120ms ease, background-color 120ms ease;
+}
+
+html[data-theme="arcade"] .option-btn:not(.correct):not(.incorrect):not(.correct-answer):not(.wrong-answer):hover:not(:disabled) {
+    border-color: var(--arcade-teal) !important;
+    border-bottom-color: var(--arcade-teal) !important;
+}
+
+html[data-theme="arcade"] .option-btn:active:not(:disabled) {
+    scale: 1 !important;
+    transform: translateY(2px);
+    border-bottom-width: 1.5px !important;
+    box-shadow: none !important;
+}
+
+html[data-theme="arcade"] aside nav button {
+    border-radius: var(--radius-control) !important;
+}
+
+html[data-theme="arcade"] aside nav button.bg-blue-600,
+html[data-theme="arcade"] #mobile-menu-modal button[id^="mobile-menu-"].bg-blue-600 {
+    border: 1.5px solid var(--arcade-teal) !important;
+    border-left: 4px solid var(--accent) !important;
+    border-bottom-width: 3px !important;
+    box-shadow: var(--nav-active-shadow) !important;
+}
+
+html[data-theme="arcade"] :where(input[type="text"], input[type="email"], input[type="password"], input[type="search"], input[type="number"], input[type="url"], textarea, select):not(.otp-digit-input):not(.admin-input) {
+    border: 2px solid var(--border-control) !important;
+    border-radius: var(--radius-control) !important;
+}
+
+html[data-theme="arcade"] .appearance-mode-segmented,
+html[data-theme="arcade"] .appearance-mode-btn,
+html[data-theme="arcade"] .appearance-mode-segmented > .nodal-tab-indicator--pill,
+html[data-theme="arcade"] .appearance-theme-card,
+html[data-theme="arcade"] .appearance-theme-preview,
+html[data-theme="arcade"] .appearance-summary-pill {
+    border-radius: var(--radius-control) !important;
+}
+
+html[data-theme="arcade"] .appearance-theme-card {
+    border-width: 1.5px;
+    border-bottom-width: 3px;
+}
+
+html[data-theme="arcade"] #mobile-bottom-nav {
+    border-top: 2px solid var(--arcade-teal) !important;
+    box-shadow: var(--shadow-dock);
+}
+
+/* --------------------------------------------------------------------------
+   4C. CLAY SOFT UI STYLE — Ultra-Rounded 3D Sculpted Clay Cards & Buttons,
+       Carved Sunken Inputs & Plush Pill Navigation
+   -------------------------------------------------------------------------- */
+html[data-theme="clay"] .page-shell,
+html[data-theme="clay"] aside,
+html[data-theme="clay"] #start-view-card,
+html[data-theme="clay"] .sem-kpi-card,
+html[data-theme="clay"] .info-card,
+html[data-theme="clay"] .account-adv-card,
+html[data-theme="clay"] .advanced-settings-details,
+html[data-theme="clay"] .account-appearance-disclosure,
+html[data-theme="clay"] [role="dialog"] > div:last-child,
+html[data-theme="clay"] dialog {
+    border-radius: var(--radius-card) !important;
+    border-color: var(--border-subtle) !important;
+    box-shadow: var(--shadow-card) !important;
+}
+
+html[data-theme="clay"] :where(button, a, [role="button"]).bg-blue-600:not(aside nav button):not(#mobile-menu-modal button[id^="mobile-menu-"]):not(#mobile-bottom-nav button):not(#history-list button):not(#history-full-list button):not(#history-search-results button):not(#downloads-list button):not(#history-offline-downloaded-list button),
+html[data-theme="clay"] :where(button, a, [role="button"]).bg-indigo-600 {
+    border-radius: var(--radius-control) !important;
+    box-shadow: var(--clay-accent-shadow) !important;
+}
+
+html[data-theme="clay"] :where(button, a, [role="button"]).bg-blue-600:not(aside nav button):not(#mobile-menu-modal button[id^="mobile-menu-"]):not(#mobile-bottom-nav button):not(#history-list button):not(#history-full-list button):not(#history-search-results button):not(#downloads-list button):not(#history-offline-downloaded-list button):active:not(:disabled),
+html[data-theme="clay"] :where(button, a, [role="button"]).bg-indigo-600:active:not(:disabled) {
+    box-shadow: var(--clay-accent-pressed) !important;
+}
+
+html[data-theme="clay"] .option-btn:not(.correct):not(.incorrect):not(.correct-answer):not(.wrong-answer) {
+    border-radius: var(--radius-control) !important;
+    border-color: var(--border-subtle) !important;
+    box-shadow: var(--clay-btn-shadow) !important;
+}
+
+html[data-theme="clay"] .option-btn:active:not(:disabled) {
+    box-shadow: var(--clay-btn-pressed) !important;
+}
+
+html[data-theme="clay"] aside nav button,
+html[data-theme="clay"] #mobile-menu-modal button[id^="mobile-menu-"] {
+    border-radius: var(--radius-pill) !important;
+}
+
+html[data-theme="clay"] aside nav button.bg-blue-600,
+html[data-theme="clay"] #mobile-menu-modal button[id^="mobile-menu-"].bg-blue-600 {
+    box-shadow: var(--nav-active-shadow) !important;
+}
+
+html[data-theme="clay"] :where(input[type="text"], input[type="email"], input[type="password"], input[type="search"], input[type="number"], input[type="url"], textarea, select):not(.otp-digit-input):not(.admin-input) {
+    border-radius: var(--radius-control) !important;
+    border-color: var(--border-control) !important;
+    box-shadow: var(--clay-inset-shadow) !important;
+}
+
+html[data-theme="clay"] .appearance-mode-segmented {
+    border-radius: var(--radius-pill) !important;
+    box-shadow: var(--clay-inset-shadow);
+}
+
+html[data-theme="clay"] .appearance-mode-btn,
+html[data-theme="clay"] .appearance-mode-segmented > .nodal-tab-indicator--pill {
+    border-radius: var(--radius-pill) !important;
+}
+
+html[data-theme="clay"] .appearance-mode-segmented > .nodal-tab-indicator--pill {
+    box-shadow: var(--clay-btn-shadow);
+}
+
+html[data-theme="clay"] .appearance-theme-card {
+    border-radius: 1.15rem !important;
+    box-shadow: var(--clay-btn-shadow);
+}
+
+html[data-theme="clay"] #mobile-bottom-nav {
+    box-shadow: var(--shadow-dock);
+}
+
+/* --------------------------------------------------------------------------
+   4D. SEA GLASS UI STYLE — Coastal Ambient Canvas, Frosted Translucent Panels,
+       Luminous Specular Rim & Geometric Display Typography
+   -------------------------------------------------------------------------- */
+html[data-theme="seaglass"] body {
+    background-image: var(--sg-aura);
+    background-attachment: fixed;
+}
+
+html[data-theme="seaglass"] h1,
+html[data-theme="seaglass"] h2,
+html[data-theme="seaglass"] h3,
+html[data-theme="seaglass"] .heading-tight {
+    font-family: var(--font-display);
+    font-size-adjust: from-font;
+    letter-spacing: -0.015em;
+}
+
+html[data-theme="seaglass"] kbd.option-shortcut-key,
+html[data-theme="seaglass"] .appearance-summary-pill,
+html[data-theme="seaglass"] .appearance-system-os-badge {
+    font-family: var(--font-mono);
+}
+
+html[data-theme="seaglass"] .page-shell,
+html[data-theme="seaglass"] #start-view-card,
+html[data-theme="seaglass"] .sem-kpi-card,
+html[data-theme="seaglass"] .info-card,
+html[data-theme="seaglass"] .account-adv-card,
+html[data-theme="seaglass"] .advanced-settings-details,
+html[data-theme="seaglass"] .account-appearance-disclosure,
+html[data-theme="seaglass"] [role="dialog"] > div:last-child,
+html[data-theme="seaglass"] dialog {
+    background-color: var(--sg-card-bg) !important;
+    backdrop-filter: blur(18px) saturate(155%);
+    -webkit-backdrop-filter: blur(18px) saturate(155%);
+    border: 1px solid var(--sg-glass-border) !important;
+    box-shadow: var(--shadow-card) !important;
+}
+
+html[data-theme="seaglass"] aside,
+html[data-theme="seaglass"] #mobile-bottom-nav {
+    background-color: var(--sg-sidebar-bg) !important;
+    backdrop-filter: blur(20px) saturate(160%);
+    -webkit-backdrop-filter: blur(20px) saturate(160%);
+    border-color: var(--sg-glass-border) !important;
+    box-shadow: var(--shadow-card);
+}
+
+html[data-theme="seaglass"] .option-btn:not(.correct):not(.incorrect):not(.correct-answer):not(.wrong-answer) {
+    background-color: var(--sg-option-bg) !important;
+    backdrop-filter: blur(12px) saturate(140%);
+    -webkit-backdrop-filter: blur(12px) saturate(140%);
+    border-color: var(--sg-glass-border) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+html[data-theme="seaglass"] aside nav button.bg-blue-600,
+html[data-theme="seaglass"] #mobile-menu-modal button[id^="mobile-menu-"].bg-blue-600 {
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    box-shadow: var(--nav-active-shadow) !important;
+}
+
+html[data-theme="seaglass"] .appearance-theme-card {
+    background-color: var(--sg-option-bg);
+    border-color: var(--sg-glass-border);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+/* Reduce Transparency graceful solid fallback for Sea Glass & Notebook textures */
+html.reduce-transparency[data-theme="seaglass"] {
+    --sg-card-bg: var(--surface-card);
+    --sg-sidebar-bg: var(--surface-sidebar);
+    --sg-option-bg: var(--surface-card);
+    --sg-glass-border: var(--border-control);
+}
+
+html.reduce-transparency[data-theme="seaglass"] body,
+html.reduce-transparency[data-theme="notebook"] body {
+    background-image: none !important;
+}
+
+/* Reduce Motion guards for theme-specific press transforms */
+html.reduce-motion[data-theme="arcade"] :where(button, a, [role="button"], .option-btn):active {
+    transform: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html[data-theme="arcade"] :where(button, a, [role="button"], .option-btn):active {
+        transform: none !important;
+    }
 }
 
 /* 5. Global Light-Mode Legibility & Utility Remapping
@@ -7908,6 +8999,7 @@ html[data-resolved-mode="light"] .option-btn:not(.correct):not(.incorrect):not(.
     align-items: center;
     gap: 0.5rem;
     min-width: 0;
+    flex-shrink: 0;
 }
 
 .appearance-summary-left svg {
@@ -7920,9 +9012,9 @@ html[data-resolved-mode="light"] .option-btn:not(.correct):not(.incorrect):not(.
 .appearance-summary-right {
     display: inline-flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.45rem;
     min-width: 0;
-    flex-shrink: 0;
+    flex-shrink: 1;
 }
 
 .appearance-summary-pill {
@@ -7932,9 +9024,10 @@ html[data-resolved-mode="light"] .option-btn:not(.correct):not(.incorrect):not(.
     background-color: var(--surface-elevated);
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-pill);
-    padding: 0.18rem 0.6rem;
+    padding: 0.18rem 0.55rem;
     white-space: nowrap;
-    max-width: 11rem;
+    min-width: 0;
+    max-width: min(11rem, 44vw);
     overflow: hidden;
     text-overflow: ellipsis;
 }
@@ -7978,6 +9071,7 @@ html[data-resolved-mode="light"] .option-btn:not(.correct):not(.incorrect):not(.
     background-color: var(--surface-sunken);
     border: 1px solid var(--border-subtle);
     border-radius: calc(var(--radius-control) + 0.125rem);
+    overflow: hidden;
 }
 
 .appearance-mode-segmented > .nodal-tab-indicator--pill {
@@ -8078,6 +9172,21 @@ html[data-resolved-mode="light"] .option-btn:not(.correct):not(.incorrect):not(.
 
 @container (max-width: 300px) {
     .appearance-theme-grid {
+        gap: 0.45rem;
+    }
+    .appearance-theme-card {
+        padding: 0.35rem 0.4rem;
+    }
+    .appearance-theme-name {
+        font-size: 0.74rem;
+    }
+    .appearance-theme-desc {
+        font-size: 0.64rem;
+    }
+}
+
+@container (max-width: 210px) {
+    .appearance-theme-grid {
         grid-template-columns: minmax(0, 1fr);
     }
 }
@@ -8096,9 +9205,13 @@ html[data-resolved-mode="light"] .option-btn:not(.correct):not(.incorrect):not(.
 .account-appearance-disclosure[open] .appearance-theme-card {
     animation: appearanceCardReveal 220ms var(--ease-ui) both;
 }
-.account-appearance-disclosure[open] .appearance-theme-card:nth-child(2) { animation-delay: 30ms; }
-.account-appearance-disclosure[open] .appearance-theme-card:nth-child(3) { animation-delay: 60ms; }
-.account-appearance-disclosure[open] .appearance-theme-card:nth-child(4) { animation-delay: 90ms; }
+.account-appearance-disclosure[open] .appearance-theme-card:nth-child(2) { animation-delay: 20ms; }
+.account-appearance-disclosure[open] .appearance-theme-card:nth-child(3) { animation-delay: 40ms; }
+.account-appearance-disclosure[open] .appearance-theme-card:nth-child(4) { animation-delay: 60ms; }
+.account-appearance-disclosure[open] .appearance-theme-card:nth-child(5) { animation-delay: 80ms; }
+.account-appearance-disclosure[open] .appearance-theme-card:nth-child(6) { animation-delay: 100ms; }
+.account-appearance-disclosure[open] .appearance-theme-card:nth-child(7) { animation-delay: 120ms; }
+.account-appearance-disclosure[open] .appearance-theme-card:nth-child(8) { animation-delay: 140ms; }
 
 .appearance-theme-card {
     position: relative;
@@ -8264,6 +9377,76 @@ html[data-resolved-mode="light"] .appearance-theme-preview[data-preview-theme="i
     --prev-border: rgba(34, 33, 66, 0.16); --prev-text: #181929; --prev-muted: #565675; --prev-accent: #5c44d1; --prev-radius: 0.375rem;
 }
 
+/* Notebook Mini-Preview: Ruled paper lines, dashed sketch borders & highlighter nav */
+.appearance-theme-preview[data-preview-theme="notebook"] {
+    --prev-canvas: #252422; --prev-sidebar: #21201e; --prev-card: #2f2e2b;
+    --prev-border: rgba(235, 232, 225, 0.36); --prev-text: #ebe8e1; --prev-muted: #a6a29a; --prev-accent: #d9c87a; --prev-radius: 0.3rem;
+    background-image: repeating-linear-gradient(to bottom, transparent 0 6px, rgba(235, 232, 225, 0.08) 6px 7px);
+    border-style: dashed;
+}
+html[data-resolved-mode="light"] .appearance-theme-preview[data-preview-theme="notebook"] {
+    --prev-canvas: #f9f9f6; --prev-sidebar: #f4f3ec; --prev-card: #fffffd;
+    --prev-border: rgba(68, 65, 60, 0.48); --prev-text: #2a2824; --prev-muted: #5c5851; --prev-accent: #c9a738; --prev-radius: 0.3rem;
+    background-image: repeating-linear-gradient(to bottom, transparent 0 6px, rgba(92, 118, 148, 0.14) 6px 7px);
+}
+.appearance-theme-preview[data-preview-theme="notebook"] .appearance-preview-sidebar,
+.appearance-theme-preview[data-preview-theme="notebook"] .appearance-preview-main {
+    border-style: dashed;
+}
+.appearance-theme-preview[data-preview-theme="notebook"] .appearance-preview-main {
+    border-left: 2px solid rgba(204, 92, 92, 0.55);
+}
+
+/* Retro Arcade Mini-Preview: Sharp cartridge corners, 3D beveled keycap & teal/magenta duo */
+.appearance-theme-preview[data-preview-theme="arcade"] {
+    --prev-canvas: #002b36; --prev-sidebar: #032f3a; --prev-card: #073642;
+    --prev-border: rgba(45, 212, 191, 0.52); --prev-text: #eaf0ed; --prev-muted: #88a8ac; --prev-accent: #e84894; --prev-radius: 0.125rem;
+    border-radius: 0.2rem;
+}
+html[data-resolved-mode="light"] .appearance-theme-preview[data-preview-theme="arcade"] {
+    --prev-canvas: #fdf6e3; --prev-sidebar: #f2ebd6; --prev-card: #f5efdd;
+    --prev-border: rgba(7, 54, 66, 0.52); --prev-text: #073642; --prev-muted: #445f66; --prev-accent: #c22572; --prev-radius: 0.125rem;
+}
+.appearance-theme-preview[data-preview-theme="arcade"] .appearance-preview-main {
+    border-top: 2px solid #2aa198;
+    box-shadow: 2px 2px 0 rgba(7, 54, 66, 0.32);
+}
+.appearance-theme-preview[data-preview-theme="arcade"] .appearance-preview-chip {
+    border-bottom: 2px solid rgba(0, 0, 0, 0.38);
+}
+
+/* Clay Soft Mini-Preview: Pillowy rounded 3D molded depth & top highlight */
+.appearance-theme-preview[data-preview-theme="clay"] {
+    --prev-canvas: #1e1b18; --prev-sidebar: #2c2825; --prev-card: #332e2b;
+    --prev-border: rgba(255, 248, 240, 0.14); --prev-text: #ebeff5; --prev-muted: #a6a29e; --prev-accent: #818cf8; --prev-radius: 0.55rem;
+    border-radius: 0.7rem;
+}
+html[data-resolved-mode="light"] .appearance-theme-preview[data-preview-theme="clay"] {
+    --prev-canvas: #e7e5e4; --prev-sidebar: #f6f5f4; --prev-card: #f6f5f4;
+    --prev-border: rgba(120, 113, 108, 0.2); --prev-text: #1e293b; --prev-muted: #4e5663; --prev-accent: #4f46e5; --prev-radius: 0.55rem;
+}
+.appearance-theme-preview[data-preview-theme="clay"] .appearance-preview-sidebar,
+.appearance-theme-preview[data-preview-theme="clay"] .appearance-preview-main {
+    box-shadow: 2px 3px 5px rgba(0, 0, 0, 0.18), inset 0 1px 1px rgba(255, 255, 255, 0.35);
+}
+
+/* Sea Glass Mini-Preview: Coastal aqua aura & frosted luminous glass panes */
+.appearance-theme-preview[data-preview-theme="seaglass"] {
+    --prev-canvas: #10171b; --prev-sidebar: rgba(24, 38, 44, 0.72); --prev-card: rgba(30, 48, 55, 0.72);
+    --prev-border: rgba(169, 240, 234, 0.36); --prev-text: #d6f5f0; --prev-muted: #90b3b5; --prev-accent: #00dfc4; --prev-radius: 0.375rem;
+    background-image: radial-gradient(circle at 20% 20%, rgba(0, 223, 196, 0.34), transparent 60%),
+                      radial-gradient(circle at 85% 85%, rgba(56, 189, 178, 0.28), transparent 55%);
+}
+html[data-resolved-mode="light"] .appearance-theme-preview[data-preview-theme="seaglass"] {
+    --prev-canvas: #e8f3f2; --prev-sidebar: rgba(255, 255, 255, 0.7); --prev-card: rgba(255, 255, 255, 0.76);
+    --prev-border: rgba(45, 106, 92, 0.32); --prev-text: #1a2c30; --prev-muted: #445e60; --prev-accent: #2d6a5c; --prev-radius: 0.375rem;
+    background-image: radial-gradient(circle at 18% 22%, rgba(112, 208, 194, 0.55), transparent 62%),
+                      radial-gradient(circle at 84% 82%, rgba(132, 204, 220, 0.48), transparent 58%);
+}
+.appearance-theme-preview[data-preview-theme="seaglass"] .appearance-preview-main {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+
 .appearance-theme-meta {
     display: flex;
     align-items: center;
@@ -8345,6 +9528,22 @@ html.reduce-motion .account-appearance-disclosure[open] .appearance-theme-card {
    WINDOWS FORCED COLORS MODE (HIGH CONTRAST) SAFETY
    ========================================================================== */
 @media (forced-colors: active) {
+    html[data-theme="notebook"] body,
+    html[data-theme="seaglass"] body {
+        background-image: none !important;
+    }
+
+    html[data-theme="clay"] .page-shell,
+    html[data-theme="clay"] #start-view-card,
+    html[data-theme="clay"] aside,
+    html[data-theme="clay"] .option-btn,
+    html[data-theme="seaglass"] .page-shell,
+    html[data-theme="seaglass"] #start-view-card,
+    html[data-theme="seaglass"] aside,
+    html[data-theme="seaglass"] .option-btn {
+        border: 1px solid CanvasText !important;
+    }
+
     .appearance-mode-btn.is-active,
     .appearance-theme-card.is-active,
     aside nav button.bg-blue-600 {

@@ -16,7 +16,7 @@
                     m = (leg === 'paper' || leg === 'light') ? 'light' : ((leg === 'classic' || leg === 'editorial' || leg === 'studio' || leg === 'dark') ? 'dark' : 'system');
                 }
                 var t = localStorage.getItem('nodal_theme_preset');
-                if (t !== 'modern' && t !== 'matcha' && t !== 'sienna' && t !== 'iris') t = 'modern';
+                if (t !== 'modern' && t !== 'matcha' && t !== 'sienna' && t !== 'iris' && t !== 'notebook' && t !== 'arcade' && t !== 'clay' && t !== 'seaglass') t = 'modern';
                 var osDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
                 var res = (m === 'light' || m === 'dark') ? m : (osDark ? 'dark' : 'light');
                 r.dataset.mode = m;
@@ -24,7 +24,7 @@
                 r.dataset.theme = t;
                 var csm = document.querySelector('meta[name="color-scheme"]');
                 if (csm) csm.content = (m === 'system') ? 'light dark' : m;
-                var bg = { modern: { light: '#f6f7f9', dark: '#0f1115' }, matcha: { light: '#f7f6f2', dark: '#0f1411' }, sienna: { light: '#f5f1e6', dark: '#241e1a' }, iris: { light: '#f6f6fe', dark: '#0c0b14' } };
+                var bg = { modern: { light: '#f6f7f9', dark: '#0f1115' }, matcha: { light: '#f7f6f2', dark: '#0f1411' }, sienna: { light: '#f5f1e6', dark: '#241e1a' }, iris: { light: '#f6f6fe', dark: '#0c0b14' }, notebook: { light: '#f9f9f6', dark: '#252422' }, arcade: { light: '#fdf6e3', dark: '#002b36' }, clay: { light: '#e7e5e4', dark: '#1e1b18' }, seaglass: { light: '#f2f7f7', dark: '#10171b' } };
                 var tcm = document.querySelector('meta[name="theme-color"]');
                 if (tcm) tcm.content = bg[t][res];
             } catch (e) {}

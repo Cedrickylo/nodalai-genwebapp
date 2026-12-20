@@ -70,7 +70,7 @@
                     m = (leg === 'paper' || leg === 'light') ? 'light' : ((leg === 'classic' || leg === 'editorial' || leg === 'studio' || leg === 'dark') ? 'dark' : 'system');
                 }
                 var t = localStorage.getItem('nodal_theme_preset');
-                if (t !== 'modern' && t !== 'matcha' && t !== 'sienna' && t !== 'iris') t = 'modern';
+                if (t !== 'modern' && t !== 'matcha' && t !== 'sienna' && t !== 'iris' && t !== 'notebook' && t !== 'arcade' && t !== 'clay' && t !== 'seaglass') t = 'modern';
                 var osDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
                 var res = (m === 'light' || m === 'dark') ? m : (osDark ? 'dark' : 'light');
                 r.dataset.mode = m;
@@ -78,7 +78,7 @@
                 r.dataset.theme = t;
                 var csm = document.querySelector('meta[name="color-scheme"]');
                 if (csm) csm.content = (m === 'system') ? 'light dark' : m;
-                var bg = { modern: { light: '#f6f7f9', dark: '#0f1115' }, matcha: { light: '#f7f6f2', dark: '#0f1411' }, sienna: { light: '#f5f1e6', dark: '#241e1a' }, iris: { light: '#f6f6fe', dark: '#0c0b14' } };
+                var bg = { modern: { light: '#f6f7f9', dark: '#0f1115' }, matcha: { light: '#f7f6f2', dark: '#0f1411' }, sienna: { light: '#f5f1e6', dark: '#241e1a' }, iris: { light: '#f6f6fe', dark: '#0c0b14' }, notebook: { light: '#f9f9f6', dark: '#252422' }, arcade: { light: '#fdf6e3', dark: '#002b36' }, clay: { light: '#e7e5e4', dark: '#1e1b18' }, seaglass: { light: '#f2f7f7', dark: '#10171b' } };
                 var tcm = document.querySelector('meta[name="theme-color"]');
                 if (tcm) tcm.content = bg[t][res];
             } catch (e) {}
@@ -4705,6 +4705,50 @@
                                     <span class="appearance-theme-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
                                 </div>
                             </button>
+
+                            <button type="button" role="radio" aria-checked="false" tabindex="-1" class="appearance-theme-card" data-appearance-theme-option="notebook">
+                                <div class="appearance-theme-preview" data-preview-theme="notebook" aria-hidden="true">
+                                    <div class="appearance-preview-sidebar"><span class="appearance-preview-nav-pill"></span><span class="appearance-preview-nav-line"></span><span class="appearance-preview-nav-line"></span></div>
+                                    <div class="appearance-preview-main"><span class="appearance-preview-heading"></span><span class="appearance-preview-subline"></span><div class="appearance-preview-footer"><span class="appearance-preview-chip"></span><span class="appearance-preview-check"></span></div></div>
+                                </div>
+                                <div class="appearance-theme-meta">
+                                    <div><div class="appearance-theme-name">Notebook</div><div class="appearance-theme-desc">Ruled sketch</div></div>
+                                    <span class="appearance-theme-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                                </div>
+                            </button>
+
+                            <button type="button" role="radio" aria-checked="false" tabindex="-1" class="appearance-theme-card" data-appearance-theme-option="arcade">
+                                <div class="appearance-theme-preview" data-preview-theme="arcade" aria-hidden="true">
+                                    <div class="appearance-preview-sidebar"><span class="appearance-preview-nav-pill"></span><span class="appearance-preview-nav-line"></span><span class="appearance-preview-nav-line"></span></div>
+                                    <div class="appearance-preview-main"><span class="appearance-preview-heading"></span><span class="appearance-preview-subline"></span><div class="appearance-preview-footer"><span class="appearance-preview-chip"></span><span class="appearance-preview-check"></span></div></div>
+                                </div>
+                                <div class="appearance-theme-meta">
+                                    <div><div class="appearance-theme-name">Retro Arcade</div><div class="appearance-theme-desc">3D keycap UI</div></div>
+                                    <span class="appearance-theme-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                                </div>
+                            </button>
+
+                            <button type="button" role="radio" aria-checked="false" tabindex="-1" class="appearance-theme-card" data-appearance-theme-option="clay">
+                                <div class="appearance-theme-preview" data-preview-theme="clay" aria-hidden="true">
+                                    <div class="appearance-preview-sidebar"><span class="appearance-preview-nav-pill"></span><span class="appearance-preview-nav-line"></span><span class="appearance-preview-nav-line"></span></div>
+                                    <div class="appearance-preview-main"><span class="appearance-preview-heading"></span><span class="appearance-preview-subline"></span><div class="appearance-preview-footer"><span class="appearance-preview-chip"></span><span class="appearance-preview-check"></span></div></div>
+                                </div>
+                                <div class="appearance-theme-meta">
+                                    <div><div class="appearance-theme-name">Clay Soft</div><div class="appearance-theme-desc">3D sculpted soft</div></div>
+                                    <span class="appearance-theme-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                                </div>
+                            </button>
+
+                            <button type="button" role="radio" aria-checked="false" tabindex="-1" class="appearance-theme-card" data-appearance-theme-option="seaglass">
+                                <div class="appearance-theme-preview" data-preview-theme="seaglass" aria-hidden="true">
+                                    <div class="appearance-preview-sidebar"><span class="appearance-preview-nav-pill"></span><span class="appearance-preview-nav-line"></span><span class="appearance-preview-nav-line"></span></div>
+                                    <div class="appearance-preview-main"><span class="appearance-preview-heading"></span><span class="appearance-preview-subline"></span><div class="appearance-preview-footer"><span class="appearance-preview-chip"></span><span class="appearance-preview-check"></span></div></div>
+                                </div>
+                                <div class="appearance-theme-meta">
+                                    <div><div class="appearance-theme-name">Sea Glass</div><div class="appearance-theme-desc">Frosted glass</div></div>
+                                    <span class="appearance-theme-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                                </div>
+                            </button>
                         </div>
                     </div>
                 </div>
@@ -5087,6 +5131,50 @@
                             </div>
                             <div class="appearance-theme-meta">
                                 <div><div class="appearance-theme-name">Iris Studio</div><div class="appearance-theme-desc">Academic indigo</div></div>
+                                <span class="appearance-theme-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                            </div>
+                        </button>
+
+                        <button type="button" role="radio" aria-checked="false" tabindex="-1" class="appearance-theme-card" data-appearance-theme-option="notebook">
+                            <div class="appearance-theme-preview" data-preview-theme="notebook" aria-hidden="true">
+                                <div class="appearance-preview-sidebar"><span class="appearance-preview-nav-pill"></span><span class="appearance-preview-nav-line"></span><span class="appearance-preview-nav-line"></span></div>
+                                <div class="appearance-preview-main"><span class="appearance-preview-heading"></span><span class="appearance-preview-subline"></span><div class="appearance-preview-footer"><span class="appearance-preview-chip"></span><span class="appearance-preview-check"></span></div></div>
+                            </div>
+                            <div class="appearance-theme-meta">
+                                <div><div class="appearance-theme-name">Notebook</div><div class="appearance-theme-desc">Ruled sketch</div></div>
+                                <span class="appearance-theme-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                            </div>
+                        </button>
+
+                        <button type="button" role="radio" aria-checked="false" tabindex="-1" class="appearance-theme-card" data-appearance-theme-option="arcade">
+                            <div class="appearance-theme-preview" data-preview-theme="arcade" aria-hidden="true">
+                                <div class="appearance-preview-sidebar"><span class="appearance-preview-nav-pill"></span><span class="appearance-preview-nav-line"></span><span class="appearance-preview-nav-line"></span></div>
+                                <div class="appearance-preview-main"><span class="appearance-preview-heading"></span><span class="appearance-preview-subline"></span><div class="appearance-preview-footer"><span class="appearance-preview-chip"></span><span class="appearance-preview-check"></span></div></div>
+                            </div>
+                            <div class="appearance-theme-meta">
+                                <div><div class="appearance-theme-name">Retro Arcade</div><div class="appearance-theme-desc">3D keycap UI</div></div>
+                                <span class="appearance-theme-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                            </div>
+                        </button>
+
+                        <button type="button" role="radio" aria-checked="false" tabindex="-1" class="appearance-theme-card" data-appearance-theme-option="clay">
+                            <div class="appearance-theme-preview" data-preview-theme="clay" aria-hidden="true">
+                                <div class="appearance-preview-sidebar"><span class="appearance-preview-nav-pill"></span><span class="appearance-preview-nav-line"></span><span class="appearance-preview-nav-line"></span></div>
+                                <div class="appearance-preview-main"><span class="appearance-preview-heading"></span><span class="appearance-preview-subline"></span><div class="appearance-preview-footer"><span class="appearance-preview-chip"></span><span class="appearance-preview-check"></span></div></div>
+                            </div>
+                            <div class="appearance-theme-meta">
+                                <div><div class="appearance-theme-name">Clay Soft</div><div class="appearance-theme-desc">3D sculpted soft</div></div>
+                                <span class="appearance-theme-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
+                            </div>
+                        </button>
+
+                        <button type="button" role="radio" aria-checked="false" tabindex="-1" class="appearance-theme-card" data-appearance-theme-option="seaglass">
+                            <div class="appearance-theme-preview" data-preview-theme="seaglass" aria-hidden="true">
+                                <div class="appearance-preview-sidebar"><span class="appearance-preview-nav-pill"></span><span class="appearance-preview-nav-line"></span><span class="appearance-preview-nav-line"></span></div>
+                                <div class="appearance-preview-main"><span class="appearance-preview-heading"></span><span class="appearance-preview-subline"></span><div class="appearance-preview-footer"><span class="appearance-preview-chip"></span><span class="appearance-preview-check"></span></div></div>
+                            </div>
+                            <div class="appearance-theme-meta">
+                                <div><div class="appearance-theme-name">Sea Glass</div><div class="appearance-theme-desc">Frosted glass</div></div>
                                 <span class="appearance-theme-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
                             </div>
                         </button>

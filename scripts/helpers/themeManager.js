@@ -7,10 +7,14 @@
  *   - 'dark'   — explicit dark mode override
  *
  * Axis 2 — Workspace Theme (`data-theme`, `localStorage: nodal_theme_preset`):
- *   - 'modern' (default) — Modern Light / Modern Dark
- *   - 'matcha' — Matcha Desk (21st.dev Sage Garden, dual-mode)
- *   - 'sienna' — Sienna Paper (21st.dev Vintage Paper, dual-mode)
- *   - 'iris'   — Iris Studio (21st.dev Violet Dusk Linen, dual-mode)
+ *   - 'modern'   (default) — Modern Light / Modern Dark
+ *   - 'matcha'   — Matcha Desk (21st.dev Sage Garden, dual-mode)
+ *   - 'sienna'   — Sienna Paper (21st.dev Vintage Paper, dual-mode)
+ *   - 'iris'     — Iris Studio (21st.dev Violet Dusk Linen, dual-mode)
+ *   - 'notebook' — Notebook (21st.dev Notebook — Ruled Study Sketchbook, dual-mode)
+ *   - 'arcade'   — Retro Arcade (21st.dev Retro Arcade — Solarized 3D Keycap Console, dual-mode)
+ *   - 'clay'     — Clay Soft (21st.dev Claymorphism — Sculpted 3D Tactile Soft UI, dual-mode)
+ *   - 'seaglass' — Sea Glass (21st.dev Sea Glass — Frosted Translucent Glassmorphism, dual-mode)
  */
 
 import { isStorageCacheAllowed } from './deviceAndSw.js';
@@ -20,14 +24,45 @@ export const COLOR_MODE_STORAGE_KEY = 'nodal_color_mode';
 export const THEME_PRESET_STORAGE_KEY = 'nodal_theme_preset';
 
 export const VALID_COLOR_MODES = Object.freeze(['system', 'light', 'dark']);
-export const VALID_THEME_PRESETS = Object.freeze(['modern', 'matcha', 'sienna', 'iris']);
+export const VALID_THEME_PRESETS = Object.freeze([
+    'modern',
+    'matcha',
+    'sienna',
+    'iris',
+    'notebook',
+    'arcade',
+    'clay',
+    'seaglass'
+]);
 
 export const THEME_CANVAS_COLORS = Object.freeze({
-    modern: { light: '#f6f7f9', dark: '#0f1115' },
-    matcha: { light: '#f7f6f2', dark: '#0f1411' },
-    sienna: { light: '#f5f1e6', dark: '#241e1a' },
-    iris:   { light: '#f6f6fe', dark: '#0c0b14' }
+    modern:   { light: '#f6f7f9', dark: '#0f1115' },
+    matcha:   { light: '#f7f6f2', dark: '#0f1411' },
+    sienna:   { light: '#f5f1e6', dark: '#241e1a' },
+    iris:     { light: '#f6f6fe', dark: '#0c0b14' },
+    notebook: { light: '#f9f9f6', dark: '#252422' },
+    arcade:   { light: '#fdf6e3', dark: '#002b36' },
+    clay:     { light: '#e7e5e4', dark: '#1e1b18' },
+    seaglass: { light: '#f2f7f7', dark: '#10171b' }
 });
+
+const THEME_FONT_STYLESHEETS = Object.freeze({
+    notebook: 'https://fonts.googleapis.com/css2?family=Architects+Daughter&family=Fira+Code:wght@400;500;600&display=swap',
+    arcade: 'https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&family=Space+Mono:wght@400;700&display=swap',
+    seaglass: 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Tomorrow:wght@500;600;700&display=swap'
+});
+
+function ensureThemeFontsLoaded(theme) {
+    if (typeof document === 'undefined' || !document.head) return;
+    const href = THEME_FONT_STYLESHEETS[theme];
+    if (!href) return;
+    if (document.head.querySelector(`link[data-theme-font="${theme}"]`)) return;
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = href;
+    link.dataset.themeFont = theme;
+    document.head.appendChild(link);
+}
 
 let currentMode = 'system';
 let currentTheme = 'modern';
@@ -195,7 +230,11 @@ export function syncThemeControlsUi() {
             modern: 'Modern',
             matcha: 'Matcha Desk',
             sienna: 'Sienna Paper',
-            iris: 'Iris Studio'
+            iris: 'Iris Studio',
+            notebook: 'Notebook',
+            arcade: 'Retro Arcade',
+            clay: 'Clay Soft',
+            seaglass: 'Sea Glass'
         };
         const modeDesc = mode === 'system'
             ? `System (${osLabel})`
@@ -214,6 +253,8 @@ export function applyAppearance(mode = currentMode, theme = currentTheme, { pers
     currentMode = nextMode;
     currentTheme = nextTheme;
     const resolvedMode = nextResolved;
+
+    ensureThemeFontsLoaded(currentTheme);
 
     const commitDomUpdate = () => {
         if (typeof document !== 'undefined' && document.documentElement) {
@@ -370,6 +411,16 @@ export function initThemeManager() {
             }
         });
     });
+
+    // Re-sync Display Mode sliding pill on viewport resize (prevents stale offset across mobile/desktop widths)
+    let resizeRaf = 0;
+    window.addEventListener('resize', () => {
+        if (resizeRaf) return;
+        resizeRaf = requestAnimationFrame(() => {
+            resizeRaf = 0;
+            syncThemeControlsUi();
+        });
+    }, { passive: true });
 
     return getThemeState();
 }
