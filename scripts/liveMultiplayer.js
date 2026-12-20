@@ -18,7 +18,17 @@ import {
 } from './authProvider.js';
 import { firebaseAdapter, encodeFirestoreDocId } from './adapters/firebaseAdapter.js';
 import { getEncryptedStorageItem, setEncryptedStorageItem } from './quiz/quizCrypto.js';
-import { syncSlidingTabIndicator, animateNumberCounter, triggerDirectionalSlide, morphButtonIconToCheck } from './helpers/uiMotion.js';
+import {
+    syncSlidingTabIndicator,
+    animateNumberCounter,
+    triggerDirectionalSlide,
+    morphButtonIconToCheck,
+    captureFlipPositions,
+    playFlipAnimations,
+    animateCardExit,
+    animateCardEnter,
+    pulseRestoredItem
+} from './helpers/uiMotion.js';
 let lastPickerTab = null;
 const PICKER_TAB_ORDER = ['saved', 'active', 'create'];
 import {
@@ -6248,12 +6258,21 @@ function matchesLiveIdentifier(rec, idSet) {
     );
 }
 
-function renderLiveHubActiveSection(cards = lastLiveActiveRooms) {
+function escapeCssAttrValue(value) {
+    const str = String(value ?? '');
+    if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+        return CSS.escape(str);
+    }
+    return str.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+}
+
+function renderLiveHubActiveSection(cards = lastLiveActiveRooms, { animateFlip = false, restoredRoomCode = null } = {}) {
     const activeSectionEl = document.getElementById('live-hub-active-section');
     const activeBadgeEl = document.getElementById('live-hub-active-badge');
     const activeListEl = document.getElementById('live-hub-active-list');
     if (!activeSectionEl || !activeListEl) return;
 
+    const flipPrev = animateFlip ? captureFlipPositions(activeListEl, '[data-active-room-code]', 'data-active-room-code') : null;
     const list = Array.isArray(cards) ? cards : [];
     if (list.length === 0) {
         activeSectionEl.classList.add('hidden');
@@ -6305,6 +6324,16 @@ function renderLiveHubActiveSection(cards = lastLiveActiveRooms) {
             </div>
         `;
     }).join('');
+    if (flipPrev && flipPrev.size > 0) {
+        playFlipAnimations(activeListEl, '[data-active-room-code]', flipPrev, 'data-active-room-code');
+    }
+    if (restoredRoomCode) {
+        const restoredEl = activeListEl.querySelector(`[data-active-room-code="${escapeCssAttrValue(restoredRoomCode)}"]`);
+        if (restoredEl) {
+            animateCardEnter(restoredEl);
+            pulseRestoredItem(restoredEl);
+        }
+    }
     initMetadataAutoScroll(activeListEl);
 }
 
@@ -6416,7 +6445,7 @@ async function loadLiveHubStats(uid, { forceRefresh = false } = {}) {
     }
 }
 
-export function rerenderLiveViewsFromCache() {
+export function rerenderLiveViewsFromCache({ animateFlip = false, restoredSeriesKeys = null } = {}) {
     const currentUid = ensureLivePaginationAccountScope();
     const takenState = state.liveTaken || createEmptyLiveListState(currentUid);
     const hostedState = state.liveHosted || createEmptyLiveListState(currentUid);
@@ -6494,6 +6523,7 @@ export function rerenderLiveViewsFromCache() {
     }
 
     if (hostedListEl && hostedEmptyEl) {
+        const hubFlipPrev = animateFlip ? captureFlipPositions(hostedListEl, '[data-series-key]', 'data-series-key') : null;
         if (consolidatedHosted.length === 0) {
             saveLiveSkeletonHintCount(LIVE_SKELETON_HINTS.hubHosted, 0, { max: LIVE_HUB_PREVIEW_LIMIT });
             hostedEmptyEl.classList.remove('hidden');
@@ -6509,6 +6539,18 @@ export function rerenderLiveViewsFromCache() {
             hostedEmptyEl.classList.add('hidden');
             hostedListEl.classList.remove('hidden');
             hostedListEl.innerHTML = previewHosted.map((rec) => buildHostedSessionCardHtml(rec, state.quizHistory, hosted)).join('');
+            if (hubFlipPrev && hubFlipPrev.size > 0) {
+                playFlipAnimations(hostedListEl, '[data-series-key]', hubFlipPrev, 'data-series-key');
+            }
+            if (Array.isArray(restoredSeriesKeys) && restoredSeriesKeys.length > 0 && getActiveViewId() === 'live-hub') {
+                restoredSeriesKeys.forEach((sk) => {
+                    const restoredEl = hostedListEl.querySelector(`[data-series-key="${escapeCssAttrValue(sk)}"]`);
+                    if (restoredEl) {
+                        animateCardEnter(restoredEl);
+                        pulseRestoredItem(restoredEl);
+                    }
+                });
+            }
             initMetadataAutoScroll(hostedListEl);
             if (hostedMoreWrapEl) {
                 if (canViewAllHosted) {
@@ -6560,6 +6602,7 @@ export function rerenderLiveViewsFromCache() {
     // 3. Fullscreen Hosted Live Quizzes View
     const fullHostedListEl = document.getElementById('live-hosted-list');
     if (fullHostedListEl) {
+        const fullFlipPrev = animateFlip ? captureFlipPositions(fullHostedListEl, '[data-series-key]', 'data-series-key') : null;
         const fullHostedEmptyEl = document.getElementById('live-hosted-empty');
         const fullHostedBadgeEl = document.getElementById('live-hosted-badge');
         const fullHostedConsolidated = consolidateLiveHistorySeries(hostedState.items, { kind: 'hosted', currentUid });
@@ -6574,13 +6617,25 @@ export function rerenderLiveViewsFromCache() {
             if (fullHostedEmptyEl) fullHostedEmptyEl.classList.add('hidden');
             fullHostedListEl.classList.remove('hidden');
             fullHostedListEl.innerHTML = fullHostedConsolidated.map((rec) => buildHostedSessionCardHtml(rec, state.quizHistory, hostedState.items)).join('');
+            if (fullFlipPrev && fullFlipPrev.size > 0) {
+                playFlipAnimations(fullHostedListEl, '[data-series-key]', fullFlipPrev, 'data-series-key');
+            }
+            if (Array.isArray(restoredSeriesKeys) && restoredSeriesKeys.length > 0 && getActiveViewId() === 'live-hosted') {
+                restoredSeriesKeys.forEach((sk) => {
+                    const restoredEl = fullHostedListEl.querySelector(`[data-series-key="${escapeCssAttrValue(sk)}"]`);
+                    if (restoredEl) {
+                        animateCardEnter(restoredEl);
+                        pulseRestoredItem(restoredEl);
+                    }
+                });
+            }
             initMetadataAutoScroll(fullHostedListEl);
         }
         syncLiveHostedFooterUi(fullHostedConsolidated.length);
     }
 }
 
-export function evictLiveHistoryRecordsLocally(kind = 'hosted', identifiers = []) {
+export function evictLiveHistoryRecordsLocally(kind = 'hosted', identifiers = [], { animateFlip = false } = {}) {
     if (kind === 'hosted') hostedReuseQueryCache.clear();
     const idSet = new Set((Array.isArray(identifiers) ? identifiers : [identifiers]).filter(Boolean).map(String));
     if (idSet.size === 0) return [];
@@ -6619,11 +6674,11 @@ export function evictLiveHistoryRecordsLocally(kind = 'hosted', identifiers = []
         }
     }
 
-    rerenderLiveViewsFromCache();
+    rerenderLiveViewsFromCache({ animateFlip });
     return Array.from(removedMap.values());
 }
 
-export function restoreLiveHistoryRecordsLocally(kind = 'hosted', records = []) {
+export function restoreLiveHistoryRecordsLocally(kind = 'hosted', records = [], { animateFlip = false, restoredSeriesKeys = null } = {}) {
     const valid = (Array.isArray(records) ? records : []).filter((r) => r && typeof r === 'object' && !isLiveRecordPendingDelete(kind, r));
     if (valid.length === 0) return;
 
@@ -6647,7 +6702,7 @@ export function restoreLiveHistoryRecordsLocally(kind = 'hosted', records = []) 
         }
     }
 
-    rerenderLiveViewsFromCache();
+    rerenderLiveViewsFromCache({ animateFlip, restoredSeriesKeys });
 }
 
 export function getCachedLiveRecordsForMigration() {
@@ -6772,6 +6827,12 @@ export async function optimisticDeleteHostedLiveReports(recordsToDelete = [], { 
     if (!confirmed) return;
 
     const matchIds = new Set();
+    const targetSeriesKeys = Array.from(new Set(
+        validRecords
+            .map((r) => r._seriesKey || resolveLiveSeriesKey(r))
+            .filter(Boolean)
+            .map(String)
+    ));
     validRecords.forEach((r) => {
         if (r.sessionId) matchIds.add(String(r.sessionId));
         if (r.id) matchIds.add(String(r.id));
@@ -6785,8 +6846,35 @@ export async function optimisticDeleteHostedLiveReports(recordsToDelete = [], { 
         itemLabel: isMulti ? 'Hosted Quiz' : 'Hosted Report',
         durationMs: 5000,
         trackKeys,
+        restoredSelector: () => {
+            const activeView = getActiveViewId();
+            const listSel = activeView === 'live-hosted'
+                ? '#live-hosted-list'
+                : (activeView === 'live-hub' ? '#live-hub-hosted-list' : '');
+            if (!listSel || targetSeriesKeys.length === 0) return '';
+            return targetSeriesKeys
+                .map((sk) => `${listSel} [data-series-key="${escapeCssAttrValue(sk)}"]`)
+                .join(', ');
+        },
         applyOptimistic: async () => {
-            const removedRecords = evictLiveHistoryRecordsLocally('hosted', Array.from(matchIds));
+            const activeView = getActiveViewId();
+            const listSel = activeView === 'live-hosted'
+                ? '#live-hosted-list'
+                : (activeView === 'live-hub' ? '#live-hub-hosted-list' : null);
+            if (listSel && targetSeriesKeys.length > 0) {
+                const containerEl = document.querySelector(listSel);
+                if (containerEl) {
+                    const exitingCards = targetSeriesKeys
+                        .flatMap((sk) => Array.from(containerEl.querySelectorAll(`[data-series-key="${escapeCssAttrValue(sk)}"]`)));
+                    if (exitingCards.length > 0) {
+                        await Promise.all(exitingCards.map((card) => animateCardExit(card)));
+                    }
+                }
+            }
+
+            const removedRecords = evictLiveHistoryRecordsLocally('hosted', Array.from(matchIds), {
+                animateFlip: activeView === 'live-hub' || activeView === 'live-hosted'
+            });
             recordsForRestore = removedRecords.length > 0 ? removedRecords : validRecords;
 
             try {
@@ -6833,7 +6921,11 @@ export async function optimisticDeleteHostedLiveReports(recordsToDelete = [], { 
             refreshCloudStorageQuotaUI();
         },
         rollback: async () => {
-            restoreLiveHistoryRecordsLocally('hosted', recordsForRestore);
+            const activeView = getActiveViewId();
+            restoreLiveHistoryRecordsLocally('hosted', recordsForRestore, {
+                animateFlip: activeView === 'live-hub' || activeView === 'live-hosted',
+                restoredSeriesKeys: targetSeriesKeys
+            });
 
             if (breakdownRollback.removedItems.length > 0) {
                 try {
@@ -6879,9 +6971,17 @@ async function optimisticDeleteActiveHostedRoom(roomCode, quizTitle = 'Live Room
         itemLabel: 'Live Room',
         durationMs: 5000,
         trackKeys: [trackKey],
+        restoredSelector: () => `#live-hub-active-list [data-active-room-code="${escapeCssAttrValue(code)}"]`,
         applyOptimistic: async () => {
+            const activeListEl = document.getElementById('live-hub-active-list');
+            const exitingCards = activeListEl
+                ? Array.from(activeListEl.querySelectorAll(`[data-active-room-code="${escapeCssAttrValue(code)}"]`))
+                : [];
+            if (exitingCards.length > 0) {
+                await Promise.all(exitingCards.map((card) => animateCardExit(card)));
+            }
             lastLiveActiveRooms = prevCards.filter((c) => c?.roomCode !== code);
-            renderLiveHubActiveSection(lastLiveActiveRooms);
+            renderLiveHubActiveSection(lastLiveActiveRooms, { animateFlip: true });
         },
         commit: async () => {
             if (!isAppOnline()) {
@@ -6948,7 +7048,7 @@ async function optimisticDeleteActiveHostedRoom(roomCode, quizTitle = 'Live Room
             if (prevCard && !lastLiveActiveRooms.some((c) => c?.roomCode === code)) {
                 lastLiveActiveRooms = [prevCard, ...lastLiveActiveRooms];
             }
-            renderLiveHubActiveSection(lastLiveActiveRooms);
+            renderLiveHubActiveSection(lastLiveActiveRooms, { animateFlip: true, restoredRoomCode: code });
         }
     });
 }

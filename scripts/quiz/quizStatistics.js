@@ -26,6 +26,7 @@ import {
 } from '../liveMultiplayer.js';
 import { firebaseAdapter } from '../adapters/firebaseAdapter.js';
 import { isAppOnline, isR2Degraded, onR2StatusChange } from '../networkStatus.js';
+import { animateNumberCounter, animateNumericText } from '../helpers/uiMotion.js';
 
 const STATS_TAKES_PAGE_SIZE = 10;
 const HOSTED_RECENT_WINDOW_SIZE = 10;
@@ -341,6 +342,58 @@ function formatStatsDateTime(ts, fallback = 'Recent') {
     }
 }
 
+function formatStatsDateAndTimeRows(take, fallback = 'None') {
+    if (!take || typeof take !== 'object') {
+        return { dateText: fallback, timeText: '', fullText: fallback };
+    }
+    const rawTs = Number(take.completedAt || take.timestamp || take.endedAt || take.createdAt);
+    let dateObj = Number.isFinite(rawTs) && rawTs > 0 ? new Date(rawTs) : null;
+    if ((!dateObj || Number.isNaN(dateObj.getTime())) && take.formattedDate) {
+        const parsed = Date.parse(String(take.formattedDate));
+        if (Number.isFinite(parsed)) {
+            dateObj = new Date(parsed);
+        }
+    }
+    if (dateObj && !Number.isNaN(dateObj.getTime())) {
+        try {
+            const dateText = dateObj.toLocaleDateString(undefined, {
+                month: 'short',
+                day: 'numeric',
+                year: 'numeric'
+            });
+            const timeText = dateObj.toLocaleTimeString(undefined, {
+                hour: 'numeric',
+                minute: '2-digit'
+            });
+            return {
+                dateText,
+                timeText,
+                fullText: `${dateText}, ${timeText}`
+            };
+        } catch {}
+    }
+    const rawStr = String(take.formattedDate || '').trim();
+    if (!rawStr) {
+        return { dateText: fallback, timeText: '', fullText: fallback };
+    }
+    const timeMatch = rawStr.match(/^(.*?)[\s,]+(\d{1,2}:\d{2}(?::\d{2})?(?:\s?[AaPp][Mm])?)$/);
+    if (timeMatch) {
+        return {
+            dateText: timeMatch[1].replace(/,\s*$/, '').trim(),
+            timeText: timeMatch[2].trim(),
+            fullText: rawStr
+        };
+    }
+    return { dateText: rawStr, timeText: '', fullText: rawStr };
+}
+
+function resetStatsSummaryAnimationState() {
+    const summaryEl = elements.statisticsSummary || document.getElementById('statistics-summary');
+    if (summaryEl) {
+        delete summaryEl.dataset.statsAnimSig;
+    }
+}
+
 function persistStatsMeta(meta) {
     try {
         sessionStorage.setItem('nodal_last_stats_meta', JSON.stringify(meta));
@@ -588,6 +641,7 @@ export function openQuizStatistics(quizKey, pushHash = true, origin = null, opti
 
     persistStatsMeta({ mode: 'solo', originView: state.statsOriginView, quizKey });
 
+    resetStatsSummaryAnimationState();
     applyStatisticsViewMode('solo');
     updateStatsR2DegradedBanner();
     soloTakesPaginationKey = quizKey;
@@ -670,7 +724,7 @@ export function renderQuizStatistics(quizKey) {
     let avgPerc = 0;
     let bestScore = 0;
     let bestTakeNum = 1;
-    let latestDate = 'None';
+    let latestDateInfo = { dateText: 'None', timeText: '', fullText: 'None' };
 
     if (takeCount > 0) {
         let totalPerc = 0;
@@ -685,38 +739,63 @@ export function renderQuizStatistics(quizKey) {
         avgPerc = Math.round(totalPerc / takeCount);
 
         const lastTake = takes[takes.length - 1];
-        latestDate = lastTake.formattedDate || (lastTake.completedAt ? new Date(lastTake.completedAt).toLocaleDateString() : 'Recent');
+        latestDateInfo = formatStatsDateAndTimeRows(lastTake, 'Recent');
     }
 
     if (elements.statisticsSummary) {
         const avgColor = avgPerc >= 80 ? 'sem-text-tier-high' : avgPerc >= 60 ? 'sem-text-tier-mid' : 'sem-text-tier-low';
         const bestColor = bestScore >= 80 ? 'sem-text-tier-high' : bestScore >= 60 ? 'sem-text-tier-mid' : 'sem-text-tier-low';
+        const animSig = `solo:${quizKey}:${takeCount}:${avgPerc}:${bestScore}:${latestDateInfo.fullText}`;
+        const shouldAnimate = elements.statisticsSummary.dataset.statsAnimSig !== animSig;
+        elements.statisticsSummary.dataset.statsAnimSig = animSig;
 
         elements.statisticsSummary.innerHTML = `
             <div class="stat-metric-card">
                 <div class="text-gray-400 text-xs font-medium mb-1.5">Total Retakes</div>
-                <div class="text-2xl font-semibold sem-kpi-value-neutral tabular-nums">${takeCount}</div>
+                <div data-stat-counter="solo-retakes" class="text-2xl font-semibold sem-kpi-value-neutral tabular-nums">${shouldAnimate ? '' : takeCount}</div>
                 <div class="text-[11px] text-gray-400 mt-1">${takeCount === 0 ? 'No takes recorded' : 'Completed sessions'}</div>
             </div>
 
             <div class="stat-metric-card">
                 <div class="text-gray-400 text-xs font-medium mb-1.5">Average Score</div>
-                <div class="text-2xl font-semibold tabular-nums ${avgColor}">${takeCount > 0 ? `${avgPerc}%` : '--'}</div>
+                <div data-stat-counter="solo-avg" class="text-2xl font-semibold tabular-nums ${avgColor}">${takeCount > 0 ? (shouldAnimate ? '' : `${avgPerc}%`) : '--'}</div>
                 <div class="text-[11px] text-gray-400 mt-1">Across all retakes</div>
             </div>
 
             <div class="stat-metric-card">
                 <div class="text-gray-400 text-xs font-medium mb-1.5">Best Score</div>
-                <div class="text-2xl font-semibold tabular-nums ${bestColor}">${takeCount > 0 ? `${bestScore}%` : '--'}</div>
+                <div data-stat-counter="solo-best" class="text-2xl font-semibold tabular-nums ${bestColor}">${takeCount > 0 ? (shouldAnimate ? '' : `${bestScore}%`) : '--'}</div>
                 <div class="text-[11px] text-gray-400 mt-1">${takeCount > 0 ? `Achieved on Take #${bestTakeNum}` : 'No takes yet'}</div>
             </div>
 
             <div class="stat-metric-card">
                 <div class="text-gray-400 text-xs font-medium mb-1.5">Latest Session</div>
-                <div class="text-sm font-semibold sem-kpi-value-neutral truncate mt-1.5" title="${escapeHtml(latestDate)}">${escapeHtml(latestDate)}</div>
-                <div class="text-[11px] text-gray-400 mt-1.5">Last completed</div>
+                <div class="min-h-[2rem] flex flex-col justify-center leading-tight" title="${escapeHtml(latestDateInfo.fullText)}">
+                    ${takeCount > 0 ? `
+                        <div data-stat-counter="solo-latest-date" class="text-[11px] sm:text-xs font-semibold sem-kpi-value-neutral tabular-nums whitespace-nowrap">${escapeHtml(latestDateInfo.dateText)}</div>
+                        ${latestDateInfo.timeText ? `<div data-stat-counter="solo-latest-time" class="text-[11px] sm:text-xs font-medium text-gray-300 tabular-nums whitespace-nowrap mt-0.5">${escapeHtml(latestDateInfo.timeText)}</div>` : ''}
+                    ` : `
+                        <div class="text-sm font-semibold sem-kpi-value-neutral">${escapeHtml(latestDateInfo.dateText)}</div>
+                    `}
+                </div>
+                <div class="text-[11px] text-gray-400 mt-1">Last completed</div>
             </div>
         `;
+
+        if (shouldAnimate) {
+            const retakesEl = elements.statisticsSummary.querySelector('[data-stat-counter="solo-retakes"]');
+            const avgEl = elements.statisticsSummary.querySelector('[data-stat-counter="solo-avg"]');
+            const bestEl = elements.statisticsSummary.querySelector('[data-stat-counter="solo-best"]');
+            const dateEl = elements.statisticsSummary.querySelector('[data-stat-counter="solo-latest-date"]');
+            const timeEl = elements.statisticsSummary.querySelector('[data-stat-counter="solo-latest-time"]');
+            if (retakesEl) animateNumberCounter(retakesEl, takeCount);
+            if (takeCount > 0) {
+                if (avgEl) animateNumberCounter(avgEl, avgPerc, { suffix: '%' });
+                if (bestEl) animateNumberCounter(bestEl, bestScore, { suffix: '%' });
+                if (dateEl) animateNumericText(dateEl, latestDateInfo.dateText);
+                if (timeEl && latestDateInfo.timeText) animateNumericText(timeEl, latestDateInfo.timeText);
+            }
+        }
     }
 
     if (elements.statisticsTakesList) {
@@ -961,6 +1040,7 @@ export function openLiveTakenStatistics(bundleOrRecord, selectedRecord = null, o
         seriesKey: context.seriesKey
     });
 
+    resetStatsSummaryAnimationState();
     renderLiveTakenStatistics(context);
 
     const hasRestoreScroll = typeof restoreScrollY === 'number' && Number.isFinite(restoreScrollY) && restoreScrollY >= 0;
@@ -1089,7 +1169,8 @@ export function renderLiveTakenStatistics(context) {
         const accColor = accValue >= 80 ? 'sem-text-tier-high' : accValue >= 60 ? 'sem-text-tier-mid' : 'sem-text-tier-low';
 
         const card1Label = isSingle ? 'Latest Score' : 'Best Score';
-        const card1Value = `${isSingle ? latestScore : bestScore} pts`;
+        const card1Numeric = isSingle ? latestScore : bestScore;
+        const card1Value = `${card1Numeric} pts`;
         const card1Sub = isSingle
             ? `${latestCorrect} / ${questionCount || latestAnswered} correct`
             : `Latest: ${latestScore} pts • Avg: ${avgScore} pts`;
@@ -1108,31 +1189,52 @@ export function renderLiveTakenStatistics(context) {
             ? (durationText ? `Duration: ${durationText}` : `Best Streak: ${bestStreak}x`)
             : (bestRank > 0 ? `Best Rank: #${bestRank}` : `Best Streak: ${bestStreak}x`);
 
+        const animSig = `live-taken:${context?.seriesKey || latest.sessionId || ''}:${takesCount}:${card1Numeric}:${accValue}:${card3Value}:${questionCount}`;
+        const shouldAnimate = elements.statisticsSummary.dataset.statsAnimSig !== animSig;
+        elements.statisticsSummary.dataset.statsAnimSig = animSig;
+
         elements.statisticsSummary.innerHTML = `
             <div class="stat-metric-card">
                 <div class="text-gray-400 text-xs font-medium mb-1.5">${escapeHtml(card1Label)}</div>
-                <div class="text-2xl font-semibold sem-kpi-value-neutral tabular-nums">${escapeHtml(card1Value)}</div>
+                <div data-stat-counter="taken-score" class="text-2xl font-semibold sem-kpi-value-neutral tabular-nums">${shouldAnimate ? '' : escapeHtml(card1Value)}</div>
                 <div class="text-[11px] text-gray-400 mt-1">${escapeHtml(card1Sub)}</div>
             </div>
 
             <div class="stat-metric-card">
                 <div class="text-gray-400 text-xs font-medium mb-1.5">${escapeHtml(card2Label)}</div>
-                <div class="text-2xl font-semibold tabular-nums ${accColor}">${escapeHtml(card2Value)}</div>
+                <div data-stat-counter="taken-acc" class="text-2xl font-semibold tabular-nums ${accColor}">${shouldAnimate ? '' : escapeHtml(card2Value)}</div>
                 <div class="text-[11px] text-gray-400 mt-1">${escapeHtml(card2Sub)}</div>
             </div>
 
             <div class="stat-metric-card">
                 <div class="text-gray-400 text-xs font-medium mb-1.5">${escapeHtml(card3Label)}</div>
-                <div class="text-2xl font-semibold sem-kpi-value-neutral tabular-nums">${escapeHtml(card3Value)}</div>
+                <div data-stat-counter="taken-rank" class="text-2xl font-semibold sem-kpi-value-neutral tabular-nums">${shouldAnimate && (!isSingle || latestRank > 0) ? '' : escapeHtml(card3Value)}</div>
                 <div class="text-[11px] text-gray-400 mt-1">${escapeHtml(card3Sub)}</div>
             </div>
 
             <div class="stat-metric-card">
                 <div class="text-gray-400 text-xs font-medium mb-1.5">Questions</div>
-                <div class="text-2xl font-semibold sem-kpi-value-neutral tabular-nums">${questionCount}</div>
+                <div data-stat-counter="taken-questions" class="text-2xl font-semibold sem-kpi-value-neutral tabular-nums">${shouldAnimate ? '' : questionCount}</div>
                 <div class="text-[11px] text-gray-400 mt-1 truncate" title="${escapeHtml(latestDate)}">${escapeHtml(latestDate)}</div>
             </div>
         `;
+
+        if (shouldAnimate) {
+            const scoreEl = elements.statisticsSummary.querySelector('[data-stat-counter="taken-score"]');
+            const accEl = elements.statisticsSummary.querySelector('[data-stat-counter="taken-acc"]');
+            const rankEl = elements.statisticsSummary.querySelector('[data-stat-counter="taken-rank"]');
+            const qEl = elements.statisticsSummary.querySelector('[data-stat-counter="taken-questions"]');
+            if (scoreEl) animateNumberCounter(scoreEl, card1Numeric, { suffix: ' pts' });
+            if (accEl) animateNumberCounter(accEl, accValue, { suffix: '%' });
+            if (rankEl) {
+                if (isSingle) {
+                    if (latestRank > 0) animateNumericText(rankEl, card3Value);
+                } else {
+                    animateNumberCounter(rankEl, takesCount);
+                }
+            }
+            if (qEl) animateNumberCounter(qEl, questionCount);
+        }
     }
 
     if (elements.statisticsTakesList) {
@@ -1535,6 +1637,7 @@ export function openLiveHostedStatistics(bundleOrRecord, selectedRecord = null, 
         seriesKey: context.seriesKey,
         selectedSelection: resolvedSelection
     });
+    resetStatsSummaryAnimationState();
 
     const uid = state.currentUser?.uid || null;
     const hasFullHostedHistory = Boolean(
@@ -2001,32 +2104,47 @@ export function renderLiveHostedStatistics(context) {
             : (bestRun?.roomCode ? `Room ${bestRun.roomCode}` : 'Across all sessions');
 
         const latestDate = formatStatsDateTime(currentRec.endedAt || currentRec.createdAt, 'Recent');
+        const sessionsOrQuestionsVal = isAllTakes ? takes.length : totalQuestions;
+        const animSig = `live-hosted:${bundle.seriesKey}:${activeSelection}:${accVal}:${participantTotal}:${highScore}:${sessionsOrQuestionsVal}`;
+        const shouldAnimate = elements.statisticsSummary.dataset.statsAnimSig !== animSig;
+        elements.statisticsSummary.dataset.statsAnimSig = animSig;
 
         elements.statisticsSummary.innerHTML = `
             <div class="stat-metric-card stats-host-kpi-card min-w-0 flex flex-col justify-between">
                 <div class="text-gray-400 text-xs font-medium mb-1.5 truncate">${isAllTakes ? 'Average Accuracy' : 'Class Accuracy'}</div>
-                <div class="text-2xl font-semibold tabular-nums ${accColor}">${accVal}%</div>
+                <div data-stat-counter="host-acc" class="text-2xl font-semibold tabular-nums ${accColor}">${shouldAnimate ? '' : `${accVal}%`}</div>
                 <div class="text-[11px] text-gray-400 mt-1 truncate" title="${escapeHtml(isAllTakes ? `Best session: ${bundle.summary.bestClassAccuracyPct}%` : (singleGradedResponses > 0 ? `${singleGradedResponses} graded answers` : `${totalQuestions} questions`))}">${escapeHtml(isAllTakes ? `Best session: ${bundle.summary.bestClassAccuracyPct}%` : (singleGradedResponses > 0 ? `${singleGradedResponses} graded answers` : `${totalQuestions} questions`))}</div>
             </div>
 
             <div class="stat-metric-card stats-host-kpi-card min-w-0 flex flex-col justify-between">
                 <div class="text-gray-400 text-xs font-medium mb-1.5 truncate">Participants</div>
-                <div class="text-2xl font-semibold sem-kpi-value-neutral tabular-nums">${participantTotal}</div>
+                <div data-stat-counter="host-participants" class="text-2xl font-semibold sem-kpi-value-neutral tabular-nums">${shouldAnimate ? '' : participantTotal}</div>
                 <div class="text-[11px] text-gray-400 mt-1 truncate" title="${escapeHtml(isAllTakes ? `Across ${takes.length} hosted sessions` : `${singleSubmittedCount} submitted answers`)}">${escapeHtml(isAllTakes ? `Across ${takes.length} hosted sessions` : `${singleSubmittedCount} submitted answers`)}</div>
             </div>
 
             <div class="stat-metric-card stats-host-kpi-card min-w-0 flex flex-col justify-between">
                 <div class="text-gray-400 text-xs font-medium mb-1.5 truncate">Highest Score</div>
-                <div class="text-2xl font-semibold sem-kpi-value-secondary tabular-nums">${highScore} pts</div>
+                <div data-stat-counter="host-high-score" class="text-2xl font-semibold sem-kpi-value-secondary tabular-nums">${shouldAnimate ? '' : `${highScore} pts`}</div>
                 <div class="text-[11px] text-gray-400 mt-1 truncate" title="${escapeHtml(topPlayerName)}">${escapeHtml(topPlayerName)}</div>
             </div>
 
             <div class="stat-metric-card stats-host-kpi-card min-w-0 flex flex-col justify-between">
                 <div class="text-gray-400 text-xs font-medium mb-1.5 truncate">${isAllTakes ? 'Hosted Sessions' : 'Questions'}</div>
-                <div class="text-2xl font-semibold sem-kpi-value-neutral tabular-nums">${isAllTakes ? takes.length : totalQuestions}</div>
+                <div data-stat-counter="host-sessions" class="text-2xl font-semibold sem-kpi-value-neutral tabular-nums">${shouldAnimate ? '' : sessionsOrQuestionsVal}</div>
                 <div class="text-[11px] text-gray-400 mt-1 truncate" title="${escapeHtml(isAllTakes ? `${totalQuestions} questions per run` : latestDate)}">${escapeHtml(isAllTakes ? `${totalQuestions} questions per run` : latestDate)}</div>
             </div>
         `;
+
+        if (shouldAnimate) {
+            const accEl = elements.statisticsSummary.querySelector('[data-stat-counter="host-acc"]');
+            const partEl = elements.statisticsSummary.querySelector('[data-stat-counter="host-participants"]');
+            const scoreEl = elements.statisticsSummary.querySelector('[data-stat-counter="host-high-score"]');
+            const sessEl = elements.statisticsSummary.querySelector('[data-stat-counter="host-sessions"]');
+            if (accEl) animateNumberCounter(accEl, accVal, { suffix: '%' });
+            if (partEl) animateNumberCounter(partEl, participantTotal);
+            if (scoreEl) animateNumberCounter(scoreEl, highScore, { suffix: ' pts' });
+            if (sessEl) animateNumberCounter(sessEl, sessionsOrQuestionsVal);
+        }
     }
 
     // Participant Leaderboard Card & Per-Question Accuracy Breakdown Card

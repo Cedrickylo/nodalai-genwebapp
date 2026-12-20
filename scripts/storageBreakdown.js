@@ -15,7 +15,7 @@ import {
 } from './networkStatus.js';
 import { logAuditEvent } from './auditLogger.js';
 import { scheduleOptimisticDelete } from './deleteNotification.js';
-import { captureFlipPositions, playFlipAnimations } from './helpers/uiMotion.js';
+import { captureFlipPositions, playFlipAnimations, animateCardExit, animateCardEnter, pulseRestoredItem } from './helpers/uiMotion.js';
 import {
     showView,
     getActiveViewId,
@@ -258,7 +258,7 @@ export function removeStorageBreakdownItemsLocally(predicate) {
     return { removedItems, removedBytes };
 }
 
-export function restoreStorageBreakdownItemsLocally(itemsToRestore = []) {
+export function restoreStorageBreakdownItemsLocally(itemsToRestore = [], { animateRestore = false } = {}) {
     const cached = state.lastStorageBreakdown;
     if (!cached || !Array.isArray(cached.items) || !Array.isArray(itemsToRestore) || itemsToRestore.length === 0) {
         return 0;
@@ -266,12 +266,14 @@ export function restoreStorageBreakdownItemsLocally(itemsToRestore = []) {
     const existingIds = new Set(cached.items.map((it) => it?.id).filter(Boolean));
     let restoredBytes = 0;
     let restoredCount = 0;
+    const restoredIds = [];
 
     for (const item of itemsToRestore) {
         if (!item || !item.id) continue;
         if (existingIds.has(item.id) || isBreakdownItemPendingDelete(item)) continue;
         cached.items.push(item);
         existingIds.add(item.id);
+        restoredIds.push(item.id);
         restoredBytes += Math.max(0, Number(item.bytes) || 0);
         restoredCount++;
     }
@@ -281,7 +283,7 @@ export function restoreStorageBreakdownItemsLocally(itemsToRestore = []) {
         cached.items.sort((a, b) => (Number(b?.bytes) || 0) - (Number(a?.bytes) || 0));
         cached.reconciledAt = Date.now();
         if (getActiveViewId() === 'storage-breakdown') {
-            renderBreakdownData(cached);
+            renderBreakdownData(cached, { restoredIds: animateRestore ? restoredIds : null });
         }
     }
 
@@ -471,7 +473,7 @@ function buildClientFallbackBreakdown(tierInfo) {
     };
 }
 
-export function renderBreakdownData(payload) {
+export function renderBreakdownData(payload, { restoredIds = null } = {}) {
     const summaryEl = getEl(elements.storageBreakdownSummary, 'storage-breakdown-summary');
     const quotaCardEl = getEl(elements.storageBreakdownQuotaCard, 'storage-breakdown-quota-card');
     const providerBadgeEl = getEl(elements.storageBreakdownProviderBadge, 'storage-breakdown-provider-badge');
@@ -703,6 +705,18 @@ export function renderBreakdownData(payload) {
                 `;
             }).join('');
             playFlipAnimations(listEl, '[data-breakdown-id]', flipPrev, 'data-breakdown-id');
+            if (Array.isArray(restoredIds) && restoredIds.length > 0) {
+                restoredIds.forEach((rid) => {
+                    const escaped = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function')
+                        ? CSS.escape(String(rid))
+                        : String(rid).replace(/"/g, '\\"');
+                    const restoredEl = listEl.querySelector(`[data-breakdown-id="${escaped}"]`);
+                    if (restoredEl) {
+                        animateCardEnter(restoredEl);
+                        pulseRestoredItem(restoredEl);
+                    }
+                });
+            }
 
             if (totalRowEl) {
                 const displayTotalBytes = isFiltered ? filteredBytes : totalBytes;
@@ -938,7 +952,7 @@ export async function handleStorageBreakdownBack() {
     await openAccountAsView(true);
 }
 
-async function refreshVisibleViewsAfterBreakdownChange(category) {
+async function refreshVisibleViewsAfterBreakdownChange(category, { skipBreakdownRender = false } = {}) {
     if (category === 'quiz' || category === 'takes') {
         refreshHistory();
         if (getActiveViewId() === 'history-fullscreen') {
@@ -947,7 +961,7 @@ async function refreshVisibleViewsAfterBreakdownChange(category) {
                 .catch(() => {});
         }
     }
-    if (getActiveViewId() === 'storage-breakdown' && state.lastStorageBreakdown) {
+    if (!skipBreakdownRender && getActiveViewId() === 'storage-breakdown' && state.lastStorageBreakdown) {
         renderBreakdownData(state.lastStorageBreakdown);
     }
 }
@@ -1065,6 +1079,20 @@ async function handleStorageBreakdownDelete(itemId) {
             .map((id) => `[data-breakdown-id="${(window.CSS && CSS.escape) ? CSS.escape(String(id)) : String(id)}"]`)
             .join(', '),
         applyOptimistic: async () => {
+            if (getActiveViewId() === 'storage-breakdown') {
+                const listEl = getEl(elements.storageBreakdownList, 'storage-breakdown-list');
+                if (listEl) {
+                    const exitingRows = Array.from(idsToRemove).flatMap((rid) => {
+                        const escaped = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function')
+                            ? CSS.escape(String(rid))
+                            : String(rid).replace(/"/g, '\\"');
+                        return Array.from(listEl.querySelectorAll(`[data-breakdown-id="${escaped}"]`));
+                    });
+                    if (exitingRows.length > 0) {
+                        await Promise.all(exitingRows.map((row) => animateCardExit(row)));
+                    }
+                }
+            }
             const removed = removeStorageBreakdownItemsLocally((it) => idsToRemove.has(it.id));
             removedItems = removed.removedItems;
             removedBytes = removed.removedBytes;
@@ -1083,12 +1111,12 @@ async function handleStorageBreakdownDelete(itemId) {
                 if (state.pendingTakeSyncKeys instanceof Set) {
                     state.pendingTakeSyncKeys.delete(resolvedQuizKey);
                 }
-                refreshVisibleViewsAfterBreakdownChange('quiz');
+                refreshVisibleViewsAfterBreakdownChange('quiz', { skipBreakdownRender: true });
             } else if (takesRollback) {
                 if (state.sessionTakes && (resolvedQuizKey in state.sessionTakes)) {
                     delete state.sessionTakes[resolvedQuizKey];
                 }
-                refreshVisibleViewsAfterBreakdownChange('takes');
+                refreshVisibleViewsAfterBreakdownChange('takes', { skipBreakdownRender: true });
             } else if (cat === 'liveReport' || cat === 'liveJoined') {
                 const decodedSid = docId ? decodeBreakdownDocId(docId) : String(item.id || '').replace(/^(liveReports|liveJoinedHistory)\//, '');
                 const liveKind = cat === 'liveReport' ? 'hosted' : 'joined';
@@ -1183,7 +1211,7 @@ async function handleStorageBreakdownDelete(itemId) {
             refreshCloudStorageQuotaUI();
         },
         rollback: async () => {
-            restoreStorageBreakdownItemsLocally(removedItems);
+            restoreStorageBreakdownItemsLocally(removedItems, { animateRestore: true });
             adjustOptimisticServerQuotaStorage(removedBytes, -quizCountDelta);
 
             if (quizRollback) {
@@ -1245,7 +1273,7 @@ async function handleStorageBreakdownDelete(itemId) {
                     saveOfflineDownloadedTakes(dlT);
                 }
                 persistQuizHistoryState();
-                refreshVisibleViewsAfterBreakdownChange('quiz');
+                refreshVisibleViewsAfterBreakdownChange('quiz', { skipBreakdownRender: true });
             } else if (takesRollback) {
                 const { quizKey: qk, prevTakes, prevOfflineTakes } = takesRollback;
                 if (Array.isArray(prevTakes) && prevTakes.length > 0) {
@@ -1261,7 +1289,7 @@ async function handleStorageBreakdownDelete(itemId) {
                 try {
                     syncOfflineDownloadSnapshot(qk);
                 } catch {}
-                refreshVisibleViewsAfterBreakdownChange('takes');
+                refreshVisibleViewsAfterBreakdownChange('takes', { skipBreakdownRender: true });
             } else if (liveRollback && Array.isArray(liveRollback.removedRecs) && liveRollback.removedRecs.length > 0) {
                 try {
                     const { restoreLiveHistoryRecordsLocally } = await import('./liveMultiplayer.js');

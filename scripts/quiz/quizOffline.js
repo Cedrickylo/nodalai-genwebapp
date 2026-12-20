@@ -35,7 +35,7 @@ import {
 import { handleHistoryClick } from './quizHistory.js';
 import { logAuditEvent } from '../auditLogger.js';
 import { scheduleOptimisticDelete } from '../deleteNotification.js';
-import { captureFlipPositions, playFlipAnimations, animateCardEnter, pulseRestoredItem } from '../helpers/uiMotion.js';
+import { captureFlipPositions, playFlipAnimations, animateCardExit, animateCardEnter, pulseRestoredItem } from '../helpers/uiMotion.js';
 
 /**
  * Checks if the current user is signed into any cloud provider (Nodal Account).
@@ -1676,13 +1676,36 @@ export function initQuizOfflineListeners() {
         const prevTakes = getOfflineDownloadedTakes() || {};
         const prevTakesSnapshot = Array.isArray(prevTakes[key]) ? [...prevTakes[key]] : null;
         const title = prevRecord?.fileName || state.quizHistory?.[key]?.fileName || 'Offline Quiz';
+        const escapedKey = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function')
+            ? CSS.escape(String(key))
+            : String(key).replace(/"/g, '\\"');
+
+        if (getActiveViewId() === 'downloads' && elements.offlineModal && !elements.offlineModal.classList.contains('hidden')) {
+            closeOfflineModal(false);
+        }
 
         return scheduleOptimisticDelete({
             title,
             itemLabel: 'Offline',
             durationMs: 5000,
             trackKeys: [`offline:${key}`],
+            restoredSelector: () => `#downloads-list [data-flip-key="${escapedKey}"], #history-offline-downloaded-list [data-flip-key="${escapedKey}"]`,
             applyOptimistic: async () => {
+                const activeView = getActiveViewId();
+                const currentScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+                const activeContainerSelector = activeView === 'downloads'
+                    ? '#downloads-list'
+                    : (activeView === 'history-fullscreen' ? '#history-offline-downloaded-list' : null);
+                if (activeContainerSelector) {
+                    const containerEl = document.querySelector(activeContainerSelector);
+                    const exitingCards = containerEl
+                        ? Array.from(containerEl.querySelectorAll(`[data-flip-key="${escapedKey}"]`))
+                        : [];
+                    if (exitingCards.length > 0) {
+                        await Promise.all(exitingCards.map((card) => animateCardExit(card)));
+                    }
+                }
+
                 const dlMap = getOfflineDownloads() || {};
                 dlMap[key] = { quizKey: key, isOptedOut: true, expiresAt: 0 };
                 saveOfflineDownloads(dlMap);
@@ -1701,7 +1724,23 @@ export function initQuizOfflineListeners() {
                 refreshOfflineModalContent(key);
                 updateHistorySubmenuOfflineButton(key);
                 updateStatisticsOfflineBar(key);
-                refreshOfflineIndicatorViews().catch(() => {});
+                refreshHistory();
+                if (activeView === 'downloads') {
+                    await renderDownloadsView(false, {
+                        restoreScrollY: currentScrollY,
+                        animateFlip: true,
+                        skipShowView: true
+                    }).catch(() => {});
+                } else if (activeView === 'history-fullscreen') {
+                    const { showAllHistoryFullScreen } = await import('./quizHistory.js');
+                    await showAllHistoryFullScreen(false, {
+                        resetPagination: false,
+                        preserveExisting: true,
+                        restoreScrollY: currentScrollY,
+                        animateFlip: true,
+                        skipShowView: true
+                    }).catch(() => {});
+                }
             },
             commit: async () => {
                 await removeQuizFromOffline(key);
@@ -1725,7 +1764,28 @@ export function initQuizOfflineListeners() {
                 refreshOfflineModalContent(key);
                 updateHistorySubmenuOfflineButton(key);
                 updateStatisticsOfflineBar(key);
-                refreshOfflineIndicatorViews().catch(() => {});
+                refreshHistory();
+
+                const activeView = getActiveViewId();
+                const currentScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+                if (activeView === 'downloads') {
+                    await renderDownloadsView(false, {
+                        restoreScrollY: currentScrollY,
+                        animateFlip: true,
+                        restoredKey: key,
+                        skipShowView: true
+                    }).catch(() => {});
+                } else if (activeView === 'history-fullscreen') {
+                    const { showAllHistoryFullScreen } = await import('./quizHistory.js');
+                    await showAllHistoryFullScreen(false, {
+                        resetPagination: false,
+                        preserveExisting: true,
+                        restoreScrollY: currentScrollY,
+                        animateFlip: true,
+                        restoredKey: key,
+                        skipShowView: true
+                    }).catch(() => {});
+                }
             }
         });
     }

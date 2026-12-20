@@ -51,7 +51,7 @@ import {
 import { isAppOnline, isR2Degraded, onR2StatusChange, withTimeout, reportNetworkFailure, LAZY_LOAD_TIMEOUT_MS } from '../networkStatus.js';
 import { getActiveAuthProvider, isAnyCloudAccountSignedIn } from '../authProvider.js';
 import { firebaseAdapter } from '../adapters/firebaseAdapter.js';
-import { captureFlipPositions, playFlipAnimations, animateCardEnter, pulseRestoredItem } from '../helpers/uiMotion.js';
+import { captureFlipPositions, playFlipAnimations, animateCardEnter, pulseRestoredItem, isReducedMotionPreferred } from '../helpers/uiMotion.js';
 
 function generateFirebaseShareCode(length = 10) {
     const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -443,10 +443,47 @@ function populateHistorySkeleton(skeletonEl, count = getHistorySkeletonHintCount
     skeletonEl.innerHTML = Array.from({ length: count }, (_, idx) => buildHistorySkeletonCardHtml(idx)).join('');
 }
 
-function setHistoryFullLoading(isLoading, countHint = null) {
+function applyLazyRevealToElement(el) {
+    if (!el || isReducedMotionPreferred()) return;
+    el.classList.remove('nodal-lazy-reveal');
+    void el.offsetWidth;
+    el.classList.add('nodal-lazy-reveal');
+    if (el._nodalLazyRevealTimer) clearTimeout(el._nodalLazyRevealTimer);
+    el._nodalLazyRevealTimer = setTimeout(() => {
+        el._nodalLazyRevealTimer = null;
+        el.classList.remove('nodal-lazy-reveal');
+    }, 320);
+}
+
+function applyLazyStaggerRevealToCards(containerEl) {
+    if (!containerEl || isReducedMotionPreferred()) return;
+    const cards = Array.from(containerEl.querySelectorAll('.quiz-marquee-card'));
+    if (cards.length === 0) {
+        applyLazyRevealToElement(containerEl);
+        return;
+    }
+    const maxStagger = 9;
+    cards.forEach((card) => card.classList.remove('history-lazy-card-reveal'));
+    void containerEl.offsetWidth;
+    cards.forEach((card, idx) => {
+        const clampedIdx = Math.min(idx, maxStagger);
+        card.style.setProperty('--reveal-index', String(clampedIdx));
+        card.classList.add('history-lazy-card-reveal');
+        if (card._nodalLazyCardTimer) clearTimeout(card._nodalLazyCardTimer);
+        card._nodalLazyCardTimer = setTimeout(() => {
+            card._nodalLazyCardTimer = null;
+            card.classList.remove('history-lazy-card-reveal');
+            card.style.removeProperty('--reveal-index');
+        }, 320 + clampedIdx * 24);
+    });
+}
+
+function setHistoryFullLoading(isLoading, countHint = null, { animateReveal = false } = {}) {
     const region = document.getElementById('history-full-region');
     const fullSkeleton = elements.historyFullSkeleton || document.getElementById('history-full-skeleton');
     const container = elements.historyFullList || document.getElementById('history-full-list');
+    const quotaSkeleton = document.getElementById('history-cloud-storage-skeleton');
+    const quotaBar = document.getElementById('history-cloud-storage-bar');
     const alreadyLoading = region?.getAttribute('data-loading') === 'true';
 
     // Keep skeleton DOM idempotent while already loading so shimmer animations never reset/flicker
@@ -458,8 +495,25 @@ function setHistoryFullLoading(isLoading, countHint = null) {
         region.setAttribute('data-loading', isLoading ? 'true' : 'false');
         region.setAttribute('aria-busy', isLoading ? 'true' : 'false');
     }
+
+    if (isLoading) {
+        const showQuotaSkeleton = isCloudSignedIn();
+        if (quotaSkeleton) quotaSkeleton.classList.toggle('hidden', !showQuotaSkeleton);
+        if (quotaBar) quotaBar.classList.add('hidden');
+    } else {
+        if (quotaSkeleton) quotaSkeleton.classList.add('hidden');
+        refreshCloudStorageQuotaUI();
+    }
+
     if (fullSkeleton) fullSkeleton.classList.toggle('hidden', !isLoading);
     if (container) container.classList.toggle('hidden', isLoading);
+
+    if (alreadyLoading && !isLoading && animateReveal) {
+        if (quotaBar && !quotaBar.classList.contains('hidden')) {
+            applyLazyRevealToElement(quotaBar);
+        }
+        applyLazyStaggerRevealToCards(container);
+    }
 }
 
 let historyVisibleCount = HISTORY_PAGE_SIZE;
@@ -814,7 +868,7 @@ export async function showAllHistoryFullScreen(
             showView('start');
             setTimeout(() => document.getElementById('import-quiz-btn')?.click(), 180);
         });
-        setHistoryFullLoading(false);
+        setHistoryFullLoading(false, null, { animateReveal: true });
         setupScrollReactiveHeader('history-fullscreen');
         return;
     }
@@ -897,7 +951,7 @@ export async function showAllHistoryFullScreen(
     // Atomic DOM swap avoids any blank frame between clearing and rendering
     container.replaceChildren(nextFragment);
     saveHistorySkeletonHintCount(Math.min(HISTORY_PAGE_SIZE, initialPart.downloaded.length + initialLowerBatch.length));
-    setHistoryFullLoading(false);
+    setHistoryFullLoading(false, null, { animateReveal: !animateFlip });
     if (scrollBeforeSwap && typeof restoreScrollY !== 'number') {
         restoreHistoryScrollAnchor(scrollBeforeSwap);
     }
@@ -1023,13 +1077,14 @@ export async function showAllHistoryFullScreen(
                     const frag = document.createDocumentFragment();
                     const curSignedIn = isCloudSignedIn();
                     const curDownloads = curSignedIn ? getOfflineDownloads() : null;
-                    nextBatch.forEach((entry) => {
+                    nextBatch.forEach((entry, batchIdx) => {
                         const rowEl = renderEntryRow(entry, {
                             signedIn: curSignedIn,
                             online: isAppOnline(),
                             cachedDownloads: curDownloads
                         });
-                        rowEl.classList.add('history-card-enter');
+                        rowEl.classList.add('history-lazy-card-reveal');
+                        rowEl.style.setProperty('--reveal-index', String(Math.min(batchIdx, 9)));
                         frag.appendChild(rowEl);
                     });
                     container.insertBefore(frag, wrap);

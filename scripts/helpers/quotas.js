@@ -355,11 +355,12 @@ export function refreshCloudStorageQuotaUI(options = {}) {
 
     // 1. Update History Fullscreen Cloud Storage Quota strip (signed-in users only)
     const historyBar = document.getElementById('history-cloud-storage-bar');
+    const isHistoryLoading = document.getElementById('history-full-region')?.getAttribute('data-loading') === 'true';
     if (historyBar) {
         if (!quota.hasCloudStorage) {
             historyBar.classList.add('hidden');
         } else {
-            historyBar.classList.remove('hidden');
+            historyBar.classList.toggle('hidden', isHistoryLoading);
             const planEl = document.getElementById('history-cloud-storage-plan');
             const percentEl = document.getElementById('history-cloud-storage-percent');
             const usedEl = document.getElementById('history-cloud-storage-used');

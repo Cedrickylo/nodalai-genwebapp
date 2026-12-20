@@ -7,8 +7,10 @@
  */
 
 const activeCounterState = new WeakMap();
+const activeTextCounterState = new WeakMap();
 const activeSlideAnims = new WeakMap();
 const activeCollapseAnims = new WeakMap();
+const activeRestoreAnims = new WeakMap();
 const indicatorObservers = new WeakMap();
 const morphTimers = new WeakMap();
 
@@ -158,6 +160,78 @@ export function animateNumberCounter(
             stateObj.value = numericTarget;
             stateObj.rafId = null;
             el.textContent = formatVal(numericTarget);
+        }
+    };
+
+    stateObj.rafId = requestAnimationFrame(step);
+}
+
+/**
+ * 03b. Interruptible Animated Numeric Text Counter
+ * Animates every numeric token inside a formatted string (e.g. dates "Dec 20, 2026",
+ * times "7:51 PM", or ranks "#3 / 12") while preserving separators, text, and zero-padding.
+ */
+export function animateNumericText(el, targetText, { durationMs = 460 } = {}) {
+    if (!el) return;
+    const text = String(targetText ?? '');
+    const prev = activeTextCounterState.get(el);
+    if (prev?.rafId) {
+        cancelAnimationFrame(prev.rafId);
+    }
+
+    const tokenRegex = /\d+/g;
+    const parts = [];
+    let lastIdx = 0;
+    let match;
+    while ((match = tokenRegex.exec(text)) !== null) {
+        if (match.index > lastIdx) {
+            parts.push({ type: 'text', value: text.slice(lastIdx, match.index) });
+        }
+        const raw = match[0];
+        const target = parseInt(raw, 10);
+        const padLen = raw.length > 1 && raw.startsWith('0') ? raw.length : 0;
+        let start = 0;
+        // Keep 4-digit years at 4 digits wide to avoid horizontal jitter while still rolling visibly
+        if (raw.length === 4 && target >= 1900 && target <= 2999) {
+            const centuryBase = Math.floor(target / 100) * 100;
+            start = target === centuryBase ? Math.max(1900, target - 25) : centuryBase;
+        }
+        parts.push({ type: 'num', target, start, padLen, raw });
+        lastIdx = match.index + raw.length;
+    }
+    if (lastIdx < text.length) {
+        parts.push({ type: 'text', value: text.slice(lastIdx) });
+    }
+
+    const hasNumbers = parts.some((p) => p.type === 'num' && p.target !== p.start);
+    if (!hasNumbers || isReducedMotionPreferred() || typeof requestAnimationFrame !== 'function') {
+        activeTextCounterState.set(el, { rafId: null, text });
+        el.textContent = text;
+        return;
+    }
+
+    const formatFrame = (eased) => parts.map((p) => {
+        if (p.type === 'text') return p.value;
+        const current = Math.round(p.start + (p.target - p.start) * eased);
+        const str = String(current);
+        return p.padLen > 0 ? str.padStart(p.padLen, '0') : str;
+    }).join('');
+
+    const startTime = performance.now();
+    const stateObj = { rafId: null, text };
+    activeTextCounterState.set(el, stateObj);
+    el.textContent = formatFrame(0);
+
+    const step = (now) => {
+        const elapsed = now - startTime;
+        const t = Math.min(1, Math.max(0, elapsed / durationMs));
+        const eased = 1 - Math.pow(1 - t, 3);
+        if (t < 1) {
+            el.textContent = formatFrame(eased);
+            stateObj.rafId = requestAnimationFrame(step);
+        } else {
+            stateObj.rafId = null;
+            el.textContent = text;
         }
     };
 
@@ -355,10 +429,63 @@ export function morphButtonIconToCheck(btn, durationMs = 1500) {
 
 /**
  * 13. Animated Undo Restoration Highlight
- * Pulses restored list items smoothly so the user sees exactly where their item returned.
+ * Pulses restored list items smoothly using the active workspace theme's accent palette
+ * so the highlight matches Modern, Matcha, Sienna, or Iris in both light and dark modes
+ * (including inside overflow-hidden containers like Storage Breakdown).
  */
 export function pulseRestoredItem(el) {
     if (!el || isReducedMotionPreferred()) return;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    // Avoid immediate double-restart if triggered both by view rollback and toast callback on the same tick
+    const lastPulseAt = el._nodalLastRestorePulseAt;
+    if (typeof lastPulseAt === 'number' && (now - lastPulseAt) < 120) return;
+    el._nodalLastRestorePulseAt = now;
+
+    const prevAnim = activeRestoreAnims.get(el);
+    if (prevAnim) {
+        try { prevAnim.cancel(); } catch {}
+        activeRestoreAnims.delete(el);
+    }
+
+    if (typeof el.animate === 'function' && typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+        const rootStyle = window.getComputedStyle(document.documentElement);
+        const accentSoft = rootStyle.getPropertyValue('--accent-soft').trim() || 'rgba(59, 130, 246, 0.16)';
+        const accentBorder = rootStyle.getPropertyValue('--accent-border').trim() || 'rgba(96, 165, 250, 0.42)';
+        const accentRing = rootStyle.getPropertyValue('--accent-ring').trim() || 'rgba(59, 130, 246, 0.28)';
+        const baseBg = window.getComputedStyle(el).backgroundColor || 'transparent';
+
+        const anim = el.animate(
+            [
+                {
+                    boxShadow: `inset 0 0 0 1.5px ${accentBorder}, 0 0 0 0px ${accentRing}`,
+                    backgroundColor: accentSoft
+                },
+                {
+                    offset: 0.45,
+                    boxShadow: `inset 0 0 0 1.5px ${accentBorder}, 0 0 0 5px ${accentRing}`,
+                    backgroundColor: accentSoft
+                },
+                {
+                    boxShadow: 'inset 0 0 0 0px transparent, 0 0 0 0px transparent',
+                    backgroundColor: baseBg
+                }
+            ],
+            {
+                duration: 820,
+                easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                fill: 'none'
+            }
+        );
+        activeRestoreAnims.set(el, anim);
+        anim.onfinish = () => {
+            if (activeRestoreAnims.get(el) === anim) activeRestoreAnims.delete(el);
+        };
+        anim.oncancel = () => {
+            if (activeRestoreAnims.get(el) === anim) activeRestoreAnims.delete(el);
+        };
+        return;
+    }
+
     el.classList.remove('nodal-undo-restored');
     void el.offsetWidth;
     el.classList.add('nodal-undo-restored');
