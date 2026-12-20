@@ -70,7 +70,6 @@ const LOCAL_ASSETS_TO_CACHE = [
     '/icons/icon-maskable-192.png',
     '/icons/icon-maskable-512.png',
     '/icons/icon-180.png',
-    '/icons/og-preview.png',
     '/icons/og-preview.jpg'
 ];
 

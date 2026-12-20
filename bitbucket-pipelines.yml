@@ -62,8 +62,9 @@ definitions:
                   'Referrer-Policy',
                   'Content-Security-Policy'
                 ];
+                const headerLines = headers.split(/\r?\n/).map((line) => line.trim().toLowerCase());
                 for (const h of required) {
-                  if (!new RegExp('^\\s*' + h + ':', 'mi').test(headers)) {
+                  if (!headerLines.some((line) => line.startsWith(h.toLowerCase() + ':'))) {
                     errors.push('_headers: missing required header ' + h);
                   }
                 }
