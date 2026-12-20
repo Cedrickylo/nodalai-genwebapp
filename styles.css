@@ -9552,6 +9552,128 @@ html.reduce-motion .account-appearance-disclosure[open] .appearance-theme-card {
     }
 }
 
+/* ==========================================================================
+   CLOUDFLARE TURNSTILE CHALLENGE HOST & NATIVE MODAL DIALOG
+   ========================================================================== */
+.turnstile-host-wrapper {
+    position: fixed;
+    right: 0.75rem;
+    bottom: 0.75rem;
+    width: 310px;
+    min-height: 70px;
+    opacity: 0;
+    pointer-events: none;
+    z-index: -1;
+}
+
+.turnstile-host-wrapper.is-interactive {
+    inset: 0;
+    width: auto;
+    height: auto;
+    opacity: 1;
+    pointer-events: auto;
+    z-index: 950;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+}
+
+.turnstile-fallback-backdrop {
+    display: none;
+}
+
+.turnstile-host-wrapper.is-interactive .turnstile-fallback-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(2, 6, 23, 0.72);
+    backdrop-filter: blur(4px);
+}
+
+.turnstile-dialog {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    max-width: min(24rem, calc(100vw - 2rem));
+    width: 100%;
+    overflow: visible;
+}
+
+.turnstile-dialog:modal {
+    overscroll-behavior: contain;
+}
+
+.turnstile-dialog::backdrop {
+    background: rgba(2, 6, 23, 0.72);
+    backdrop-filter: blur(4px);
+    overflow: hidden;
+    overscroll-behavior: contain;
+}
+
+.turnstile-challenge-card {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    max-width: 24rem;
+    padding: 1.25rem;
+    border-radius: 1rem;
+    background: var(--surface-card, #111827);
+    color: var(--text-primary, #f3f4f6);
+    border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.turnstile-challenge-title {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--text-primary, #f9fafb);
+}
+
+.turnstile-challenge-subtitle {
+    margin: 0;
+    font-size: 0.8125rem;
+    color: var(--text-secondary, #9ca3af);
+    line-height: 1.4;
+}
+
+.turnstile-mount-slot {
+    min-height: 65px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.turnstile-challenge-actions {
+    display: flex;
+    justify-content: flex-end;
+}
+
+.turnstile-cancel-btn {
+    padding: 0.45rem 0.9rem;
+    border-radius: 0.5rem;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-secondary, #d1d5db);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    cursor: pointer;
+}
+
+.turnstile-cancel-btn:hover {
+    background: rgba(255, 255, 255, 0.12);
+    color: var(--text-primary, #ffffff);
+}
+
+.turnstile-cancel-btn:focus-visible {
+    outline: 2px solid var(--focus-ring, #60a5fa);
+    outline-offset: 2px;
+}
+
 
 
 

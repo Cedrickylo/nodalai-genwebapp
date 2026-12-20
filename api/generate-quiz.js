@@ -40,8 +40,12 @@ import {
     hashClientIp
 } from './_quotas.js';
 import {
-    buildAgeVerificationRequiredBody
+    buildAgeVerificationRequiredBody,
+    isEffectiveAgeVerified
 } from './_compliance.js';
+import {
+    checkUserOtpRequirement as defaultCheckUserOtpRequirement
+} from './_otp.js';
 import {
     ALLOWED_GEMINI_MODELS,
     DEFAULT_GEMINI_MODEL,
@@ -723,7 +727,7 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
     const tierInfo = caller.tierInfo;
     const windowLimit = tierInfo.maxGenerationsPerWindow;
 
-    // 3a. Option A COPPA & Minor Protection enforcement (require ageVerified === true; admins exempt)
+    // 3a. Option A COPPA & Minor Protection + User Email OTP enforcement (admins exempt)
     if (caller.role !== 'admin') {
         let verifiedDecoded = caller.decoded;
         if (!verifiedDecoded) {
@@ -733,7 +737,12 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
                 verifiedDecoded = null;
             }
         }
-        if (!verifiedDecoded || verifiedDecoded.ageVerified !== true) {
+        const userOtpCheck = await (deps.checkUserOtpRequirement || defaultCheckUserOtpRequirement)(req, verifiedDecoded, req.env || null, deps);
+        if (!userOtpCheck.ok) {
+            logSecurityEvent('USER_OTP_REQUIRED', { ip: clientIp, uid: verifiedDecoded?.uid || null, route: 'generate-quiz', reason: userOtpCheck.reason });
+            return res.status(userOtpCheck.status || 403).json(userOtpCheck.body);
+        }
+        if (!verifiedDecoded || !isEffectiveAgeVerified(verifiedDecoded)) {
             return res.status(403).json(buildAgeVerificationRequiredBody(verifiedDecoded));
         }
     }

@@ -522,7 +522,8 @@ export async function requestAccountDeletion(env, uid, opts = {}) {
         getFirestoreDocFn(`users/${cleanUid}`, env).catch(() => null)
     ]);
 
-    const email = String(opts.email || authUser?.email || userDoc?.email || '').trim();
+    // Use verified Firebase Auth email only — never fall back to user-editable Firestore profile email
+    const email = String(opts.email || authUser?.email || '').trim();
     if (!isValidEmail(email)) {
         const err = new Error('A valid account email address is required to schedule deletion.');
         err.status = 400;

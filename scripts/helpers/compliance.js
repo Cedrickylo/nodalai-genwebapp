@@ -11,6 +11,7 @@ import {
 } from '../firebaseConfig.js';
 import { formatEmailServiceError } from '../authOtp.js';
 import { isAppOnline, withTimeout } from '../networkStatus.js';
+import { getTurnstileToken } from './turnstile.js';
 
 export const AGE_GATE_BLOCKED_KEY = 'nodal_age_gate_blocked_until';
 export const AGE_GATE_BLOCK_DURATION_MS = 24 * 60 * 60 * 1000;
@@ -428,9 +429,11 @@ export async function submitVerifyAge({
         birthYear: Number(birthYear),
         isGuest: Boolean(isGuest)
     };
-    if (guardianConsent) body.guardianConsent = true;
+    if (guardianConsent) body.guardianAttestation = true;
     if (guardianName && String(guardianName).trim()) body.guardianName = String(guardianName).trim();
     if (guardianEmail && String(guardianEmail).trim()) body.guardianEmail = String(guardianEmail).trim().toLowerCase();
+    const turnstileToken = await getTurnstileToken({ action: 'verify_age' });
+    if (turnstileToken) body.cfTurnstileToken = turnstileToken;
 
     const res = await fetch('/api/compliance/verify-age', {
         method: 'POST',
@@ -438,7 +441,8 @@ export async function submitVerifyAge({
         headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${idToken}`,
-            'x-csrf-token': 'nodal-age-verification'
+            'x-csrf-token': 'nodal-age-verification',
+            ...(turnstileToken ? { 'x-turnstile-token': turnstileToken } : {})
         },
         body: JSON.stringify(body)
     });
@@ -546,6 +550,32 @@ export async function performGuestVerification({
     return { ok: true, blocked: false, verification, user, bracket: check.bracket };
 }
 
+export async function callUpgradeGuestCompliance() {
+    const auth = await getFirebaseAuth().catch(() => null);
+    const user = auth?.currentUser;
+    if (!user || user.isAnonymous) {
+        return { ok: false, skipped: true };
+    }
+    const idToken = await user.getIdToken(true).catch(() => user.getIdToken(false).catch(() => null));
+    if (!idToken) {
+        return { ok: false, skipped: true };
+    }
+    const res = await fetch('/api/compliance/upgrade-guest', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+            'x-csrf-token': 'nodal-age-verification'
+        },
+        body: JSON.stringify({})
+    });
+    const payload = await res.json().catch(() => ({}));
+    await user.getIdToken(true).catch(() => null);
+    clearCachedAgeVerification();
+    return { ok: res.ok, status: res.status, payload };
+}
+
 export async function upgradeGuestWithEmail({
     email,
     password,
@@ -585,6 +615,8 @@ export async function upgradeGuestWithEmail({
     }
 
     await cred.user.getIdToken(true).catch(() => null);
+    // Ensure server-side compliance record/claims are downgraded if upgrading from minor_guest_consented
+    await callUpgradeGuestCompliance().catch(() => null);
     return {
         upgraded: true,
         user: cred.user,
@@ -613,16 +645,20 @@ export function captureGuardianConsentFromUrl(hashOverride = null) {
 }
 
 export async function callGuardianActionApi({ token, verifyOnly = false, action = null } = {}) {
+    const turnstileToken = await getTurnstileToken({
+        action: verifyOnly ? 'guardian_check' : 'guardian_action'
+    });
     const body = verifyOnly
-        ? { token, verifyOnly: true }
-        : { token, action };
+        ? { token, verifyOnly: true, ...(turnstileToken ? { cfTurnstileToken: turnstileToken } : {}) }
+        : { token, action, ...(turnstileToken ? { cfTurnstileToken: turnstileToken } : {}) };
 
     const res = await fetch('/api/compliance/guardian-action', {
         method: 'POST',
         credentials: 'omit',
         headers: {
             'Content-Type': 'application/json',
-            'x-csrf-token': 'nodal-guardian-consent'
+            'x-csrf-token': 'nodal-guardian-consent',
+            ...(turnstileToken ? { 'x-turnstile-token': turnstileToken } : {})
         },
         body: JSON.stringify(body)
     });

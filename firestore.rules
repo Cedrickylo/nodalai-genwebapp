@@ -15,7 +15,12 @@ service cloud.firestore {
     }
 
     function isAgeVerified() {
-      return isSignedIn() && 'ageVerified' in request.auth.token && request.auth.token.ageVerified == true;
+      return isSignedIn()
+        && 'ageVerified' in request.auth.token
+        && request.auth.token.ageVerified == true
+        && !('ageBracket' in request.auth.token
+          && request.auth.token.ageBracket == 'minor_guest_consented'
+          && !isAnonymous());
     }
 
     function isAnonymous() {
@@ -27,9 +32,10 @@ service cloud.firestore {
 
     // Root user profile: users can read/manage safe profile fields only.
     // Privileged fields (`role`, `status`, `subscription`) are server-managed.
+    // Admin reads go exclusively through OTP-guarded /api/admin/* endpoints.
     match /users/{uid} {
-      allow get: if isOwner(uid) || isAdmin();
-      allow list: if isAdmin();
+      allow get: if isOwner(uid);
+      allow list: if false;
 
       allow create: if isOwner(uid)
         && request.resource.data.keys().hasOnly([
@@ -45,6 +51,9 @@ service cloud.firestore {
           'createdAt',
           'lastActiveAt'
         ])
+        && (!('email' in request.resource.data)
+          || request.resource.data.email == null
+          || ('email' in request.auth.token && request.resource.data.email == request.auth.token.email))
         && request.resource.data.role == 'user'
         && request.resource.data.status == 'active'
         && request.resource.data.subscription is map
@@ -61,6 +70,19 @@ service cloud.firestore {
           'migration',
           'lastActiveAt'
         ])
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['email'])
+          || request.resource.data.email == null
+          || ('email' in request.auth.token && request.resource.data.email == request.auth.token.email))
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['migration'])
+          || (request.resource.data.migration is map
+            && request.resource.data.migration.keys().hasOnly(['from', 'completedAt', 'importedQuizCount'])
+            && (!('from' in request.resource.data.migration)
+              || request.resource.data.migration.from == null
+              || request.resource.data.migration.from == 'puter')
+            && (!('importedQuizCount' in request.resource.data.migration)
+              || (request.resource.data.migration.importedQuizCount is int
+                && request.resource.data.migration.importedQuizCount >= 0
+                && request.resource.data.migration.importedQuizCount <= 10000))))
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['displayName'])
           || request.resource.data.displayName == null
           || (request.resource.data.displayName is string && request.resource.data.displayName.size() <= 120))
@@ -139,7 +161,7 @@ service cloud.firestore {
     // Public shared quiz links readable by exact document ID (cannot list all shares)
     // Enforces server-clock expiration so expired links cannot be read directly via Firestore REST/SDK.
     match /sharedQuizzes/{shareId} {
-      allow get: if (isAgeVerified() || isAdmin())
+      allow get: if isAgeVerified()
         && (!('expiryTimestamp' in resource.data)
           || resource.data.expiryTimestamp == null
           || (resource.data.expiryTimestamp is int && resource.data.expiryTimestamp > request.time.toMillis())
@@ -193,16 +215,14 @@ service cloud.firestore {
       allow delete: if isAgeVerified() && resource.data.ownerUid == request.auth.uid;
     }
 
-    // Immutable admin audit log: admins may inspect, only backend Admin APIs may write
+    // Immutable admin audit log: server-only via OTP-guarded /api/admin/audit-logs
     match /adminAuditLogs/{logId} {
-      allow read: if isAdmin();
-      allow write: if false;
+      allow read, write: if false;
     }
 
-    // Unified immutable system-wide audit logs: admins only read, backend writes only
+    // Unified immutable system-wide audit logs: server-only via OTP-guarded /api/admin/audit-logs
     match /systemAuditLogs/{logId} {
-      allow read: if isAdmin();
-      allow write: if false;
+      allow read, write: if false;
     }
 
     // Server-only 30-day scheduled account deletion queue (hashed tokens & countdown)

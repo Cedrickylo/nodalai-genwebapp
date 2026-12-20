@@ -3023,7 +3023,11 @@ export function attachAuthHandlers() {
 
                 // Enforce email OTP verification before granting app session (OAuth bypasses this)
                 try {
-                    await promptOtpVerification({ email, securityAction: 'login' });
+                    await promptOtpVerification({
+                        email,
+                        securityAction: 'login',
+                        getIdToken: () => firebaseAdapter.getIdToken(true)
+                    });
                 } catch (otpErr) {
                     await firebaseAdapter.signOut().catch(() => {});
                     state.currentUser = null;
@@ -3204,10 +3208,26 @@ export function attachAuthHandlers() {
             try {
                 const reloadedUser = await firebaseAdapter.reloadCurrentUser();
                 if (reloadedUser?.emailVerified) {
-                    showLoadingOverlay('Signing In...', 'Email verified! Loading your Nodal AI account...');
                     if (reloadedUser.raw) {
                         await firebaseAdapter.ensureUserProfileDoc(reloadedUser.raw).catch(() => {});
                     }
+                    if (reloadedUser.email) {
+                        try {
+                            await promptOtpVerification({
+                                email: reloadedUser.email,
+                                securityAction: 'login',
+                                getIdToken: () => firebaseAdapter.getIdToken(true)
+                            });
+                        } catch (otpErr) {
+                            pendingPopup = {
+                                msg: formatEmailServiceError(otpErr, otpErr?.message || 'Email OTP verification is required to finish signing in.'),
+                                type: 'error',
+                                title: 'Verification Required'
+                            };
+                            return;
+                        }
+                    }
+                    showLoadingOverlay('Signing In...', 'Email verified! Loading your Nodal AI account...');
                     await completeFirebaseAuthFlow('Email verified! Welcome to Nodal AI.');
                 } else {
                     pendingPopup = {
@@ -3551,7 +3571,11 @@ export function attachAuthHandlers() {
             try {
                 // Enforce email OTP verification before changing email address
                 try {
-                    await promptOtpVerification({ email: newEmail, securityAction: 'change_email' });
+                    await promptOtpVerification({
+                        email: newEmail,
+                        securityAction: 'change_email',
+                        getIdToken: () => firebaseAdapter.getIdToken(true)
+                    });
                 } catch (otpErr) {
                     setChangeEmailFeedback('Email change cancelled: verification was not completed.', 'error', 'Verification Cancelled');
                     throw new Error('otp_cancelled');
@@ -3726,10 +3750,16 @@ export function attachAuthHandlers() {
             try {
                 const currentUser = firebaseAdapter.getCurrentUserSync();
                 const currentEmail = (currentUser && currentUser.email) || '';
+                // Re-authenticate with current password first so auth_time is updated before signing the refreshed OTP cookie
+                await firebaseAdapter.reauthenticateWithPassword(oldPwd);
                 // Enforce email OTP verification before changing password
                 if (currentEmail) {
                     try {
-                        await promptOtpVerification({ email: currentEmail, securityAction: 'change_password' });
+                        await promptOtpVerification({
+                            email: currentEmail,
+                            securityAction: 'change_password',
+                            getIdToken: () => firebaseAdapter.getIdToken(true)
+                        });
                     } catch (otpErr) {
                         setButtonLoading(changePasswordSubmitBtn, false);
                         isAuthActionInFlight = false;
@@ -3738,7 +3768,7 @@ export function attachAuthHandlers() {
                         return;
                     }
                 }
-                await firebaseAdapter.changePassword(oldPwd, newPwd);
+                await firebaseAdapter.changePassword(oldPwd, newPwd, { skipReauth: true });
                 didUpdate = true;
                 logAuditEvent('password_changed', { provider: 'firebase' }).catch(() => {});
             } catch (err) {
@@ -3905,7 +3935,11 @@ export function attachAuthHandlers() {
                     // Enforce email OTP verification before linking OAuth provider
                     if (linkEmail) {
                         try {
-                            await promptOtpVerification({ email: linkEmail, securityAction: 'link_provider' });
+                            await promptOtpVerification({
+                                email: linkEmail,
+                                securityAction: 'link_provider',
+                                getIdToken: () => firebaseAdapter.getIdToken(true)
+                            });
                         } catch (otpErr) {
                             setButtonLoading(linkBtn, false);
                             isAuthActionInFlight = false;
@@ -3992,7 +4026,11 @@ export function attachAuthHandlers() {
                     // Enforce email OTP verification before unlinking OAuth provider
                     if (unlinkEmail) {
                         try {
-                            await promptOtpVerification({ email: unlinkEmail, securityAction: 'unlink_provider' });
+                            await promptOtpVerification({
+                                email: unlinkEmail,
+                                securityAction: 'unlink_provider',
+                                getIdToken: () => firebaseAdapter.getIdToken(true)
+                            });
                         } catch (otpErr) {
                             setButtonLoading(unlinkBtn, false);
                             isAuthActionInFlight = false;

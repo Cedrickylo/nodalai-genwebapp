@@ -46,6 +46,8 @@ function writeCachedFirebaseConfig(cfg) {
 }
 
 let loadedRemoteConfig = readCachedFirebaseConfig();
+let loadedTurnstileSiteKey = '';
+let hasLoadedTurnstileSiteKey = false;
 let hasRefreshedRemoteConfig = false;
 let inFlightConfigLoad = null;
 let inFlightAppInit = null;
@@ -92,6 +94,28 @@ export function isFirebaseConfigured() {
 }
 
 /**
+ * Returns the cached Cloudflare Turnstile public site key (empty string if not configured).
+ */
+export function getTurnstileSiteKey() {
+    if (typeof window !== 'undefined' && typeof window.__NODAL_TURNSTILE_SITE_KEY__ === 'string' && window.__NODAL_TURNSTILE_SITE_KEY__.trim()) {
+        return window.__NODAL_TURNSTILE_SITE_KEY__.trim();
+    }
+    return loadedTurnstileSiteKey || '';
+}
+
+/**
+ * Loads the Cloudflare Turnstile public site key from /api/firebase-config if not yet fetched.
+ */
+export async function loadTurnstileSiteKey() {
+    const existing = getTurnstileSiteKey();
+    if (existing || hasLoadedTurnstileSiteKey) {
+        return existing;
+    }
+    await loadFirebaseConfig({ force: true }).catch(() => null);
+    return getTurnstileSiteKey();
+}
+
+/**
  * Fetches Firebase Web config from `/api/firebase-config` (or optional local override on localhost).
  * Safe & non-throwing if unconfigured or when running on a static dev server without `/api/`.
  */
@@ -106,6 +130,10 @@ export async function loadFirebaseConfig({ force = false } = {}) {
             })
                 .then((res) => (res.ok ? res.json().catch(() => null) : null))
                 .then((data) => {
+                    if (data && typeof data === 'object') {
+                        hasLoadedTurnstileSiteKey = true;
+                        loadedTurnstileSiteKey = typeof data.turnstileSiteKey === 'string' ? data.turnstileSiteKey.trim() : '';
+                    }
                     if (data?.configured && isValidFirebaseConfigObject(data?.config)) {
                         loadedRemoteConfig = data.config;
                         writeCachedFirebaseConfig(data.config);
@@ -133,6 +161,10 @@ export async function loadFirebaseConfig({ force = false } = {}) {
                 });
                 if (res.ok) {
                     const data = await res.json().catch(() => null);
+                    if (data && typeof data === 'object') {
+                        hasLoadedTurnstileSiteKey = true;
+                        loadedTurnstileSiteKey = typeof data.turnstileSiteKey === 'string' ? data.turnstileSiteKey.trim() : '';
+                    }
                     if (data?.configured && isValidFirebaseConfigObject(data?.config)) {
                         loadedRemoteConfig = data.config;
                         writeCachedFirebaseConfig(data.config);

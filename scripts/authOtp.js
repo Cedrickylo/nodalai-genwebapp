@@ -5,6 +5,7 @@ import { firebaseAdapter } from './adapters/firebaseAdapter.js';
 import { attachBottomSheetGestures } from './bottomSheet.js';
 import { closeModalWithAnimation, openModalWithAnimation, isModalBackdropClick } from './helpers.js';
 import { isReducedMotionPreferred } from './helpers/uiMotion.js';
+import { getTurnstileToken } from './helpers/turnstile.js';
 
 let activeOtpResolve = null;
 let activeOtpReject = null;
@@ -349,7 +350,7 @@ export function promptOtpVerification({ email, securityAction = 'login', idToken
 
         let activeChallengeId = null;
 
-        const getOtpRequestHeaders = async () => {
+        const getOtpRequestHeaders = async (turnstileToken = '') => {
             const token = (typeof getIdToken === 'function' ? await getIdToken().catch(() => null) : null)
                 || idToken
                 || (await firebaseAdapter.getIdToken().catch(() => null));
@@ -360,19 +361,24 @@ export function promptOtpVerification({ email, securityAction = 'login', idToken
             if (token) {
                 headers.Authorization = `Bearer ${token}`;
             }
+            if (turnstileToken) {
+                headers['x-turnstile-token'] = turnstileToken;
+            }
             return headers;
         };
 
         // Request server to send OTP
         try {
+            const sendTurnstileToken = await getTurnstileToken({ action: `otp_send_${securityAction}` });
             const sendRes = await fetch('/api/otp', {
                 method: 'POST',
                 credentials: 'same-origin',
-                headers: await getOtpRequestHeaders(),
+                headers: await getOtpRequestHeaders(sendTurnstileToken),
                 body: JSON.stringify({
                     operation: 'send',
                     email,
-                    action: securityAction
+                    action: securityAction,
+                    ...(sendTurnstileToken ? { cfTurnstileToken: sendTurnstileToken } : {})
                 })
             });
             const sendData = await sendRes.json().catch(() => ({}));
@@ -614,11 +620,17 @@ export function promptOtpVerification({ email, securityAction = 'login', idToken
                 timerText.classList.remove('hidden');
                 timerText.textContent = 'Sending...';
                 try {
+                    const resendTurnstileToken = await getTurnstileToken({ action: `otp_resend_${securityAction}` });
                     const resendRes = await fetch('/api/otp', {
                         method: 'POST',
                         credentials: 'same-origin',
-                        headers: await getOtpRequestHeaders(),
-                        body: JSON.stringify({ operation: 'send', email, action: securityAction })
+                        headers: await getOtpRequestHeaders(resendTurnstileToken),
+                        body: JSON.stringify({
+                            operation: 'send',
+                            email,
+                            action: securityAction,
+                            ...(resendTurnstileToken ? { cfTurnstileToken: resendTurnstileToken } : {})
+                        })
                     });
                     const resendData = await resendRes.json().catch(() => ({}));
                     if (!resendRes.ok) {
@@ -669,16 +681,18 @@ export function promptOtpVerification({ email, securityAction = 'login', idToken
                 setSubmitVerifyingUi();
 
                 try {
+                    const verifyTurnstileToken = await getTurnstileToken({ action: `otp_verify_${securityAction}` });
                     const verifyRes = await fetch('/api/otp', {
                         method: 'POST',
                         credentials: 'same-origin',
-                        headers: await getOtpRequestHeaders(),
+                        headers: await getOtpRequestHeaders(verifyTurnstileToken),
                         body: JSON.stringify({
                             operation: 'verify',
                             challengeId: activeChallengeId,
                             email,
                             action: securityAction,
-                            code
+                            code,
+                            ...(verifyTurnstileToken ? { cfTurnstileToken: verifyTurnstileToken } : {})
                         })
                     });
 

@@ -6,6 +6,7 @@ import { getActiveAuthProvider } from './authProvider.js';
 import { firebaseAdapter } from './adapters/firebaseAdapter.js';
 import { state } from './state.js';
 import { logAuditEvent } from './auditLogger.js';
+import { getTurnstileToken } from './helpers/turnstile.js';
 
 function createAbortError() {
     if (typeof DOMException !== 'undefined') {
@@ -26,7 +27,7 @@ function throwIfAborted(signal) {
  * Sends prompt exclusively to the Cloudflare Worker endpoint (/api/generate-quiz)
  * The GEMINI_API_KEY is securely held on the Cloudflare Worker and never exposed to the client.
  */
-export async function requestQuizFromServer(systemPrompt, userPrompt = '', signal = null, customInstruction = '', routingHints = {}) {
+export async function requestQuizFromServer(systemPrompt, userPrompt = '', signal = null, customInstruction = '', routingHints = {}, _internalOpts = {}) {
     const endpoint = '/api/generate-quiz';
     const fallbackController = (!signal && !state.aiGenerationAbortController) ? new AbortController() : null;
     const activeSignal = signal || state.aiGenerationAbortController?.signal || fallbackController?.signal;
@@ -61,8 +62,14 @@ export async function requestQuizFromServer(systemPrompt, userPrompt = '', signa
             customInstruction,
             ...(hpEl && typeof hpEl.value === 'string' && hpEl.value ? { website_url_hp: hpEl.value } : {})
         };
-        if (typeof window !== 'undefined' && typeof window.__NODAL_TURNSTILE_TOKEN__ === 'string' && window.__NODAL_TURNSTILE_TOKEN__.trim()) {
-            payloadBody.cfTurnstileToken = window.__NODAL_TURNSTILE_TOKEN__.trim();
+        const turnstileToken = await getTurnstileToken({
+            action: 'generate_quiz',
+            signal: activeSignal
+        });
+        throwIfAborted(activeSignal);
+        if (turnstileToken) {
+            payloadBody.cfTurnstileToken = turnstileToken;
+            headers['x-turnstile-token'] = turnstileToken;
         }
         if (routingHints && typeof routingHints === 'object') {
             if (typeof routingHints.difficulty === 'string' && routingHints.difficulty.trim()) {
@@ -84,6 +91,7 @@ export async function requestQuizFromServer(systemPrompt, userPrompt = '', signa
 
         const fetchOptions = {
             method: 'POST',
+            credentials: 'same-origin',
             headers,
             body: JSON.stringify(payloadBody),
             signal: activeSignal
@@ -112,6 +120,28 @@ export async function requestQuizFromServer(systemPrompt, userPrompt = '', signa
         if (!response.ok) {
             const errorData = await response.json().catch(() => ({}));
             throwIfAborted(activeSignal);
+            if (
+                response.status === 403 &&
+                errorData?.code === 'USER_OTP_REQUIRED' &&
+                !_internalOpts._otpRetried &&
+                typeof document !== 'undefined'
+            ) {
+                const currentUser = firebaseAdapter.getCurrentUserSync?.();
+                const email = currentUser?.email || '';
+                if (email) {
+                    const { promptOtpVerification } = await import('./authOtp.js');
+                    await promptOtpVerification({
+                        email,
+                        securityAction: 'login',
+                        getIdToken: () => firebaseAdapter.getIdToken(true)
+                    });
+                    throwIfAborted(activeSignal);
+                    return requestQuizFromServer(systemPrompt, userPrompt, signal, customInstruction, routingHints, {
+                        ..._internalOpts,
+                        _otpRetried: true
+                    });
+                }
+            }
             const detailedError = errorData.error 
                 || errorData.details?.error?.message 
                 || errorData.message 

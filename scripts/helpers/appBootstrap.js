@@ -27,6 +27,7 @@ import {
     showToast
 } from './modals.js';
 import { getLocalGenerationLog } from './quotas.js';
+import { getTurnstileToken } from './turnstile.js';
 import {
     getAllQuizTakesDb,
     persistQuizTakesDb,
@@ -331,9 +332,11 @@ export async function flushPendingDataDeletionRequests() {
     for (const item of queue) {
         if (!item || !item.email || !item.receiptId) continue;
         try {
+            const turnstileToken = await getTurnstileToken({ action: 'data_deletion' });
             const headers = {
                 'Content-Type': 'application/json',
-                'x-csrf-token': 'nodal-deletion-request'
+                'x-csrf-token': 'nodal-deletion-request',
+                ...(turnstileToken ? { 'x-turnstile-token': turnstileToken } : {})
             };
             if (getActiveAuthProvider() === 'firebase') {
                 const token = await firebaseAdapter.getIdToken().catch(() => null);
@@ -341,16 +344,18 @@ export async function flushPendingDataDeletionRequests() {
             }
             const res = await fetch('/api/data-deletion-request', {
                 method: 'POST',
+                credentials: 'same-origin',
                 headers,
                 body: JSON.stringify({
                     receiptId: item.receiptId,
                     email: item.email,
                     username: item.username || null,
-                    reason: item.reason || ''
+                    reason: item.reason || '',
+                    ...(turnstileToken ? { cfTurnstileToken: turnstileToken } : {})
                 })
             });
             if (!res.ok) {
-                if (res.status >= 500 || res.status === 429) {
+                if (res.status >= 500 || res.status === 429 || res.status === 403) {
                     remaining.push(item);
                 }
                 continue;
@@ -601,9 +606,11 @@ export function initComplianceAndGovernance() {
             submitDeletionRequestBtn.disabled = true;
             submitDeletionRequestBtn.textContent = 'Submitting Request...';
             try {
+                const turnstileToken = await getTurnstileToken({ action: 'data_deletion' });
                 const headers = {
                     'Content-Type': 'application/json',
-                    'x-csrf-token': 'nodal-deletion-request'
+                    'x-csrf-token': 'nodal-deletion-request',
+                    ...(turnstileToken ? { 'x-turnstile-token': turnstileToken } : {})
                 };
                 if (getActiveAuthProvider() === 'firebase') {
                     const token = await firebaseAdapter.getIdToken().catch(() => null);
@@ -611,12 +618,14 @@ export function initComplianceAndGovernance() {
                 }
                 const res = await fetch('/api/data-deletion-request', {
                     method: 'POST',
+                    credentials: 'same-origin',
                     headers,
                     body: JSON.stringify({
                         receiptId,
                         email,
                         username: state.currentUser?.username || null,
-                        reason
+                        reason,
+                        ...(turnstileToken ? { cfTurnstileToken: turnstileToken } : {})
                     })
                 });
                 const payload = await res.json().catch(() => ({}));

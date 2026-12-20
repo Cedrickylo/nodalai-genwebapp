@@ -53,7 +53,7 @@ export function applyCors(req, res) {
     // Same-origin or non-browser server-to-server request (no Origin header)
     if (!origin) {
         res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-csrf-token, Authorization');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-csrf-token, Authorization, x-turnstile-token, x-firebase-appcheck');
         return true;
     }
 
@@ -62,7 +62,7 @@ export function applyCors(req, res) {
     if (isAllowed) {
         res.setHeader('Access-Control-Allow-Origin', origin);
         res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-csrf-token, Authorization');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-csrf-token, Authorization, x-turnstile-token, x-firebase-appcheck');
         res.setHeader('Access-Control-Max-Age', '86400');
         res.setHeader('Vary', 'Origin');
         return true;
@@ -265,7 +265,28 @@ async function verifyFirebaseAppCheckToken(token, env = null, fetchFn = fetch) {
         if (!valid) return { ok: false, reason: 'invalid_app_check_signature' };
 
         const expectedProject = String(getSecurityEnv('FIREBASE_PROJECT_ID', env) || '').trim();
-        if (expectedProject && Array.isArray(payload.aud) && !payload.aud.some((a) => String(a).includes(expectedProject))) {
+        if (!expectedProject) {
+            return { ok: false, reason: 'app_check_project_unconfigured' };
+        }
+        const expectedProjectNumber = String(
+            getSecurityEnv('FIREBASE_PROJECT_NUMBER', env) ||
+            getSecurityEnv('FIREBASE_MESSAGING_SENDER_ID', env) ||
+            ''
+        ).trim();
+        if (typeof payload.iss !== 'string' || !/^https:\/\/firebaseappcheck\.googleapis\.com\/\d+$/.test(payload.iss)) {
+            return { ok: false, reason: 'invalid_app_check_issuer' };
+        }
+        if (/^\d+$/.test(expectedProjectNumber) && payload.iss !== `https://firebaseappcheck.googleapis.com/${expectedProjectNumber}`) {
+            return { ok: false, reason: 'app_check_issuer_mismatch' };
+        }
+        if (!Array.isArray(payload.aud)) {
+            return { ok: false, reason: 'invalid_app_check_audience' };
+        }
+        const allowedAudiences = new Set([`projects/${expectedProject}`]);
+        if (/^\d+$/.test(expectedProjectNumber)) {
+            allowedAudiences.add(`projects/${expectedProjectNumber}`);
+        }
+        if (!payload.aud.some((a) => typeof a === 'string' && allowedAudiences.has(a))) {
             return { ok: false, reason: 'app_check_audience_mismatch' };
         }
         return { ok: true };

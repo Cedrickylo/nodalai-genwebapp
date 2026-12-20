@@ -4541,12 +4541,12 @@ async function submitAnswerForActor(choice, { forceLock = false } = {}) {
         playLiveCue('submit');
         localSelfPacedSelections[canonicalIdx] = choice;
 
-        const [db, { ref, set }] = await Promise.all([getFirebaseRealtimeDb(), rtdbMod()]);
+        const [db, { ref, set, serverTimestamp }] = await Promise.all([getFirebaseRealtimeDb(), rtdbMod()]);
         const payload = {
             choice,
             roundIndex: step,
             attemptNumber: nextAttempt,
-            submittedAt: Date.now(),
+            submittedAt: typeof serverTimestamp === 'function' ? serverTimestamp() : Date.now(),
             ...(existingAns?.wrongChoices ? { wrongChoices: existingAns.wrongChoices } : {}),
             ...(forceLock ? { locked: true } : {})
         };

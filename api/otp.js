@@ -14,8 +14,11 @@ import { requireAdmin, requireAuth } from './_firebaseServer.js';
 import {
     buildAdminOtpCookieHeader,
     buildClearAdminOtpCookieHeader,
+    buildClearUserOtpCookieHeader,
+    buildUserOtpCookieHeader,
     createAdminOtpSessionToken,
     createAndSendOtpChallenge,
+    createUserOtpSessionToken,
     isValidEmail,
     isValidOtpAction,
     isValidOtpCode,
@@ -95,6 +98,16 @@ export default async function handler(req, res, context = {}) {
             res.setHeader('Set-Cookie', 'nodal_admin_otp=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT');
         }
         logSecurityEvent('ADMIN_OTP_COOKIE_CLEARED', { clientIp });
+        return res.status(200).json({ ok: true, cleared: true });
+    }
+
+    if (operation === 'logout_user' || rawAction === 'logout_user') {
+        try {
+            res.setHeader('Set-Cookie', buildClearUserOtpCookieHeader(req));
+        } catch {
+            res.setHeader('Set-Cookie', 'nodal_user_otp=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT');
+        }
+        logSecurityEvent('USER_OTP_COOKIE_CLEARED', { clientIp });
         return res.status(200).json({ ok: true, cleared: true });
     }
 
@@ -336,6 +349,7 @@ export default async function handler(req, res, context = {}) {
                 });
             }
 
+            let userOtpVerified = false;
             if (result.action === 'admin_login') {
                 const authTime = Number(decoded.auth_time || 0);
                 if (!Number.isFinite(authTime) || authTime <= 0) {
@@ -348,6 +362,16 @@ export default async function handler(req, res, context = {}) {
                     env
                 );
                 res.setHeader('Set-Cookie', buildAdminOtpCookieHeader(adminCookieToken, req));
+            } else if (decoded?.uid && decoded.role !== 'admin') {
+                const authTime = Number(decoded.auth_time || 0);
+                if (Number.isFinite(authTime) && authTime > 0) {
+                    const userCookieToken = await createUserOtpSessionToken(
+                        { uid: decoded.uid, authTime },
+                        env
+                    );
+                    res.setHeader('Set-Cookie', buildUserOtpCookieHeader(userCookieToken, req));
+                    userOtpVerified = true;
+                }
             }
 
             logSecurityEvent('OTP_VERIFY_SUCCESS', {
@@ -364,6 +388,7 @@ export default async function handler(req, res, context = {}) {
                 email: result.email,
                 action: result.action,
                 ...(result.action === 'admin_login' ? { adminOtpVerified: true } : {}),
+                ...(userOtpVerified ? { userOtpVerified: true } : {}),
                 verificationToken: result.verificationToken,
                 expiresInSeconds: result.expiresInSeconds
             });

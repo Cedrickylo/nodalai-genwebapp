@@ -103,6 +103,7 @@ export async function backfillLiveQuizStats(uid) {
         try {
             response = await fetch('/api/cloud-sync', {
                 method: 'POST',
+                credentials: 'same-origin',
                 headers: {
                     'Content-Type': 'application/json',
                     'x-csrf-token': 'nodal-cloud-sync',

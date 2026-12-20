@@ -209,6 +209,7 @@ async function createMigrationCode() {
     }
     const res = await fetch('/api/migrate-session', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: {
             'Content-Type': 'application/json',
             'x-csrf-token': 'nodal-domain-migration',
@@ -226,6 +227,7 @@ async function createMigrationCode() {
 async function exchangeMigrationCode(code) {
     const res = await fetch('/api/migrate-session', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: {
             'Content-Type': 'application/json',
             'x-csrf-token': 'nodal-domain-migration'

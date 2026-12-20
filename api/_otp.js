@@ -28,6 +28,8 @@ export const OTP_MAX_ATTEMPTS = 5;
 export const OTP_PROOF_TTL_MS = 10 * 60 * 1000; // 10 minutes
 export const ADMIN_OTP_COOKIE_NAME = 'nodal_admin_otp';
 export const ADMIN_OTP_SESSION_TTL_SECONDS = 12 * 60 * 60; // 12 hours
+export const USER_OTP_COOKIE_NAME = 'nodal_user_otp';
+export const USER_OTP_SESSION_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 days
 
 const OTP_COLLECTION = 'otpChallenges';
 
@@ -113,6 +115,29 @@ async function getAdminOtpSecret(env = null) {
         'HMAC',
         baseKey,
         new TextEncoder().encode('nodal-admin-otp-v1')
+    );
+    return uint8ArrayToHex(new Uint8Array(derivedBuf));
+}
+
+async function getUserOtpSessionSecret(env = null) {
+    let baseSecret = '';
+    const otpSecret = getEnv('OTP_SECRET', env);
+    if (typeof otpSecret === 'string' && otpSecret.trim()) {
+        baseSecret = otpSecret.trim();
+    } else {
+        baseSecret = await getAdminOtpSecret(env);
+    }
+    const baseKey = await globalThis.crypto.subtle.importKey(
+        'raw',
+        new TextEncoder().encode(baseSecret),
+        { name: 'HMAC', hash: 'SHA-256' },
+        false,
+        ['sign']
+    );
+    const derivedBuf = await globalThis.crypto.subtle.sign(
+        'HMAC',
+        baseKey,
+        new TextEncoder().encode('nodal-user-otp-session-v1')
     );
     return uint8ArrayToHex(new Uint8Array(derivedBuf));
 }
@@ -348,7 +373,7 @@ export async function verifyOtpProofToken(
     if (expectedEmail && normalizeEmail(payload.email) !== normalizeEmail(expectedEmail)) {
         return { valid: false, reason: 'OTP verification token email mismatch.' };
     }
-    if (expectedUid && payload.uid && payload.uid !== String(expectedUid)) {
+    if (expectedUid && (!payload.uid || payload.uid !== String(expectedUid))) {
         return { valid: false, reason: 'OTP verification token account mismatch.' };
     }
 
@@ -553,6 +578,189 @@ export function buildAdminOtpCookieHeader(token, req, maxAgeSeconds = ADMIN_OTP_
 
 export function buildClearAdminOtpCookieHeader(req) {
     return buildAdminOtpCookieHeader('', req, 0);
+}
+
+/**
+ * Creates a signed HMAC-SHA256 user OTP session token bound to uid + Firebase auth_time.
+ * Uses a domain-separated key derived from OTP_SECRET so user cookies can never verify as admin cookies.
+ */
+export async function createUserOtpSessionToken(
+    { uid, authTime },
+    env = null,
+    ttlSeconds = USER_OTP_SESSION_TTL_SECONDS
+) {
+    const cleanUid = String(uid || '').trim();
+    const numericAuthTime = Math.floor(Number(authTime));
+    if (!cleanUid) {
+        const err = new Error('User UID is required for OTP session token.');
+        err.status = 400;
+        throw err;
+    }
+    if (!Number.isFinite(numericAuthTime) || numericAuthTime <= 0) {
+        const err = new Error('Valid Firebase auth_time is required for OTP session token.');
+        err.status = 401;
+        throw err;
+    }
+
+    const secret = await getUserOtpSessionSecret(env);
+    const nowSec = Math.floor(Date.now() / 1000);
+    const lifetimeSec = Math.max(60, Math.floor(Number(ttlSeconds) || USER_OTP_SESSION_TTL_SECONDS));
+    const payload = {
+        typ: 'user_otp_session',
+        uid: cleanUid,
+        authTime: numericAuthTime,
+        iat: nowSec,
+        exp: nowSec + lifetimeSec
+    };
+
+    const payloadB64 = encodeJsonBase64Url(payload);
+    const key = await importHmacKey(secret, ['sign']);
+    const sigBuf = await globalThis.crypto.subtle.sign(
+        'HMAC',
+        key,
+        new TextEncoder().encode(payloadB64)
+    );
+    const sigB64 = uint8ArrayToBase64Url(new Uint8Array(sigBuf));
+    return `${payloadB64}.${sigB64}`;
+}
+
+/**
+ * Verifies the HMAC-SHA256 signed nodal_user_otp cookie against expected UID, auth_time, and expiration.
+ */
+export async function verifyUserOtpSessionToken(
+    token,
+    { expectedUid, expectedAuthTime } = {},
+    env = null
+) {
+    if (!token || typeof token !== 'string') {
+        return { valid: false, reason: 'Missing user OTP session cookie.' };
+    }
+    const parts = token.trim().split('.');
+    if (parts.length !== 2 || !parts[0] || !parts[1]) {
+        return { valid: false, reason: 'Malformed user OTP session cookie.' };
+    }
+
+    const [payloadB64, sigB64] = parts;
+    let secret;
+    try {
+        secret = await getUserOtpSessionSecret(env);
+    } catch (err) {
+        return { valid: false, reason: err?.message || 'OTP secret not configured.' };
+    }
+
+    let sigBytes;
+    try {
+        sigBytes = base64UrlToUint8Array(sigB64);
+    } catch {
+        return { valid: false, reason: 'Malformed user OTP cookie signature.' };
+    }
+
+    const key = await importHmacKey(secret, ['verify']);
+    const sigOk = await globalThis.crypto.subtle.verify(
+        'HMAC',
+        key,
+        sigBytes,
+        new TextEncoder().encode(payloadB64)
+    );
+    if (!sigOk) {
+        return { valid: false, reason: 'Invalid user OTP cookie signature.' };
+    }
+
+    let payload;
+    try {
+        payload = decodeBase64UrlJson(payloadB64);
+    } catch {
+        return { valid: false, reason: 'Malformed user OTP cookie payload.' };
+    }
+
+    if (!payload || payload.typ !== 'user_otp_session') {
+        return { valid: false, reason: 'Invalid user OTP cookie type.' };
+    }
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (!Number.isFinite(Number(payload.exp)) || Number(payload.exp) <= nowSec) {
+        return { valid: false, reason: 'User OTP session has expired.' };
+    }
+
+    if (!expectedUid || typeof payload.uid !== 'string' || payload.uid !== String(expectedUid)) {
+        return { valid: false, reason: 'User OTP session UID mismatch.' };
+    }
+
+    const expectedAuthSec = Math.floor(Number(expectedAuthTime));
+    const tokenAuthSec = Math.floor(Number(payload.authTime));
+    if (
+        !Number.isFinite(expectedAuthSec)
+        || expectedAuthSec <= 0
+        || !Number.isFinite(tokenAuthSec)
+        || tokenAuthSec !== expectedAuthSec
+    ) {
+        return { valid: false, reason: 'User OTP session auth_time mismatch.' };
+    }
+
+    return { valid: true, payload };
+}
+
+export function buildUserOtpCookieHeader(token, req, maxAgeSeconds = USER_OTP_SESSION_TTL_SECONDS) {
+    const safeAge = Math.max(0, Math.floor(Number(maxAgeSeconds) || 0));
+    const parts = [
+        `${USER_OTP_COOKIE_NAME}=${encodeURIComponent(String(token || ''))}`,
+        'Path=/',
+        'HttpOnly',
+        'SameSite=Strict',
+        `Max-Age=${safeAge}`
+    ];
+    if (safeAge === 0) {
+        parts.push('Expires=Thu, 01 Jan 1970 00:00:00 GMT');
+    }
+    if (!isLocalHttpRequest(req)) {
+        parts.push('Secure');
+    }
+    return parts.join('; ');
+}
+
+export function buildClearUserOtpCookieHeader(req) {
+    return buildUserOtpCookieHeader('', req, 0);
+}
+
+/**
+ * Enforces server-side Email OTP session cookie for email/password (`password` provider) non-admin accounts.
+ * OAuth, anonymous guest, custom-token migrated, and admin (guarded separately by nodal_admin_otp) sessions pass.
+ */
+export async function checkUserOtpRequirement(req, decoded, env = null, deps = {}) {
+    if (!decoded || typeof decoded !== 'object' || !decoded.uid) {
+        return { ok: true };
+    }
+    if (decoded.role === 'admin') {
+        return { ok: true };
+    }
+    const provider = String(decoded?.firebase?.sign_in_provider || '').toLowerCase();
+    if (provider !== 'password') {
+        return { ok: true };
+    }
+    const verifyFn = deps.verifyUserOtpSessionToken || verifyUserOtpSessionToken;
+    const cookies = parseCookies(req?.headers?.cookie || req?.headers?.Cookie || '');
+    const cookieToken = cookies[USER_OTP_COOKIE_NAME] || '';
+    const check = await verifyFn(
+        cookieToken,
+        {
+            expectedUid: decoded.uid,
+            expectedAuthTime: Number(decoded.auth_time || 0)
+        },
+        env
+    );
+    if (!check?.valid) {
+        return {
+            ok: false,
+            status: 403,
+            reason: check?.reason || 'Email OTP verification required.',
+            body: {
+                ok: false,
+                code: 'USER_OTP_REQUIRED',
+                error: 'Email OTP verification is required to complete sign-in.'
+            }
+        };
+    }
+    return { ok: true };
 }
 
 function buildOtpEmailContent({ code, action }) {

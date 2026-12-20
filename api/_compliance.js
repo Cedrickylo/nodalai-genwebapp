@@ -55,6 +55,20 @@ export function isAnonymousDecodedToken(decoded) {
 }
 
 /**
+ * Returns true only when the decoded Firebase token has valid age verification
+ * for its current account type. Guest-only self-attestation (`minor_guest_consented`)
+ * is rejected once an account has been upgraded to a non-anonymous identity.
+ */
+export function isEffectiveAgeVerified(decoded) {
+    if (!decoded || typeof decoded !== 'object') return false;
+    if (decoded.ageVerified !== true) return false;
+    if (decoded.ageBracket === 'minor_guest_consented' && !isAnonymousDecodedToken(decoded)) {
+        return false;
+    }
+    return true;
+}
+
+/**
  * Validates birthMonth/birthYear and calculates exact UTC age strictly in-memory.
  * Data Minimization: birthMonth is NEVER returned, stored, or logged.
  */

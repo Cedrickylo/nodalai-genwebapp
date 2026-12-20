@@ -62,7 +62,32 @@ function applyServerQuotaPayload(payload) {
     }
 }
 
-async function callCloudSyncApi(adapter, method = 'POST', body = null, { requireAuth = true, query = '', timeoutMs = LAZY_LOAD_TIMEOUT_MS, reportFailure = true } = {}) {
+let pendingUserOtpPromise = null;
+
+async function ensureUserOtpSession(adapter) {
+    if (pendingUserOtpPromise) return pendingUserOtpPromise;
+    pendingUserOtpPromise = (async () => {
+        const user = adapter.getCurrentUserSync?.();
+        const email = user?.email || '';
+        if (!email) {
+            throw Object.assign(new Error('Email OTP verification is required to continue.'), {
+                status: 403,
+                code: 'USER_OTP_REQUIRED'
+            });
+        }
+        const { promptOtpVerification } = await import('../authOtp.js');
+        await promptOtpVerification({
+            email,
+            securityAction: 'login',
+            getIdToken: () => adapter.getIdToken(true)
+        });
+    })().finally(() => {
+        pendingUserOtpPromise = null;
+    });
+    return pendingUserOtpPromise;
+}
+
+async function callCloudSyncApi(adapter, method = 'POST', body = null, { requireAuth = true, query = '', timeoutMs = LAZY_LOAD_TIMEOUT_MS, reportFailure = true, _otpRetried = false } = {}) {
     assertOnlineForCloud('cloud-sync');
     const token = await adapter.getIdToken().catch(() => null);
     if (requireAuth && !token) {
@@ -81,7 +106,12 @@ async function callCloudSyncApi(adapter, method = 'POST', body = null, { require
     const url = `/api/cloud-sync${query || ''}`;
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timer = controller && timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : null;
-    const opts = { method, headers, ...(controller ? { signal: controller.signal } : {}) };
+    const opts = {
+        method,
+        credentials: 'same-origin',
+        headers,
+        ...(controller ? { signal: controller.signal } : {})
+    };
     if (body !== null && method !== 'GET') {
         opts.body = JSON.stringify(body);
     }
@@ -106,6 +136,16 @@ async function callCloudSyncApi(adapter, method = 'POST', body = null, { require
     }
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
+        if (response.status === 403 && data?.code === 'USER_OTP_REQUIRED' && !_otpRetried && typeof document !== 'undefined') {
+            await ensureUserOtpSession(adapter);
+            return callCloudSyncApi(adapter, method, body, {
+                requireAuth,
+                query,
+                timeoutMs,
+                reportFailure,
+                _otpRetried: true
+            });
+        }
         const err = new Error(data?.message || data?.error || `Cloud sync failed (${response.status})`);
         err.status = response.status;
         if (data?.code) err.code = data.code;
@@ -1143,7 +1183,7 @@ export const firebaseAdapter = {
         await reauthenticateWithCredential(auth.currentUser, credential);
     },
 
-    async changePassword(currentPassword, newPassword) {
+    async changePassword(currentPassword, newPassword, { skipReauth = false } = {}) {
         const [auth, { EmailAuthProvider, reauthenticateWithCredential, updatePassword }] = await Promise.all([
             getFirebaseAuth(),
             authMod()
@@ -1151,8 +1191,10 @@ export const firebaseAdapter = {
         if (!auth.currentUser || !auth.currentUser.email) {
             throw Object.assign(new Error('No signed-in email/password user found.'), { code: 'auth/user-not-found' });
         }
-        const credential = EmailAuthProvider.credential(auth.currentUser.email, currentPassword);
-        await reauthenticateWithCredential(auth.currentUser, credential);
+        if (!skipReauth) {
+            const credential = EmailAuthProvider.credential(auth.currentUser.email, currentPassword);
+            await reauthenticateWithCredential(auth.currentUser, credential);
+        }
         await updatePassword(auth.currentUser, newPassword);
     },
 
@@ -1334,6 +1376,17 @@ export const firebaseAdapter = {
         cachedProfile = { username: null, displayName: null };
         hydratedR2LiveReportCache.clear();
         clearCachedFirebaseProfile();
+        if (typeof fetch === 'function') {
+            fetch('/api/otp', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'x-csrf-token': 'nodal-auth-logout'
+                },
+                body: JSON.stringify({ operation: 'logout_user' })
+            }).catch(() => {});
+        }
         if (!isFirebaseConfigured()) return;
         const [auth, { signOut }] = await Promise.all([getFirebaseAuth(), authMod()]);
         await signOut(auth);

@@ -15,6 +15,7 @@ import {
 } from '../_firebaseServer.js';
 import { hashClientIp } from '../_quotas.js';
 import { requestAccountDeletion as defaultRequestAccountDeletion } from '../_accountDeletion.js';
+import { checkUserOtpRequirement as defaultCheckUserOtpRequirement } from '../_otp.js';
 import { buildEmailErrorResponsePayload, isResendEmailErrorCode } from '../_resend.js';
 
 export async function handleRequestAccountDeletion(req, res, deps = {}) {
@@ -74,6 +75,12 @@ export async function handleRequestAccountDeletion(req, res, deps = {}) {
             error: 'Forbidden',
             message: 'Admin accounts cannot self-delete. Demote the admin account first.'
         });
+    }
+
+    const userOtpCheck = await (deps.checkUserOtpRequirement || defaultCheckUserOtpRequirement)(req, decoded, env, deps);
+    if (!userOtpCheck.ok) {
+        logSecurityEvent('USER_OTP_REQUIRED', { ip: clientIp, uid: decoded.uid, route: 'account/request-deletion', reason: userOtpCheck.reason });
+        return res.status(userOtpCheck.status || 403).json(userOtpCheck.body);
     }
 
     const uidRate = await checkRateLimitFn(`req_del_uid_${decoded.uid}`, 3, 15 * 60 * 1000);
