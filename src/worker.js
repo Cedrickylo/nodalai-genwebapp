@@ -59,12 +59,37 @@ const DEFAULT_ALLOWED_ORIGINS = [
   "https://nodal-ai.firebaseapp.com",
 ];
 
+const API_SECURITY_HEADERS = {
+  "X-Content-Type-Options": "nosniff",
+  "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "X-Frame-Options": "DENY",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+  "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+  "Cross-Origin-Resource-Policy": "same-origin",
+  "Cache-Control": "no-store",
+};
+
+function jsonErrorResponse(status, payload) {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: {
+      ...API_SECURITY_HEADERS,
+      "Content-Type": "application/json; charset=utf-8",
+    },
+  });
+}
+
 const EXPLICIT_STRING_ENV_KEYS = [
   "ADMIN_OTP_SECRET",
   "FIREBASE_SERVICE_ACCOUNT_JSON",
   "RESEND_API_KEY",
   "OTP_FROM_EMAIL",
   "OTP_SECRET",
+  "IP_HASH_SECRET",
+  "TURNSTILE_SITE_KEY",
+  "TURNSTILE_SECRET_KEY",
+  "ENFORCE_APP_CHECK",
   "CRON_SECRET",
   "APP_ORIGIN",
   "ADMIN_EMAIL",
@@ -151,10 +176,7 @@ async function runApiHandler(mod, request, env = null) {
     const MAX_BODY_BYTES = 1048576; // 1 MB
     const contentLength = Number(headers["content-length"]);
     if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
-      return new Response(
-        JSON.stringify({ error: "Payload Too Large" }),
-        { status: 413, headers: { "Content-Type": "application/json" } }
-      );
+      return jsonErrorResponse(413, { error: "Payload Too Large" });
     }
 
     let rawText = "";
@@ -168,10 +190,7 @@ async function runApiHandler(mod, request, env = null) {
         totalBytes += value.byteLength;
         if (totalBytes > MAX_BODY_BYTES) {
           await reader.cancel().catch(() => {});
-          return new Response(
-            JSON.stringify({ error: "Payload Too Large" }),
-            { status: 413, headers: { "Content-Type": "application/json" } }
-          );
+          return jsonErrorResponse(413, { error: "Payload Too Large" });
         }
         chunks.push(value);
       }
@@ -187,10 +206,12 @@ async function runApiHandler(mod, request, env = null) {
     const contentType = headers["content-type"] || "";
     if (rawText) {
       if (contentType.includes("application/json")) {
-        try {
-          body = JSON.parse(rawText);
-        } catch {
-          body = rawText;
+        if (rawText.trim().length > 0) {
+          try {
+            body = JSON.parse(rawText);
+          } catch {
+            return jsonErrorResponse(400, { error: "Invalid JSON payload." });
+          }
         }
       } else if (contentType.includes("application/x-www-form-urlencoded")) {
         body = Object.fromEntries(new URLSearchParams(rawText));
@@ -213,13 +234,7 @@ async function runApiHandler(mod, request, env = null) {
 
   return new Promise(async (resolve, reject) => {
     let statusCode = 200;
-    const responseHeaders = new Headers({
-      "X-Content-Type-Options": "nosniff",
-      "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload",
-      "Referrer-Policy": "strict-origin-when-cross-origin",
-      "X-Frame-Options": "DENY",
-      "Cache-Control": "no-store",
-    });
+    const responseHeaders = new Headers(API_SECURITY_HEADERS);
     let settled = false;
 
     const finish = (payload) => {
@@ -299,6 +314,24 @@ async function runApiHandler(mod, request, env = null) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const isLocalHost =
+      url.hostname === "localhost" ||
+      url.hostname === "127.0.0.1" ||
+      url.hostname === "::1" ||
+      url.hostname.endsWith(".localhost");
+    if (url.protocol === "http:" && !isLocalHost) {
+      const httpsUrl = new URL(request.url);
+      httpsUrl.protocol = "https:";
+      return new Response(null, {
+        status: 301,
+        headers: {
+          Location: httpsUrl.toString(),
+          "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
+
     syncEnvToProcess(env, url.origin);
 
     // 1. Proxy Firebase Auth (replaces /__/auth/:path* rewrite)
@@ -306,11 +339,19 @@ export default {
       const targetUrl = `https://nodal-ai.firebaseapp.com${url.pathname}${url.search}`;
       const proxyHeaders = new Headers(request.headers);
       proxyHeaders.delete("host");
-      return fetch(targetUrl, {
+      const upstream = await fetch(targetUrl, {
         method: request.method,
         headers: proxyHeaders,
         body: request.method !== "GET" && request.method !== "HEAD" ? request.body : undefined,
         redirect: "manual",
+      });
+      const outHeaders = new Headers(upstream.headers);
+      outHeaders.set("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload");
+      outHeaders.set("X-Content-Type-Options", "nosniff");
+      return new Response(upstream.body, {
+        status: upstream.status,
+        statusText: upstream.statusText,
+        headers: outHeaders,
       });
     }
 
@@ -326,20 +367,14 @@ export default {
       const cleanPath = url.pathname.replace(/\/+$/, "");
       const handler = ROUTES[cleanPath];
       if (!handler) {
-        return new Response(
-          JSON.stringify({ error: "Not found", path: cleanPath }),
-          { status: 404, headers: { "Content-Type": "application/json" } }
-        );
+        return jsonErrorResponse(404, { error: "Not found" });
       }
 
       try {
         return await runApiHandler(handler, request, env);
       } catch (err) {
         console.error(`API error on ${cleanPath}:`, err);
-        return new Response(
-          JSON.stringify({ error: "Internal Server Error" }),
-          { status: 500, headers: { "Content-Type": "application/json" } }
-        );
+        return jsonErrorResponse(500, { error: "Internal Server Error" });
       }
     }
 

@@ -912,13 +912,19 @@ initAutoReduceTransparencyCheck();
         console.error('Critical Init Error:', error);
         const appInitLoader = document.getElementById('app-init-loader');
         if (appInitLoader) appInitLoader.classList.add('hidden');
-        document.body.innerHTML = `
-            <div style="max-width:400px; margin:50px auto; padding:20px; background-color:#400; border:1px solid #800; color:#fcc; text-align:center; font-family:sans-serif;">
-                <h1 style="font-size:1.2em; font-weight:bold; color:#f99;">App Failed</h1>
-                <p>A critical error occurred. Please check your connection and refresh the page.</p>
-                <p style="font-size:0.8em; color:#f77; margin-top:5px;">${error.message}</p>
-            </div>
-        `;
+        document.body.replaceChildren();
+        const box = document.createElement('div');
+        box.style.cssText = 'max-width:400px; margin:50px auto; padding:20px; background-color:#400; border:1px solid #800; color:#fcc; text-align:center; font-family:sans-serif;';
+        const heading = document.createElement('h1');
+        heading.style.cssText = 'font-size:1.2em; font-weight:bold; color:#f99;';
+        heading.textContent = 'App Failed';
+        const desc = document.createElement('p');
+        desc.textContent = 'A critical error occurred. Please check your connection and refresh the page.';
+        const errDetail = document.createElement('p');
+        errDetail.style.cssText = 'font-size:0.8em; color:#f77; margin-top:5px;';
+        errDetail.textContent = String(error?.message || 'Unexpected initialization error.');
+        box.append(heading, desc, errDetail);
+        document.body.appendChild(box);
     }
 }
 

@@ -3,11 +3,12 @@
 
 import {
     applyCors,
-    checkRateLimit,
+    checkDistributedRateLimit,
     getClientIp,
     logSecurityEvent,
     rollbackRateLimit,
-    validateCsrf
+    validateCsrf,
+    verifyBotProtection
 } from './_security.js';
 import { requireAdmin, requireAuth } from './_firebaseServer.js';
 import {
@@ -91,7 +92,7 @@ export default async function handler(req, res, context = {}) {
         try {
             res.setHeader('Set-Cookie', buildClearAdminOtpCookieHeader(req));
         } catch {
-            res.setHeader('Set-Cookie', 'nodal_admin_otp=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT');
+            res.setHeader('Set-Cookie', 'nodal_admin_otp=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT');
         }
         logSecurityEvent('ADMIN_OTP_COOKIE_CLEARED', { clientIp });
         return res.status(200).json({ ok: true, cleared: true });
@@ -102,7 +103,7 @@ export default async function handler(req, res, context = {}) {
     try {
         decoded = isAdminLoginAction
             ? await requireAdmin(req, env)
-            : await requireAuth(req, env);
+            : await requireAuth(req, env, { checkRevoked: true });
     } catch (authError) {
         return res.status(authError?.status || 401).json({
             error: authError?.message || 'Authentication required.'
@@ -137,8 +138,17 @@ export default async function handler(req, res, context = {}) {
             return res.status(400).json({ error: 'Please provide a valid email address.' });
         }
 
+        const botCheck = await verifyBotProtection(req, body, { env });
+        if (!botCheck.allowed) {
+            return res.status(botCheck.status || 403).json({
+                ok: false,
+                code: botCheck.code,
+                error: botCheck.error
+            });
+        }
+
         const ipKey = `otp:send:ip:${clientIp}`;
-        const ipLimit = checkRateLimit(ipKey, SEND_IP_MAX, SEND_IP_WINDOW_MS);
+        const ipLimit = await checkDistributedRateLimit(ipKey, SEND_IP_MAX, SEND_IP_WINDOW_MS, { env });
         if (!ipLimit.allowed) {
             logSecurityEvent('OTP_SEND_RATE_LIMITED_IP', { clientIp, action });
             return sendRateLimited(
@@ -149,7 +159,7 @@ export default async function handler(req, res, context = {}) {
         }
 
         const emailKey = `otp:send:email:${email}`;
-        const emailLimit = checkRateLimit(emailKey, SEND_EMAIL_MAX, SEND_EMAIL_WINDOW_MS);
+        const emailLimit = await checkDistributedRateLimit(emailKey, SEND_EMAIL_MAX, SEND_EMAIL_WINDOW_MS, { env });
         if (!emailLimit.allowed) {
             rollbackRateLimit(ipKey);
             logSecurityEvent('OTP_SEND_RATE_LIMITED_EMAIL', { clientIp, email, action });
@@ -161,7 +171,7 @@ export default async function handler(req, res, context = {}) {
         }
 
         const cooldownKey = `otp:send:cooldown:${email}:${action}`;
-        const cooldownLimit = checkRateLimit(cooldownKey, SEND_COOLDOWN_MAX, SEND_COOLDOWN_WINDOW_MS);
+        const cooldownLimit = await checkDistributedRateLimit(cooldownKey, SEND_COOLDOWN_MAX, SEND_COOLDOWN_WINDOW_MS, { env });
         if (!cooldownLimit.allowed) {
             rollbackRateLimit(ipKey);
             rollbackRateLimit(emailKey);
@@ -212,7 +222,7 @@ export default async function handler(req, res, context = {}) {
             if (status === 503 || err?.code === 'SERVER_NOT_CONFIGURED') {
                 return res.status(503).json({
                     ok: false,
-                    error: err?.message || 'OTP service is not configured on this server.',
+                    error: 'Verification service is temporarily unavailable.',
                     code: 'SERVER_NOT_CONFIGURED'
                 });
             }
@@ -230,8 +240,8 @@ export default async function handler(req, res, context = {}) {
         const action = String(body.action || '').trim();
         const code = String(body.code || '').trim();
 
-        if (!challengeId) {
-            return res.status(400).json({ error: 'challengeId is required.' });
+        if (!challengeId || !/^[a-zA-Z0-9-]{8,128}$/.test(challengeId)) {
+            return res.status(400).json({ error: 'Invalid challengeId.' });
         }
         if (!isValidOtpAction(action)) {
             return res.status(400).json({
@@ -257,8 +267,17 @@ export default async function handler(req, res, context = {}) {
             return res.status(400).json({ error: 'Invalid email address.' });
         }
 
+        const botCheck = await verifyBotProtection(req, body, { env });
+        if (!botCheck.allowed) {
+            return res.status(botCheck.status || 403).json({
+                ok: false,
+                code: botCheck.code,
+                error: botCheck.error
+            });
+        }
+
         const ipKey = `otp:verify:ip:${clientIp}`;
-        const ipLimit = checkRateLimit(ipKey, VERIFY_IP_MAX, VERIFY_IP_WINDOW_MS);
+        const ipLimit = await checkDistributedRateLimit(ipKey, VERIFY_IP_MAX, VERIFY_IP_WINDOW_MS, { env });
         if (!ipLimit.allowed) {
             logSecurityEvent('OTP_VERIFY_RATE_LIMITED_IP', { clientIp, challengeId, action });
             return sendRateLimited(
@@ -269,7 +288,7 @@ export default async function handler(req, res, context = {}) {
         }
 
         const challengeKey = `otp:verify:challenge:${challengeId}`;
-        const challengeLimit = checkRateLimit(challengeKey, VERIFY_CHALLENGE_MAX, VERIFY_CHALLENGE_WINDOW_MS);
+        const challengeLimit = await checkDistributedRateLimit(challengeKey, VERIFY_CHALLENGE_MAX, VERIFY_CHALLENGE_WINDOW_MS, { env });
         if (!challengeLimit.allowed) {
             logSecurityEvent('OTP_VERIFY_RATE_LIMITED_CHALLENGE', { clientIp, challengeId, action });
             return sendRateLimited(
@@ -281,7 +300,7 @@ export default async function handler(req, res, context = {}) {
 
         if (email) {
             const emailKey = `otp:verify:email:${email}`;
-            const emailLimit = checkRateLimit(emailKey, VERIFY_EMAIL_MAX, VERIFY_EMAIL_WINDOW_MS);
+            const emailLimit = await checkDistributedRateLimit(emailKey, VERIFY_EMAIL_MAX, VERIFY_EMAIL_WINDOW_MS, { env });
             if (!emailLimit.allowed) {
                 logSecurityEvent('OTP_VERIFY_RATE_LIMITED_EMAIL', { clientIp, email, action });
                 return sendRateLimited(
@@ -358,7 +377,7 @@ export default async function handler(req, res, context = {}) {
             const status = err?.status || 500;
             if (status === 503 || err?.code === 'SERVER_NOT_CONFIGURED') {
                 return res.status(503).json({
-                    error: err?.message || 'OTP verification service is not configured on this server.',
+                    error: 'Verification service is temporarily unavailable.',
                     code: 'SERVER_NOT_CONFIGURED'
                 });
             }

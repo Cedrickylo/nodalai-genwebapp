@@ -40,11 +40,14 @@ export default async function handler(req, res) {
         config.appId
     );
 
-    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400');
     res.setHeader('X-Content-Type-Options', 'nosniff');
+
+    const turnstileSiteKey = String(process.env.TURNSTILE_SITE_KEY || '').trim();
 
     return res.status(200).json({
         configured,
-        config
+        config,
+        ...(turnstileSiteKey ? { turnstileSiteKey } : {})
     });
 }

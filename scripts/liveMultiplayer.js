@@ -18,6 +18,9 @@ import {
 } from './authProvider.js';
 import { firebaseAdapter, encodeFirestoreDocId } from './adapters/firebaseAdapter.js';
 import { getEncryptedStorageItem, setEncryptedStorageItem } from './quiz/quizCrypto.js';
+import { syncSlidingTabIndicator, animateNumberCounter, triggerDirectionalSlide, morphButtonIconToCheck } from './helpers/uiMotion.js';
+let lastPickerTab = null;
+const PICKER_TAB_ORDER = ['saved', 'active', 'create'];
 import {
     isAppOnline,
     checkServerReachability,
@@ -3074,7 +3077,7 @@ function renderInteractiveQuestionArea({
             }
 
             return `
-                <button type="button" ${btnDisabled ? 'disabled' : ''}
+                <button type="button" ${btnDisabled ? 'disabled' : ''} aria-pressed="${isSelected ? 'true' : 'false'}"
                     class="live-actor-choice-btn relative flex items-center gap-2 text-left p-3.5 rounded-xl border text-xs sm:text-sm font-semibold transition ${btnDisabled ? '' : 'cursor-pointer'} ${cls}"
                     data-actor-prefix="${prefix}" data-choice="${escapeHtml(optStr)}">
                     <span><span class="font-bold text-blue-300 mr-2">${String.fromCharCode(65 + idx)}.</span>${escapeHtml(optStr)}</span>
@@ -3381,8 +3384,13 @@ function renderHostView(room) {
             togglePlayBtn.textContent = hostPlaying ? 'Playing (Switch to Host-Only)' : 'Join as Player';
         }
         if (startBtn) {
-            startBtn.disabled = leaderboard.length === 0;
-            startBtn.classList.toggle('opacity-60', leaderboard.length === 0);
+            const noPlayers = leaderboard.length === 0;
+            startBtn.disabled = noPlayers;
+            startBtn.classList.toggle('opacity-60', noPlayers);
+            const startHint = document.getElementById('live-host-start-hint');
+            if (startHint) {
+                startHint.classList.toggle('hidden', !noPlayers);
+            }
         }
         if (playersGrid) {
             if (!leaderboard.length) {
@@ -5152,10 +5160,14 @@ function renderHostPickerQuizList(filterText = '') {
         }
         listEl.innerHTML = `
             <div class="bg-gray-900/50 border border-gray-700/60 rounded-xl p-4 text-center space-y-2.5">
-                <p class="text-xs text-gray-400">${term ? 'No loaded quizzes match your search.' : 'No saved quizzes yet. Switch to Create / Upload New to make one!'}</p>
+                <p class="text-xs text-gray-400">${term ? 'No loaded quizzes match your search.' : 'No saved quizzes yet. Create or upload a quiz to host a live session.'}</p>
                 ${term && hasMoreCloud ? `<button type="button" id="live-picker-load-more-saved-btn" class="px-3.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.1] text-xs font-medium text-gray-200 transition-colors cursor-pointer">Load more saved quizzes from cloud</button>` : ''}
+                ${!term ? `<button type="button" id="live-picker-empty-create-btn" class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white transition-colors cursor-pointer">Create / Upload New Quiz</button>` : ''}
             </div>
         `;
+        listEl.querySelector('#live-picker-empty-create-btn')?.addEventListener('click', () => {
+            document.getElementById('live-picker-tab-create')?.click();
+        });
         return;
     }
 
@@ -5268,6 +5280,19 @@ function setPickerActiveTab(tab = 'saved') {
         createTab.className = normalized === 'create' ? activeCls : idleCls;
         createTab.setAttribute('aria-selected', String(normalized === 'create'));
     }
+
+    const tabByKey = { saved: savedTab, active: activeTab, create: createTab };
+    const panelByKey = { saved: savedPanel, active: activePanel, create: createPanel };
+    const activeEl = tabByKey[normalized];
+    if (activeEl?.parentElement) {
+        activeEl.parentElement.dataset.slidingTabs = 'true';
+        syncSlidingTabIndicator(activeEl.parentElement, activeEl, { mode: 'underline' });
+    }
+    if (lastPickerTab && lastPickerTab !== normalized) {
+        const dir = PICKER_TAB_ORDER.indexOf(normalized) >= PICKER_TAB_ORDER.indexOf(lastPickerTab) ? 'forward' : 'backward';
+        triggerDirectionalSlide(panelByKey[normalized], dir);
+    }
+    lastPickerTab = normalized;
 }
 
 function updatePickerActiveCountBadge(count = 0) {
@@ -6178,6 +6203,7 @@ export function buildHostedSessionCardHtml(rec, quizHistoryMap = state.quizHisto
                 ` : ''}
                 <div class="live-hosted-actions-row-2 flex items-center gap-2 w-full">
                     <button type="button" class="live-hub-host-stats-btn flex-1 px-3.5 py-2 rounded-lg text-xs font-medium cursor-pointer inline-flex items-center justify-center text-center" data-session-id="${escapeHtml(rec.sessionId)}" data-series-key="${escapeHtml(seriesKey)}" aria-label="Host Statistics" title="Host Statistics">Statistics</button>
+                    <span class="h-5 w-px bg-white/10 shrink-0" aria-hidden="true"></span>
                     <button type="button" class="live-hub-delete-hosted-btn shrink-0 px-3 py-2 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer" data-session-id="${escapeHtml(rec.sessionId)}" data-series-key="${escapeHtml(seriesKey)}" title="Delete hosted live quiz report" aria-label="Delete ${escapeHtml(rec.quizTitle || 'Live Quiz')}">
                         <svg class="w-3.5 h-3.5 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <polyline points="3 6 5 6 21 6"></polyline>
@@ -6272,9 +6298,9 @@ function renderLiveHubActiveSection(cards = lastLiveActiveRooms) {
                     </div>
                     <p class="text-xs text-gray-300">${item.playerCount}/${item.maxPlayers} participant${item.playerCount === 1 ? '' : 's'} connected</p>
                 </div>
-                <div class="live-session-card-actions flex flex-wrap items-center gap-2 shrink-0">
+                <div class="live-session-card-actions flex flex-wrap items-center gap-2.5 shrink-0">
                     <button type="button" class="live-hub-resume-room-btn px-4 py-2 rounded-xl text-xs font-bold shadow-sm shrink-0 cursor-pointer inline-flex items-center justify-center" data-room-code="${escapeHtml(item.roomCode)}" data-role="${item.isHost ? 'host' : 'player'}" data-source-key="${escapeHtml(item.sourceQuizKey || '')}">${btnLabel}</button>
-                    ${deleteActiveBtn}
+                    ${deleteActiveBtn ? `<span class="hidden sm:inline-block h-5 w-px bg-white/10" aria-hidden="true"></span>${deleteActiveBtn}` : ''}
                 </div>
             </div>
         `;
@@ -6318,10 +6344,13 @@ function renderLiveHubKpiCards() {
         return;
     }
 
-    if (hostedEl) hostedEl.textContent = String(stats.hostedCount);
-    if (joinedEl) joinedEl.textContent = String(stats.joinedCount);
-    if (accEl) accEl.textContent = stats.totalAnswered > 0 ? `${stats.accuracy}%` : '—';
-    if (winsEl) winsEl.textContent = String(stats.firstPlaceWins);
+    if (hostedEl) animateNumberCounter(hostedEl, stats.hostedCount);
+    if (joinedEl) animateNumberCounter(joinedEl, stats.joinedCount);
+    if (accEl) {
+        if (stats.totalAnswered > 0) animateNumberCounter(accEl, stats.accuracy, { suffix: '%' });
+        else accEl.textContent = '—';
+    }
+    if (winsEl) animateNumberCounter(winsEl, stats.firstPlaceWins);
     setRegionLoading('live-hub-kpi-region', false, kpiSkeletonEl);
 }
 
@@ -8669,16 +8698,20 @@ export function initLiveMultiplayer() {
             const emoji = btn.dataset.emoji;
             const myNick = latestRoomData?.players?.[activeUid]?.nickname
                 || (activeMode === 'host' ? (latestRoomData?.hostName || 'Host') : 'Player');
+            const safeNick = String(myNick).slice(0, 28);
+            // Optimistically spawn local reaction immediately and record timestamp so RTDB echo doesn't double-spawn
+            seenReactionTimestamps.set(activeUid, now);
+            spawnFloatingReaction(emoji, safeNick);
             try {
                 const [db, { ref, set }] = await Promise.all([getFirebaseRealtimeDb(), rtdbMod()]);
                 await set(ref(db, `liveSessions/${activeRoomCode}/reactions/${activeUid}`), {
                     emoji,
-                    nickname: String(myNick).slice(0, 28),
+                    nickname: safeNick,
                     sentAt: now
                 });
             } catch (err) {
                 console.warn('[LiveMultiplayer] Reaction write failed:', err);
-                showToast(err?.message || 'Unable to send reaction.', {
+                showToast(err?.message || 'Unable to send reaction. Check your connection and try again.', {
                     type: 'warning',
                     duration: 2500,
                     group: 'live-action-error',
@@ -8865,6 +8898,7 @@ export function initLiveMultiplayer() {
         copyCodeBtn.onclick = async () => {
             if (!activeRoomCode || !navigator.clipboard?.writeText) return;
             await navigator.clipboard.writeText(activeRoomCode).catch(() => {});
+            morphButtonIconToCheck(copyCodeBtn);
             showToast(`Copied room code ${activeRoomCode}`, {
                 type: 'success',
                 duration: 2000,
@@ -8878,6 +8912,7 @@ export function initLiveMultiplayer() {
             if (!activeRoomCode || !navigator.clipboard?.writeText) return;
             const joinUrl = `${window.location.origin}${window.location.pathname}?join=${encodeURIComponent(activeRoomCode)}`;
             await navigator.clipboard.writeText(joinUrl).catch(() => {});
+            morphButtonIconToCheck(copyLinkBtn);
             showToast('Copied invite link!', {
                 type: 'success',
                 duration: 2200,
@@ -8889,16 +8924,36 @@ export function initLiveMultiplayer() {
     if (lockBtn) {
         lockBtn.onclick = async () => {
             if (activeMode !== 'host' || !activeRoomCode || !latestRoomData) return;
-            const nextLocked = !latestRoomData.locked;
-            const [db, { ref, update }] = await Promise.all([getFirebaseRealtimeDb(), rtdbMod()]);
-            await update(ref(db, `liveSessions/${activeRoomCode}`), {
-                locked: nextLocked,
-                ...buildRoomActivityPatch()
-            }).catch(() => {});
-            logAuditEvent('live_room_host_action', {
-                action: nextLocked ? 'lock_room' : 'unlock_room',
-                roomCode: activeRoomCode
-            }, { targetId: activeRoomCode }).catch(() => {});
+            const prevLocked = Boolean(latestRoomData.locked);
+            const nextLocked = !prevLocked;
+            const prevText = lockBtn.textContent;
+            // Optimistically update room lock UI before RTDB responds
+            latestRoomData.locked = nextLocked;
+            lockBtn.setAttribute('aria-pressed', String(nextLocked));
+            if (lockBtn.textContent && /lock/i.test(lockBtn.textContent)) {
+                lockBtn.textContent = nextLocked ? 'Unlock Room' : 'Lock Room';
+            }
+            try {
+                const [db, { ref, update }] = await Promise.all([getFirebaseRealtimeDb(), rtdbMod()]);
+                await update(ref(db, `liveSessions/${activeRoomCode}`), {
+                    locked: nextLocked,
+                    ...buildRoomActivityPatch()
+                });
+                logAuditEvent('live_room_host_action', {
+                    action: nextLocked ? 'lock_room' : 'unlock_room',
+                    roomCode: activeRoomCode
+                }, { targetId: activeRoomCode }).catch(() => {});
+            } catch (err) {
+                console.warn('[LiveMultiplayer] Lock toggle failed (rolling back):', err);
+                latestRoomData.locked = prevLocked;
+                lockBtn.setAttribute('aria-pressed', String(prevLocked));
+                lockBtn.textContent = prevText;
+                showToast('Could not update room lock status. Check your connection and try again.', {
+                    type: 'error',
+                    duration: 3000,
+                    group: 'live-action-error'
+                });
+            }
         };
     }
 
@@ -8978,6 +9033,14 @@ export function initLiveMultiplayer() {
             const pUid = kickBtn.dataset.playerUid;
             if (!pUid || pUid === activeUid) return;
             const kickedNickname = String(latestRoomData?.players?.[pUid]?.nickname || 'Removed Player').slice(0, 28);
+            const confirmed = await customConfirm(
+                `Remove "${kickedNickname}" from this live room? They will be prevented from rejoining this session.`,
+                'Remove Participant',
+                'Remove Player',
+                'Cancel',
+                true
+            );
+            if (!confirmed) return;
             const [db, { ref, remove, update }] = await Promise.all([getFirebaseRealtimeDb(), rtdbMod()]);
             await remove(ref(db, `liveSessions/${activeRoomCode}/players/${pUid}`)).catch(() => {});
             await update(ref(db, `liveSessions/${activeRoomCode}/kicked`), {
@@ -9060,36 +9123,58 @@ export function initLiveMultiplayer() {
     if (pauseBtn) {
         pauseBtn.onclick = async () => {
             if (activeMode !== 'host' || !activeRoomCode || !latestRoomData) return;
-            const [db, { ref, update }] = await Promise.all([getFirebaseRealtimeDb(), rtdbMod()]);
+            const prevPaused = Boolean(latestRoomData.paused);
+            const nextPaused = !prevPaused;
+            const prevText = pauseBtn.textContent;
             const durationSec = latestRoomData.timerMode === 'quiz'
                 ? (Number(latestRoomData.quizTotalTimeSec) || 600)
                 : (Number(latestRoomData.questionDurationSec) || 20);
             const totalMs = durationSec * 1000;
 
-            if (!latestRoomData.paused) {
-                const refStart = latestRoomData.timerMode === 'quiz'
-                    ? (Number(latestRoomData.quizStartedAt) || Date.now())
-                    : (Number(latestRoomData.questionStartedAt) || Date.now());
-                const remainingMs = Math.max(0, totalMs - Math.max(0, Date.now() - refStart));
-                await update(ref(db, `liveSessions/${activeRoomCode}`), {
-                    paused: true,
-                    pausedBy: 'host',
-                    remainingMsOnPause: remainingMs,
-                    ...buildRoomActivityPatch()
-                });
-            } else {
-                const remMs = typeof latestRoomData.remainingMsOnPause === 'number'
-                    ? latestRoomData.remainingMsOnPause
-                    : totalMs;
-                const newStart = Date.now() - Math.max(0, totalMs - remMs);
-                await update(ref(db, `liveSessions/${activeRoomCode}`), {
-                    paused: false,
-                    pausedBy: null,
-                    remainingMsOnPause: null,
-                    ...(latestRoomData.timerMode === 'quiz'
-                        ? { quizStartedAt: newStart }
-                        : { questionStartedAt: newStart }),
-                    ...buildRoomActivityPatch()
+            // Optimistically update pause button & room state before RTDB write resolves
+            latestRoomData.paused = nextPaused;
+            pauseBtn.setAttribute('aria-pressed', String(nextPaused));
+            if (pauseBtn.textContent && /(pause|resume)/i.test(pauseBtn.textContent)) {
+                pauseBtn.textContent = nextPaused ? 'Resume' : 'Pause';
+            }
+
+            try {
+                const [db, { ref, update }] = await Promise.all([getFirebaseRealtimeDb(), rtdbMod()]);
+                if (nextPaused) {
+                    const refStart = latestRoomData.timerMode === 'quiz'
+                        ? (Number(latestRoomData.quizStartedAt) || Date.now())
+                        : (Number(latestRoomData.questionStartedAt) || Date.now());
+                    const remainingMs = Math.max(0, totalMs - Math.max(0, Date.now() - refStart));
+                    await update(ref(db, `liveSessions/${activeRoomCode}`), {
+                        paused: true,
+                        pausedBy: 'host',
+                        remainingMsOnPause: remainingMs,
+                        ...buildRoomActivityPatch()
+                    });
+                } else {
+                    const remMs = typeof latestRoomData.remainingMsOnPause === 'number'
+                        ? latestRoomData.remainingMsOnPause
+                        : totalMs;
+                    const newStart = Date.now() - Math.max(0, totalMs - remMs);
+                    await update(ref(db, `liveSessions/${activeRoomCode}`), {
+                        paused: false,
+                        pausedBy: null,
+                        remainingMsOnPause: null,
+                        ...(latestRoomData.timerMode === 'quiz'
+                            ? { quizStartedAt: newStart }
+                            : { questionStartedAt: newStart }),
+                        ...buildRoomActivityPatch()
+                    });
+                }
+            } catch (err) {
+                console.warn('[LiveMultiplayer] Pause toggle failed (rolling back):', err);
+                latestRoomData.paused = prevPaused;
+                pauseBtn.setAttribute('aria-pressed', String(prevPaused));
+                pauseBtn.textContent = prevText;
+                showToast('Could not update pause state. Check your connection and try again.', {
+                    type: 'error',
+                    duration: 3000,
+                    group: 'live-action-error'
                 });
             }
         };

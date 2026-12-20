@@ -34,15 +34,113 @@ import { isAppOnline, withTimeout, reportNetworkFailure, isLikelyNetworkError, L
 import { getActiveAuthProvider, isAnyCloudAccountSignedIn } from '../authProvider.js';
 import { firebaseAdapter } from '../adapters/firebaseAdapter.js';
 import { logAuditEvent } from '../auditLogger.js';
+import { captureFlipPositions, playFlipAnimations } from '../helpers/uiMotion.js';
 
 export const ALLOWED_DOCUMENT_EXTENSIONS = new Set([
     'pdf', 'docx', 'doc', 'pptx', 'ppt', 'txt', 'md', 'rtf', 'odt', 'csv', 'html'
 ]);
 
+export const MAX_SINGLE_DOCUMENT_BYTES = 25 * 1024 * 1024; // 25 MB per file
+export const MAX_TOTAL_DOCUMENTS_BYTES = 50 * 1024 * 1024; // 50 MB combined
+export const MAX_SELECTED_DOCUMENT_COUNT = 10;
+export const MAX_QUIZ_IMPORT_BYTES = 5 * 1024 * 1024; // 5 MB for quiz JSON/text import
+const MAX_ZIP_ENTRY_COUNT = 600;
+const MAX_ZIP_UNCOMPRESSED_BYTES = 60 * 1024 * 1024; // 60 MB uncompressed cap
+const MAX_ZIP_COMPRESSION_RATIO = 120;
+
 export function isDocumentFile(file) {
     if (!file || !file.name) return false;
     const ext = file.name.split('.').pop().toLowerCase();
     return ALLOWED_DOCUMENT_EXTENSIONS.has(ext);
+}
+
+/**
+ * Verifies file header magic bytes match the claimed extension to block spoofed binaries.
+ * @param {File} file
+ * @returns {Promise<{ valid: boolean, reason?: string }>}
+ */
+export async function validateFileMagicBytes(file) {
+    if (!file || typeof file.slice !== 'function') return { valid: false, reason: 'Unreadable file.' };
+    const ext = String(file.name || '').split('.').pop().toLowerCase();
+    const headerBuf = await file.slice(0, 4096).arrayBuffer();
+    const bytes = new Uint8Array(headerBuf);
+    if (bytes.length === 0) {
+        return { valid: false, reason: 'File is empty.' };
+    }
+
+    const startsWithBytes = (sig) => sig.every((b, idx) => bytes[idx] === b);
+
+    if (ext === 'pdf') {
+        // %PDF-
+        if (!startsWithBytes([0x25, 0x50, 0x44, 0x46, 0x2D])) {
+            return { valid: false, reason: 'File does not have a valid PDF header.' };
+        }
+        return { valid: true };
+    }
+
+    if (ext === 'docx' || ext === 'pptx' || ext === 'odt') {
+        // PK\x03\x04 or PK\x05\x06
+        const isZip = startsWithBytes([0x50, 0x4B, 0x03, 0x04]) || startsWithBytes([0x50, 0x4B, 0x05, 0x06]);
+        if (!isZip) {
+            return { valid: false, reason: `File does not have a valid .${ext} archive signature.` };
+        }
+        return { valid: true };
+    }
+
+    if (ext === 'txt' || ext === 'md' || ext === 'csv' || ext === 'html' || ext === 'rtf' || ext === 'json' || ext === 'nodal') {
+        const hasUtf16Bom = (bytes[0] === 0xFF && bytes[1] === 0xFE) || (bytes[0] === 0xFE && bytes[1] === 0xFF);
+        if (!hasUtf16Bom) {
+            for (let i = 0; i < bytes.length; i++) {
+                if (bytes[i] === 0x00) {
+                    return { valid: false, reason: `File contains unexpected binary data for a .${ext} file.` };
+                }
+            }
+        }
+        return { valid: true };
+    }
+
+    return { valid: true };
+}
+
+/**
+ * Inspects OOXML ZIP archives (.pptx / .docx) for ZIP bombs, excessive entry counts, and zip-slip paths.
+ */
+export async function assertSafeZipArchive(arrayBuffer, label = 'archive') {
+    if (typeof JSZip === 'undefined') return null;
+    const zip = await JSZip.loadAsync(arrayBuffer);
+    const entries = Object.values(zip.files || {});
+    if (entries.length > MAX_ZIP_ENTRY_COUNT) {
+        throw new Error(`This ${label} contains too many embedded entries (${entries.length} > ${MAX_ZIP_ENTRY_COUNT}).`);
+    }
+
+    let totalUncompressed = 0;
+    let totalCompressed = 0;
+    for (const entry of entries) {
+        const name = String(entry?.name || '');
+        if (name.startsWith('/') || name.includes('..') || name.includes('\\')) {
+            throw new Error(`Unsafe archive entry path detected in ${label}.`);
+        }
+        const uncompressed = Number(entry?._data?.uncompressedSize);
+        const compressed = Number(entry?._data?.compressedSize);
+        if (Number.isFinite(uncompressed) && uncompressed > 0) {
+            totalUncompressed += uncompressed;
+            if (totalUncompressed > MAX_ZIP_UNCOMPRESSED_BYTES) {
+                throw new Error(`This ${label} expands beyond the safe 60 MB limit and cannot be processed.`);
+            }
+        }
+        if (Number.isFinite(compressed) && compressed > 0) {
+            totalCompressed += compressed;
+        }
+    }
+
+    if (totalCompressed > 0 && totalUncompressed > 64 * 1024) {
+        const ratio = totalUncompressed / totalCompressed;
+        if (ratio > MAX_ZIP_COMPRESSION_RATIO) {
+            throw new Error(`Suspicious compression ratio detected in ${label}.`);
+        }
+    }
+
+    return zip;
 }
 
 const {
@@ -116,15 +214,15 @@ export function setupHomeDragAndDrop() {
         if (!isHomePageActive() || !hasFiles(e)) return;
         e.preventDefault();
         dragCounter++;
-        if (dragOverlay) dragOverlay.classList.remove('hidden');
+        if (dragOverlay) dragOverlay.classList.add('is-drag-active');
     });
 
     window.addEventListener('dragover', (e) => {
         if (!isHomePageActive() || !hasFiles(e)) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = 'copy';
-        if (dragOverlay && dragOverlay.classList.contains('hidden')) {
-            dragOverlay.classList.remove('hidden');
+        if (dragOverlay && !dragOverlay.classList.contains('is-drag-active')) {
+            dragOverlay.classList.add('is-drag-active');
         }
     });
 
@@ -133,7 +231,7 @@ export function setupHomeDragAndDrop() {
         dragCounter--;
         if (dragCounter <= 0) {
             dragCounter = 0;
-            if (dragOverlay) dragOverlay.classList.add('hidden');
+            if (dragOverlay) dragOverlay.classList.remove('is-drag-active');
         }
     });
 
@@ -141,7 +239,7 @@ export function setupHomeDragAndDrop() {
         if (!isHomePageActive() || !hasFiles(e)) return;
         e.preventDefault();
         dragCounter = 0;
-        if (dragOverlay) dragOverlay.classList.add('hidden');
+        if (dragOverlay) dragOverlay.classList.remove('is-drag-active');
 
         const files = e.dataTransfer.files;
         if (!files || files.length === 0) return;
@@ -456,7 +554,7 @@ async function extractPptxData(arrayBuffer) {
     if (typeof JSZip === 'undefined') {
         throw new Error('PPTX parser (JSZip) is not available.');
     }
-    const zip = await JSZip.loadAsync(arrayBuffer);
+    const zip = await assertSafeZipArchive(arrayBuffer, '.pptx file');
     const slidePaths = Object.keys(zip.files).filter(name => /^ppt\/slides\/slide\d+\.xml$/i.test(name));
     
     if (slidePaths.length === 0) {
@@ -476,6 +574,9 @@ async function extractPptxData(arrayBuffer) {
 
     for (const path of slidePaths) {
         const xmlText = await zip.files[path].async('text');
+        if (/<!ENTITY\s+/i.test(xmlText)) {
+            throw new Error('Unsupported XML entity declaration detected in presentation slide.');
+        }
         const xmlDoc = parser.parseFromString(xmlText, 'application/xml');
         const slideNum = parseInt(path.match(/slide(\d+)\.xml/i)[1], 10);
         slideNumbers.push(slideNum);
@@ -1002,6 +1103,7 @@ async function extractFileRecord(file) {
         txt = cleanPlainDocumentText(await file.text());
     } else if (ext === 'docx') {
         const ab = await file.arrayBuffer();
+        await assertSafeZipArchive(ab, '.docx file');
         const res = await mammoth.extractRawText({ arrayBuffer: ab });
         txt = cleanPlainDocumentText(res.value);
     } else if (ext === 'pptx') {
@@ -1197,7 +1299,8 @@ export function renderSelectedFilesList() {
                         <span class="text-gray-500">of ${pdfMeta.numPages}</span>
                    </div>`
                 : '';
-            return `<li class="flex items-start gap-2 group w-full min-w-0 py-1.5 border-b border-gray-700/40 last:border-b-0">
+            return `<li class="file-reorder-item flex items-start gap-2 group w-full min-w-0 py-1.5 border-b border-gray-700/40 last:border-b-0" draggable="true" data-file-index="${idx}" data-flip-key="file-${idx}-${safeName}">
+                <button type="button" class="file-reorder-handle text-gray-500 hover:text-gray-300 cursor-grab flex-shrink-0 leading-none mt-1 text-sm" data-file-index="${idx}" aria-label="Reorder ${safeName}. Use arrow keys to move up or down." title="Drag to reorder">⠇</button>
                 <button class="delete-file-btn text-red-400 hover:text-red-300 font-bold text-lg transition flex-shrink-0 leading-none mt-0.5" data-file-index="${idx}" title="Delete this file">×</button>
                 <div class="min-w-0 flex-1 py-0.5">
                     <span class="text-gray-300 text-xs break-words whitespace-normal block leading-relaxed" title="${safeName}">• ${safeName}</span>
@@ -1218,10 +1321,66 @@ export function renderSelectedFilesList() {
         inp.addEventListener('click', (e) => e.stopPropagation());
     });
 
+    // Drag-and-drop + keyboard reordering of the document queue
+    wireFileReorder(listEl);
+
     updateSelectedFilesBudgetStatusUI(state.sourceBudgetSummary || null);
     
     // Hide file-actions div when documents are selected
     fileActionsDiv?.classList.add('hidden');
+}
+
+function moveSelectedFile(listEl, from, to, focusHandle = false) {
+    if (from === to || from < 0 || to < 0 || from >= state.currentFiles.length || to >= state.currentFiles.length) return;
+    const prev = captureFlipPositions(listEl, '[data-flip-key]');
+    const [moved] = state.currentFiles.splice(from, 1);
+    state.currentFiles.splice(to, 0, moved);
+    renderSelectedFilesList();
+    playFlipAnimations(listEl, '[data-flip-key]', prev);
+    if (focusHandle) listEl.querySelector(`.file-reorder-handle[data-file-index="${to}"]`)?.focus();
+    rebuildAllSelectedFilesContent().then(() => validateAllInputs()).catch(() => {});
+}
+
+function wireFileReorder(listEl) {
+    let dragFrom = -1;
+    listEl.querySelectorAll('.file-reorder-item').forEach((li) => {
+        li.addEventListener('dragstart', (e) => {
+            dragFrom = Number(li.dataset.fileIndex);
+            li.classList.add('is-dragging');
+            if (e.dataTransfer) {
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', String(dragFrom));
+            }
+        });
+        li.addEventListener('dragend', () => {
+            dragFrom = -1;
+            listEl.querySelectorAll('.is-dragging, .is-drag-over').forEach((n) => n.classList.remove('is-dragging', 'is-drag-over'));
+        });
+        li.addEventListener('dragover', (e) => {
+            if (dragFrom < 0) return; // external file drags are handled by the homepage overlay
+            e.preventDefault();
+            e.stopPropagation();
+            li.classList.add('is-drag-over');
+        });
+        li.addEventListener('dragleave', () => li.classList.remove('is-drag-over'));
+        li.addEventListener('drop', (e) => {
+            if (dragFrom < 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const to = Number(li.dataset.fileIndex);
+            const from = dragFrom;
+            dragFrom = -1;
+            moveSelectedFile(listEl, from, to);
+        });
+    });
+    listEl.querySelectorAll('.file-reorder-handle').forEach((h) => {
+        h.addEventListener('click', (e) => e.stopPropagation());
+        h.addEventListener('keydown', (e) => {
+            const i = Number(h.dataset.fileIndex);
+            if (e.key === 'ArrowUp') { e.preventDefault(); moveSelectedFile(listEl, i, i - 1, true); }
+            else if (e.key === 'ArrowDown') { e.preventDefault(); moveSelectedFile(listEl, i, i + 1, true); }
+        });
+    });
 }
 
 // Handle file deletion with confirmation
@@ -1304,13 +1463,50 @@ export async function handleFileSelect(event) {
         showToast(`Only document files are allowed (.pdf, .docx, .doc, .pptx, .ppt, .txt, .md, .rtf, .odt, .csv, .html). Skipped: ${invalidNames}`, 4500, 'warning');
     }
 
-    const validFiles = rawFiles.filter(f => isDocumentFile(f));
-    if (validFiles.length === 0) {
+    const extValidFiles = rawFiles.filter(f => isDocumentFile(f));
+    if (extValidFiles.length === 0) {
         if (event.target) event.target.value = '';
         return;
     }
 
     const isAddMore = event.target?.id === 'add-more-files-input';
+    const existingFiles = isAddMore && Array.isArray(state.currentFiles) ? state.currentFiles : [];
+    const existingBytes = existingFiles.reduce((sum, f) => sum + (Number(f?.size) || 0), 0);
+
+    const validFiles = [];
+    const rejectedReasons = [];
+    let runningBytes = existingBytes;
+
+    for (const f of extValidFiles) {
+        const safeName = sanitizeSourceFileName(f.name);
+        if (existingFiles.length + validFiles.length >= MAX_SELECTED_DOCUMENT_COUNT) {
+            rejectedReasons.push(`${safeName} (max ${MAX_SELECTED_DOCUMENT_COUNT} documents allowed)`);
+            continue;
+        }
+        if (f.size > MAX_SINGLE_DOCUMENT_BYTES) {
+            rejectedReasons.push(`${safeName} (exceeds 25 MB limit)`);
+            continue;
+        }
+        if (runningBytes + f.size > MAX_TOTAL_DOCUMENTS_BYTES) {
+            rejectedReasons.push(`${safeName} (exceeds 50 MB total upload limit)`);
+            continue;
+        }
+        const magicCheck = await validateFileMagicBytes(f).catch(() => ({ valid: false, reason: 'Unreadable file.' }));
+        if (!magicCheck.valid) {
+            rejectedReasons.push(`${safeName} (${magicCheck.reason || 'invalid file format'})`);
+            continue;
+        }
+        runningBytes += f.size;
+        validFiles.push(f);
+    }
+
+    if (rejectedReasons.length > 0) {
+        showToast(`Skipped invalid or oversized file(s): ${rejectedReasons.join('; ')}`, 5500, 'warning');
+    }
+    if (validFiles.length === 0) {
+        if (event.target) event.target.value = '';
+        return;
+    }
 
     if (!isAddMore) {
         resetAdvancedOptions();
@@ -1435,6 +1631,17 @@ export async function handleQuizImport(event, _ageVerifiedBypass = false) {
     const isValidExt = lowerName.endsWith('.json') || lowerName.endsWith('.txt') || lowerName.endsWith('.nodal');
     if (!isValidExt) {
         showToast('Requires .json, .txt, or .nodal quiz file', 3500, 'error');
+        return;
+    }
+    if (file.size > MAX_QUIZ_IMPORT_BYTES) {
+        showToast('Quiz import file exceeds the 5 MB size limit. Export a smaller file and try again.', 4500, 'error');
+        if (event.target) event.target.value = '';
+        return;
+    }
+    const importMagicCheck = await validateFileMagicBytes(file).catch(() => ({ valid: false, reason: 'Unable to inspect file.' }));
+    if (!importMagicCheck.valid) {
+        showToast(`Invalid quiz file: ${importMagicCheck.reason || 'File format check failed.'}`, 4500, 'error');
+        if (event.target) event.target.value = '';
         return;
     }
 

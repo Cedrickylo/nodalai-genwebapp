@@ -15,6 +15,7 @@ import {
     computeFirebaseSyncDiff
 } from '../adapters/firebaseAdapter.js';
 import { isFirebaseConfigured, loadFirebaseConfig } from '../firebaseConfig.js';
+import { syncSlidingTabIndicator, triggerDirectionalSlide } from './uiMotion.js';
 import {
     purgeLegacyLocalStorageKeys,
     NODAL_STORAGE_AES_KEY
@@ -1818,8 +1819,9 @@ function setAccountPasswordUiState(mode, activeUser = null) {
 }
 
 function syncAccountProBadge(forceState = null) {
-    const proBadge = document.getElementById('account-pro-badge');
-    if (!proBadge) return;
+    const pageProBadge = document.getElementById('account-pro-badge');
+    const modalProBadge = document.getElementById('account-modal-pro-badge');
+    const headerSpacer = document.getElementById('account-header-spacer');
     let isPro = false;
     if (typeof forceState === 'boolean') {
         isPro = forceState;
@@ -1831,14 +1833,15 @@ function syncAccountProBadge(forceState = null) {
         const serverTier = String(state.serverQuota?.tier || '').trim().toLowerCase();
         isPro = !isGuest && (plan === 'pro' || serverTier === 'pro');
     }
-    proBadge.classList.toggle('hidden', !isPro);
+    if (pageProBadge) pageProBadge.classList.toggle('hidden', !isPro);
+    if (modalProBadge) modalProBadge.classList.toggle('hidden', !isPro);
+    if (headerSpacer) headerSpacer.classList.toggle('hidden', isPro);
 }
 
 function applyFirebaseImmediateProfileUI(activeUser) {
     const changeEmailBtn = document.getElementById('change-email-btn');
     const googleEmailNote = document.getElementById('firebase-google-email-note');
     const unverifiedBanner = document.getElementById('firebase-unverified-banner');
-    const providerBadge = document.getElementById('modal-provider-badge');
     const usernameLabel = document.getElementById('modal-username-label');
     const firebaseEditUsernameBtn = document.getElementById('firebase-edit-username-btn');
     const storageTitle = document.getElementById('modal-storage-title');
@@ -1867,10 +1870,6 @@ function applyFirebaseImmediateProfileUI(activeUser) {
     }
     if (unverifiedBanner) {
         unverifiedBanner.classList.toggle('hidden', Boolean(activeUser?.emailVerified) || !hasPassword);
-    }
-    if (providerBadge) {
-        providerBadge.textContent = 'Nodal Account';
-        providerBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-500/20 text-blue-300 border border-blue-500/30';
     }
     const immediatePlan = String(activeUser?.plan || '').trim().toLowerCase();
     syncAccountProBadge(!activeUser?.isAnonymous && immediatePlan === 'pro');
@@ -1917,7 +1916,6 @@ export async function populateAccountData({ progressive = false } = {}) {
     const changeEmailBtn = document.getElementById('change-email-btn');
     const googleEmailNote = document.getElementById('firebase-google-email-note');
     const unverifiedBanner = document.getElementById('firebase-unverified-banner');
-    const providerBadge = document.getElementById('modal-provider-badge');
     const usernameLabel = document.getElementById('modal-username-label');
     const firebaseEditUsernameBtn = document.getElementById('firebase-edit-username-btn');
     const storageTitle = document.getElementById('modal-storage-title');
@@ -1945,13 +1943,31 @@ export async function populateAccountData({ progressive = false } = {}) {
 
     const revealPanelAtomically = (mode) => {
         if (reqId !== accountPopulateSeq) return false;
+        const wasSkeletonVisible = Boolean(
+            (accountCard && accountCard.getAttribute('data-loading') === 'true') ||
+            (accountSkeleton && !accountSkeleton.classList.contains('hidden'))
+        );
+        const animateRevealEl = (targetEl) => {
+            if (!wasSkeletonVisible || !targetEl) return;
+            targetEl.classList.remove('nodal-lazy-reveal');
+            void targetEl.offsetWidth;
+            targetEl.classList.add('nodal-lazy-reveal');
+            if (targetEl._lazyRevealTimer) clearTimeout(targetEl._lazyRevealTimer);
+            targetEl._lazyRevealTimer = setTimeout(() => {
+                targetEl._lazyRevealTimer = null;
+                targetEl.classList.remove('nodal-lazy-reveal');
+            }, 260);
+        };
         if (accountCard) {
             accountCard.setAttribute('data-loading', 'false');
             accountCard.setAttribute('aria-busy', 'false');
         }
         if (accountSkeleton) accountSkeleton.classList.add('hidden');
         if (mode === 'logged-in') {
-            if (loggedInContent) loggedInContent.classList.remove('hidden');
+            if (loggedInContent) {
+                loggedInContent.classList.remove('hidden');
+                animateRevealEl(loggedInContent);
+            }
             if (loggedOutContent) loggedOutContent.classList.add('hidden');
             if (authCardBody) authCardBody.classList.remove('hidden');
             if (verifyEmailSection) verifyEmailSection.classList.add('hidden');
@@ -1963,7 +1979,10 @@ export async function populateAccountData({ progressive = false } = {}) {
         } else if (mode === 'verify-email') {
             syncAccountProBadge(false);
             if (loggedInContent) loggedInContent.classList.add('hidden');
-            if (loggedOutContent) loggedOutContent.classList.remove('hidden');
+            if (loggedOutContent) {
+                loggedOutContent.classList.remove('hidden');
+                animateRevealEl(loggedOutContent);
+            }
             if (authCardBody) authCardBody.classList.add('hidden');
             if (verifyEmailSection) verifyEmailSection.classList.remove('hidden');
             if (guardianPendingSection) guardianPendingSection.classList.add('hidden');
@@ -1975,7 +1994,10 @@ export async function populateAccountData({ progressive = false } = {}) {
         } else if (mode === 'guardian-pending') {
             syncAccountProBadge(false);
             if (loggedInContent) loggedInContent.classList.add('hidden');
-            if (loggedOutContent) loggedOutContent.classList.remove('hidden');
+            if (loggedOutContent) {
+                loggedOutContent.classList.remove('hidden');
+                animateRevealEl(loggedOutContent);
+            }
             if (authCardBody) authCardBody.classList.add('hidden');
             if (verifyEmailSection) verifyEmailSection.classList.add('hidden');
             if (guardianPendingSection) guardianPendingSection.classList.remove('hidden');
@@ -1987,7 +2009,10 @@ export async function populateAccountData({ progressive = false } = {}) {
         } else {
             syncAccountProBadge(false);
             if (loggedInContent) loggedInContent.classList.add('hidden');
-            if (loggedOutContent) loggedOutContent.classList.remove('hidden');
+            if (loggedOutContent) {
+                loggedOutContent.classList.remove('hidden');
+                animateRevealEl(loggedOutContent);
+            }
             if (authCardBody) authCardBody.classList.remove('hidden');
             if (verifyEmailSection) verifyEmailSection.classList.add('hidden');
             if (guardianPendingSection) guardianPendingSection.classList.add('hidden');
@@ -2235,8 +2260,12 @@ export async function saveDisplayName(explicitName = null) {
     if (!newName) return false;
     const provider = getActiveAuthProvider();
     if (provider === 'firebase') {
+        const prevUser = firebaseAdapter.getCurrentUser?.() || null;
+        const prevName = prevUser?.displayName || elements.authBtnText?.textContent?.trim() || '';
+        // Optimistic UI update before server responds
+        applyLiveDisplayNameToDom(newName);
+        setSyncing('syncing');
         try {
-            setSyncing('syncing');
             const updated = await firebaseAdapter.updateDisplayName(newName);
             applyLiveDisplayNameToDom(newName, updated);
             setSyncing('synced');
@@ -2246,6 +2275,8 @@ export async function saveDisplayName(explicitName = null) {
             applyLiveDisplayNameToDom(newName, updated);
             return true;
         } catch (err) {
+            // Roll back display name on server failure
+            if (prevName) applyLiveDisplayNameToDom(prevName, prevUser);
             setSyncing('offline');
             showToast(formatFirebaseAuthError(err), 3500, 'warning');
             return false;
@@ -2678,6 +2709,7 @@ export function attachAuthHandlers() {
         };
     });
 
+    let prevAuthModeForMotion = null;
     const setAuthMode = (mode) => {
         authMode = mode === 'signup' ? 'signup' : 'signin';
         const isSignUp = authMode === 'signup';
@@ -2725,8 +2757,16 @@ export function attachAuthHandlers() {
         if (passwordInput) passwordInput.setAttribute('autocomplete', isSignUp ? 'new-password' : 'current-password');
         if (flPasswordInput) flPasswordInput.setAttribute('autocomplete', isSignUp ? 'new-password' : 'current-password');
         showAuthFeedback('');
+        [[tabSignIn, tabSignUp, authForm], [flTabSignIn, flTabSignUp, flAuthForm]].forEach(([inTab, upTab, form]) => {
+            const activeEl = isSignUp ? upTab : inTab;
+            const listEl = activeEl?.parentElement;
+            if (!listEl) return;
+            listEl.dataset.slidingTabs = 'true';
+            syncSlidingTabIndicator(listEl, activeEl, { mode: 'pill' });
+            if (prevAuthModeForMotion !== authMode) triggerDirectionalSlide(form, isSignUp ? 'forward' : 'backward');
+        });
+        prevAuthModeForMotion = authMode;
     };
-
     const showAdminPortalConfirm = async () => {
         const openAdmin = await customConfirm(
             'Administrator accounts are restricted to the dedicated Admin Console and cannot access standard Nodal AI user features.<br><br>Would you like to open the Admin Console now?',
@@ -2822,8 +2862,9 @@ export function attachAuthHandlers() {
             focusWithoutScroll(activeEmailEl);
             return;
         }
-        if (password.length < 6) {
-            await showAuthFeedback('Password must be at least 6 characters long.', 'error', 'Invalid Password');
+        const minPwdLen = authMode === 'signup' ? 8 : 6;
+        if (password.length < minPwdLen) {
+            await showAuthFeedback(`Password must be at least ${minPwdLen} characters long.`, 'error', 'Invalid Password');
             focusWithoutScroll(activePasswordEl);
             return;
         }
@@ -4218,35 +4259,31 @@ export function attachAuthHandlers() {
                 return;
             }
 
+            const prevUser = firebaseAdapter.getCurrentUser?.() || null;
+            const prevName = prevUser?.displayName || elements.authBtnText?.textContent?.trim() || '';
+
+            // Optimistically apply new name and close modal immediately
             isAuthActionInFlight = true;
-            setAllAuthActionButtonsDisabled(true);
-            setButtonLoading(changeAccountNameSubmitBtn, true, 'Saving...');
-            let pendingPopup = null;
+            applyLiveDisplayNameToDom(newName);
+            setSyncing('syncing');
+            closeChangeAccountNameModal();
+            showToast(`Account name updated to: ${newName}`, 2500, 'success');
+
             try {
-                setSyncing('syncing');
                 const updated = await firebaseAdapter.updateDisplayName(newName);
                 applyLiveDisplayNameToDom(newName, updated);
                 setSyncing('synced');
                 logAuditEvent('display_name_changed', { displayName: newName, provider: 'firebase' }).catch(() => {});
                 await updateAuthUI();
                 applyLiveDisplayNameToDom(newName, updated);
-                isAuthActionInFlight = false;
-                closeChangeAccountNameModal();
-                showToast(`Account name updated to: ${newName}`, 2500, 'success');
             } catch (err) {
+                if (prevName) applyLiveDisplayNameToDom(prevName, prevUser);
                 setSyncing('offline');
-                pendingPopup = {
-                    msg: formatFirebaseAuthError(err),
-                    type: 'error',
-                    title: 'Change Account Name Failed'
-                };
+                showToast(`Could not save account name: ${formatFirebaseAuthError(err)}`, 4000, 'error');
             } finally {
                 setButtonLoading(changeAccountNameSubmitBtn, false);
                 isAuthActionInFlight = false;
                 setAllAuthActionButtonsDisabled(false);
-            }
-            if (pendingPopup) {
-                await setChangeAccountNameFeedback(pendingPopup.msg, pendingPopup.type, pendingPopup.title);
             }
         };
     }

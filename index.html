@@ -235,7 +235,7 @@
                 <p id="migration-loader-desc" class="text-sm text-gray-300">Upgrading your local and cloud database to AES-256 encryption. Please keep this tab open while we secure your quizzes.</p>
             </div>
             <div class="w-full bg-gray-800 rounded-full h-2 overflow-hidden border border-gray-700">
-                <div id="migration-loader-bar" class="bg-emerald-500 h-full rounded-full transition-[width] duration-300" style="width: 15%"></div>
+                <div id="migration-loader-bar" role="progressbar" aria-label="Database migration progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="15" class="bg-emerald-500 h-full rounded-full transition-[width] duration-300" style="width: 15%"></div>
             </div>
             <div class="flex items-center justify-center gap-2 text-xs font-semibold text-emerald-300 bg-emerald-950/40 px-3.5 py-1.5 rounded-md border border-emerald-800/40">
                 <svg class="w-3.5 h-3.5 animate-spin flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10" stroke-dasharray="32" stroke-dashoffset="12"/></svg>
@@ -488,7 +488,7 @@
         <div id="start-view" class="view active w-full max-w-xl mx-auto">
              <div id="start-view-card" class="bg-gray-800 p-6 sm:p-8 rounded-xl shadow-2xl relative pt-16 sm:pt-12 w-full max-w-full overflow-hidden">
                 <!-- Drag and Drop Overlay for Homepage Uploads -->
-                <div id="home-drag-overlay" class="hidden absolute inset-0 z-50 rounded-xl bg-gray-900/90 border-2 border-dashed border-blue-500 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center pointer-events-none transition-opacity duration-200">
+                <div id="home-drag-overlay" aria-hidden="true" class="home-drag-overlay absolute inset-0 z-50 rounded-xl bg-gray-900/90 border-2 border-dashed border-blue-500 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center pointer-events-none">
                     <div class="p-4 bg-blue-500/20 text-blue-400 rounded-full mb-3">
                         <svg class="w-10 h-10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
@@ -558,14 +558,14 @@
                 </div>
 
                 <div id="customize-section" class="hidden mb-6">
-                    <div class="flex flex-col-reverse sm:flex-row sm:items-center gap-2">
+                    <div class="flex flex-col sm:flex-row sm:items-center gap-3">
                         <button id="customize-toggle-btn" class="w-full sm:flex-1 flex justify-between items-center bg-gray-700 p-4 rounded-lg text-gray-300 font-semibold hover:bg-gray-600 transition">
                             <span>Customize Quiz Settings</span>
                             <svg id="customize-toggle-icon" class="w-5 h-5 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
                         </button>
-                        <button id="delete-customize-btn" class="hidden w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-red-600 hover:bg-red-700 text-white text-xs font-bold py-3 px-4 rounded-lg transition shadow-md">
+                        <button id="delete-customize-btn" class="hidden w-full sm:w-auto sm:ml-2 inline-flex items-center justify-center gap-2 bg-rose-600/90 hover:bg-rose-600 border border-rose-500/40 text-white text-xs font-bold py-3 px-4 rounded-lg transition shadow-md">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"></path><path d="M8 6V4h8v2"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M5 6l1 14a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-14"></path></svg>
-                            <span>Delete</span>
+                            <span>Delete Quiz</span>
                         </button>
                     </div>
                     
@@ -747,9 +747,9 @@
                                      <span class="tooltip-container"><span class="tooltip-icon" tabindex="0">?</span><span class="tooltip-text">Sets a maximum number of incorrect answers allowed. The quiz will end if you exceed this limit.</span></span>
                                 </div>
                                 <div id="attempt-limit-options" class="hidden">
-                                    <div class="flex items-center gap-2 pt-2">
-                                        <label for="attempt-limit-input" class="text-sm font-medium text-gray-300">Max Attempts:</label>
-                                        <input type="number" id="attempt-limit-input" class="w-20 bg-gray-700 border border-gray-500 rounded-lg px-2 py-1" value="3" min="1">
+                                    <div class="flex flex-col items-start gap-1.5 pt-2">
+                                        <label for="attempt-limit-input" class="text-xs font-medium text-gray-300">Max Attempts</label>
+                                        <input type="number" id="attempt-limit-input" class="w-24 bg-gray-700 border border-gray-500 rounded-lg px-2.5 py-1.5 text-sm text-white" value="3" min="1">
                                     </div>
                                 </div>
                             </div>
@@ -775,14 +775,15 @@
                                         <input type="checkbox" id="second-chance-toggle" class="h-4 w-4 rounded bg-gray-800 border-gray-500 text-blue-500 focus:ring-blue-600 cursor-pointer">
                                         <label for="second-chance-toggle" class="text-sm font-medium text-gray-300 cursor-pointer">Enable Second Chance</label>
                                     </div>
-                                    <div id="second-chance-options" class="hidden flex items-center gap-2 pl-6 animate-fade-in">
-                                        <label for="max-chances-input" class="text-xs text-gray-400">Max extra chances:</label>
-                                        <select id="max-chances-input" class="bg-gray-800 border border-gray-500 rounded-lg px-2 py-1 text-xs text-white">
+                                    <div id="second-chance-options" class="hidden flex flex-col items-start gap-1.5 pl-6 animate-fade-in">
+                                        <label for="max-chances-input" class="text-xs font-medium text-gray-400">Max extra chances</label>
+                                        <select id="max-chances-input" class="bg-gray-800 border border-gray-500 rounded-lg px-2.5 py-1.5 text-xs text-white">
                                             <option value="1" selected>1 Chance</option>
                                             <option value="2">2 Chances</option>
                                             <option value="3">3 Chances</option>
                                         </select>
                                     </div>
+                                    <p id="summary-only-dependency-hint" class="hidden text-[11px] text-amber-300/90 pl-6">Disabled while "Show in Summary Only" is checked (requires instant answer feedback).</p>
                                 </div>
                                 <div id="allow-change-container" class="space-y-2 pt-2 border-t border-gray-800/60 transition-colors duration-200">
                                     <div class="flex items-center gap-2">
@@ -966,7 +967,7 @@
                         <div class="flex items-center gap-2.5">
                             <span id="history-cloud-storage-used" class="text-xs font-bold text-blue-300 whitespace-nowrap tabular-nums shrink-0">0 KB</span>
                             <div class="flex-1 min-w-0 bg-gray-700/80 h-2 rounded-full overflow-hidden">
-                                <div id="history-cloud-storage-progress" class="bg-blue-500 h-full transition-[width] duration-300" style="width: 0%"></div>
+                                <div id="history-cloud-storage-progress" role="progressbar" aria-label="Cloud storage usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" class="bg-blue-500 h-full transition-[width] duration-300" style="width: 0%"></div>
                             </div>
                             <span id="history-cloud-storage-limit" class="text-[11px] sm:text-xs font-semibold text-gray-400 whitespace-nowrap tabular-nums shrink-0">50 MB</span>
                         </div>
@@ -1365,9 +1366,12 @@
                                 <h3 class="text-lg font-semibold text-white">Join a Live Quiz</h3>
                                 <p class="text-xs sm:text-sm text-gray-400">Enter a 6-character room code to check availability and jump straight into a live classroom quiz.</p>
                             </div>
-                            <form id="live-hub-join-form" class="flex flex-col sm:flex-row gap-2" novalidate>
-                                <input id="live-hub-join-code-input" type="text" maxlength="10" autocomplete="off" placeholder="Enter room code" class="flex-1 min-w-0 bg-gray-900 border border-white/[0.12] focus:border-blue-500 rounded-lg px-3.5 py-2.5 text-sm font-mono uppercase tracking-widest text-white placeholder-gray-500 outline-none">
-                                <button id="live-hub-join-btn" type="submit" class="bg-blue-600 hover:bg-blue-500 text-white font-medium py-2.5 px-4 rounded-lg transition-colors text-sm shrink-0 cursor-pointer">Join Room</button>
+                            <form id="live-hub-join-form" class="space-y-1.5" novalidate>
+                                <label for="live-hub-join-code-input" class="block text-xs font-medium text-gray-300">Room Code</label>
+                                <div class="flex flex-col sm:flex-row gap-2">
+                                    <input id="live-hub-join-code-input" type="text" maxlength="10" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" placeholder="e.g. ABC123" class="flex-1 min-w-0 bg-gray-900 border border-white/[0.12] focus:border-blue-500 rounded-lg px-3.5 py-2.5 text-sm font-mono uppercase tracking-widest text-white placeholder-gray-500 outline-none">
+                                    <button id="live-hub-join-btn" type="submit" class="bg-blue-600 hover:bg-blue-500 text-white font-medium py-2.5 px-4 rounded-lg transition-colors text-sm shrink-0 cursor-pointer">Join Room</button>
+                                </div>
                             </form>
                         </div>
                     </div>
@@ -2262,7 +2266,7 @@
                         <span id="loading-progress-percent" class="font-mono tabular-nums text-blue-400 font-bold">0%</span>
                     </div>
                     <div class="w-full h-2.5 bg-gray-700/60 rounded-full overflow-hidden">
-                        <div id="loading-progress-bar" class="h-full bg-blue-500 rounded-full transition-[width] duration-200 ease-out" style="width: 0%;"></div>
+                        <div id="loading-progress-bar" role="progressbar" aria-label="Quiz generation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" class="h-full bg-blue-500 rounded-full transition-[width] duration-200 ease-out" style="width: 0%;"></div>
                     </div>
                     <div class="flex justify-between items-center text-xs text-gray-400 pt-1 font-mono tabular-nums">
                         <span id="loading-time-elapsed">Elapsed: 00:00</span>
@@ -2303,6 +2307,11 @@
                         <div id="visual-timer-bar" class="h-2 bg-blue-500 transition-colors duration-300" style="width: 100%;"></div>
                     </div>
                     <div id="timer-display" class="hidden text-xs font-semibold text-gray-300 tabular-nums px-2 py-0.5 bg-gray-800/90 border border-gray-700/80 rounded-md transition-colors shadow-sm whitespace-nowrap" title="Remaining Time"></div>
+                </div>
+
+                <!-- Question Completion Progress Bar (always visible for timed and untimed quizzes) -->
+                <div id="quiz-question-progress-track" class="w-full h-1.5 bg-gray-700/80 rounded-full overflow-hidden mb-4 flex-shrink-0">
+                    <div id="quiz-question-progress-bar" role="progressbar" aria-label="Quiz question progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" class="h-full bg-blue-500 rounded-full transition-[width] duration-300 ease-out" style="width: 0%;"></div>
                 </div>
                 
                 <div id="quiz-status-header" class="quiz-status-header mb-6 flex-shrink-0"> 
@@ -2511,8 +2520,17 @@
                             </svg>
                             <span>Back</span>
                         </button>
-                        <h2 class="text-2xl font-semibold text-white text-center mt-0 break-words whitespace-normal px-2 min-w-0">Account</h2>
-                        <span class="header-spacer md:hidden" aria-hidden="true"></span>
+                        <h2 class="text-2xl font-semibold text-white text-center mt-0 break-words whitespace-normal px-2 min-w-0">Nodal Account</h2>
+                        <div id="account-header-right-slot" class="flex items-center justify-end justify-self-end min-w-0">
+                            <span id="account-pro-badge" role="img" aria-label="Pro Plan" class="hidden nodal-pro-badge inline-flex items-center select-none shrink-0">
+                                <svg width="58" height="25" viewBox="0 0 58 25" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="block h-[25px] w-auto">
+                                    <rect x="0.5" y="0.5" width="57" height="24" rx="12" class="nodal-pro-badge-bg" stroke-width="1"/>
+                                    <path d="M11.5 16.5L10.2 10.2L13.4 12.6L15.5 8.5L17.6 12.6L20.8 10.2L19.5 16.5H11.5Z" class="nodal-pro-badge-icon" stroke-width="1.25" stroke-linejoin="round" stroke-linecap="round"/>
+                                    <text x="24" y="16" class="nodal-pro-badge-text" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5" font-weight="800" letter-spacing="0.06em">PRO</text>
+                                </svg>
+                            </span>
+                            <span id="account-header-spacer" class="header-spacer md:hidden" aria-hidden="true"></span>
+                        </div>
                     </div>
 
                     <div id="account-view-container" class="w-full flex justify-center items-center mt-6"></div>
@@ -2588,7 +2606,7 @@
                             <span id="storage-breakdown-quota-text" class="text-xs sm:text-sm font-semibold text-gray-200 tabular-nums">0 KB / 50 MB</span>
                         </div>
                         <div class="w-full bg-white/[0.07] h-2 rounded-full overflow-hidden" aria-hidden="true">
-                            <div id="storage-breakdown-progress-fill" class="h-full flex items-stretch gap-[2px] transition-[width] duration-300" style="width: 0%"></div>
+                            <div id="storage-breakdown-progress-fill" role="progressbar" aria-label="Storage breakdown usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" class="h-full flex items-stretch gap-[2px] transition-[width] duration-300" style="width: 0%"></div>
                         </div>
                         <div id="storage-breakdown-categories" class="flex flex-wrap gap-2 mt-3"></div>
                     </div>
@@ -3249,7 +3267,10 @@
                                 <div id="live-host-kicked-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2"></div>
                             </div>
 
-                            <button id="live-host-start-btn" type="button" class="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-medium py-3 px-4 rounded-lg transition-colors text-sm cursor-pointer">Start Live Quiz</button>
+                            <div class="space-y-1.5">
+                                <button id="live-host-start-btn" type="button" aria-describedby="live-host-start-hint" class="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-medium py-3 px-4 rounded-lg transition-colors text-sm cursor-pointer">Start Live Quiz</button>
+                                <p id="live-host-start-hint" class="text-xs text-gray-400 text-center">Waiting for at least 1 participant to join before starting.</p>
+                            </div>
                         </div>
 
                         <!-- Host Question / Active -->
@@ -3888,7 +3909,7 @@
                         <span id="live-export-csv-progress-count" class="font-mono text-gray-400 tabular-nums">0%</span>
                     </div>
                     <div class="w-full h-1.5 rounded-full bg-white/[0.06] overflow-hidden">
-                        <div id="live-export-csv-progress-bar" class="h-full rounded-full bg-blue-500 transition-all duration-200" style="width: 0%"></div>
+                        <div id="live-export-csv-progress-bar" role="progressbar" aria-label="CSV export progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" class="h-full rounded-full bg-blue-500 transition-all duration-200" style="width: 0%"></div>
                     </div>
                 </div>
             </div>
@@ -4164,19 +4185,24 @@
 <div id="account-card" data-loading="true" class="bg-gray-800 w-full max-w-md rounded-2xl shadow-2xl border border-gray-700 overflow-hidden relative flex flex-col max-h-[90vh] sm:max-h-[85vh]">
     
     <div id="account-card-header" class="sticky top-0 z-10 bg-gray-800 px-5 py-3 sm:px-6 sm:py-3.5 border-b border-gray-700 flex justify-between items-center shrink-0">
-        <h3 id="account-card-header-title" class="text-lg sm:text-xl font-semibold text-white leading-tight">Account</h3>
-        <button id="close-account-btn" class="text-gray-400 hover:text-white transition-colors p-1.5 -mr-1.5 rounded-lg hover:bg-gray-700/50 cursor-pointer" title="Close">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-        </button>
+        <h3 id="account-card-header-title" class="text-lg sm:text-xl font-semibold text-white leading-tight">Nodal Account</h3>
+        <div class="flex items-center gap-2 shrink-0">
+            <span id="account-modal-pro-badge" role="img" aria-label="Pro Plan" class="hidden nodal-pro-badge inline-flex items-center select-none shrink-0">
+                <svg width="58" height="25" viewBox="0 0 58 25" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="block h-[25px] w-auto">
+                    <rect x="0.5" y="0.5" width="57" height="24" rx="12" class="nodal-pro-badge-bg" stroke-width="1"/>
+                    <path d="M11.5 16.5L10.2 10.2L13.4 12.6L15.5 8.5L17.6 12.6L20.8 10.2L19.5 16.5H11.5Z" class="nodal-pro-badge-icon" stroke-width="1.25" stroke-linejoin="round" stroke-linecap="round"/>
+                    <text x="24" y="16" class="nodal-pro-badge-text" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5" font-weight="800" letter-spacing="0.06em">PRO</text>
+                </svg>
+            </span>
+            <button id="close-account-btn" class="text-gray-400 hover:text-white transition-colors p-1.5 -mr-1.5 rounded-lg hover:bg-gray-700/50 cursor-pointer" title="Close">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+            </button>
+        </div>
     </div>
     
     <div id="account-loading-skeleton" class="p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-2 gap-4 lg:gap-6 items-start overflow-y-auto flex-1 animate-pulse nodal-skeleton-group" aria-hidden="true">
-        <div class="account-layout-col w-full space-y-4 lg:space-y-0">
-            <div class="space-y-4 lg:space-y-5 w-full">
-                <div class="flex items-center flex-wrap gap-2">
-                    <div class="h-[25px] w-28 nodal-skeleton rounded-full"></div>
-                    <div class="h-[25px] w-[58px] nodal-skeleton rounded-full"></div>
-                </div>
+        <div class="account-layout-col account-skeleton-left-col w-full space-y-4 lg:space-y-0">
+            <div class="account-skeleton-identity space-y-4 lg:space-y-5 w-full">
                 <div class="space-y-1">
                     <div class="h-4 w-28 nodal-skeleton rounded"></div>
                     <div class="flex items-center gap-2">
@@ -4207,17 +4233,21 @@
                     <div class="h-3.5 w-3/4 nodal-skeleton rounded"></div>
                 </div>
             </div>
-            <div class="w-full bg-gray-900/50 p-4 rounded-xl border border-gray-700 shadow-inner space-y-2">
-                <div class="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-                    <div class="h-4 w-36 nodal-skeleton rounded"></div>
-                    <div class="h-5 w-24 nodal-skeleton rounded-full"></div>
+            <div class="account-skeleton-age w-full bg-gray-900/50 p-4 rounded-xl border border-gray-700 space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                    <div class="h-4 w-40 nodal-skeleton rounded"></div>
+                    <div class="h-5 w-20 nodal-skeleton rounded-full"></div>
                 </div>
-                <div class="h-2 w-full nodal-skeleton rounded-full"></div>
-                <div class="h-3.5 w-52 max-w-full nodal-skeleton rounded"></div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div class="h-12 nodal-skeleton rounded-lg"></div>
+                    <div class="h-12 nodal-skeleton rounded-lg"></div>
+                    <div class="h-12 nodal-skeleton rounded-lg"></div>
+                </div>
+                <div class="h-3.5 w-3/4 nodal-skeleton rounded"></div>
             </div>
         </div>
         <div class="account-layout-col account-skeleton-right-col w-full space-y-4 lg:space-y-0">
-            <div class="w-full space-y-2">
+            <div class="account-skeleton-providers w-full space-y-2">
                 <div class="h-4 w-48 nodal-skeleton rounded"></div>
                 <div class="bg-gray-900/20 rounded-xl border border-gray-700/40 divide-y divide-gray-700/40 overflow-hidden">
                     <div class="p-2.5 flex items-center gap-2.5">
@@ -4247,7 +4277,7 @@
                 </div>
                 <div class="h-3.5 w-4/5 nodal-skeleton rounded"></div>
             </div>
-            <div class="w-full bg-gray-900/50 p-4 rounded-xl border border-gray-700 shadow-inner space-y-2">
+            <div class="account-skeleton-storage w-full bg-gray-900/50 p-4 rounded-xl border border-gray-700 shadow-inner space-y-2">
                 <div class="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
                     <div class="h-4 w-40 nodal-skeleton rounded"></div>
                     <div class="h-5 w-24 nodal-skeleton rounded"></div>
@@ -4255,6 +4285,13 @@
                 <div class="h-2 w-full nodal-skeleton rounded-full"></div>
                 <div class="h-3.5 w-48 max-w-full nodal-skeleton rounded"></div>
                 <div class="mt-3 h-[34px] w-full nodal-skeleton rounded-lg"></div>
+            </div>
+            <div class="account-skeleton-cooldown w-full bg-gray-900/50 p-4 rounded-xl border border-gray-700 shadow-inner space-y-2">
+                <div class="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+                    <div class="h-4 w-36 nodal-skeleton rounded"></div>
+                    <div class="h-5 w-20 nodal-skeleton rounded"></div>
+                </div>
+                <div class="h-3.5 w-52 max-w-full nodal-skeleton rounded"></div>
             </div>
         </div>
         <div class="account-footer-block lg:col-span-2 w-full lg:pt-2 space-y-4">
@@ -4267,18 +4304,6 @@
         
         <div id="account-left-col" class="account-layout-col w-full">
             <div id="account-identity-section" class="account-identity-block space-y-4 lg:space-y-5 w-full">
-            <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center flex-wrap gap-2">
-                    <span id="modal-provider-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-500/20 text-blue-300 border border-blue-500/30">Nodal Account</span>
-                    <span id="account-pro-badge" role="img" aria-label="Pro Plan" class="hidden nodal-pro-badge inline-flex items-center select-none shrink-0">
-                        <svg width="58" height="25" viewBox="0 0 58 25" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="block h-[25px] w-auto">
-                            <rect x="0.5" y="0.5" width="57" height="24" rx="12" class="nodal-pro-badge-bg" stroke-width="1"/>
-                            <path d="M11.5 16.5L10.2 10.2L13.4 12.6L15.5 8.5L17.6 12.6L20.8 10.2L19.5 16.5H11.5Z" class="nodal-pro-badge-icon" stroke-width="1.25" stroke-linejoin="round" stroke-linecap="round"/>
-                            <text x="24" y="16" class="nodal-pro-badge-text" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5" font-weight="800" letter-spacing="0.06em">PRO</text>
-                        </svg>
-                    </span>
-                </div>
-            </div>
             <div class="space-y-1">
                 <label id="modal-display-name-label" class="text-xs font-semibold text-gray-400">Account Name</label>
                 <div class="flex items-center gap-2">
@@ -4354,123 +4379,8 @@
                 <p id="account-password-hint" hidden class="hidden text-[11px] text-gray-400 leading-relaxed"></p>
             </div>
             </div>
-        </div>
-        
-        <div id="account-right-col" class="account-layout-col w-full">
-            <div id="account-connected-providers-section" class="hidden w-full space-y-2" hidden>
-                <label class="text-xs font-semibold text-gray-400">Connected Sign-In Accounts</label>
-                <div class="bg-gray-900/20 rounded-xl border border-gray-700/40 divide-y divide-gray-700/40 overflow-hidden">
-                    <div id="account-google-row" class="hidden p-2.5 flex items-center gap-2.5" hidden>
-                        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                            <path fill="#EA4335" d="M12 5c1.6 0 3.1.6 4.2 1.7l3.1-3.1C17.4 1.8 14.9 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/>
-                            <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.7-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/>
-                            <path fill="#FBBC05" d="M5.3 14.8c-.2-.7-.4-1.5-.4-2.3s.1-1.6.4-2.3L1.6 7.4C.6 9.4 0 11.6 0 14c0 2.4.6 4.6 1.6 6.6l3.7-2.8z"/>
-                            <path fill="#34A853" d="M12 23c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.8C3.5 20.4 7.4 23 12 23z"/>
-                        </svg>
-                        <div class="flex-1 min-w-0">
-                            <p class="text-xs font-semibold text-gray-200 leading-tight">Google</p>
-                            <p id="account-google-status" class="text-[11px] text-gray-400 truncate">Not connected</p>
-                        </div>
-                        <button id="link-google-btn" type="button" hidden class="account-provider-action-btn account-provider-link-btn hidden shrink-0 font-semibold rounded-lg text-xs whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Link Google Account" title="Link Google Account">
-                            <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
-                            <span class="hidden sm:inline">Link</span>
-                        </button>
-                        <button id="unlink-google-btn" type="button" hidden class="account-provider-action-btn account-provider-unlink-btn hidden shrink-0 font-semibold rounded-lg text-xs whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Unlink Google Account" title="Unlink Google Account">
-                            <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18.84 12.25 1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71"></path><path d="m5.17 11.75-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71"></path><line x1="8" y1="2" x2="8" y2="5"></line><line x1="2" y1="8" x2="5" y2="8"></line><line x1="16" y1="19" x2="16" y2="22"></line><line x1="19" y1="16" x2="22" y2="16"></line></svg>
-                            <span class="hidden sm:inline">Unlink</span>
-                        </button>
-                    </div>
 
-                    <div id="account-github-row" class="hidden p-2.5 flex items-center gap-2.5" hidden>
-                        <svg class="w-4 h-4 shrink-0 text-gray-200" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                            <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/>
-                        </svg>
-                        <div class="flex-1 min-w-0">
-                            <p class="text-xs font-semibold text-gray-200 leading-tight">GitHub</p>
-                            <p id="account-github-status" class="text-[11px] text-gray-400 truncate">Not connected</p>
-                        </div>
-                        <button id="link-github-btn" type="button" hidden class="account-provider-action-btn account-provider-link-btn hidden shrink-0 font-semibold rounded-lg text-xs whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Link GitHub Account" title="Link GitHub Account">
-                            <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
-                            <span class="hidden sm:inline">Link</span>
-                        </button>
-                        <button id="unlink-github-btn" type="button" hidden class="account-provider-action-btn account-provider-unlink-btn hidden shrink-0 font-semibold rounded-lg text-xs whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Unlink GitHub Account" title="Unlink GitHub Account">
-                            <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18.84 12.25 1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71"></path><path d="m5.17 11.75-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71"></path><line x1="8" y1="2" x2="8" y2="5"></line><line x1="2" y1="8" x2="5" y2="8"></line><line x1="16" y1="19" x2="16" y2="22"></line><line x1="19" y1="16" x2="22" y2="16"></line></svg>
-                            <span class="hidden sm:inline">Unlink</span>
-                        </button>
-                    </div>
-
-                    <div id="account-microsoft-row" class="hidden p-2.5 flex items-center gap-2.5" hidden>
-                        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                            <rect x="2" y="2" width="9.5" height="9.5" fill="#F25022"/>
-                            <rect x="12.5" y="2" width="9.5" height="9.5" fill="#7FBA00"/>
-                            <rect x="2" y="12.5" width="9.5" height="9.5" fill="#00A4EF"/>
-                            <rect x="12.5" y="12.5" width="9.5" height="9.5" fill="#FFB900"/>
-                        </svg>
-                        <div class="flex-1 min-w-0">
-                            <p class="text-xs font-semibold text-gray-200 leading-tight">Microsoft</p>
-                            <p id="account-microsoft-status" class="text-[11px] text-gray-400 truncate">Not connected</p>
-                        </div>
-                        <button id="link-microsoft-btn" type="button" hidden class="account-provider-action-btn account-provider-link-btn hidden shrink-0 font-semibold rounded-lg text-xs whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Link Microsoft Account" title="Link Microsoft Account">
-                            <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
-                            <span class="hidden sm:inline">Link</span>
-                        </button>
-                        <button id="unlink-microsoft-btn" type="button" hidden class="account-provider-action-btn account-provider-unlink-btn hidden shrink-0 font-semibold rounded-lg text-xs whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Unlink Microsoft Account" title="Unlink Microsoft Account">
-                            <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18.84 12.25 1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71"></path><path d="m5.17 11.75-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71"></path><line x1="8" y1="2" x2="8" y2="5"></line><line x1="2" y1="8" x2="5" y2="8"></line><line x1="16" y1="19" x2="16" y2="22"></line><line x1="19" y1="16" x2="22" y2="16"></line></svg>
-                            <span class="hidden sm:inline">Unlink</span>
-                        </button>
-                    </div>
-                </div>
-                <p id="account-google-hint" hidden class="hidden text-[11px] text-gray-400 leading-relaxed"></p>
-            </div>
-            <div id="modal-storage-panel" class="w-full bg-gray-900/50 p-4 rounded-xl border border-gray-700 shadow-inner">
-                <div id="modal-storage-skeleton" class="hidden space-y-2 animate-pulse nodal-skeleton-group min-h-[44px]" aria-hidden="true">
-                    <div class="flex justify-between items-center"><div class="h-3 w-32 nodal-skeleton rounded"></div><div class="h-4 w-24 nodal-skeleton rounded"></div></div>
-                    <div class="h-2 w-full nodal-skeleton rounded-full"></div>
-                    <div class="h-3 w-44 nodal-skeleton rounded"></div>
-                </div>
-                <div id="modal-storage-body">
-                    <div class="flex flex-col items-start gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3 mb-2">
-                        <label id="modal-storage-title" class="text-xs font-semibold text-gray-400">Cloud Storage Quota</label>
-                        <span id="modal-storage-label" class="text-sm font-bold text-blue-400 whitespace-nowrap tabular-nums">0 KB / 50 MB</span>
-                    </div>
-                    <div class="w-full bg-gray-700 h-2 rounded-full overflow-hidden">
-                        <div id="storage-progress" class="bg-blue-500 h-full transition-[width] duration-300" style="width: 0%"></div>
-                    </div>
-                    <p id="modal-storage-detail" class="text-xs text-gray-400 mt-1.5 leading-relaxed">Calculating cloud storage...</p>
-                    <button id="open-storage-breakdown-btn" type="button" class="mt-3 w-full bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold py-2 px-3 rounded-lg text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer">
-                        <svg class="w-3.5 h-3.5 shrink-0" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"></ellipse><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path></svg>
-                        <span>View Storage Breakdown</span>
-                    </button>
-                </div>
-            </div>
-            <div id="modal-cooldown-panel" class="hidden w-full bg-gray-900/50 p-4 rounded-xl border border-gray-700">
-                <div id="modal-cooldown-skeleton" class="hidden space-y-2 animate-pulse nodal-skeleton-group min-h-[44px]" aria-hidden="true">
-                    <div class="flex justify-between items-center"><div class="h-3 w-32 nodal-skeleton rounded"></div><div class="h-4 w-28 nodal-skeleton rounded"></div></div>
-                    <div class="h-3 w-52 nodal-skeleton rounded"></div>
-                </div>
-                <div id="modal-cooldown-body">
-                    <div class="flex flex-col items-start gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3 mb-1.5">
-                        <label class="text-xs font-medium text-gray-400">Generation Cooldown</label>
-                        <span id="modal-cooldown-status" class="text-sm font-medium text-white whitespace-nowrap tabular-nums">Loading...</span>
-                    </div>
-                    <p id="modal-cooldown-detail" class="text-xs text-gray-400 leading-relaxed"></p>
-                </div>
-            </div>
-        </div>
-
-        <div id="account-footer-actions" class="account-footer-block lg:col-span-2 w-full lg:pt-2 space-y-4">
-            
-            <!-- Primary Sign Out Action -->
-            <button id="logout-btn" class="w-full bg-red-600/10 hover:bg-red-600/30 text-red-400 hover:text-white border border-red-500/20 hover:border-transparent font-bold py-3 px-4 rounded-xl transition-colors flex items-center justify-center gap-2 text-sm cursor-pointer">
-                <svg class="w-4 h-4 flex-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
-                    <polyline points="16 17 21 12 16 7"></polyline>
-                    <line x1="21" y1="12" x2="9" y2="12"></line>
-                </svg>
-                <span>Sign Out</span>
-            </button>
-
-            <!-- Age Verification & Guardian Consent Panel (Always visible when signed in; locked when verified) -->
+            <!-- Age Verification & Guardian Consent Panel (Left column below Password on desktop; below Cooldown & above Advanced Options on mobile) -->
             <div id="age-consent-panel" class="age-consent-card p-4 rounded-xl space-y-3">
                 <div class="flex items-center justify-between gap-2 flex-wrap">
                     <div class="text-xs font-semibold age-consent-heading flex items-center gap-1.5">
@@ -4558,6 +4468,128 @@
                     <button id="save-age-consent-btn" type="button" class="age-consent-btn age-consent-btn--primary w-full py-2 px-4 rounded-lg text-xs font-semibold cursor-pointer">Submit Verification</button>
                 </div>
             </div>
+        </div>
+        
+        <div id="account-right-col" class="account-layout-col w-full">
+            <div id="account-connected-providers-section" class="hidden w-full space-y-2" hidden>
+                <label class="text-xs font-semibold text-gray-400">Connected Sign-In Accounts</label>
+                <div class="bg-gray-900/20 rounded-xl border border-gray-700/40 divide-y divide-gray-700/40 overflow-hidden">
+                    <div id="account-google-row" class="hidden p-2.5 flex items-center gap-2.5" hidden>
+                        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                            <path fill="#EA4335" d="M12 5c1.6 0 3.1.6 4.2 1.7l3.1-3.1C17.4 1.8 14.9 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/>
+                            <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.7-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/>
+                            <path fill="#FBBC05" d="M5.3 14.8c-.2-.7-.4-1.5-.4-2.3s.1-1.6.4-2.3L1.6 7.4C.6 9.4 0 11.6 0 14c0 2.4.6 4.6 1.6 6.6l3.7-2.8z"/>
+                            <path fill="#34A853" d="M12 23c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.8C3.5 20.4 7.4 23 12 23z"/>
+                        </svg>
+                        <div class="flex-1 min-w-0">
+                            <p class="text-xs font-semibold text-gray-200 leading-tight">Google</p>
+                            <p id="account-google-status" class="text-[11px] text-gray-400 truncate">Not connected</p>
+                        </div>
+                        <button id="link-google-btn" type="button" hidden class="account-provider-action-btn account-provider-link-btn hidden shrink-0 font-semibold rounded-lg text-xs whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Link Google Account" title="Link Google Account">
+                            <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
+                            <span class="hidden sm:inline">Link</span>
+                        </button>
+                        <button id="unlink-google-btn" type="button" hidden class="account-provider-action-btn account-provider-unlink-btn hidden shrink-0 font-semibold rounded-lg text-xs whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Unlink Google Account" title="Unlink Google Account">
+                            <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18.84 12.25 1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71"></path><path d="m5.17 11.75-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71"></path><line x1="8" y1="2" x2="8" y2="5"></line><line x1="2" y1="8" x2="5" y2="8"></line><line x1="16" y1="19" x2="16" y2="22"></line><line x1="19" y1="16" x2="22" y2="16"></line></svg>
+                            <span class="hidden sm:inline">Unlink</span>
+                        </button>
+                    </div>
+
+                    <div id="account-github-row" class="hidden p-2.5 flex items-center gap-2.5" hidden>
+                        <svg class="w-4 h-4 shrink-0 text-gray-200" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                            <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/>
+                        </svg>
+                        <div class="flex-1 min-w-0">
+                            <p class="text-xs font-semibold text-gray-200 leading-tight">GitHub</p>
+                            <p id="account-github-status" class="text-[11px] text-gray-400 truncate">Not connected</p>
+                        </div>
+                        <button id="link-github-btn" type="button" hidden class="account-provider-action-btn account-provider-link-btn hidden shrink-0 font-semibold rounded-lg text-xs whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Link GitHub Account" title="Link GitHub Account">
+                            <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
+                            <span class="hidden sm:inline">Link</span>
+                        </button>
+                        <button id="unlink-github-btn" type="button" hidden class="account-provider-action-btn account-provider-unlink-btn hidden shrink-0 font-semibold rounded-lg text-xs whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Unlink GitHub Account" title="Unlink GitHub Account">
+                            <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18.84 12.25 1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71"></path><path d="m5.17 11.75-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71"></path><line x1="8" y1="2" x2="8" y2="5"></line><line x1="2" y1="8" x2="5" y2="8"></line><line x1="16" y1="19" x2="16" y2="22"></line><line x1="19" y1="16" x2="22" y2="16"></line></svg>
+                            <span class="hidden sm:inline">Unlink</span>
+                        </button>
+                    </div>
+
+                    <div id="account-microsoft-row" class="hidden p-2.5 flex items-center gap-2.5" hidden>
+                        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                            <rect x="2" y="2" width="9.5" height="9.5" fill="#F25022"/>
+                            <rect x="12.5" y="2" width="9.5" height="9.5" fill="#7FBA00"/>
+                            <rect x="2" y="12.5" width="9.5" height="9.5" fill="#00A4EF"/>
+                            <rect x="12.5" y="12.5" width="9.5" height="9.5" fill="#FFB900"/>
+                        </svg>
+                        <div class="flex-1 min-w-0">
+                            <p class="text-xs font-semibold text-gray-200 leading-tight">Microsoft</p>
+                            <p id="account-microsoft-status" class="text-[11px] text-gray-400 truncate">Not connected</p>
+                        </div>
+                        <button id="link-microsoft-btn" type="button" hidden class="account-provider-action-btn account-provider-link-btn hidden shrink-0 font-semibold rounded-lg text-xs whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Link Microsoft Account" title="Link Microsoft Account">
+                            <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
+                            <span class="hidden sm:inline">Link</span>
+                        </button>
+                        <button id="unlink-microsoft-btn" type="button" hidden class="account-provider-action-btn account-provider-unlink-btn hidden shrink-0 font-semibold rounded-lg text-xs whitespace-nowrap cursor-pointer items-center justify-center gap-1.5" aria-label="Unlink Microsoft Account" title="Unlink Microsoft Account">
+                            <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18.84 12.25 1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71"></path><path d="m5.17 11.75-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71"></path><line x1="8" y1="2" x2="8" y2="5"></line><line x1="2" y1="8" x2="5" y2="8"></line><line x1="16" y1="19" x2="16" y2="22"></line><line x1="19" y1="16" x2="22" y2="16"></line></svg>
+                            <span class="hidden sm:inline">Unlink</span>
+                        </button>
+                    </div>
+                </div>
+                <p id="account-google-hint" hidden class="hidden text-[11px] text-gray-400 leading-relaxed"></p>
+            </div>
+            <div id="modal-storage-panel" class="w-full bg-gray-900/50 p-4 rounded-xl border border-gray-700 shadow-inner">
+                <div id="modal-storage-skeleton" class="hidden space-y-2 animate-pulse nodal-skeleton-group" aria-hidden="true">
+                    <div class="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+                        <div class="h-4 w-36 nodal-skeleton rounded"></div>
+                        <div class="h-5 w-24 nodal-skeleton rounded"></div>
+                    </div>
+                    <div class="h-2 w-full nodal-skeleton rounded-full"></div>
+                    <div class="h-4 w-56 max-w-full nodal-skeleton rounded"></div>
+                    <div class="mt-3 h-[34px] w-full nodal-skeleton rounded-lg"></div>
+                </div>
+                <div id="modal-storage-body">
+                    <div class="flex flex-col items-start gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3 mb-2">
+                        <label id="modal-storage-title" class="text-xs font-semibold text-gray-400">Cloud Storage Quota</label>
+                        <span id="modal-storage-label" class="text-sm font-bold text-blue-400 whitespace-nowrap tabular-nums">0 KB / 50 MB</span>
+                    </div>
+                    <div class="w-full bg-gray-700 h-2 rounded-full overflow-hidden">
+                        <div id="storage-progress" class="bg-blue-500 h-full transition-[width] duration-300" style="width: 0%"></div>
+                    </div>
+                    <p id="modal-storage-detail" class="text-xs text-gray-400 mt-1.5 leading-relaxed">Calculating cloud storage...</p>
+                    <button id="open-storage-breakdown-btn" type="button" class="mt-3 w-full bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 hover:text-white border border-blue-500/30 font-semibold py-2 px-3 rounded-lg text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer">
+                        <svg class="w-3.5 h-3.5 shrink-0" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"></ellipse><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path></svg>
+                        <span>View Storage Breakdown</span>
+                    </button>
+                </div>
+            </div>
+            <div id="modal-cooldown-panel" class="hidden w-full bg-gray-900/50 p-4 rounded-xl border border-gray-700">
+                <div id="modal-cooldown-skeleton" class="hidden space-y-2 animate-pulse nodal-skeleton-group" aria-hidden="true">
+                    <div class="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+                        <div class="h-4 w-36 nodal-skeleton rounded"></div>
+                        <div class="h-5 w-20 nodal-skeleton rounded"></div>
+                    </div>
+                    <div class="h-4 w-60 max-w-full nodal-skeleton rounded"></div>
+                </div>
+                <div id="modal-cooldown-body">
+                    <div class="flex flex-col items-start gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3 mb-1.5">
+                        <label class="text-xs font-medium text-gray-400">Generation Cooldown</label>
+                        <span id="modal-cooldown-status" class="text-sm font-medium text-white whitespace-nowrap tabular-nums">Loading...</span>
+                    </div>
+                    <p id="modal-cooldown-detail" class="text-xs text-gray-400 leading-relaxed"></p>
+                </div>
+            </div>
+        </div>
+
+        <div id="account-footer-actions" class="account-footer-block lg:col-span-2 w-full lg:pt-2 space-y-4">
+            
+            <!-- Primary Sign Out Action -->
+            <button id="logout-btn" class="w-full bg-red-600/10 hover:bg-red-600/30 text-red-400 hover:text-white border border-red-500/20 hover:border-transparent font-bold py-3 px-4 rounded-xl transition-colors flex items-center justify-center gap-2 text-sm cursor-pointer">
+                <svg class="w-4 h-4 flex-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+                    <polyline points="16 17 21 12 16 7"></polyline>
+                    <line x1="21" y1="12" x2="9" y2="12"></line>
+                </svg>
+                <span>Sign Out</span>
+            </button>
 
             <!-- Collapsible Advanced Options Menu -->
             <details id="account-advanced-options" class="w-full advanced-options-disclosure advanced-settings-details bg-gray-900/40 border border-gray-700/70 rounded-xl overflow-hidden">
@@ -4572,7 +4604,7 @@
                             <span class="whitespace-nowrap">Reduce Motion</span>
                         </label>
                         <input type="checkbox" id="reduce-motion-toggle" class="col-start-2 row-start-1 justify-self-end md:row-span-2 md:self-center h-5 w-5 rounded bg-gray-800 border-gray-500 text-blue-600 focus:ring-blue-500 cursor-pointer flex-shrink-0">
-                        <p class="account-adv-subtext col-span-2 row-start-2 md:col-span-1 md:col-start-1 md:pr-3 text-xs">Disable transitions and animations across the entire website for better performance.</p>
+                        <label for="reduce-motion-toggle" class="account-adv-subtext block col-span-2 row-start-2 md:col-span-1 md:col-start-1 md:pr-3 text-xs cursor-pointer">Disable transitions and animations across the entire website for better performance.</label>
                     </div>
 
                     <!-- Accessibility / Reduce Transparency & Blur Toggle -->
@@ -4583,7 +4615,7 @@
                             <span id="reduce-transparency-auto-badge" class="hidden text-[10px] font-medium px-1.5 py-0.5 rounded border border-current/25 opacity-75">Auto</span>
                         </label>
                         <input type="checkbox" id="reduce-transparency-toggle" aria-checked="false" class="col-start-2 row-start-1 justify-self-end md:row-span-2 md:self-center h-5 w-5 rounded bg-gray-800 border-gray-500 text-blue-600 focus:ring-blue-500 cursor-pointer flex-shrink-0">
-                        <p class="account-adv-subtext col-span-2 row-start-2 md:col-span-1 md:col-start-1 md:pr-3 text-xs">Replaces glass blur effects with solid backgrounds and darkened backdrops to improve clarity and performance.</p>
+                        <label for="reduce-transparency-toggle" class="account-adv-subtext block col-span-2 row-start-2 md:col-span-1 md:col-start-1 md:pr-3 text-xs cursor-pointer">Replaces glass blur effects with solid backgrounds and darkened backdrops to improve clarity and performance.</label>
                     </div>
 
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -4858,7 +4890,7 @@
                         <span class="whitespace-nowrap">Reduce Motion</span>
                     </label>
                     <input type="checkbox" id="reduce-motion-toggle-logged-out" class="col-start-2 row-start-1 justify-self-end md:row-span-2 md:self-center h-5 w-5 rounded bg-gray-800 border-gray-500 text-blue-600 focus:ring-blue-500 cursor-pointer flex-shrink-0">
-                    <p class="account-adv-subtext col-span-2 row-start-2 md:col-span-1 md:col-start-1 md:pr-3 text-xs">Disable transitions and animations across the entire website for better performance.</p>
+                    <label for="reduce-motion-toggle-logged-out" class="account-adv-subtext block col-span-2 row-start-2 md:col-span-1 md:col-start-1 md:pr-3 text-xs cursor-pointer">Disable transitions and animations across the entire website for better performance.</label>
                 </div>
                 <!-- Accessibility / Reduce Transparency & Blur Toggle -->
                 <div class="reduce-transparency-card account-adv-card p-4 rounded-xl grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 md:gap-y-0.5 text-left">
@@ -4868,7 +4900,7 @@
                         <span id="reduce-transparency-auto-badge-logged-out" class="hidden text-[10px] font-medium px-1.5 py-0.5 rounded border border-current/25 opacity-75">Auto</span>
                     </label>
                     <input type="checkbox" id="reduce-transparency-toggle-logged-out" aria-checked="false" class="col-start-2 row-start-1 justify-self-end md:row-span-2 md:self-center h-5 w-5 rounded bg-gray-800 border-gray-500 text-blue-600 focus:ring-blue-500 cursor-pointer flex-shrink-0">
-                    <p class="account-adv-subtext col-span-2 row-start-2 md:col-span-1 md:col-start-1 md:pr-3 text-xs">Replaces glass blur effects with solid backgrounds and darkened backdrops to improve clarity and performance.</p>
+                    <label for="reduce-transparency-toggle-logged-out" class="account-adv-subtext block col-span-2 row-start-2 md:col-span-1 md:col-start-1 md:pr-3 text-xs cursor-pointer">Replaces glass blur effects with solid backgrounds and darkened backdrops to improve clarity and performance.</label>
                 </div>
                 <button id="open-migration-logged-out-btn" class="account-adv-btn w-full font-semibold py-3 px-4 rounded-xl flex items-center justify-center gap-2 text-sm cursor-pointer">
                     <svg class="account-adv-icon w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -5075,9 +5107,20 @@
             <p class="text-xs text-gray-400">A 6-digit verification code was sent via email to <strong id="otp-target-email" class="text-blue-300 break-all">---</strong>.</p>
         </div>
         <form id="otp-verification-form" class="space-y-4" novalidate>
-            <input id="otp-code-input" type="text" maxlength="6" pattern="[0-9]{6}" autocomplete="one-time-code" placeholder="123456" class="w-full bg-gray-900 border border-gray-500 focus:border-blue-500 rounded-xl px-4 py-3 text-center text-2xl font-mono tracking-widest text-white outline-none transition">
-            <div id="otp-feedback" class="hidden text-xs text-center p-2 rounded-lg"></div>
-            <button id="otp-submit-btn" type="submit" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 px-4 rounded-xl transition shadow-md text-sm cursor-pointer flex items-center justify-center gap-2">Verify Code</button>
+            <div class="space-y-2 text-left">
+                <label id="otp-code-label" for="otp-digit-0" class="block text-xs font-medium text-gray-300 text-center">6-Digit Verification Code</label>
+                <input id="otp-code-input" type="hidden" value="">
+                <div id="otp-digit-group" class="otp-digit-grid" role="group" aria-labelledby="otp-code-label">
+                    <div class="otp-digit-slot" data-otp-index="0"><input id="otp-digit-0" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" aria-label="Digit 1 of 6" class="otp-digit-input"></div>
+                    <div class="otp-digit-slot" data-otp-index="1"><input id="otp-digit-1" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-label="Digit 2 of 6" class="otp-digit-input"></div>
+                    <div class="otp-digit-slot" data-otp-index="2"><input id="otp-digit-2" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-label="Digit 3 of 6" class="otp-digit-input"></div>
+                    <div class="otp-digit-slot" data-otp-index="3"><input id="otp-digit-3" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-label="Digit 4 of 6" class="otp-digit-input"></div>
+                    <div class="otp-digit-slot" data-otp-index="4"><input id="otp-digit-4" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-label="Digit 5 of 6" class="otp-digit-input"></div>
+                    <div class="otp-digit-slot" data-otp-index="5"><input id="otp-digit-5" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-label="Digit 6 of 6" class="otp-digit-input"></div>
+                </div>
+            </div>
+            <div id="otp-feedback" class="hidden text-xs text-center p-2 rounded-lg" role="alert"></div>
+            <button id="otp-submit-btn" type="submit" class="otp-submit-btn w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 px-4 rounded-xl transition shadow-md text-sm cursor-pointer flex items-center justify-center gap-2">Verify Code</button>
         </form>
         <div class="text-center pt-2 border-t border-gray-700/60 flex items-center justify-between text-xs">
             <span id="otp-timer-text" class="text-gray-400">Resend in 60s</span>
@@ -5106,10 +5149,10 @@
         <div class="p-4 sm:p-6 space-y-4 overflow-y-auto overscroll-contain">
             <p id="account-deletion-action-desc" class="text-xs sm:text-sm text-gray-300 leading-relaxed"></p>
             <div id="account-deletion-action-status" class="hidden rounded-lg px-3.5 py-3 text-xs sm:text-sm leading-relaxed border" role="status"></div>
-            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 pt-1">
-                <button id="account-deletion-action-submit-btn" type="button" class="hidden w-full sm:w-auto px-4 py-2.5 rounded-lg text-xs sm:text-sm font-medium text-white bg-blue-600 hover:bg-blue-500 transition-colors cursor-pointer inline-flex items-center justify-center gap-2"></button>
-                <button id="account-deletion-action-signin-btn" type="button" class="hidden w-full sm:w-auto px-4 py-2.5 rounded-lg text-xs sm:text-sm font-medium text-white bg-blue-600 hover:bg-blue-500 transition-colors cursor-pointer inline-flex items-center justify-center gap-2">Sign In</button>
+            <div class="flex flex-col-reverse sm:flex-row sm:justify-end items-stretch sm:items-center gap-2.5 pt-1">
                 <button id="account-deletion-action-close-btn" type="button" class="w-full sm:w-auto px-4 py-2.5 rounded-lg text-xs sm:text-sm font-medium text-gray-200 bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.1] transition-colors cursor-pointer inline-flex items-center justify-center gap-2">Close</button>
+                <button id="account-deletion-action-signin-btn" type="button" class="hidden w-full sm:w-auto px-4 py-2.5 rounded-lg text-xs sm:text-sm font-medium text-white bg-blue-600 hover:bg-blue-500 transition-colors cursor-pointer inline-flex items-center justify-center gap-2">Sign In</button>
+                <button id="account-deletion-action-submit-btn" type="button" class="hidden w-full sm:w-auto px-4 py-2.5 rounded-lg text-xs sm:text-sm font-medium text-white bg-blue-600 hover:bg-blue-500 transition-colors cursor-pointer inline-flex items-center justify-center gap-2"></button>
             </div>
         </div>
     </div>
@@ -5143,10 +5186,10 @@
                 <p class="age-consent-subtext">Privacy &amp; Deletion: You may request deletion at any time. Approved deletion requests include a 30-day recovery window before permanent removal.</p>
             </div>
             <div id="guardian-consent-modal-status" class="hidden rounded-xl px-4 py-3 text-xs sm:text-sm leading-relaxed border" role="status"></div>
-            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 pt-1">
-                <button id="guardian-consent-approve-btn" type="button" class="hidden w-full sm:w-auto px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-500 transition shadow cursor-pointer inline-flex items-center justify-center gap-2">Approve Account</button>
-                <button id="guardian-consent-decline-btn" type="button" class="hidden w-full sm:w-auto px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-gray-200 bg-rose-600/80 hover:bg-rose-600 border border-rose-500/40 transition shadow cursor-pointer inline-flex items-center justify-center gap-2">Decline</button>
+            <div class="flex flex-col-reverse sm:flex-row sm:justify-end items-stretch sm:items-center gap-2.5 pt-1">
                 <button id="guardian-consent-close-btn" type="button" class="w-full sm:w-auto px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-gray-200 bg-gray-700/70 hover:bg-gray-700 border border-gray-600/60 transition cursor-pointer inline-flex items-center justify-center gap-2">Close</button>
+                <button id="guardian-consent-decline-btn" type="button" class="hidden w-full sm:w-auto sm:mr-auto px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-rose-200 bg-rose-600/80 hover:bg-rose-600 border border-rose-500/40 transition shadow cursor-pointer inline-flex items-center justify-center gap-2">Decline</button>
+                <button id="guardian-consent-approve-btn" type="button" class="hidden w-full sm:w-auto px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-500 transition shadow cursor-pointer inline-flex items-center justify-center gap-2">Approve Account</button>
             </div>
         </div>
     </div>
@@ -5201,9 +5244,9 @@
                 </div>
             </div>
             <div id="guest-age-gate-status" class="hidden rounded-xl px-3.5 py-2.5 text-xs leading-relaxed border" role="alert"></div>
-            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 pt-1">
-                <button id="guest-age-gate-submit-btn" type="submit" class="w-full sm:flex-1 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white bg-blue-600 hover:bg-blue-500 transition shadow cursor-pointer inline-flex items-center justify-center gap-2">Continue</button>
+            <div class="flex flex-col-reverse sm:flex-row sm:justify-end items-stretch sm:items-center gap-2.5 pt-1">
                 <button id="guest-age-gate-cancel-btn" type="button" class="w-full sm:w-auto px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-gray-200 bg-gray-700/70 hover:bg-gray-700 border border-gray-600/60 transition cursor-pointer inline-flex items-center justify-center gap-2">Cancel</button>
+                <button id="guest-age-gate-submit-btn" type="submit" class="w-full sm:flex-1 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white bg-blue-600 hover:bg-blue-500 transition shadow cursor-pointer inline-flex items-center justify-center gap-2">Continue</button>
             </div>
         </form>
     </div>
@@ -5853,10 +5896,13 @@
                     </div>
                 </div>
 
-                <button id="start-import-btn" type="button" class="w-full bg-green-700 hover:bg-green-600 text-white font-bold py-3 px-4 rounded-xl transition-colors shadow-lg flex items-center justify-center gap-2 cursor-pointer disabled:bg-gray-700 disabled:text-gray-500 disabled:cursor-not-allowed text-sm" disabled>
-                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-                    <span>Restore Selected Data</span>
-                </button>
+                <div class="space-y-1.5">
+                    <button id="start-import-btn" type="button" aria-describedby="start-import-hint" class="w-full bg-green-700 hover:bg-green-600 text-white font-bold py-3 px-4 rounded-xl transition-colors shadow-lg flex items-center justify-center gap-2 cursor-pointer disabled:bg-gray-700 disabled:text-gray-500 disabled:cursor-not-allowed text-sm" disabled>
+                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                        <span>Restore Selected Data</span>
+                    </button>
+                    <p id="start-import-hint" class="text-[11px] text-gray-400 text-center">Select a valid backup file and at least one data category to enable restore.</p>
+                </div>
             </div>
 
             <!-- STEP 4: PROGRESS OVERLAY / SCREEN -->
@@ -6314,9 +6360,9 @@
                                 <span class="tooltip-container"><span class="tooltip-icon" tabindex="0">?</span><span class="tooltip-text">Sets a maximum number of incorrect answers allowed. The quiz will end if you exceed this limit.</span></span>
                             </div>
                             <div id="remedial-attempt-limit-options" class="hidden">
-                                <div class="flex items-center gap-2 pt-2">
-                                    <label for="remedial-attempt-limit-input" class="text-sm font-medium text-gray-300">Max Attempts:</label>
-                                    <input type="number" id="remedial-attempt-limit-input" class="w-20 bg-gray-900 border border-white/[0.12] rounded-lg px-2 py-1 text-white" value="3" min="1">
+                                <div class="flex flex-col items-start gap-1.5 pt-2">
+                                    <label for="remedial-attempt-limit-input" class="text-xs font-medium text-gray-300">Max Attempts</label>
+                                    <input type="number" id="remedial-attempt-limit-input" class="w-24 bg-gray-900 border border-white/[0.12] rounded-lg px-2.5 py-1.5 text-sm text-white" value="3" min="1">
                                 </div>
                             </div>
                         </div>
@@ -6341,14 +6387,15 @@
                                     <input type="checkbox" id="remedial-second-chance-toggle" class="h-4 w-4 rounded bg-gray-900 border-gray-500 text-blue-500 focus:ring-blue-500 cursor-pointer">
                                     <label for="remedial-second-chance-toggle" class="text-sm font-medium text-gray-300 cursor-pointer">Enable Second Chance</label>
                                 </div>
-                                <div id="remedial-second-chance-options" class="hidden flex items-center gap-2 pl-6 animate-fade-in">
-                                    <label for="remedial-max-chances-input" class="text-xs text-gray-400">Max extra chances:</label>
-                                    <select id="remedial-max-chances-input" class="bg-gray-900 border border-white/[0.12] rounded-lg px-2 py-1 text-xs text-white">
+                                <div id="remedial-second-chance-options" class="hidden flex flex-col items-start gap-1.5 pl-6 animate-fade-in">
+                                    <label for="remedial-max-chances-input" class="text-xs font-medium text-gray-400">Max extra chances</label>
+                                    <select id="remedial-max-chances-input" class="bg-gray-900 border border-white/[0.12] rounded-lg px-2.5 py-1.5 text-xs text-white">
                                         <option value="1" selected>1 Chance</option>
                                         <option value="2">2 Chances</option>
                                         <option value="3">3 Chances</option>
                                     </select>
                                 </div>
+                                <p id="remedial-summary-dependency-hint" class="hidden text-[11px] text-amber-300/90 pl-6">Disabled while "Show in Summary Only" is checked.</p>
                             </div>
                             <div id="remedial-allow-change-container" class="space-y-2 pt-2 border-t border-white/[0.06] transition-colors duration-200">
                                 <div class="flex items-center gap-2">
@@ -6385,9 +6432,12 @@
         </div>
 
         <!-- Modal Footer Buttons -->
-        <div class="p-4 sm:p-5 border-t border-white/[0.08] bg-gray-800/90 flex flex-col-reverse sm:flex-row gap-2.5 sm:gap-3">
-            <button id="cancel-remedial-btn" type="button" class="w-full sm:w-1/3 bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.1] text-gray-200 hover:text-white font-medium py-2.5 px-4 rounded-lg transition-colors cursor-pointer whitespace-nowrap">Cancel</button>
-            <button id="generate-remedial-quiz-btn" type="button" class="w-full sm:w-auto sm:flex-grow bg-blue-600 hover:bg-blue-500 text-white font-medium py-2.5 px-4 rounded-lg transition-colors disabled:bg-gray-600 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap" disabled>Generate Remedial Quiz</button>
+        <div class="p-4 sm:p-5 border-t border-white/[0.08] bg-gray-800/90 space-y-2">
+            <p id="remedial-generate-disabled-hint" class="hidden text-xs text-amber-300/90 text-center" role="status"></p>
+            <div class="flex flex-col-reverse sm:flex-row gap-2.5 sm:gap-3">
+                <button id="cancel-remedial-btn" type="button" class="w-full sm:w-1/3 bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.1] text-gray-200 hover:text-white font-medium py-2.5 px-4 rounded-lg transition-colors cursor-pointer whitespace-nowrap">Cancel</button>
+                <button id="generate-remedial-quiz-btn" type="button" aria-describedby="remedial-generate-disabled-hint" class="w-full sm:w-auto sm:flex-grow bg-blue-600 hover:bg-blue-500 text-white font-medium py-2.5 px-4 rounded-lg transition-colors disabled:bg-gray-600 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap" disabled>Generate Remedial Quiz</button>
+            </div>
         </div>
     </div>
 </div>
@@ -6410,7 +6460,7 @@
                 <p class="text-xs text-gray-400 mb-2 font-medium">Missing question numbers (click to jump):</p>
                 <div id="unanswered-numbers-list" class="flex flex-wrap gap-2"></div>
             </div>
-            <div class="flex flex-col sm:flex-row gap-3 pt-2">
+            <div class="flex flex-col-reverse sm:flex-row gap-3 pt-2">
                 <button id="unanswered-proceed-submit-btn" class="flex-1 px-4 py-2.5 bg-gray-700 hover:bg-gray-600 text-gray-300 font-semibold rounded-lg transition text-sm">
                     Proceed to Submit
                 </button>
@@ -6437,7 +6487,7 @@
                     <label id="confirm-input-label" for="confirm-input" class="block text-xs font-semibold text-gray-400 mb-2">Type "CONFIRM" to proceed</label>
                     <input type="text" id="confirm-input" class="w-full bg-gray-900 border border-gray-500 rounded-lg px-3 py-2 text-white outline-none focus:border-red-500 text-sm transition font-mono" placeholder="CONFIRM" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
                 </div>
-                <div class="flex flex-col sm:flex-row gap-2.5 sm:justify-end">
+                <div class="flex flex-col-reverse sm:flex-row gap-2.5 sm:justify-end">
                     <button id="cancel-confirm-btn" class="px-4 py-2 bg-gray-700 hover:bg-gray-600 text-gray-300 font-semibold rounded-lg transition-colors">Cancel</button>
                     <button id="accept-confirm-btn" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg transition shadow-lg">OK</button>
                 </div>
@@ -6460,10 +6510,10 @@
                 </div>
                 <p id="ql-modal-message" class="text-gray-300 text-sm leading-relaxed mb-6"></p>
                 <div id="ql-modal-details" class="grid grid-cols-3 text-center bg-gray-900/60 border border-gray-700/70 rounded-xl p-2 mb-6"></div>
-                <div class="flex flex-col sm:flex-row gap-2.5 sm:justify-end">
-                    <button id="ql-modal-adjust-btn" class="w-full sm:w-auto sm:flex-1 whitespace-nowrap px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg transition shadow-lg text-sm">Adjust to Max Allowed</button>
-                    <button id="ql-modal-upgrade-btn" class="w-full sm:w-auto whitespace-nowrap px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg transition shadow-lg text-sm">Upgrade Plan</button>
+                <div class="flex flex-col-reverse sm:flex-row gap-2.5 sm:justify-end">
                     <button id="ql-modal-close-btn" class="w-full sm:w-auto whitespace-nowrap px-4 py-2.5 bg-gray-700 hover:bg-gray-600 text-gray-300 font-semibold rounded-lg transition-colors text-sm">Cancel</button>
+                    <button id="ql-modal-upgrade-btn" class="w-full sm:w-auto whitespace-nowrap px-4 py-2.5 bg-slate-700 hover:bg-slate-600 border border-slate-500/60 text-white font-semibold rounded-lg transition text-sm">Upgrade Plan</button>
+                    <button id="ql-modal-adjust-btn" class="w-full sm:w-auto sm:flex-1 whitespace-nowrap px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg transition shadow-lg text-sm">Adjust to Max Allowed</button>
                 </div>
             </div>
         </div>
@@ -6540,21 +6590,21 @@
         </div>
     </dialog>
 
-    <!-- History Actions Submenu Modal (Bottom Sheet on Mobile, Centered Popup Modal on Desktop) -->
+    <!-- History Actions Submenu Modal (Bottom Sheet on Mobile, Trigger-Anchored Popover on Desktop) -->
     <div id="history-actions-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-[110] flex flex-col justify-end md:justify-center md:items-center p-0 md:p-4 transition-colors duration-200">
         <div class="fixed inset-0 z-0 bg-black/70 backdrop-blur-md" id="history-actions-backdrop" data-modal-backdrop></div>
-        <div class="w-full md:max-w-md bg-gray-800 border-t md:border border-gray-700 p-5 rounded-t-2xl md:rounded-2xl shadow-2xl space-y-4 relative z-10 mt-auto md:mt-0 max-h-[90vh] overflow-y-auto">
+        <div id="history-actions-panel" class="w-full md:max-w-md bg-gray-800 border-t md:border border-gray-700 p-5 rounded-t-2xl md:rounded-2xl shadow-2xl space-y-4 relative z-10 mt-auto md:mt-0 max-h-[90vh] overflow-y-auto">
             <div class="w-12 h-1.5 bg-gray-600 rounded-full mx-auto mb-1 md:hidden cursor-grab sheet-drag-handle" aria-hidden="true"></div>
-            <div class="flex justify-between items-center pb-2 border-b border-gray-700/60 sheet-header md:!mt-0">
+            <div class="history-actions-header flex justify-between items-center pb-2 border-b border-gray-700/60 sheet-header md:!mt-0">
                 <div class="min-w-0 flex-1 mr-3">
-                    <h3 class="text-lg font-bold text-white leading-tight">Quiz Options</h3>
+                    <h3 class="history-actions-heading text-lg font-bold text-white leading-tight">Quiz Options</h3>
                     <p id="history-submenu-quiz-title" class="text-xs text-blue-400 font-medium truncate mt-0.5">Quiz Name</p>
                 </div>
                 <button id="history-actions-close-btn" class="p-1.5 text-gray-400 hover:text-white rounded-lg hover:bg-gray-700/50 transition-colors cursor-pointer" title="Close" aria-label="Close">
                     <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                 </button>
             </div>
-            <div class="space-y-2.5">
+            <div class="history-actions-list space-y-2.5">
                 <!-- Offline Download Action -->
                 <button id="history-submenu-offline-btn" class="w-full min-h-[60px] flex items-center gap-3.5 py-3.5 px-3.5 rounded-xl bg-gray-700/45 hover:bg-gray-700/80 border border-gray-600/50 text-left transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400">
                     <div id="history-submenu-offline-icon-container" class="p-2 bg-gray-700/70 text-gray-200 rounded-lg flex-shrink-0">
@@ -6613,17 +6663,19 @@
                     </div>
                 </button>
 
-                <!-- Delete Action -->
-                <button id="history-submenu-delete-btn" class="w-full min-h-[60px] flex items-center gap-3.5 py-3.5 px-3.5 rounded-xl bg-gray-700/45 hover:bg-gray-700/80 border border-gray-600/50 text-left transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-400">
-                    <div class="p-2 bg-gray-700/70 text-rose-400 rounded-lg flex-shrink-0">
-                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
-                    </div>
-                    <div class="min-w-0 flex-1">
-                        <span class="block text-sm font-semibold text-rose-400">Delete Quiz</span>
-                    </div>
-                </button>
+                <!-- Separated Destructive Delete Action -->
+                <div class="history-actions-delete-sep pt-3 mt-3 border-t border-white/10">
+                    <button id="history-submenu-delete-btn" class="w-full min-h-[60px] flex items-center gap-3.5 py-3.5 px-3.5 rounded-xl bg-gray-700/45 hover:bg-rose-950/35 border border-gray-600/50 hover:border-rose-500/35 text-left transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-400">
+                        <div class="p-2 bg-gray-700/70 text-rose-400 rounded-lg flex-shrink-0">
+                            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
+                        </div>
+                        <div class="min-w-0 flex-1">
+                            <span class="block text-sm font-semibold text-rose-400">Delete Quiz</span>
+                        </div>
+                    </button>
+                </div>
             </div>
-            <button id="history-actions-cancel-btn" class="hidden md:block w-full py-2.5 bg-gray-700/60 hover:bg-gray-700 text-gray-300 font-semibold rounded-xl text-center text-sm transition-colors cursor-pointer">Cancel</button>
+            <button id="history-actions-cancel-btn" class="hidden w-full py-2.5 bg-gray-700/60 hover:bg-gray-700 text-gray-300 font-semibold rounded-xl text-center text-sm transition-colors cursor-pointer">Cancel</button>
         </div>
     </div>
 
@@ -6669,7 +6721,7 @@
                 </div>
                 <div id="offline-modal-progress-container" class="hidden pt-1">
                     <div class="w-full bg-gray-700 h-2 rounded-full overflow-hidden">
-                        <div id="offline-modal-progress-bar" class="bg-blue-500 h-full transition-[width] duration-300" style="width: 0%"></div>
+                        <div id="offline-modal-progress-bar" role="progressbar" aria-label="Offline download progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" class="bg-blue-500 h-full transition-[width] duration-300" style="width: 0%"></div>
                     </div>
                     <span id="offline-modal-progress-text" class="text-[11px] text-gray-400 block text-center mt-1">Downloading quiz & stats...</span>
                 </div>
@@ -6804,15 +6856,15 @@
                 </p>
             </div>
         </div>
-        <div class="flex flex-col sm:flex-row gap-2 pt-1">
-            <button id="cookie-accept-all-btn" type="button" class="flex-1 bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-3 rounded-xl transition text-xs shadow-md focus:outline-none focus:ring-2 focus:ring-blue-400 cursor-pointer text-center">
-                Accept All
+        <div class="flex flex-col-reverse sm:flex-row gap-2 pt-1">
+            <button id="cookie-preferences-btn" type="button" class="sm:flex-none px-3 py-2.5 text-xs text-blue-400 hover:text-blue-300 font-medium underline transition text-center cursor-pointer">
+                Preferences
             </button>
             <button id="cookie-reject-btn" type="button" class="flex-1 bg-gray-800 hover:bg-gray-700 text-gray-200 border border-gray-600 font-bold py-2.5 px-3 rounded-xl transition text-xs shadow-sm focus:outline-none focus:ring-2 focus:ring-gray-400 cursor-pointer text-center">
                 Reject Non-Essential
             </button>
-            <button id="cookie-preferences-btn" type="button" class="sm:flex-none px-3 py-2.5 text-xs text-blue-400 hover:text-blue-300 font-medium underline transition text-center cursor-pointer">
-                Preferences
+            <button id="cookie-accept-all-btn" type="button" class="flex-1 bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-3 rounded-xl transition text-xs shadow-md focus:outline-none focus:ring-2 focus:ring-blue-400 cursor-pointer text-center">
+                Accept All
             </button>
         </div>
     </div>
@@ -7020,8 +7072,14 @@
                         </svg>
                         <span>You are currently offline. Your request will be saved locally for now and automatically uploaded to the server after your internet connection is restored.</span>
                     </div>
-                    <input id="deletion-request-email" type="email" autocomplete="email" placeholder="Account email address" class="w-full bg-gray-800 border border-gray-500/80 focus:border-blue-500 rounded-xl px-3 py-2 text-xs text-white placeholder-gray-400 outline-none">
-                    <textarea id="deletion-request-reason" rows="2" maxlength="1000" placeholder="Optional details or providers linked (e.g., Google, GitHub, Microsoft)..." class="w-full bg-gray-800 border border-gray-500/80 focus:border-blue-500 rounded-xl px-3 py-2 text-xs text-white placeholder-gray-400 outline-none resize-none"></textarea>
+                    <div class="space-y-1">
+                        <label for="deletion-request-email" class="block text-xs font-medium text-gray-300">Account Email Address</label>
+                        <input id="deletion-request-email" type="email" autocomplete="email" placeholder="you@example.com" class="w-full bg-gray-800 border border-gray-500/80 focus:border-blue-500 rounded-xl px-3 py-2 text-xs text-white placeholder-gray-400 outline-none">
+                    </div>
+                    <div class="space-y-1">
+                        <label for="deletion-request-reason" class="block text-xs font-medium text-gray-300">Additional Details (Optional)</label>
+                        <textarea id="deletion-request-reason" rows="2" maxlength="1000" placeholder="Providers linked (e.g., Google, GitHub, Microsoft) or notes..." class="w-full bg-gray-800 border border-gray-500/80 focus:border-blue-500 rounded-xl px-3 py-2 text-xs text-white placeholder-gray-400 outline-none resize-none"></textarea>
+                    </div>
                     <div id="deletion-request-status" class="hidden" role="status"></div>
                     <button id="submit-data-deletion-request-btn" type="button" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl text-xs transition shadow cursor-pointer">
                         Submit Deletion Request to Admin

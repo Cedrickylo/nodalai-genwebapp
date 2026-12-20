@@ -32,16 +32,44 @@ service cloud.firestore {
       allow list: if isAdmin();
 
       allow create: if isOwner(uid)
+        && request.resource.data.keys().hasOnly([
+          'email',
+          'username',
+          'usernameLower',
+          'displayName',
+          'authProvider',
+          'role',
+          'status',
+          'subscription',
+          'migration',
+          'createdAt',
+          'lastActiveAt'
+        ])
         && request.resource.data.role == 'user'
         && request.resource.data.status == 'active'
+        && request.resource.data.subscription is map
+        && request.resource.data.subscription.keys().hasOnly(['plan', 'status', 'provider', 'customerId', 'currentPeriodEnd'])
         && request.resource.data.subscription.plan == 'free'
-        && request.resource.data.subscription.status == 'none'
-        && !('quotaOverrides' in request.resource.data)
-        && !('accountStatus' in request.resource.data)
-        && !('scheduledDeleteAt' in request.resource.data);
+        && request.resource.data.subscription.status == 'none';
 
       allow update: if isOwner(uid)
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'status', 'subscription', 'quotaOverrides', 'accountStatus', 'scheduledDeleteAt']);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'email',
+          'username',
+          'usernameLower',
+          'displayName',
+          'migration',
+          'lastActiveAt'
+        ])
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['displayName'])
+          || request.resource.data.displayName == null
+          || (request.resource.data.displayName is string && request.resource.data.displayName.size() <= 120))
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['username'])
+          || request.resource.data.username == null
+          || (request.resource.data.username is string && request.resource.data.username.matches('^[a-z0-9][a-z0-9_]{2,23}$')))
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['usernameLower'])
+          || request.resource.data.usernameLower == null
+          || (request.resource.data.usernameLower is string && request.resource.data.usernameLower.matches('^[a-z0-9][a-z0-9_]{2,23}$')));
 
       allow delete: if false; // Enforced server-side via /api/cloud-sync deleteAccountData
 
@@ -61,7 +89,9 @@ service cloud.firestore {
       }
 
       match /guestActivity/{logId} {
-        allow create, read: if isOwner(uid) && isAgeVerified();
+        allow read: if isOwner(uid) && isAgeVerified();
+        allow create: if isOwner(uid) && isAgeVerified()
+          && request.resource.data.keys().size() <= 15;
       }
 
       match /meta/{docId} {
@@ -117,11 +147,45 @@ service cloud.firestore {
           || (isSignedIn() && resource.data.ownerUid == request.auth.uid));
       allow list: if false;
       allow create: if isAgeVerified() && !isAdmin()
+        && request.resource.data.keys().hasOnly([
+          'shareId',
+          'quizKey',
+          'quizId',
+          'n',
+          'c',
+          'q',
+          'expiryTimestamp',
+          'expireAt',
+          'ownerUid',
+          'ownerUsername',
+          'ownerDisplayName',
+          'createdAt'
+        ])
+        && !('r2Key' in request.resource.data)
+        && !('storage' in request.resource.data)
+        && !('archivedToR2' in request.resource.data)
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.expiryTimestamp is int
         && request.resource.data.expiryTimestamp > request.time.toMillis()
         && request.resource.data.expiryTimestamp <= request.time.toMillis() + 31 * 86400 * 1000;
       allow update: if isAgeVerified() && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.keys().hasOnly([
+          'shareId',
+          'quizKey',
+          'quizId',
+          'n',
+          'c',
+          'q',
+          'expiryTimestamp',
+          'expireAt',
+          'ownerUid',
+          'ownerUsername',
+          'ownerDisplayName',
+          'createdAt'
+        ])
+        && !('r2Key' in request.resource.data)
+        && !('storage' in request.resource.data)
+        && !('archivedToR2' in request.resource.data)
         && request.resource.data.ownerUid == resource.data.ownerUid
         && request.resource.data.expiryTimestamp is int
         && request.resource.data.expiryTimestamp > request.time.toMillis()
@@ -148,6 +212,23 @@ service cloud.firestore {
 
     // Worker-only parent/guardian approval consents (SHA-256 hashed tokens)
     match /pendingGuardianConsents/{uid} {
+      allow read, write: if false;
+    }
+
+    // Explicit deny rules for server-only collections
+    match /otpChallenges/{challengeId} {
+      allow read, write: if false;
+    }
+    match /migrationCodes/{codeId} {
+      allow read, write: if false;
+    }
+    match /serverRateLimits/{limitId} {
+      allow read, write: if false;
+    }
+    match /dataDeletionRequests/{requestId} {
+      allow read, write: if false;
+    }
+    match /guardianApprovals/{approvalId} {
       allow read, write: if false;
     }
 

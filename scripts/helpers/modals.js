@@ -169,6 +169,7 @@ const MODAL_QUERY_SELECTOR = [
 function isModalElementActuallyVisible(el) {
     if (!(el instanceof Element)) return false;
     if (el.id === 'history-search-view') return false;
+    if (el.id === 'history-actions-modal' && el.classList.contains('is-desktop-popover')) return false;
     if (el.classList.contains('hidden') || el.classList.contains('modal-closing')) return false;
     if (el.hasAttribute('hidden') || el.getAttribute('aria-hidden') === 'true') return false;
     if (el.tagName === 'DIALOG' && !el.hasAttribute('open')) return false;
@@ -1065,20 +1066,24 @@ export function showQuestionLimitModal({ tier = 'guest', maxQuestions = 10, requ
             msgEl.textContent = `You requested ${requestedQuestions} question${requestedQuestions !== 1 ? 's' : ''}, but your ${tierLabel} plan allows a maximum of ${maxQuestions} question${maxQuestions !== 1 ? 's' : ''} per generation.`;
         }
         if (detailsEl) {
-            detailsEl.innerHTML = `
-                <div class="px-2 py-1">
-                    <div class="text-xs text-slate-400 font-medium">Current Plan</div>
-                    <div class="text-sm font-bold text-amber-300 mt-0.5">${tierLabel}</div>
-                </div>
-                <div class="px-2 py-1 border-x border-slate-700/60">
-                    <div class="text-xs text-slate-400 font-medium">Requested</div>
-                    <div class="text-sm font-bold text-rose-400 mt-0.5">${requestedQuestions}</div>
-                </div>
-                <div class="px-2 py-1">
-                    <div class="text-xs text-slate-400 font-medium">Max Allowed</div>
-                    <div class="text-sm font-bold text-emerald-400 mt-0.5">${maxQuestions}</div>
-                </div>
-            `;
+            detailsEl.replaceChildren();
+            const cols = [
+                { label: 'Current Plan', value: String(tierLabel), cls: 'px-2 py-1', valCls: 'text-sm font-bold text-amber-300 mt-0.5' },
+                { label: 'Requested', value: String(requestedQuestions), cls: 'px-2 py-1 border-x border-slate-700/60', valCls: 'text-sm font-bold text-rose-400 mt-0.5' },
+                { label: 'Max Allowed', value: String(maxQuestions), cls: 'px-2 py-1', valCls: 'text-sm font-bold text-emerald-400 mt-0.5' }
+            ];
+            for (const col of cols) {
+                const wrap = document.createElement('div');
+                wrap.className = col.cls;
+                const lbl = document.createElement('div');
+                lbl.className = 'text-xs text-slate-400 font-medium';
+                lbl.textContent = col.label;
+                const val = document.createElement('div');
+                val.className = col.valCls;
+                val.textContent = col.value;
+                wrap.append(lbl, val);
+                detailsEl.appendChild(wrap);
+            }
         }
         if (adjustBtn) {
             adjustBtn.textContent = `Adjust to Max (${maxQuestions})`;

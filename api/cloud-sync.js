@@ -7,6 +7,7 @@ import {
     validateCsrf,
     getClientIp,
     checkRateLimit as defaultCheckRateLimit,
+    checkDistributedRateLimit as defaultCheckDistributedRateLimit,
     logSecurityEvent
 } from './_security.js';
 import {
@@ -62,6 +63,11 @@ import {
     buildAgeVerificationRequiredBody
 } from './_compliance.js';
 import {
+    ADMIN_OTP_COOKIE_NAME,
+    parseCookies,
+    verifyAdminOtpSessionToken as defaultVerifyAdminOtpSessionToken
+} from './_otp.js';
+import {
     ALLOWED_CLIENT_AUDIT_ACTIONS,
     sanitizeAuditDetails
 } from './_audit.js';
@@ -93,6 +99,44 @@ const MAX_CLOUD_SYNC_BODY_BYTES = Math.floor(2.5 * 1024 * 1024);
 const FIRESTORE_SAFE_HOT_DOC_BYTES = 750 * 1024;
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 const LIVE_ROOM_CODE_REGEX = /^[A-Z0-9]{4,10}$/;
+const SERVER_MANAGED_CLIENT_STRIP_KEYS = [
+    '_id',
+    'archivedToR2',
+    'r2Key',
+    'archivedAt',
+    'storageTier',
+    'pendingR2Archive',
+    'latestR2Key'
+];
+
+function isSafeFirestoreDocId(rawId) {
+    const id = String(rawId ?? '').trim();
+    if (!id || id.length > 512) return false;
+    if (id === '.' || id === '..') return false;
+    if (id.startsWith('__') && id.endsWith('__')) return false;
+    if (id.includes('/') || id.includes('\\') || id.includes('?') || id.includes('#')) return false;
+    if (/[\x00-\x1f\x7f]/.test(id)) return false;
+    return true;
+}
+
+function stripInternalDocFields(doc) {
+    if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return doc;
+    const copy = { ...doc };
+    delete copy._id;
+    delete copy.r2Key;
+    delete copy.latestR2Key;
+    delete copy.pendingR2Archive;
+    return copy;
+}
+
+function stripServerManagedFields(obj) {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return obj;
+    const copy = { ...obj };
+    for (const k of SERVER_MANAGED_CLIENT_STRIP_KEYS) {
+        delete copy[k];
+    }
+    return copy;
+}
 
 function buildQuotaExceededBody(tierInfo, usedBytes, projectedBytes) {
     return {
@@ -1065,7 +1109,20 @@ export async function handleCloudSync(req, res, deps = {}) {
             if (!authorized) {
                 try {
                     const adminUser = await requireAdminFn(req);
-                    authorized = Boolean(adminUser?.uid);
+                    if (adminUser?.uid) {
+                        const verifyAdminOtpFn = deps.verifyAdminOtpSessionToken || defaultVerifyAdminOtpSessionToken;
+                        const cookies = parseCookies(req.headers?.cookie || req.headers?.Cookie || '');
+                        const otpCookieToken = cookies[ADMIN_OTP_COOKIE_NAME] || '';
+                        const otpCheck = await verifyAdminOtpFn(
+                            otpCookieToken,
+                            {
+                                expectedUid: adminUser.uid,
+                                expectedAuthTime: Number(adminUser.auth_time || 0)
+                            },
+                            req.env || null
+                        );
+                        authorized = Boolean(otpCheck?.valid);
+                    }
                 } catch {
                     authorized = false;
                 }
@@ -1079,6 +1136,7 @@ export async function handleCloudSync(req, res, deps = {}) {
             const [summary, liveRooms, quizArchiving, liveReportArchiving, liveJoinedArchiving, soloTakesArchiving, auditArchiving] = await Promise.all([
                 sweepExpiredSharedQuizzes({
                     listFirestoreCollection: listFirestoreCollectionFn,
+                    queryFirestoreCollection: queryFirestoreCollectionFn,
                     getFirestoreDoc: getFirestoreDocFn,
                     deleteFirestoreDoc: deleteFirestoreDocFn,
                     patchFirestoreDoc: patchFirestoreDocFn,
@@ -1219,7 +1277,11 @@ export async function handleCloudSync(req, res, deps = {}) {
                 if (!isR2ConfiguredFn(r2Context) && typeof deps.getR2Json !== 'function') {
                     return res.status(503).json({ error: 'Archive storage (R2) is temporarily unavailable.', code: 'R2_UNAVAILABLE' });
                 }
-                const r2Key = String(doc.r2Key || buildGeneratedQuizKey(caller.uid, quizId));
+                const expectedPrefix = `users/${encodeURIComponent(caller.uid)}/generated-quizzes/`;
+                const candidateR2Key = String(doc.r2Key || '').trim();
+                const r2Key = candidateR2Key.startsWith(expectedPrefix)
+                    ? candidateR2Key
+                    : buildGeneratedQuizKey(caller.uid, quizId);
                 let r2Quiz = null;
                 try {
                     r2Quiz = await getR2JsonFn(r2Key, r2Context);
@@ -1229,15 +1291,15 @@ export async function handleCloudSync(req, res, deps = {}) {
                 if (!r2Quiz) {
                     return res.status(404).json({ error: 'Archived quiz payload not found in R2.' });
                 }
+                res.setHeader('Cache-Control', 'private, max-age=300');
                 return res.status(200).json({
                     ok: true,
                     source: 'r2',
                     archivedToR2: true,
-                    r2Key,
-                    quiz: r2Quiz
+                    quiz: stripInternalDocFields(r2Quiz)
                 });
             }
-            return res.status(200).json({ ok: true, source: 'firestore', archivedToR2: false, quiz: doc });
+            return res.status(200).json({ ok: true, source: 'firestore', archivedToR2: false, quiz: stripInternalDocFields(doc) });
         }
 
         // Authenticated R2 read endpoint: archived >30-day solo quiz takes
@@ -1286,8 +1348,8 @@ export async function handleCloudSync(req, res, deps = {}) {
             if (!archivedPayload || !Array.isArray(archivedPayload.items)) {
                 return res.status(404).json({ error: 'Archived quiz takes not found in R2.' });
             }
-            res.setHeader('Cache-Control', 'no-store');
-            return res.status(200).json({ ok: true, source: 'r2', r2Key: targetKey, items: archivedPayload.items });
+            res.setHeader('Cache-Control', 'private, max-age=300');
+            return res.status(200).json({ ok: true, source: 'r2', items: archivedPayload.items });
         }
 
         // Authenticated R2 read endpoint: archived >30-day taken live quiz record
@@ -1312,12 +1374,16 @@ export async function handleCloudSync(req, res, deps = {}) {
             }
             if (!joinedDoc.archivedToR2 && Array.isArray(joinedDoc.answerReview) && joinedDoc.answerReview.length > 0) {
                 res.setHeader('Cache-Control', 'no-store');
-                return res.status(200).json({ ok: true, source: 'firestore', record: joinedDoc });
+                return res.status(200).json({ ok: true, source: 'firestore', record: stripInternalDocFields(joinedDoc) });
             }
             if (!isR2ConfiguredFn(r2Context) && typeof deps.getR2Json !== 'function') {
                 return res.status(503).json({ error: 'Archive storage (R2) is temporarily unavailable.', code: 'R2_UNAVAILABLE' });
             }
-            const r2Key = String(joinedDoc.r2Key || buildLiveJoinedKey(caller.uid, sessionId));
+            const expectedJoinedPrefix = `stats/live-joined/${encodeURIComponent(caller.uid)}/`;
+            const candidateJoinedKey = String(joinedDoc.r2Key || '').trim();
+            const r2Key = candidateJoinedKey.startsWith(expectedJoinedPrefix)
+                ? candidateJoinedKey
+                : buildLiveJoinedKey(caller.uid, sessionId);
             let r2Record = null;
             try {
                 r2Record = await getR2JsonFn(r2Key, r2Context);
@@ -1327,8 +1393,8 @@ export async function handleCloudSync(req, res, deps = {}) {
             if (!r2Record) {
                 return res.status(404).json({ error: 'Archived taken live record not found in R2.' });
             }
-            res.setHeader('Cache-Control', 'no-store');
-            return res.status(200).json({ ok: true, source: 'r2', r2Key, record: r2Record });
+            res.setHeader('Cache-Control', 'private, max-age=300');
+            return res.status(200).json({ ok: true, source: 'r2', record: stripInternalDocFields(r2Record) });
         }
 
         // Authenticated R2 read endpoint: standard quiz attempt stats
@@ -1356,8 +1422,8 @@ export async function handleCloudSync(req, res, deps = {}) {
             if (!stats) {
                 return res.status(404).json({ error: 'Quiz attempt statistics not found.' });
             }
-            res.setHeader('Cache-Control', 'no-store');
-            return res.status(200).json({ ok: true, source: 'r2', r2Key: statsKey, stats });
+            res.setHeader('Cache-Control', 'private, max-age=300');
+            return res.status(200).json({ ok: true, source: 'r2', stats: stripInternalDocFields(stats) });
         }
 
         // Authenticated R2 read endpoint: live quiz statistics (host or participant only)
@@ -1395,8 +1461,8 @@ export async function handleCloudSync(req, res, deps = {}) {
             if (!isAuthorizedForLiveArchive(caller.uid, stats, Boolean(hostDoc || joinedDoc))) {
                 return res.status(403).json({ error: 'Forbidden: Only the host or participants can access these live statistics.' });
             }
-            res.setHeader('Cache-Control', 'no-store');
-            return res.status(200).json({ ok: true, source: 'r2', r2Key: statsKey, stats });
+            res.setHeader('Cache-Control', 'private, max-age=300');
+            return res.status(200).json({ ok: true, source: 'r2', stats: stripInternalDocFields(stats) });
         }
 
         // Authenticated R2 read endpoint: archived live quiz (host or participant only)
@@ -1677,10 +1743,21 @@ export async function handleCloudSync(req, res, deps = {}) {
         });
     }
 
-    const caller = await resolveCallerQuotaTier(req, quotaDeps);
+    const caller = await resolveCallerQuotaTier(req, { ...quotaDeps, decoded });
     const uid = caller.uid || decoded.uid;
     const actorEmail = decoded.email || null;
     const tierInfo = caller.tierInfo;
+
+    const writeRateCheck = await (deps.checkRateLimit
+        ? deps.checkRateLimit(`cloud_sync_post:${uid}`, 120, 60_000)
+        : defaultCheckDistributedRateLimit(`cloud_sync_post:${uid}`, 120, 60_000, { env: req.env || null }));
+    if (!writeRateCheck.allowed) {
+        res.setHeader('Retry-After', String(writeRateCheck.retryAfterSeconds));
+        return res.status(429).json({
+            error: 'Too many cloud sync requests. Please wait a moment and try again.',
+            retryAfterSeconds: writeRateCheck.retryAfterSeconds
+        });
+    }
 
     if (action === 'deleteAccountData') {
         try {
@@ -1771,18 +1848,18 @@ export async function handleCloudSync(req, res, deps = {}) {
 
     try {
         if (action === 'saveQuiz') {
-            const quizId = String(body.quizId || '');
-            const cleanQuiz = sanitizeForServerFirestore(body.quizData);
-            if (!quizId || !cleanQuiz || typeof cleanQuiz !== 'object') {
+            const quizId = String(body.quizId || '').trim();
+            const cleanQuiz = stripServerManagedFields(sanitizeForServerFirestore(body.quizData));
+            if (!quizId || quizId.length > 512 || !cleanQuiz || typeof cleanQuiz !== 'object' || Array.isArray(cleanQuiz)) {
                 return res.status(400).json({ error: 'Invalid quizId or quizData.' });
             }
             const docId = encodeFirestoreDocId(quizId);
+            if (!isSafeFirestoreDocId(docId)) {
+                return res.status(400).json({ error: 'Invalid quizId.' });
+            }
             const payload = { ...cleanQuiz, _quizKey: quizId, updatedAt: new Date().toISOString() };
             if (typeof payload.fileName === 'string') payload.fileName = payload.fileName.trim().slice(0, 250);
             if (typeof payload.title === 'string') payload.title = payload.title.trim().slice(0, 250);
-            delete payload.archivedToR2;
-            delete payload.r2Key;
-            delete payload.archivedAt;
             nextDocBytes[`quizzes/${docId}`] = measureUtf8Bytes(payload);
 
             const quotaErr = assertQuotaAllowsProjected();
@@ -1817,7 +1894,13 @@ export async function handleCloudSync(req, res, deps = {}) {
             if (!rawQuizId && !rawDocId) {
                 return res.status(400).json({ error: 'Missing quizId or docId.' });
             }
+            if (rawDocId && !isSafeFirestoreDocId(rawDocId)) {
+                return res.status(400).json({ error: 'Invalid docId.' });
+            }
             const docId = rawDocId || encodeFirestoreDocId(rawQuizId);
+            if (!isSafeFirestoreDocId(docId)) {
+                return res.status(400).json({ error: 'Invalid docId.' });
+            }
             const resolvedQuizId = rawQuizId || decodeFirestoreDocId(docId);
             delete nextDocBytes[`quizzes/${docId}`];
             delete nextDocBytes[`takes/${docId}`];
@@ -1862,7 +1945,13 @@ export async function handleCloudSync(req, res, deps = {}) {
             if (!rawQuizId && !rawDocId) {
                 return res.status(400).json({ error: 'Missing quizId or docId.' });
             }
+            if (rawDocId && !isSafeFirestoreDocId(rawDocId)) {
+                return res.status(400).json({ error: 'Invalid docId.' });
+            }
             const docId = rawDocId || encodeFirestoreDocId(rawQuizId);
+            if (!isSafeFirestoreDocId(docId)) {
+                return res.status(400).json({ error: 'Invalid docId.' });
+            }
             const resolvedQuizId = rawQuizId || decodeFirestoreDocId(docId);
             delete nextDocBytes[`takes/${docId}`];
 
@@ -1891,10 +1980,16 @@ export async function handleCloudSync(req, res, deps = {}) {
         if (action === 'deleteLiveReports') {
             const rawDocIds = Array.isArray(body.docIds) ? body.docIds : [];
             const rawSessionIds = Array.isArray(body.sessionIds) ? body.sessionIds : [];
+            for (const rawId of rawDocIds) {
+                const candidate = String(rawId || '').trim();
+                if (candidate && !isSafeFirestoreDocId(candidate)) {
+                    return res.status(400).json({ error: 'Invalid docId.' });
+                }
+            }
             const targetDocIds = Array.from(new Set([
                 ...rawDocIds.map((id) => String(id || '').trim()),
                 ...rawSessionIds.map((sid) => String(sid || '').trim()).filter(Boolean).map((sid) => encodeFirestoreDocId(sid))
-            ].filter(Boolean))).slice(0, 50);
+            ].filter((id) => isSafeFirestoreDocId(id)))).slice(0, 50);
 
             if (targetDocIds.length === 0) {
                 return res.status(400).json({ error: 'Missing sessionIds or docIds.' });
@@ -1935,10 +2030,16 @@ export async function handleCloudSync(req, res, deps = {}) {
         if (action === 'deleteLiveJoinedRecords') {
             const rawDocIds = Array.isArray(body.docIds) ? body.docIds : [];
             const rawSessionIds = Array.isArray(body.sessionIds) ? body.sessionIds : [];
+            for (const rawId of rawDocIds) {
+                const candidate = String(rawId || '').trim();
+                if (candidate && !isSafeFirestoreDocId(candidate)) {
+                    return res.status(400).json({ error: 'Invalid docId.' });
+                }
+            }
             const targetDocIds = Array.from(new Set([
                 ...rawDocIds.map((id) => String(id || '').trim()),
                 ...rawSessionIds.map((sid) => String(sid || '').trim()).filter(Boolean).map((sid) => encodeFirestoreDocId(sid))
-            ].filter(Boolean))).slice(0, 50);
+            ].filter((id) => isSafeFirestoreDocId(id)))).slice(0, 50);
 
             if (targetDocIds.length === 0) {
                 return res.status(400).json({ error: 'Missing sessionIds or docIds.' });
@@ -2183,11 +2284,14 @@ export async function handleCloudSync(req, res, deps = {}) {
         if (action === 'saveQuizStats') {
             const quizId = String(body.quizId || '').trim();
             const attemptId = String(body.attemptId || `${Date.now()}`).trim();
-            const statsData = body.statsData;
-            if (!quizId || !statsData || typeof statsData !== 'object') {
+            const statsData = stripServerManagedFields(sanitizeForServerFirestore(body.statsData));
+            if (!quizId || quizId.length > 512 || !attemptId || attemptId.length > 128 || !statsData || typeof statsData !== 'object' || Array.isArray(statsData)) {
                 return res.status(400).json({ error: 'Invalid quizId or statsData.' });
             }
             const docId = encodeFirestoreDocId(quizId);
+            if (!isSafeFirestoreDocId(docId)) {
+                return res.status(400).json({ error: 'Invalid quizId.' });
+            }
             const r2Key = buildQuizStatsKey(uid, quizId, attemptId);
             const nowIso = new Date().toISOString();
             const r2Payload = {
@@ -2273,12 +2377,21 @@ export async function handleCloudSync(req, res, deps = {}) {
         }
 
         if (action === 'saveLiveStats') {
-            const statsData = body.statsData;
-            if (!statsData || typeof statsData !== 'object') {
+            const statsData = stripServerManagedFields(sanitizeForServerFirestore(body.statsData));
+            if (!statsData || typeof statsData !== 'object' || Array.isArray(statsData)) {
                 return res.status(400).json({ error: 'Invalid statsData.' });
             }
+            if (statsData.hostUid && String(statsData.hostUid) !== String(uid)) {
+                return res.status(403).json({ error: 'Forbidden: hostUid must match the authenticated user.' });
+            }
             const rawSessionId = String(body.sessionId || statsData.sessionId || `${statsData.roomCode || 'room'}_${Date.now()}`).trim();
+            if (!rawSessionId || rawSessionId.length > 256) {
+                return res.status(400).json({ error: 'Invalid sessionId.' });
+            }
             const docId = encodeFirestoreDocId(rawSessionId);
+            if (!isSafeFirestoreDocId(docId)) {
+                return res.status(400).json({ error: 'Invalid sessionId.' });
+            }
             const r2Key = buildLiveStatsKey(rawSessionId);
             const nowIso = new Date().toISOString();
             const participantUids = Array.isArray(statsData.participantUids)
@@ -2288,7 +2401,7 @@ export async function handleCloudSync(req, res, deps = {}) {
             const r2Payload = {
                 ...statsData,
                 sessionId: rawSessionId,
-                hostUid: String(statsData.hostUid || uid),
+                hostUid: String(uid),
                 sourceQuizKey: statsData.sourceQuizKey || null,
                 liveSeriesKey: statsData.liveSeriesKey || null,
                 rematchCount: Number(statsData.rematchCount) || 0,
@@ -2310,7 +2423,7 @@ export async function handleCloudSync(req, res, deps = {}) {
                 sessionId: rawSessionId,
                 roomCode: statsData.roomCode || null,
                 quizTitle: statsData.quizTitle || 'Live Quiz',
-                hostUid: String(statsData.hostUid || uid),
+                hostUid: String(uid),
                 sourceQuizKey: statsData.sourceQuizKey || null,
                 liveSeriesKey: statsData.liveSeriesKey || null,
                 rematchCount: Number(statsData.rematchCount) || 0,
@@ -2437,17 +2550,26 @@ export async function handleCloudSync(req, res, deps = {}) {
         }
 
         if (action === 'saveLiveReport') {
-            const reportData = body.reportData;
-            if (!reportData || typeof reportData !== 'object') {
+            const reportData = stripServerManagedFields(sanitizeForServerFirestore(body.reportData));
+            if (!reportData || typeof reportData !== 'object' || Array.isArray(reportData)) {
                 return res.status(400).json({ error: 'Invalid reportData.' });
             }
-            const rawSessionId = String(reportData.sessionId || `${reportData.roomCode || 'room'}_${Date.now()}`);
+            if (reportData.hostUid && String(reportData.hostUid) !== String(uid)) {
+                return res.status(403).json({ error: 'Forbidden: hostUid must match the authenticated user.' });
+            }
+            const rawSessionId = String(reportData.sessionId || `${reportData.roomCode || 'room'}_${Date.now()}`).trim();
+            if (!rawSessionId || rawSessionId.length > 256) {
+                return res.status(400).json({ error: 'Invalid sessionId.' });
+            }
             const sessionId = encodeFirestoreDocId(rawSessionId);
+            if (!isSafeFirestoreDocId(sessionId)) {
+                return res.status(400).json({ error: 'Invalid sessionId.' });
+            }
             const nowIso = new Date().toISOString();
             const fullReport = {
-                ...(sanitizeForServerFirestore(reportData) || {}),
+                ...reportData,
                 sessionId: rawSessionId,
-                hostUid: String(reportData.hostUid || uid),
+                hostUid: String(uid),
                 archivedToR2: false,
                 storageTier: 'hot',
                 savedAt: nowIso
@@ -2473,7 +2595,7 @@ export async function handleCloudSync(req, res, deps = {}) {
                     sessionId: rawSessionId,
                     roomCode: reportData.roomCode || null,
                     quizTitle: reportData.quizTitle || 'Live Quiz',
-                    hostUid: String(reportData.hostUid || uid),
+                    hostUid: String(uid),
                     hostName: reportData.hostName || 'Host',
                     sourceQuizKey: reportData.sourceQuizKey || null,
                     liveSeriesKey: reportData.liveSeriesKey || null,
@@ -2541,15 +2663,20 @@ export async function handleCloudSync(req, res, deps = {}) {
         }
 
         if (action === 'saveJoinedLiveRecord') {
-            const recordData = body.recordData;
-            if (!recordData || typeof recordData !== 'object') {
+            const recordData = stripServerManagedFields(sanitizeForServerFirestore(body.recordData));
+            if (!recordData || typeof recordData !== 'object' || Array.isArray(recordData)) {
                 return res.status(400).json({ error: 'Invalid recordData.' });
             }
-            const sessionId = encodeFirestoreDocId(
-                recordData.sessionId || `${recordData.roomCode || 'room'}_${Date.now()}`
-            );
+            const rawJoinedSessionId = String(recordData.sessionId || `${recordData.roomCode || 'room'}_${Date.now()}`).trim();
+            if (!rawJoinedSessionId || rawJoinedSessionId.length > 256) {
+                return res.status(400).json({ error: 'Invalid sessionId.' });
+            }
+            const sessionId = encodeFirestoreDocId(rawJoinedSessionId);
+            if (!isSafeFirestoreDocId(sessionId)) {
+                return res.status(400).json({ error: 'Invalid sessionId.' });
+            }
             const payload = {
-                ...(sanitizeForServerFirestore(recordData) || {}),
+                ...recordData,
                 savedAt: new Date().toISOString()
             };
             nextDocBytes[`liveJoinedHistory/${sessionId}`] = measureUtf8Bytes(payload);
@@ -2590,15 +2717,13 @@ export async function handleCloudSync(req, res, deps = {}) {
 
             const nowIso = new Date().toISOString();
             for (const [key, quiz] of Object.entries(items)) {
-                const cleanQuiz = sanitizeForServerFirestore(quiz);
-                if (!cleanQuiz || typeof cleanQuiz !== 'object') continue;
+                const cleanQuiz = stripServerManagedFields(sanitizeForServerFirestore(quiz));
+                if (!cleanQuiz || typeof cleanQuiz !== 'object' || Array.isArray(cleanQuiz)) continue;
                 const docId = encodeFirestoreDocId(key);
+                if (!isSafeFirestoreDocId(docId)) continue;
                 const payload = { ...cleanQuiz, _quizKey: String(key), updatedAt: nowIso };
                 if (typeof payload.fileName === 'string') payload.fileName = payload.fileName.trim().slice(0, 250);
                 if (typeof payload.title === 'string') payload.title = payload.title.trim().slice(0, 250);
-                delete payload.archivedToR2;
-                delete payload.r2Key;
-                delete payload.archivedAt;
                 nextDocBytes[`quizzes/${docId}`] = measureUtf8Bytes(payload);
                 quizWrites.push({ docId, payload });
             }
@@ -2607,14 +2732,16 @@ export async function handleCloudSync(req, res, deps = {}) {
                 if (!Array.isArray(takesArr) || takesArr.length === 0) continue;
                 const cleanTakes = sanitizeForServerFirestore(takesArr) || [];
                 const docId = encodeFirestoreDocId(key);
+                if (!isSafeFirestoreDocId(docId)) continue;
                 const payload = { items: cleanTakes, _quizKey: String(key), updatedAt: nowIso };
                 nextDocBytes[`takes/${docId}`] = measureUtf8Bytes(payload);
                 takeWrites.push({ docId, payload });
             }
 
-            for (const delKey of deleteKeys) {
+            for (const delKey of deleteKeys.slice(0, 500)) {
                 if (!(delKey in items)) {
                     const delDocId = encodeFirestoreDocId(delKey);
+                    if (!isSafeFirestoreDocId(delDocId)) continue;
                     delete nextDocBytes[`quizzes/${delDocId}`];
                     delete nextDocBytes[`takes/${delDocId}`];
                     deleteDocPaths.push(`users/${uid}/quizzes/${delDocId}`);

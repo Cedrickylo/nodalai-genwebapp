@@ -4,7 +4,7 @@
 
 import {
     applyCors,
-    checkRateLimit as defaultCheckRateLimit,
+    checkDistributedRateLimit as defaultCheckDistributedRateLimit,
     getClientIp,
     logSecurityEvent,
     validateCsrf
@@ -43,8 +43,8 @@ export async function handleAccountDeletionAction(req, res, deps = {}) {
 
     const env = deps.env || req.env || null;
     const clientIp = getClientIp(req);
-    const checkRateLimitFn = deps.checkRateLimit || defaultCheckRateLimit;
-    const rate = checkRateLimitFn(`del_action_${clientIp}`, 15, 15 * 60 * 1000);
+    const checkRateLimitFn = deps.checkRateLimit || ((k, m, w) => defaultCheckDistributedRateLimit(k, m, w, { env }));
+    const rate = await checkRateLimitFn(`del_action_${clientIp}`, 15, 15 * 60 * 1000);
     if (!rate.allowed) {
         res.setHeader('Retry-After', String(rate.retryAfterSeconds));
         return res.status(429).json({

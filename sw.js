@@ -27,6 +27,7 @@ const LOCAL_ASSETS_TO_CACHE = [
     '/scripts/helpers/shareModal.js',
     '/scripts/helpers/appBootstrap.js',
     '/scripts/helpers/bridges.js',
+    '/scripts/helpers/uiMotion.js',
     '/scripts/state.js',
     '/scripts/firebaseConfig.js',
     '/scripts/adapters/firebaseAdapter.js',
@@ -288,14 +289,14 @@ async function handleLocalRequest(request, event) {
         });
     }
 
-    // 2. Application scripts, styles, manifest, and icons: Network-First with fast 2000ms timeout -> Cache fallback
-    // Ensures installed PWAs pick up manifest/icon updates and prevents ES module mismatch errors
+    // 2. Application scripts, styles, and manifest: Network-First with fast 2000ms timeout -> Cache fallback
+    // Ensures installed PWAs pick up manifest/code updates and prevents ES module mismatch errors.
+    // Static icons (/icons/*) fall through to Cache-First / Stale-While-Revalidate below.
     const reqUrl = new URL(request.url);
     if (
         reqUrl.pathname.startsWith('/scripts/') ||
         reqUrl.pathname === '/styles.css' ||
-        reqUrl.pathname === '/manifest.json' ||
-        reqUrl.pathname.startsWith('/icons/')
+        reqUrl.pathname === '/manifest.json'
     ) {
         try {
             const networkResponse = await fetchWithTimeout(new Request(request.url, { cache: 'no-cache' }), 2000);

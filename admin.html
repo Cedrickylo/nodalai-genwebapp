@@ -189,9 +189,12 @@
             <!-- Users Panel -->
             <section id="admin-users-panel" data-loading="false" class="space-y-3.5">
                 <div class="flex flex-col md:flex-row md:items-center gap-2">
-                    <div class="flex items-center gap-2 flex-1 min-w-0">
-                        <input id="admin-user-search" type="search" placeholder="Search email, display name, @username, or UID..." class="admin-input flex-1 min-w-0 px-3 py-2">
-                        <button id="admin-user-search-clear" type="button" class="admin-btn shrink-0">Clear</button>
+                    <div class="flex flex-col gap-1 flex-1 min-w-0">
+                        <label for="admin-user-search" class="text-[11px] font-medium admin-text-muted">Search Accounts</label>
+                        <div class="flex items-center gap-2">
+                            <input id="admin-user-search" type="search" placeholder="Email, display name, @username, or UID..." class="admin-input flex-1 min-w-0 px-3 py-2">
+                            <button id="admin-user-search-clear" type="button" class="admin-btn shrink-0">Clear</button>
+                        </div>
                     </div>
                     <div class="flex flex-wrap items-center gap-2">
                         <select id="admin-filter-migration" aria-label="Filter by migration source" class="admin-select px-2.5 py-2">
@@ -205,13 +208,13 @@
                 </div>
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <div class="admin-surface inline-flex flex-wrap rounded-lg p-0.5 text-xs font-semibold gap-0.5" role="group" aria-label="Filter users">
-                        <button type="button" class="admin-user-chip-btn px-2.5 py-1 rounded-md cursor-pointer" data-user-chip="all">All</button>
-                        <button type="button" class="admin-user-chip-btn px-2.5 py-1 rounded-md cursor-pointer" data-user-chip="active">Active</button>
-                        <button type="button" class="admin-user-chip-btn px-2.5 py-1 rounded-md cursor-pointer" data-user-chip="disabled">Disabled</button>
-                        <button type="button" class="admin-user-chip-btn px-2.5 py-1 rounded-md cursor-pointer" data-user-chip="pending_deletion">Pending Deletion</button>
-                        <button type="button" class="admin-user-chip-btn px-2.5 py-1 rounded-md cursor-pointer" data-user-chip="pro">Pro</button>
-                        <button type="button" class="admin-user-chip-btn px-2.5 py-1 rounded-md cursor-pointer" data-user-chip="free">Free</button>
-                        <button type="button" class="admin-user-chip-btn px-2.5 py-1 rounded-md cursor-pointer" data-user-chip="admin">Admin</button>
+                        <button type="button" aria-pressed="true" class="admin-user-chip-btn px-2.5 py-1 rounded-md cursor-pointer" data-user-chip="all">All</button>
+                        <button type="button" aria-pressed="false" class="admin-user-chip-btn px-2.5 py-1 rounded-md cursor-pointer" data-user-chip="active">Active</button>
+                        <button type="button" aria-pressed="false" class="admin-user-chip-btn px-2.5 py-1 rounded-md cursor-pointer" data-user-chip="disabled">Disabled</button>
+                        <button type="button" aria-pressed="false" class="admin-user-chip-btn px-2.5 py-1 rounded-md cursor-pointer" data-user-chip="pending_deletion">Pending Deletion</button>
+                        <button type="button" aria-pressed="false" class="admin-user-chip-btn px-2.5 py-1 rounded-md cursor-pointer" data-user-chip="pro">Pro</button>
+                        <button type="button" aria-pressed="false" class="admin-user-chip-btn px-2.5 py-1 rounded-md cursor-pointer" data-user-chip="free">Free</button>
+                        <button type="button" aria-pressed="false" class="admin-user-chip-btn px-2.5 py-1 rounded-md cursor-pointer" data-user-chip="admin">Admin</button>
                     </div>
                     <p id="admin-users-hint" class="text-[11px] admin-text-muted">Click any user row or card for full snapshot</p>
                 </div>
@@ -219,20 +222,29 @@
                 <div id="admin-users-skeleton" class="hidden nodal-lazy-skeleton space-y-2.5" aria-hidden="true"></div>
 
                 <div id="admin-users-list" class="nodal-lazy-content space-y-2.5"></div>
-                <div id="admin-users-empty" class="hidden nodal-lazy-content admin-empty">No matching accounts found.</div>
+                <div id="admin-users-empty" class="hidden nodal-lazy-content admin-empty space-y-2">
+                    <p class="font-medium admin-text-primary">No matching accounts found</p>
+                    <p class="text-xs admin-text-muted">Try adjusting your search query, status chip, or migration filter.</p>
+                    <button type="button" data-admin-reset="users" class="admin-btn admin-btn-primary text-xs px-3 py-1.5 mt-1">Reset User Filters</button>
+                </div>
                 <button id="admin-load-more-btn" type="button" class="hidden nodal-lazy-content admin-btn w-full py-2.5">Load More Accounts</button>
             </section>
 
             <!-- Live Quizzes Control Panel -->
             <section id="admin-live-panel" data-loading="false" class="hidden space-y-3.5">
                 <div class="flex flex-col md:flex-row md:items-center justify-between gap-2">
-                    <div class="flex flex-wrap items-center gap-2 flex-1 min-w-0">
-                        <input id="admin-live-search" type="search" placeholder="Search room code, title, host, or player..." class="admin-input flex-1 min-w-[12rem] px-3 py-2">
-                        <button id="admin-live-search-clear" type="button" class="admin-btn shrink-0">Clear</button>
-                        <div class="admin-surface inline-flex rounded-lg p-0.5 text-xs font-semibold">
-                            <button type="button" id="admin-live-filter-all" class="admin-live-filter-btn px-2.5 py-1 rounded-md cursor-pointer" data-live-filter="all">All</button>
-                            <button type="button" id="admin-live-filter-running" class="admin-live-filter-btn px-2.5 py-1 rounded-md cursor-pointer" data-live-filter="running">Running</button>
-                            <button type="button" id="admin-live-filter-finished" class="admin-live-filter-btn px-2.5 py-1 rounded-md cursor-pointer" data-live-filter="finished">Finished</button>
+                    <div class="flex flex-wrap items-end gap-2 flex-1 min-w-0">
+                        <div class="flex flex-col gap-1 flex-1 min-w-[12rem]">
+                            <label for="admin-live-search" class="text-[11px] font-medium admin-text-muted">Search Live Sessions</label>
+                            <div class="flex items-center gap-2">
+                                <input id="admin-live-search" type="search" placeholder="Room code, title, host, or player..." class="admin-input flex-1 min-w-0 px-3 py-2">
+                                <button id="admin-live-search-clear" type="button" class="admin-btn shrink-0">Clear</button>
+                            </div>
+                        </div>
+                        <div class="admin-surface inline-flex rounded-lg p-0.5 text-xs font-semibold" role="group" aria-label="Filter live sessions">
+                            <button type="button" aria-pressed="true" id="admin-live-filter-all" class="admin-live-filter-btn px-2.5 py-1 rounded-md cursor-pointer" data-live-filter="all">All</button>
+                            <button type="button" aria-pressed="false" id="admin-live-filter-running" class="admin-live-filter-btn px-2.5 py-1 rounded-md cursor-pointer" data-live-filter="running">Running</button>
+                            <button type="button" aria-pressed="false" id="admin-live-filter-finished" class="admin-live-filter-btn px-2.5 py-1 rounded-md cursor-pointer" data-live-filter="finished">Finished</button>
                         </div>
                     </div>
                     <div class="flex items-center gap-2.5 shrink-0">
@@ -248,20 +260,29 @@
                 </div>
                 <div id="admin-live-skeleton" class="hidden nodal-lazy-skeleton space-y-2.5" aria-hidden="true"></div>
                 <div id="admin-live-list" class="nodal-lazy-content space-y-2.5"></div>
-                <div id="admin-live-empty" class="hidden nodal-lazy-content admin-empty">No live quiz sessions recorded yet.</div>
+                <div id="admin-live-empty" class="hidden nodal-lazy-content admin-empty space-y-2">
+                    <p class="font-medium admin-text-primary">No live quiz sessions match this view</p>
+                    <p class="text-xs admin-text-muted">Active and archived multiplayer rooms appear here automatically.</p>
+                    <button type="button" data-admin-reset="live" class="admin-btn admin-btn-primary text-xs px-3 py-1.5 mt-1">Show All Sessions</button>
+                </div>
             </section>
 
             <!-- Data Deletion Requests Panel -->
             <section id="admin-deletions-panel" data-loading="false" class="hidden space-y-3.5">
                 <div class="flex flex-col md:flex-row md:items-center justify-between gap-2">
-                    <div class="flex flex-wrap items-center gap-2 flex-1 min-w-0">
-                        <input id="admin-deletions-search" type="search" placeholder="Search email, @username, receipt ID, UID..." class="admin-input flex-1 min-w-[12rem] px-3 py-2">
-                        <button id="admin-deletions-search-clear" type="button" class="admin-btn shrink-0">Clear</button>
-                        <div class="admin-surface inline-flex rounded-lg p-0.5 text-xs font-semibold">
-                            <button type="button" class="admin-deletion-filter-btn px-2.5 py-1 rounded-md cursor-pointer" data-del-filter="all">All</button>
-                            <button type="button" class="admin-deletion-filter-btn px-2.5 py-1 rounded-md cursor-pointer" data-del-filter="pending">Pending</button>
-                            <button type="button" class="admin-deletion-filter-btn px-2.5 py-1 rounded-md cursor-pointer" data-del-filter="completed">Completed</button>
-                            <button type="button" class="admin-deletion-filter-btn px-2.5 py-1 rounded-md cursor-pointer" data-del-filter="rejected">Rejected</button>
+                    <div class="flex flex-wrap items-end gap-2 flex-1 min-w-0">
+                        <div class="flex flex-col gap-1 flex-1 min-w-[12rem]">
+                            <label for="admin-deletions-search" class="text-[11px] font-medium admin-text-muted">Search Deletion Requests</label>
+                            <div class="flex items-center gap-2">
+                                <input id="admin-deletions-search" type="search" placeholder="Email, @username, receipt ID, UID..." class="admin-input flex-1 min-w-0 px-3 py-2">
+                                <button id="admin-deletions-search-clear" type="button" class="admin-btn shrink-0">Clear</button>
+                            </div>
+                        </div>
+                        <div class="admin-surface inline-flex rounded-lg p-0.5 text-xs font-semibold" role="group" aria-label="Filter deletion requests">
+                            <button type="button" aria-pressed="true" class="admin-deletion-filter-btn px-2.5 py-1 rounded-md cursor-pointer" data-del-filter="all">All</button>
+                            <button type="button" aria-pressed="false" class="admin-deletion-filter-btn px-2.5 py-1 rounded-md cursor-pointer" data-del-filter="pending">Pending</button>
+                            <button type="button" aria-pressed="false" class="admin-deletion-filter-btn px-2.5 py-1 rounded-md cursor-pointer" data-del-filter="completed">Completed</button>
+                            <button type="button" aria-pressed="false" class="admin-deletion-filter-btn px-2.5 py-1 rounded-md cursor-pointer" data-del-filter="rejected">Rejected</button>
                         </div>
                     </div>
                     <button id="admin-deletions-refresh-btn" type="button" class="admin-btn shrink-0" aria-label="Reload deletion requests" title="Reload requests">
@@ -271,7 +292,11 @@
                 </div>
                 <div id="admin-deletions-skeleton" class="hidden nodal-lazy-skeleton space-y-2.5" aria-hidden="true"></div>
                 <div id="admin-deletions-list" class="nodal-lazy-content space-y-2.5"></div>
-                <div id="admin-deletions-empty" class="hidden nodal-lazy-content admin-empty">No data deletion requests submitted yet.</div>
+                <div id="admin-deletions-empty" class="hidden nodal-lazy-content admin-empty space-y-2">
+                    <p class="font-medium admin-text-primary">No data deletion requests match this filter</p>
+                    <p class="text-xs admin-text-muted">User-submitted privacy deletion tickets will appear here for review.</p>
+                    <button type="button" data-admin-reset="deletions" class="admin-btn admin-btn-primary text-xs px-3 py-1.5 mt-1">Reset Request Filters</button>
+                </div>
             </section>
 
             <!-- Pending 30-Day Account Deletions Panel -->
@@ -280,9 +305,9 @@
                     <div class="space-y-1.5">
                         <p class="text-xs admin-text-muted">Accounts disabled and counting down to automatic 30-day permanent erasure. Expedited requests appear first.</p>
                         <div class="admin-surface inline-flex flex-wrap rounded-lg p-0.5 text-xs font-semibold gap-0.5" role="group" aria-label="Filter pending deletions">
-                            <button type="button" class="admin-pending-filter-btn px-2.5 py-1 rounded-md cursor-pointer" data-pending-filter="all">All</button>
-                            <button type="button" class="admin-pending-filter-btn px-2.5 py-1 rounded-md cursor-pointer" data-pending-filter="expedited">Expedited Only</button>
-                            <button type="button" class="admin-pending-filter-btn px-2.5 py-1 rounded-md cursor-pointer" data-pending-filter="overdue">Overdue</button>
+                            <button type="button" aria-pressed="true" class="admin-pending-filter-btn px-2.5 py-1 rounded-md cursor-pointer" data-pending-filter="all">All</button>
+                            <button type="button" aria-pressed="false" class="admin-pending-filter-btn px-2.5 py-1 rounded-md cursor-pointer" data-pending-filter="expedited">Expedited Only</button>
+                            <button type="button" aria-pressed="false" class="admin-pending-filter-btn px-2.5 py-1 rounded-md cursor-pointer" data-pending-filter="overdue">Overdue</button>
                         </div>
                     </div>
                     <button id="admin-pending-deletions-refresh-btn" type="button" class="admin-btn shrink-0" aria-label="Refresh pending deletions">
@@ -292,7 +317,11 @@
                 </div>
                 <div id="admin-pending-deletions-skeleton" class="hidden nodal-lazy-skeleton space-y-2.5" aria-hidden="true"></div>
                 <div id="admin-pending-deletions-list" class="nodal-lazy-content space-y-2.5"></div>
-                <div id="admin-pending-deletions-empty" class="hidden nodal-lazy-content admin-empty">No accounts currently scheduled for deletion.</div>
+                <div id="admin-pending-deletions-empty" class="hidden nodal-lazy-content admin-empty space-y-2">
+                    <p class="font-medium admin-text-primary">No accounts currently scheduled for deletion</p>
+                    <p class="text-xs admin-text-muted">Accounts in the 30-day self-service recovery window appear here.</p>
+                    <button type="button" data-admin-reset="pending-deletions" class="admin-btn admin-btn-primary text-xs px-3 py-1.5 mt-1">Show All Scheduled</button>
+                </div>
             </section>
 
             <!-- Audit Log Panel -->
@@ -307,16 +336,19 @@
                     </div>
                 </div>
                 <div class="admin-surface inline-flex flex-wrap rounded-lg p-0.5 text-xs font-semibold gap-0.5" role="group" aria-label="Filter logs by action type">
-                    <button type="button" class="admin-audit-type-btn px-2.5 py-1 rounded-md cursor-pointer" data-audit-action-type="all">All</button>
-                    <button type="button" class="admin-audit-type-btn px-2.5 py-1 rounded-md cursor-pointer" data-audit-action-type="deletions">Deletions</button>
-                    <button type="button" class="admin-audit-type-btn px-2.5 py-1 rounded-md cursor-pointer" data-audit-action-type="account_changes">Account Changes</button>
-                    <button type="button" class="admin-audit-type-btn px-2.5 py-1 rounded-md cursor-pointer" data-audit-action-type="tier_changes">Tier Changes</button>
-                    <button type="button" class="admin-audit-type-btn px-2.5 py-1 rounded-md cursor-pointer" data-audit-action-type="admin_actions">Admin Actions</button>
+                    <button type="button" aria-pressed="true" class="admin-audit-type-btn px-2.5 py-1 rounded-md cursor-pointer" data-audit-action-type="all">All</button>
+                    <button type="button" aria-pressed="false" class="admin-audit-type-btn px-2.5 py-1 rounded-md cursor-pointer" data-audit-action-type="deletions">Deletions</button>
+                    <button type="button" aria-pressed="false" class="admin-audit-type-btn px-2.5 py-1 rounded-md cursor-pointer" data-audit-action-type="account_changes">Account Changes</button>
+                    <button type="button" aria-pressed="false" class="admin-audit-type-btn px-2.5 py-1 rounded-md cursor-pointer" data-audit-action-type="tier_changes">Tier Changes</button>
+                    <button type="button" aria-pressed="false" class="admin-audit-type-btn px-2.5 py-1 rounded-md cursor-pointer" data-audit-action-type="admin_actions">Admin Actions</button>
                 </div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2">
-                    <div class="lg:col-span-2 flex gap-2">
-                        <input id="admin-audit-search" type="search" placeholder="Search actor, email, UID, action, room..." class="admin-input flex-1 min-w-0 px-3 py-2">
-                        <button id="admin-audit-search-clear" type="button" class="admin-btn shrink-0">Clear</button>
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2 items-end">
+                    <div class="lg:col-span-2 flex flex-col gap-1">
+                        <label for="admin-audit-search" class="text-[11px] font-medium admin-text-muted">Search Audit Log</label>
+                        <div class="flex gap-2">
+                            <input id="admin-audit-search" type="search" placeholder="Actor, email, UID, action, room..." class="admin-input flex-1 min-w-0 px-3 py-2">
+                            <button id="admin-audit-search-clear" type="button" class="admin-btn shrink-0">Clear</button>
+                        </div>
                     </div>
                     <select id="admin-audit-category" aria-label="Filter logs by category" class="admin-select px-2.5 py-2">
                         <option value="all">All Categories</option>
@@ -355,7 +387,11 @@
                 </div>
                 <div id="admin-audit-skeleton" class="hidden nodal-lazy-skeleton space-y-2.5" aria-hidden="true"></div>
                 <div id="admin-audit-list" class="nodal-lazy-content space-y-2.5"></div>
-                <div id="admin-audit-empty" class="hidden nodal-lazy-content admin-empty">No audit log entries match the current filters.</div>
+                <div id="admin-audit-empty" class="hidden nodal-lazy-content admin-empty space-y-2">
+                    <p class="font-medium admin-text-primary">No audit log entries match the current filters</p>
+                    <p class="text-xs admin-text-muted">Clear search terms or broaden the category and time range to see recent events.</p>
+                    <button type="button" data-admin-reset="audit" class="admin-btn admin-btn-primary text-xs px-3 py-1.5 mt-1">Reset Audit Filters</button>
+                </div>
                 <button id="admin-audit-load-more-btn" type="button" class="hidden nodal-lazy-content admin-btn w-full py-2.5">Load More Logs</button>
             </section>
         </main>
@@ -430,7 +466,8 @@
         <div class="admin-surface w-full max-w-sm rounded-2xl shadow-2xl p-5 sm:p-6 space-y-4">
             <h2 id="admin-modal-title" class="text-base sm:text-lg font-bold admin-text-primary">Confirm Action</h2>
             <p id="admin-modal-message" class="text-xs sm:text-sm admin-text-secondary leading-relaxed"></p>
-            <div id="admin-modal-input-wrap" class="hidden">
+            <div id="admin-modal-input-wrap" class="hidden space-y-1">
+                <label for="admin-modal-input" class="block text-xs font-medium admin-text-secondary">Message or Note</label>
                 <input id="admin-modal-input" type="text" maxlength="240" class="admin-input w-full px-3.5 py-2" placeholder="Enter message...">
             </div>
             <div class="flex justify-end gap-2.5 pt-1">
@@ -451,9 +488,20 @@
                 <p class="text-xs admin-text-muted">A 6-digit verification code was sent via email to <strong id="otp-target-email" class="admin-text-primary break-all">---</strong>.</p>
             </div>
             <form id="otp-verification-form" class="space-y-4" novalidate>
-                <input id="otp-code-input" type="text" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="one-time-code" aria-label="6-digit verification code" placeholder="123456" class="admin-input w-full px-4 py-3 text-center text-2xl font-mono tracking-widest admin-tabular">
-                <div id="otp-feedback" class="hidden text-xs text-center p-2 rounded-lg"></div>
-                <button id="otp-submit-btn" type="submit" class="admin-btn admin-btn-primary w-full py-3 text-sm">Verify Code</button>
+                <div class="space-y-2 text-left">
+                    <label id="otp-code-label" for="otp-digit-0" class="block text-xs font-medium admin-text-secondary text-center">6-Digit Verification Code</label>
+                    <input id="otp-code-input" type="hidden" value="">
+                    <div id="otp-digit-group" class="otp-digit-grid" role="group" aria-labelledby="otp-code-label">
+                        <div class="otp-digit-slot" data-otp-index="0"><input id="otp-digit-0" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" aria-label="Digit 1 of 6" class="otp-digit-input"></div>
+                        <div class="otp-digit-slot" data-otp-index="1"><input id="otp-digit-1" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-label="Digit 2 of 6" class="otp-digit-input"></div>
+                        <div class="otp-digit-slot" data-otp-index="2"><input id="otp-digit-2" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-label="Digit 3 of 6" class="otp-digit-input"></div>
+                        <div class="otp-digit-slot" data-otp-index="3"><input id="otp-digit-3" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-label="Digit 4 of 6" class="otp-digit-input"></div>
+                        <div class="otp-digit-slot" data-otp-index="4"><input id="otp-digit-4" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-label="Digit 5 of 6" class="otp-digit-input"></div>
+                        <div class="otp-digit-slot" data-otp-index="5"><input id="otp-digit-5" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-label="Digit 6 of 6" class="otp-digit-input"></div>
+                    </div>
+                </div>
+                <div id="otp-feedback" class="hidden text-xs text-center p-2 rounded-lg" role="alert"></div>
+                <button id="otp-submit-btn" type="submit" class="otp-submit-btn admin-btn admin-btn-primary w-full py-3 text-sm flex items-center justify-center gap-2">Verify Code</button>
             </form>
             <div class="text-center pt-2 border-t border-[var(--admin-border)] flex items-center justify-between text-xs">
                 <span id="otp-timer-text" class="admin-text-muted">Resend in 60s</span>

@@ -1,7 +1,14 @@
 // api/data-deletion-request.js
 // POST /api/data-deletion-request — Stores user GDPR/CCPA data deletion requests for Admin review.
 
-import { applyCors, checkRateLimit as defaultCheckRateLimit, getClientIp, validateCsrf, logSecurityEvent } from './_security.js';
+import {
+    applyCors,
+    checkDistributedRateLimit as defaultCheckDistributedRateLimit,
+    verifyBotProtection as defaultVerifyBotProtection,
+    getClientIp,
+    validateCsrf,
+    logSecurityEvent
+} from './_security.js';
 import {
     verifyIdToken as defaultVerifyIdToken,
     isFirebaseServerConfigured as defaultIsFirebaseServerConfigured,
@@ -37,11 +44,17 @@ export async function handleDataDeletionRequest(req, res, deps = {}) {
     }
 
     const clientIp = getClientIp(req);
-    const checkRateLimitFn = deps.checkRateLimit || defaultCheckRateLimit;
-    const rateCheck = checkRateLimitFn(`data_del_${clientIp}`, 5, 60 * 60 * 1000);
+    const checkRateLimitFn = deps.checkRateLimit || ((k, m, w) => defaultCheckDistributedRateLimit(k, m, w, { env: req.env || null }));
+    const rateCheck = await checkRateLimitFn(`data_del_${clientIp}`, 5, 60 * 60 * 1000);
     if (!rateCheck.allowed) {
         res.setHeader('Retry-After', String(rateCheck.retryAfterSeconds));
         return res.status(429).json({ error: 'Too many deletion requests. Please wait before submitting again.' });
+    }
+
+    const body = parseBody(req.body);
+    const botCheck = await (deps.verifyBotProtection || defaultVerifyBotProtection)(req, body, { env: req.env || null });
+    if (!botCheck.allowed) {
+        return res.status(botCheck.status || 403).json({ error: botCheck.error, code: botCheck.code });
     }
 
     const isConfiguredFn = deps.isFirebaseServerConfigured || defaultIsFirebaseServerConfigured;
@@ -70,7 +83,6 @@ export async function handleDataDeletionRequest(req, res, deps = {}) {
         }
     }
 
-    const body = parseBody(req.body);
     // Authenticated callers are strictly bound to their verified token email
     const email = verifiedUid
         ? verifiedEmail

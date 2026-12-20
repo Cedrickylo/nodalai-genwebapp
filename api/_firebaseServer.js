@@ -488,10 +488,32 @@ async function firestoreBaseUrl(env = null) {
     return `https://firestore.googleapis.com/v1/projects/${creds.projectId}/databases/(default)/documents`;
 }
 
+function normalizeValidatedPathSegments(pathOrSegments, { allowEmpty = false, label = 'Firestore' } = {}) {
+    const rawSegments = Array.isArray(pathOrSegments)
+        ? pathOrSegments.map((s) => String(s ?? ''))
+        : String(pathOrSegments || '').replace(/^\/+|\/+$/g, '').split('/');
+    const segments = rawSegments.filter((s) => s.length > 0);
+    if (!allowEmpty && segments.length === 0) {
+        throw new Error(`Invalid ${label} path: path must not be empty.`);
+    }
+    for (const seg of segments) {
+        if (
+            seg === '.' ||
+            seg === '..' ||
+            seg.includes('/') ||
+            seg.includes('\\') ||
+            seg.includes('?') ||
+            seg.includes('#') ||
+            /[\x00-\x1f\x7f]/.test(seg)
+        ) {
+            throw new Error(`Invalid ${label} path segment.`);
+        }
+    }
+    return segments;
+}
+
 export function encodeFirestoreRestPath(pathOrSegments) {
-    const segments = Array.isArray(pathOrSegments)
-        ? pathOrSegments
-        : String(pathOrSegments || '').replace(/^\/+|\/+$/g, '').split('/').filter(Boolean);
+    const segments = normalizeValidatedPathSegments(pathOrSegments, { label: 'Firestore' });
     return segments.map((s) => encodeURIComponent(String(s))).join('/');
 }
 
@@ -519,9 +541,50 @@ export async function getFirestoreDocWithMeta(docPath, env = null) {
     };
 }
 
+/**
+ * Fetches up to N Firestore documents in batched chunks of 100 via documents:batchGet,
+ * eliminating N+1 sequential getFirestoreDoc loops.
+ */
+export async function batchGetFirestoreDocs(docPaths = [], env = null) {
+    const cleanPaths = Array.from(new Set((Array.isArray(docPaths) ? docPaths : []).filter(Boolean)));
+    if (cleanPaths.length === 0) return [];
+    const creds = getServiceAccountCredentials(env);
+    if (!creds?.projectId) throw new Error('FIREBASE_PROJECT_ID is not configured.');
+    const token = await getServiceAccountAccessToken(env);
+    const url = `https://firestore.googleapis.com/v1/projects/${creds.projectId}/databases/(default)/documents:batchGet`;
+
+    const foundDocs = [];
+    for (let i = 0; i < cleanPaths.length; i += 100) {
+        const chunk = cleanPaths.slice(i, i + 100);
+        const documents = chunk.map((p) => buildFirestoreDocResourceName(creds.projectId, p));
+        const res = await fetch(url, {
+            method: 'POST',
+            headers: {
+                Authorization: `Bearer ${token}`,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ documents })
+        });
+        if (!res.ok) {
+            const text = await res.text().catch(() => '');
+            throw new Error(`Firestore batchGet failed (${res.status}): ${text}`);
+        }
+        const entries = await res.json();
+        if (Array.isArray(entries)) {
+            for (const entry of entries) {
+                if (entry?.found) {
+                    const unwrapped = unwrapFirestoreDoc(entry.found);
+                    if (unwrapped) foundDocs.push(unwrapped);
+                }
+            }
+        }
+    }
+    return foundDocs;
+}
+
 export function buildFirestoreDocResourceName(projectId, docPath) {
-    const clean = String(docPath || '').replace(/^\/+|\/+$/g, '');
-    return `projects/${projectId}/databases/(default)/documents/${clean}`;
+    const segments = normalizeValidatedPathSegments(docPath, { label: 'Firestore' });
+    return `projects/${projectId}/databases/(default)/documents/${segments.join('/')}`;
 }
 
 export async function commitFirestoreWrites(writes = [], env = null) {
@@ -618,8 +681,8 @@ export async function incrementFirestoreDoc(docPath, increments = {}, setFields 
         updateMask: { fieldPaths },
         ...(updateTransforms.length > 0 ? { updateTransforms } : {})
     };
-    await commitFirestoreWrites([write], env);
-    return { ok: true };
+    const commitRes = await commitFirestoreWrites([write], env);
+    return { ok: true, writeResults: commitRes?.writeResults || [] };
 }
 
 export async function setFirestoreDoc(docPath, dataObj, env = null) {
@@ -836,12 +899,15 @@ export async function createFirestoreDoc(colPath, dataObj, docId = null, env = n
 export async function deleteFirestoreSubcollection(colPath, env = null) {
     let deletedCount = 0;
     let pageToken = '';
+    const cleanCol = colPath.replace(/^\/+/, '');
     do {
-        const page = await listFirestoreCollection(colPath, { pageSize: 100, pageToken }, env);
-        for (const doc of page.docs) {
-            if (!doc?._id) continue;
-            await deleteFirestoreDoc(`${colPath.replace(/^\/+/, '')}/${doc._id}`, env);
-            deletedCount++;
+        const page = await listFirestoreCollection(colPath, { pageSize: 200, pageToken }, env);
+        const deleteWrites = (page.docs || [])
+            .filter((doc) => Boolean(doc?._id))
+            .map((doc) => ({ delete: `${cleanCol}/${doc._id}` }));
+        if (deleteWrites.length > 0) {
+            await commitFirestoreWrites(deleteWrites, env);
+            deletedCount += deleteWrites.length;
         }
         pageToken = page.nextPageToken || '';
     } while (pageToken);
@@ -865,11 +931,10 @@ export async function deleteUserFirestoreTree(uid, knownUsername = null, env = n
         `users/${uid}/liveJoinedHistory`,
         `users/${uid}/stats`
     ];
-    let deletedSubdocs = 0;
-    for (const subPath of subcollections) {
-        const res = await deleteFirestoreSubcollection(subPath, env);
-        deletedSubdocs += res.deletedCount;
-    }
+    const results = await Promise.all(
+        subcollections.map((subPath) => deleteFirestoreSubcollection(subPath, env))
+    );
+    const deletedSubdocs = results.reduce((sum, r) => sum + (r?.deletedCount || 0), 0);
 
     if (username) {
         const normalizedUsername = String(username).trim().toLowerCase();
@@ -889,8 +954,9 @@ function rtdbNodeUrl(nodePath, shallow = false, env = null) {
     const rawDbUrl = getEnv('FIREBASE_DATABASE_URL', env);
     if (!rawDbUrl) return null;
     const dbUrl = String(rawDbUrl).replace(/\/+$/, '');
-    const cleanPath = String(nodePath || '').replace(/^\/+/, '').replace(/\/+$/, '');
-    return shallow ? `${dbUrl}/${cleanPath}.json?shallow=true` : `${dbUrl}/${cleanPath}.json`;
+    const segments = normalizeValidatedPathSegments(nodePath, { label: 'RTDB' });
+    const encodedPath = segments.map((s) => encodeURIComponent(String(s))).join('/');
+    return shallow ? `${dbUrl}/${encodedPath}.json?shallow=true` : `${dbUrl}/${encodedPath}.json`;
 }
 
 export async function getRtdbJson(nodePath, { shallow = false } = {}, env = null) {

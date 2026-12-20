@@ -214,10 +214,25 @@ export function decodeFirestoreDocId(docId) {
     }
 }
 
+const FORBIDDEN_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function stripUnsafeKeys(val, depth = 0) {
+    if (depth > 32 || val === null || typeof val !== 'object') return val;
+    if (Array.isArray(val)) {
+        return val.map((item) => stripUnsafeKeys(item, depth + 1));
+    }
+    const clean = {};
+    for (const [k, v] of Object.entries(val)) {
+        if (FORBIDDEN_OBJECT_KEYS.has(k)) continue;
+        clean[k] = stripUnsafeKeys(v, depth + 1);
+    }
+    return clean;
+}
+
 export function sanitizeForServerFirestore(value) {
     if (value === undefined) return null;
     try {
-        return JSON.parse(JSON.stringify(value));
+        return stripUnsafeKeys(JSON.parse(JSON.stringify(value)));
     } catch {
         return null;
     }
@@ -247,26 +262,45 @@ export function measureEffectiveDocBytes(doc) {
     return firestoreBytes;
 }
 
+let ephemeralIpHashSecret = null;
+
+function getIpHashSecret() {
+    const cfEnv = typeof globalThis !== 'undefined' ? globalThis.__CF_ENV__ : null;
+    const procEnv = typeof process !== 'undefined' ? process?.env : null;
+    const configured = String(
+        cfEnv?.IP_HASH_SECRET ||
+        procEnv?.IP_HASH_SECRET ||
+        cfEnv?.OTP_SECRET ||
+        procEnv?.OTP_SECRET ||
+        cfEnv?.ADMIN_OTP_SECRET ||
+        procEnv?.ADMIN_OTP_SECRET ||
+        cfEnv?.CRON_SECRET ||
+        procEnv?.CRON_SECRET ||
+        ''
+    ).trim();
+    if (configured) return configured;
+
+    if (!ephemeralIpHashSecret) {
+        const rand = new Uint8Array(32);
+        globalThis.crypto.getRandomValues(rand);
+        ephemeralIpHashSecret = Array.from(rand, (b) => b.toString(16).padStart(2, '0')).join('');
+    }
+    return ephemeralIpHashSecret;
+}
+
 export async function hashClientIp(ip) {
     const raw = String(ip || 'unknown').trim() || 'unknown';
     const bytes = new TextEncoder().encode(raw);
-    const secret = (typeof process !== 'undefined' && process?.env)
-        ? String(process.env.IP_HASH_SECRET || process.env.OTP_SECRET || '').trim()
-        : '';
-    let digest;
-    if (secret) {
-        const keyBytes = new TextEncoder().encode(secret);
-        const cryptoKey = await globalThis.crypto.subtle.importKey(
-            'raw',
-            keyBytes,
-            { name: 'HMAC', hash: 'SHA-256' },
-            false,
-            ['sign']
-        );
-        digest = await globalThis.crypto.subtle.sign('HMAC', cryptoKey, bytes);
-    } else {
-        digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
-    }
+    const secret = getIpHashSecret();
+    const keyBytes = new TextEncoder().encode(secret);
+    const cryptoKey = await globalThis.crypto.subtle.importKey(
+        'raw',
+        keyBytes,
+        { name: 'HMAC', hash: 'SHA-256' },
+        false,
+        ['sign']
+    );
+    const digest = await globalThis.crypto.subtle.sign('HMAC', cryptoKey, bytes);
     return Array.from(new Uint8Array(digest))
         .map((b) => b.toString(16).padStart(2, '0'))
         .join('')
@@ -281,16 +315,31 @@ export function getHeaderValue(req, name) {
     return req.headers[name] || req.headers[name.toLowerCase()] || '';
 }
 
+// Short-lived per-isolate TTL cache for rarely-changing user plan/quotaOverrides docs (45s)
+const USER_TIER_CACHE_TTL_MS = 45 * 1000;
+const USER_TIER_CACHE_MAX = 500;
+const userTierProfileCache = new Map();
+
+export function invalidateUserTierCache(uid = null) {
+    if (!uid) {
+        userTierProfileCache.clear();
+        return;
+    }
+    userTierProfileCache.delete(String(uid));
+}
+
 /**
  * Resolves the caller's verified identity & plan tier from Authorization Bearer token and Firestore.
+ * Accepts optional pre-verified `deps.decoded` to avoid duplicate Identity Toolkit lookups.
  */
 export async function resolveCallerQuotaTier(req, deps = {}) {
     const verifyIdTokenFn = deps.verifyIdToken || defaultVerifyIdToken;
     const isFirebaseServerConfiguredFn = deps.isFirebaseServerConfigured || defaultIsFirebaseServerConfigured;
     const getFirestoreDocFn = deps.getFirestoreDoc || defaultGetFirestoreDoc;
+    const useTierCache = !deps.getFirestoreDoc && deps.bypassCache !== true;
 
     const authHeader = getHeaderValue(req, 'authorization');
-    if (!String(authHeader).toLowerCase().startsWith('bearer ')) {
+    if (!deps.decoded && !String(authHeader).toLowerCase().startsWith('bearer ')) {
         return {
             uid: null,
             tier: 'guest',
@@ -301,7 +350,7 @@ export async function resolveCallerQuotaTier(req, deps = {}) {
     }
 
     try {
-        const decoded = await verifyIdTokenFn(req, null, { checkRevoked: true });
+        const decoded = deps.decoded || await verifyIdTokenFn(req, null, { checkRevoked: true });
         const signInProv = String(decoded?.firebase?.sign_in_provider || '').toLowerCase();
         if (!decoded?.uid || signInProv === 'anonymous' || decoded?.isAnonymous) {
             return {
@@ -316,7 +365,20 @@ export async function resolveCallerQuotaTier(req, deps = {}) {
         let plan = String(decoded?.claims?.plan || decoded?.plan || 'free').trim().toLowerCase();
         let userDoc = null;
         if (isFirebaseServerConfiguredFn()) {
-            userDoc = await getFirestoreDocFn(`users/${decoded.uid}`).catch(() => null);
+            const now = Date.now();
+            const cached = useTierCache ? userTierProfileCache.get(decoded.uid) : null;
+            if (cached && cached.expiresAt > now) {
+                userDoc = cached.doc;
+            } else {
+                userDoc = await getFirestoreDocFn(`users/${decoded.uid}`).catch(() => null);
+                if (useTierCache) {
+                    if (userTierProfileCache.size >= USER_TIER_CACHE_MAX) {
+                        const firstKey = userTierProfileCache.keys().next().value;
+                        if (firstKey) userTierProfileCache.delete(firstKey);
+                    }
+                    userTierProfileCache.set(decoded.uid, { doc: userDoc, expiresAt: now + USER_TIER_CACHE_TTL_MS });
+                }
+            }
             if (plan !== 'pro') {
                 const subPlan = String(userDoc?.subscription?.plan || '').trim().toLowerCase();
                 if (subPlan === 'pro') plan = 'pro';
@@ -412,19 +474,26 @@ export async function reconcileUserStorageLedger(uid, deps = {}) {
     const setFirestoreDocFn = deps.setFirestoreDoc || defaultSetFirestoreDoc;
 
     const docBytes = {};
-    for (const col of STORAGE_COLLECTIONS) {
-        let pageToken = '';
-        do {
-            const page = await listFirestoreCollectionFn(`users/${uid}/${col}`, {
-                pageSize: 100,
-                pageToken
-            });
-            for (const doc of page?.docs || []) {
-                if (!doc?._id) continue;
-                docBytes[`${col}/${doc._id}`] = measureEffectiveDocBytes(doc);
-            }
-            pageToken = page?.nextPageToken || '';
-        } while (pageToken);
+    const colPages = await Promise.all(
+        STORAGE_COLLECTIONS.map(async (col) => {
+            const docs = [];
+            let pageToken = '';
+            do {
+                const page = await listFirestoreCollectionFn(`users/${uid}/${col}`, {
+                    pageSize: 100,
+                    pageToken
+                });
+                if (Array.isArray(page?.docs)) docs.push(...page.docs);
+                pageToken = page?.nextPageToken || '';
+            } while (pageToken);
+            return { col, docs };
+        })
+    );
+    for (const { col, docs } of colPages) {
+        for (const doc of docs) {
+            if (!doc?._id) continue;
+            docBytes[`${col}/${doc._id}`] = measureEffectiveDocBytes(doc);
+        }
     }
 
     const { totalBytes, quizCount } = sumLedgerFromDocBytes(docBytes);
@@ -451,14 +520,26 @@ export async function buildUserStorageBreakdown(uid, deps = {}) {
     const items = [];
     const quizTitleByDocId = new Map();
 
-    for (const col of STORAGE_COLLECTIONS) {
-        let pageToken = '';
-        do {
-            const page = await listFirestoreCollectionFn(`users/${uid}/${col}`, {
-                pageSize: 100,
-                pageToken
-            });
-            for (const doc of page?.docs || []) {
+    // Fetch all 4 storage collections concurrently instead of sequentially
+    const colResults = await Promise.all(
+        STORAGE_COLLECTIONS.map(async (col) => {
+            const docs = [];
+            let pageToken = '';
+            do {
+                const page = await listFirestoreCollectionFn(`users/${uid}/${col}`, {
+                    pageSize: 100,
+                    pageToken
+                });
+                if (Array.isArray(page?.docs)) docs.push(...page.docs);
+                pageToken = page?.nextPageToken || '';
+            } while (pageToken);
+            return { col, docs };
+        })
+    );
+    colResults.sort((a, b) => STORAGE_COLLECTIONS.indexOf(a.col) - STORAGE_COLLECTIONS.indexOf(b.col));
+
+    for (const { col, docs } of colResults) {
+        for (const doc of docs) {
                 if (!doc?._id) continue;
                 const bytes = measureEffectiveDocBytes(doc);
                 if (!Number.isFinite(bytes) || bytes <= 0) continue;
@@ -537,9 +618,7 @@ export async function buildUserStorageBreakdown(uid, deps = {}) {
                         bytes
                     });
                 }
-            }
-            pageToken = page?.nextPageToken || '';
-        } while (pageToken);
+        }
     }
 
     items.sort((a, b) => (b.bytes - a.bytes) || a.name.localeCompare(b.name));

@@ -37,11 +37,24 @@ export function registerQuotaBridges(bridges = {}) {
 export function setAccountCardSkeleton(cardKey, isLoading) {
     const skel = document.getElementById(`modal-${cardKey}-skeleton`);
     const body = document.getElementById(`modal-${cardKey}-body`);
+    const wasLoading = Boolean(skel && !skel.classList.contains('hidden'));
     if (skel) {
         skel.classList.toggle('hidden', !isLoading);
         quotaBridges.setSkeletonGroupLoading(skel, Boolean(isLoading));
     }
-    if (body) body.classList.toggle('hidden', Boolean(isLoading));
+    if (body) {
+        body.classList.toggle('hidden', Boolean(isLoading));
+        if (wasLoading && !isLoading) {
+            body.classList.remove('nodal-lazy-reveal');
+            void body.offsetWidth;
+            body.classList.add('nodal-lazy-reveal');
+            if (body._lazyRevealTimer) clearTimeout(body._lazyRevealTimer);
+            body._lazyRevealTimer = setTimeout(() => {
+                body._lazyRevealTimer = null;
+                body.classList.remove('nodal-lazy-reveal');
+            }, 260);
+        }
+    }
 }
 
 export function pruneGenerationLog(log = [], now = Date.now()) {

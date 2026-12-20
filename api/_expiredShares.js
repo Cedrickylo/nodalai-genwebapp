@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { encodeFirestoreDocId } from './_quotas.js';
 import {
     buildGeneratedQuizKey,
+    normalizeR2Key,
     getJson as getR2JsonDefault,
     isR2Configured
 } from './_r2Storage.js';
@@ -57,22 +58,43 @@ function extractQuizPayloadFromR2Object(raw, fallbackDoc = {}) {
     };
 }
 
+function isOwnerScopedQuizR2Key(r2Key, ownerUid) {
+    const cleanOwnerUid = String(ownerUid || '').trim();
+    if (!cleanOwnerUid || cleanOwnerUid === '.' || cleanOwnerUid === '..') return false;
+    let normalized;
+    try {
+        normalized = normalizeR2Key(r2Key);
+    } catch {
+        return false;
+    }
+    const expectedPrefix = `users/${encodeURIComponent(cleanOwnerUid)}/generated-quizzes/`;
+    return normalized.startsWith(expectedPrefix) && normalized.length > expectedPrefix.length;
+}
+
 function getCandidateR2QuizKeys(doc = {}) {
     const keys = [];
-    const explicitKey = String(doc?.r2Key || '').trim();
-    if (explicitKey) keys.push(explicitKey);
-
     const ownerUid = String(doc?.ownerUid || '').trim();
+    if (!ownerUid || ownerUid === '.' || ownerUid === '..') return keys;
+
+    const explicitKey = String(doc?.r2Key || '').trim();
+    if (explicitKey && isOwnerScopedQuizR2Key(explicitKey, ownerUid)) {
+        keys.push(normalizeR2Key(explicitKey));
+    }
+
     const quizId = String(doc?.quizId || '').trim();
     const quizKey = String(doc?.quizKey || '').trim();
 
-    if (ownerUid && quizId) {
-        const candidate = buildGeneratedQuizKey(ownerUid, quizId);
-        if (!keys.includes(candidate)) keys.push(candidate);
+    if (quizId) {
+        try {
+            const candidate = buildGeneratedQuizKey(ownerUid, quizId);
+            if (!keys.includes(candidate)) keys.push(candidate);
+        } catch { /* ignore invalid quizId */ }
     }
-    if (ownerUid && quizKey && quizKey !== quizId) {
-        const candidate = buildGeneratedQuizKey(ownerUid, quizKey);
-        if (!keys.includes(candidate)) keys.push(candidate);
+    if (quizKey && quizKey !== quizId) {
+        try {
+            const candidate = buildGeneratedQuizKey(ownerUid, quizKey);
+            if (!keys.includes(candidate)) keys.push(candidate);
+        } catch { /* ignore invalid quizKey */ }
     }
     return keys;
 }
@@ -288,6 +310,7 @@ export async function resolveOrExpireSharedQuiz(shareId, deps = {}) {
 export async function sweepExpiredSharedQuizzes(deps = {}, options = {}) {
     const {
         listFirestoreCollection,
+        queryFirestoreCollection,
         getFirestoreDoc,
         deleteFirestoreDoc,
         patchFirestoreDoc,
@@ -298,6 +321,7 @@ export async function sweepExpiredSharedQuizzes(deps = {}, options = {}) {
     const maxDeletes = Math.max(1, Number(options.maxDeletes) || 200);
     const pageSize = Math.max(1, Math.min(200, Number(options.pageSize) || 100));
     const now = typeof deps.now === 'function' ? deps.now() : Date.now();
+    const CONCURRENCY = 6;
 
     let scanned = 0;
     let expiredDeleted = 0;
@@ -305,40 +329,71 @@ export async function sweepExpiredSharedQuizzes(deps = {}, options = {}) {
     let capped = false;
     let pageToken = '';
 
-    for (let pageIdx = 0; pageIdx < maxPages; pageIdx++) {
-        const page = await listFirestoreCollection('sharedQuizzes', { pageSize, pageToken });
-        const docs = Array.isArray(page?.docs) ? page.docs : [];
-        scanned += docs.length;
-
+    const processExpiredBatch = async (docs) => {
+        const eligible = [];
         for (const doc of docs) {
-            if (expiredDeleted >= maxDeletes) {
+            if (expiredDeleted + eligible.length >= maxDeletes) {
                 capped = true;
                 break;
             }
             const docId = String(doc?._id || doc?.shareId || '').trim();
             if (!docId || !isShareDocExpired(doc, now)) continue;
+            eligible.push({ doc, docId });
+        }
 
-            await deleteFirestoreDoc(`sharedQuizzes/${docId}`);
-            expiredDeleted++;
+        for (let i = 0; i < eligible.length; i += CONCURRENCY) {
+            const slice = eligible.slice(i, i + CONCURRENCY);
+            await Promise.all(slice.map(async ({ doc, docId }) => {
+                await deleteFirestoreDoc(`sharedQuizzes/${docId}`);
+                expiredDeleted++;
+                if (doc.ownerUid && doc.quizKey) {
+                    const updated = await clearOwnerQuizShareFlag(
+                        doc.ownerUid,
+                        doc.quizKey,
+                        docId,
+                        { getFirestoreDoc, patchFirestoreDoc },
+                        now
+                    );
+                    if (updated) ownerQuizzesUpdated++;
+                }
+            }));
+        }
+    };
 
-            if (doc.ownerUid && doc.quizKey) {
-                const updated = await clearOwnerQuizShareFlag(
-                    doc.ownerUid,
-                    doc.quizKey,
-                    docId,
-                    { getFirestoreDoc, patchFirestoreDoc },
-                    now
-                );
-                if (updated) ownerQuizzesUpdated++;
+    // Fast indexed query path: fetch only expired shares (expiryTimestamp <= now) instead of full collection scan
+    let usedIndexedQuery = false;
+    if (typeof queryFirestoreCollection === 'function') {
+        try {
+            const expiredDocs = await queryFirestoreCollection('sharedQuizzes', {
+                where: [{ field: 'expiryTimestamp', op: 'LESS_THAN_OR_EQUAL', value: now }],
+                limit: maxDeletes
+            });
+            if (Array.isArray(expiredDocs)) {
+                usedIndexedQuery = true;
+                scanned = expiredDocs.length;
+                await processExpiredBatch(expiredDocs);
+                if (expiredDocs.length >= maxDeletes) capped = true;
             }
+        } catch {
+            usedIndexedQuery = false;
         }
+    }
 
-        if (capped || !page?.nextPageToken) {
-            break;
-        }
-        pageToken = page.nextPageToken;
-        if (pageIdx === maxPages - 1 && pageToken) {
-            capped = true;
+    if (!usedIndexedQuery) {
+        for (let pageIdx = 0; pageIdx < maxPages; pageIdx++) {
+            const page = await listFirestoreCollection('sharedQuizzes', { pageSize, pageToken });
+            const docs = Array.isArray(page?.docs) ? page.docs : [];
+            scanned += docs.length;
+
+            await processExpiredBatch(docs);
+
+            if (capped || !page?.nextPageToken) {
+                break;
+            }
+            pageToken = page.nextPageToken;
+            if (pageIdx === maxPages - 1 && pageToken) {
+                capped = true;
+            }
         }
     }
 

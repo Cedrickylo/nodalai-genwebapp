@@ -8,7 +8,8 @@
 
 import {
     applyCors,
-    checkRateLimit as defaultCheckRateLimit,
+    checkDistributedRateLimit as defaultCheckDistributedRateLimit,
+    verifyBotProtection as defaultVerifyBotProtection,
     getClientIp,
     logSecurityEvent,
     validateCsrf
@@ -64,8 +65,8 @@ export async function handleGuardianAction(req, res, deps = {}) {
 
     const env = deps.env || req.env || null;
     const clientIp = getClientIp(req);
-    const checkRateLimitFn = deps.checkRateLimit || defaultCheckRateLimit;
-    const rate = checkRateLimitFn(`guardian_action_${clientIp}`, 20, 15 * 60 * 1000);
+    const checkRateLimitFn = deps.checkRateLimit || ((k, m, w) => defaultCheckDistributedRateLimit(k, m, w, { env }));
+    const rate = await checkRateLimitFn(`guardian_action_${clientIp}`, 20, 15 * 60 * 1000);
     if (!rate.allowed) {
         res.setHeader('Retry-After', String(rate.retryAfterSeconds));
         return res.status(429).json({
@@ -81,6 +82,14 @@ export async function handleGuardianAction(req, res, deps = {}) {
     }
 
     const body = parseJsonBody(req.body);
+    const botCheck = await (deps.verifyBotProtection || defaultVerifyBotProtection)(req, body, { env });
+    if (!botCheck.allowed) {
+        return res.status(botCheck.status || 403).json({
+            ok: false,
+            code: botCheck.code,
+            error: botCheck.error
+        });
+    }
     const rawToken = String(body.token || '').trim();
     const verifyOnly = body.verifyOnly === true;
     const action = String(body.action || '').trim().toLowerCase();
@@ -148,7 +157,7 @@ export async function handleGuardianAction(req, res, deps = {}) {
                 ok: true,
                 valid: true,
                 minorDisplayHint,
-                guardianEmail: matchedDoc.guardianEmail,
+                guardianEmail: matchedDoc.guardianEmail ? maskEmail(matchedDoc.guardianEmail) : null,
                 expiresAt
             });
         }

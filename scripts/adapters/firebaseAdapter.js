@@ -187,12 +187,12 @@ export function validateChangePasswordInputs(oldPassword, newPassword, confirmPa
             error: 'Please enter a new password.'
         };
     }
-    if (newVal.length < 6) {
+    if (newVal.length < 8) {
         return {
             valid: false,
             field: 'new',
             title: 'Weak Password',
-            error: 'New password must be at least 6 characters long.'
+            error: 'New password must be at least 8 characters long.'
         };
     }
     if (!confirmVal) {
@@ -234,12 +234,12 @@ export function validateAddPasswordInputs(newPassword, confirmPassword) {
             error: 'Please enter a password.'
         };
     }
-    if (newVal.length < 6) {
+    if (newVal.length < 8) {
         return {
             valid: false,
             field: 'new',
             title: 'Weak Password',
-            error: 'Password must be at least 6 characters long.'
+            error: 'Password must be at least 8 characters long.'
         };
     }
     if (!confirmVal) {
@@ -549,7 +549,7 @@ export function formatFirebaseAuthError(err) {
         case 'auth/email-already-in-use':
             return 'An account with this email already exists. Try signing in instead.';
         case 'auth/weak-password':
-            return 'Password must be at least 6 characters long.';
+            return 'Password must be at least 8 characters long.';
         case 'auth/invalid-email':
             return 'Please enter a valid email address.';
         case 'auth/popup-closed-by-user':
@@ -605,6 +605,17 @@ async function authMod() {
 }
 
 const hydratedR2LiveReportCache = new Map();
+const hydratedR2LiveJoinedCache = new Map();
+const hydratedR2SoloQuizCache = new Map();
+const hydratedR2SoloTakesCache = new Map();
+
+function setBoundedMapEntry(map, key, value, maxSize = 200) {
+    map.set(key, value);
+    if (map.size > maxSize) {
+        const firstKey = map.keys().next().value;
+        if (firstKey !== undefined) map.delete(firstKey);
+    }
+}
 
 async function fsMod() {
     if (!cachedFirestoreModule) {
@@ -1428,23 +1439,57 @@ export const firebaseAdapter = {
         const targetUid = uid || currentFirebaseUser?.uid;
         const keys = Array.isArray(quizKeys) ? Array.from(new Set(quizKeys.filter(Boolean))) : [];
         if (!targetUid || keys.length === 0 || !isAppOnline()) return { items: {}, missingKeys: [] };
-        const [db, { doc, getDoc }] = await Promise.all([getFirebaseFirestore(), fsMod()]);
+        const [db, { collection, query, where, documentId, getDocs, doc, getDoc }] = await Promise.all([getFirebaseFirestore(), fsMod()]);
         const items = {};
-        const missingKeys = [];
-        await Promise.all(keys.map(async (quizKey) => {
+        const foundKeySet = new Set();
+
+        const encodedToOrig = new Map();
+        const encodedIds = [];
+        for (const k of keys) {
+            const enc = encodeFirestoreDocId(k);
+            encodedToOrig.set(enc, k);
+            encodedIds.push(enc);
+        }
+
+        // Batch fetches via Firestore `in` queries (chunks of 30) instead of N individual getDoc calls
+        const colRef = collection(db, 'users', targetUid, 'quizzes');
+        const chunks = [];
+        for (let i = 0; i < encodedIds.length; i += 30) {
+            chunks.push(encodedIds.slice(i, i + 30));
+        }
+
+        await Promise.all(chunks.map(async (chunkIds) => {
             try {
-                const snap = await getDoc(doc(db, 'users', targetUid, 'quizzes', encodeFirestoreDocId(quizKey)));
-                if (snap.exists()) {
-                    const raw = snap.data() || {};
+                const snap = await getDocs(query(colRef, where(documentId(), 'in', chunkIds)));
+                snap.forEach((docSnap) => {
+                    const raw = docSnap.data() || {};
                     const clean = { ...raw };
                     delete clean._quizKey;
                     delete clean.updatedAt;
-                    items[raw._quizKey || quizKey] = clean;
-                } else {
-                    missingKeys.push(quizKey);
-                }
-            } catch {}
+                    const origKey = encodedToOrig.get(docSnap.id) || raw._quizKey || decodeFirestoreDocId(docSnap.id);
+                    items[raw._quizKey || origKey] = clean;
+                    foundKeySet.add(origKey);
+                });
+            } catch {
+                // Fallback to per-doc fetch if documentId() query fails
+                await Promise.all(chunkIds.map(async (encId) => {
+                    try {
+                        const snap = await getDoc(doc(db, 'users', targetUid, 'quizzes', encId));
+                        if (snap.exists()) {
+                            const raw = snap.data() || {};
+                            const clean = { ...raw };
+                            delete clean._quizKey;
+                            delete clean.updatedAt;
+                            const origKey = encodedToOrig.get(encId) || raw._quizKey || decodeFirestoreDocId(encId);
+                            items[raw._quizKey || origKey] = clean;
+                            foundKeySet.add(origKey);
+                        }
+                    } catch {}
+                }));
+            }
         }));
+
+        const missingKeys = keys.filter((k) => !foundKeySet.has(k));
         return { items, missingKeys };
     },
 
@@ -1452,17 +1497,45 @@ export const firebaseAdapter = {
         const targetUid = uid || currentFirebaseUser?.uid;
         const keys = Array.isArray(quizKeys) ? Array.from(new Set(quizKeys.filter(Boolean))) : [];
         if (!targetUid || keys.length === 0 || !isAppOnline()) return {};
-        const [db, { doc, getDoc }] = await Promise.all([getFirebaseFirestore(), fsMod()]);
+        const [db, { collection, query, where, documentId, getDocs, doc, getDoc }] = await Promise.all([getFirebaseFirestore(), fsMod()]);
         const takes = {};
-        await Promise.all(keys.map(async (quizKey) => {
+
+        const encodedToOrig = new Map();
+        const encodedIds = [];
+        for (const k of keys) {
+            const enc = encodeFirestoreDocId(k);
+            encodedToOrig.set(enc, k);
+            encodedIds.push(enc);
+        }
+
+        const colRef = collection(db, 'users', targetUid, 'takes');
+        const chunks = [];
+        for (let i = 0; i < encodedIds.length; i += 30) {
+            chunks.push(encodedIds.slice(i, i + 30));
+        }
+
+        await Promise.all(chunks.map(async (chunkIds) => {
             try {
-                const snap = await getDoc(doc(db, 'users', targetUid, 'takes', encodeFirestoreDocId(quizKey)));
-                if (snap.exists()) {
-                    const raw = snap.data() || {};
-                    const resolvedKey = raw._quizKey || quizKey;
+                const snap = await getDocs(query(colRef, where(documentId(), 'in', chunkIds)));
+                snap.forEach((docSnap) => {
+                    const raw = docSnap.data() || {};
+                    const origKey = encodedToOrig.get(docSnap.id) || decodeFirestoreDocId(docSnap.id);
+                    const resolvedKey = raw._quizKey || origKey;
                     takes[resolvedKey] = Array.isArray(raw.items) ? raw.items : [];
-                }
-            } catch {}
+                });
+            } catch {
+                await Promise.all(chunkIds.map(async (encId) => {
+                    try {
+                        const snap = await getDoc(doc(db, 'users', targetUid, 'takes', encId));
+                        if (snap.exists()) {
+                            const raw = snap.data() || {};
+                            const origKey = encodedToOrig.get(encId) || decodeFirestoreDocId(encId);
+                            const resolvedKey = raw._quizKey || origKey;
+                            takes[resolvedKey] = Array.isArray(raw.items) ? raw.items : [];
+                        }
+                    } catch {}
+                }));
+            }
         }));
         return takes;
     },
@@ -2131,7 +2204,18 @@ export const firebaseAdapter = {
         const needsHydration = Boolean(record.archivedToR2 || record.r2Key) && !hasReview;
         if (!needsHydration) return record;
         const sid = String(record.sessionId || record.id || '').trim();
-        if (!sid || !isAppOnline()) return record;
+        if (!sid) return record;
+        const cached = hydratedR2LiveJoinedCache.get(sid);
+        if (cached) {
+            return {
+                ...record,
+                ...cached,
+                id: record.id,
+                sessionId: cached.sessionId || record.sessionId || record.id,
+                _r2HydrationFailed: false
+            };
+        }
+        if (!isAppOnline()) return record;
         try {
             const res = await callCloudSyncApi(this, 'GET', null, {
                 query: `?liveJoined=1&sessionId=${encodeURIComponent(sid)}`,
@@ -2140,6 +2224,7 @@ export const firebaseAdapter = {
             });
             if (res?.ok && res?.record && typeof res.record === 'object') {
                 reportR2Status(true);
+                setBoundedMapEntry(hydratedR2LiveJoinedCache, sid, res.record, 200);
                 return {
                     ...record,
                     ...res.record,
@@ -2160,7 +2245,10 @@ export const firebaseAdapter = {
 
     async hydrateArchivedSoloQuiz(quizId) {
         const cleanId = String(quizId || '').trim();
-        if (!cleanId || !isAppOnline()) return null;
+        if (!cleanId) return null;
+        const cached = hydratedR2SoloQuizCache.get(cleanId);
+        if (cached) return cached;
+        if (!isAppOnline()) return null;
         try {
             const res = await callCloudSyncApi(this, 'GET', null, {
                 query: `?quizId=${encodeURIComponent(cleanId)}`,
@@ -2169,6 +2257,7 @@ export const firebaseAdapter = {
             });
             if (res?.ok && res?.quiz && typeof res.quiz === 'object') {
                 if (res.source === 'r2') reportR2Status(true);
+                setBoundedMapEntry(hydratedR2SoloQuizCache, cleanId, res.quiz, 100);
                 return res.quiz;
             }
         } catch (err) {
@@ -2183,7 +2272,11 @@ export const firebaseAdapter = {
 
     async hydrateArchivedSoloTakes(quizId, { r2Key = null, attemptId = null } = {}) {
         const cleanId = String(quizId || '').trim();
-        if (!cleanId || !isAppOnline()) return null;
+        if (!cleanId) return null;
+        const cacheKey = `${cleanId}|${r2Key || ''}|${attemptId || ''}`;
+        const cached = hydratedR2SoloTakesCache.get(cacheKey);
+        if (cached) return cached;
+        if (!isAppOnline()) return null;
         try {
             const qs = new URLSearchParams({ quizTakes: '1', quizId: cleanId });
             if (r2Key) qs.set('r2Key', String(r2Key));
@@ -2195,6 +2288,7 @@ export const firebaseAdapter = {
             });
             if (res?.ok && Array.isArray(res?.items)) {
                 if (res.source === 'r2') reportR2Status(true);
+                setBoundedMapEntry(hydratedR2SoloTakesCache, cacheKey, res.items, 150);
                 return res.items;
             }
         } catch (err) {

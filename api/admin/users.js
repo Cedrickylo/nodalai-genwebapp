@@ -5,7 +5,8 @@ import { guardAdminRequest } from './_adminGuard.js';
 import {
     listAuthUsers as defaultListAuthUsers,
     listFirestoreCollection as defaultListFirestoreCollection,
-    getFirestoreDoc as defaultGetFirestoreDoc
+    getFirestoreDoc as defaultGetFirestoreDoc,
+    batchGetFirestoreDocs as defaultBatchGetFirestoreDocs
 } from '../_firebaseServer.js';
 import {
     TIER_LIMITS,
@@ -236,13 +237,21 @@ export async function handleAdminUsers(req, res, deps = {}) {
             .map((u) => u?.localId || u?.uid)
             .filter((uid) => uid && !knownIds.has(uid));
 
-        if (missingUids.length > 0 && missingUids.length <= 25) {
-            const extraDocs = await Promise.all(
-                missingUids.map((uid) => getFirestoreDocFn(`users/${uid}`).catch(() => null))
-            );
-            extraDocs.forEach((doc) => {
-                if (doc) fsDocs.push(doc);
-            });
+        if (missingUids.length > 0) {
+            const batchGetFn = deps.batchGetFirestoreDocs || (!deps.getFirestoreDoc ? defaultBatchGetFirestoreDocs : null);
+            if (batchGetFn) {
+                const extraDocs = await batchGetFn(missingUids.map((uid) => `users/${uid}`)).catch(() => []);
+                extraDocs.forEach((doc) => {
+                    if (doc) fsDocs.push(doc);
+                });
+            } else {
+                const extraDocs = await Promise.all(
+                    missingUids.slice(0, 100).map((uid) => getFirestoreDocFn(`users/${uid}`).catch(() => null))
+                );
+                extraDocs.forEach((doc) => {
+                    if (doc) fsDocs.push(doc);
+                });
+            }
         }
 
         const users = mergeAndFilterAdminUsers(authUsers, fsDocs, {

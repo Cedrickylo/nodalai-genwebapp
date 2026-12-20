@@ -10,6 +10,7 @@ import {
 import { showToast, hasOpenModal } from '../helpers/modals.js';
 import { isAnyCloudAccountSignedIn } from '../authProvider.js';
 import { isAppOnline } from '../networkStatus.js';
+import { captureFlipPositions, playFlipAnimations } from '../helpers/uiMotion.js';
 import { getOfflineDownloads, isQuizAvailableOffline } from './quizOffline.js';
 import { buildHistoryQuizRow, handleHistoryClick, showAllHistoryFullScreen } from './quizHistory.js';
 import { syncFloatingSearchTrigger, closeSearchToPreviousRoute } from '../helpers/router.js';
@@ -1305,6 +1306,7 @@ export function renderHistorySearchResults() {
         }
     }
 
+    const flipPrev = captureFlipPositions(resultsEl, '[data-flip-key]');
     resultsEl.innerHTML = '';
 
     if (matchedCount === 0) {
@@ -1334,7 +1336,14 @@ export function renderHistorySearchResults() {
     resultsEl.classList.remove('hidden');
     if (emptyEl) emptyEl.classList.add('hidden');
 
+    Array.from(fragment.children).forEach((child, i) => {
+        if (!child.dataset.flipKey) {
+            const k = child.dataset.key || child.dataset.quizKey || child.dataset.roomCode || child.id;
+            if (k) child.dataset.flipKey = k;
+        }
+    });
     resultsEl.appendChild(fragment);
+    playFlipAnimations(resultsEl, '[data-flip-key]', flipPrev);
     initMetadataAutoScroll(resultsEl);
 }
 

@@ -1326,9 +1326,15 @@ export function initTutorialSystem() {
     if (initialized) return;
     initialized = true;
 
-    // Feature-detect native Popover API and conditionally load polyfill only when missing
-    if (!Object.hasOwn(HTMLElement.prototype, 'popover')) {
-        import('https://unpkg.com/@oddbird/popover-polyfill@latest/dist/popover.min.js').catch(() => {});
+    // Feature-detect native Popover API and conditionally load pinned, SRI-verified polyfill only when missing
+    if (!Object.hasOwn(HTMLElement.prototype, 'popover') && !document.getElementById('nodal-popover-polyfill')) {
+        const s = document.createElement('script');
+        s.id = 'nodal-popover-polyfill';
+        s.type = 'module';
+        s.src = 'https://unpkg.com/@oddbird/popover-polyfill@0.7.3/dist/popover.min.js';
+        s.integrity = 'sha384-0XLpvLvsOsdhULNqxaR4zDrwHGw1qJ9d+VcblvWRp4IDtz1dxcX7Z1lIHBXRlRcv';
+        s.crossOrigin = 'anonymous';
+        document.head.appendChild(s);
     }
 
     const promptDialog = elements.tutorialPromptDialog || document.getElementById('tutorial-prompt-dialog');

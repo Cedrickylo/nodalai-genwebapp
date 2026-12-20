@@ -123,18 +123,26 @@
             -webkit-tap-highlight-color: transparent;
         }
 
-        /* Tactile Press Compression for Buttons & Interactive Controls */
+        /* Tactile Press Compression & Spring Release for Buttons & Interactive Controls */
+        button,
+        [role="button"],
+        .interactive-tap,
+        .interactive-card,
+        .option-btn {
+            transition: scale 190ms cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+
         button:active:not(:disabled),
         [role="button"]:active:not([aria-disabled="true"]),
         .interactive-tap:active {
             scale: 0.985;
-            transition: scale 120ms var(--ease-ui);
+            transition: scale 90ms var(--ease-ui);
         }
 
         /* Mobile Bottom Nav item compression */
         #mobile-bottom-nav button:active {
             scale: 0.96;
-            transition: scale 120ms var(--ease-ui);
+            transition: scale 90ms var(--ease-ui);
         }
 
         /* Quiz Option Cards tactile highlight & compression */
@@ -142,13 +150,13 @@
             scale: 0.99 !important;
             border-color: rgba(96, 165, 250, 0.65) !important;
             background-color: var(--surface-elevated) !important;
-            transition: scale 100ms var(--ease-ui), border-color 100ms var(--ease-ui), background-color 100ms var(--ease-ui) !important;
+            transition: scale 90ms var(--ease-ui), border-color 100ms var(--ease-ui), background-color 100ms var(--ease-ui) !important;
         }
 
         /* Interactive cards active feedback */
         .interactive-card:active {
             scale: 0.99;
-            transition: scale 120ms var(--ease-ui);
+            transition: scale 90ms var(--ease-ui);
         }
 
         /* Quiet frosted surface without inner specular glow */
@@ -1398,10 +1406,10 @@
     flex-shrink: 0;
 }
 
-#account-modal-overlay #account-advanced-options .reduce-motion-card > p,
-#account-modal-overlay #account-advanced-options-logged-out .reduce-motion-card > p,
-#account-modal-overlay #account-advanced-options .reduce-transparency-card > p,
-#account-modal-overlay #account-advanced-options-logged-out .reduce-transparency-card > p {
+#account-modal-overlay #account-advanced-options .reduce-motion-card > .account-adv-subtext,
+#account-modal-overlay #account-advanced-options-logged-out .reduce-motion-card > .account-adv-subtext,
+#account-modal-overlay #account-advanced-options .reduce-transparency-card > .account-adv-subtext,
+#account-modal-overlay #account-advanced-options-logged-out .reduce-transparency-card > .account-adv-subtext {
     grid-column: 1 / -1;
     grid-row: 2 / 3;
     padding-right: 0;
@@ -1470,7 +1478,18 @@
 #account-logged-in-content #account-connected-providers-section { order: 2; }
 #account-logged-in-content #modal-storage-panel { order: 3; }
 #account-logged-in-content #modal-cooldown-panel { order: 4; }
-#account-logged-in-content .account-footer-block { order: 5; }
+#account-logged-in-content #age-consent-panel { order: 5; }
+#account-logged-in-content .account-footer-block { order: 6; }
+
+#account-loading-skeleton .account-layout-col {
+    display: contents;
+}
+#account-loading-skeleton .account-skeleton-identity { order: 1; }
+#account-loading-skeleton .account-skeleton-providers { order: 2; }
+#account-loading-skeleton .account-skeleton-storage { order: 3; }
+#account-loading-skeleton .account-skeleton-cooldown { order: 4; }
+#account-loading-skeleton .account-skeleton-age { order: 5; }
+#account-loading-skeleton .account-footer-block { order: 6; }
 
 /* 2. FULL-PAGE DASHBOARD MODE: Responsive card sizing based on login state */
 #account-view-container #account-card {
@@ -1559,7 +1578,14 @@
     #account-view-container #account-logged-in-content #account-connected-providers-section,
     #account-view-container #account-logged-in-content #modal-storage-panel,
     #account-view-container #account-logged-in-content #modal-cooldown-panel,
-    #account-view-container #account-logged-in-content .account-footer-block {
+    #account-view-container #account-logged-in-content #age-consent-panel,
+    #account-view-container #account-logged-in-content .account-footer-block,
+    #account-view-container #account-loading-skeleton .account-skeleton-identity,
+    #account-view-container #account-loading-skeleton .account-skeleton-providers,
+    #account-view-container #account-loading-skeleton .account-skeleton-storage,
+    #account-view-container #account-loading-skeleton .account-skeleton-cooldown,
+    #account-view-container #account-loading-skeleton .account-skeleton-age,
+    #account-view-container #account-loading-skeleton .account-footer-block {
         order: 0;
     }
 
@@ -2289,9 +2315,128 @@
 }
 
 @media (min-width: 768px) {
-    #history-actions-modal.modal-closing > div:last-child,
+    #history-actions-modal:not(.is-desktop-popover).modal-closing > div:last-child,
     .responsive-bottom-sheet-modal.modal-closing > div:last-child {
         animation: modalContentPopOut 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards !important;
+    }
+
+    /* Desktop Quiz Options: Button-anchored dropdown popover (matching #history-search-filter-menu) */
+    #history-actions-modal.is-desktop-popover {
+        display: block;
+        padding: 0;
+        background: transparent;
+        pointer-events: none;
+        z-index: var(--z-popover, 300);
+    }
+
+    #history-actions-modal.is-desktop-popover #history-actions-backdrop {
+        display: none !important;
+    }
+
+    #history-actions-modal.is-desktop-popover #history-actions-panel {
+        position: fixed;
+        margin: 0;
+        width: 14.5rem;
+        max-width: calc(100vw - 1.5rem);
+        max-height: calc(100vh - 24px);
+        padding: 0.4rem;
+        border-radius: 0.75rem;
+        background: var(--surface-card, #161920);
+        border: 1px solid rgba(236, 238, 242, 0.12);
+        box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+        pointer-events: auto;
+        animation: none !important;
+        opacity: 0;
+        transform: translateY(-4px) scale(0.98);
+        transition: opacity 150ms var(--ease-ui, ease), transform 150ms var(--ease-ui, ease);
+    }
+
+    #history-actions-modal.is-desktop-popover #history-actions-panel[data-placement="top"] {
+        transform: translateY(4px) scale(0.98);
+    }
+
+    #history-actions-modal.is-desktop-popover.is-popover-open #history-actions-panel {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+
+    #history-actions-modal.is-desktop-popover .history-actions-header {
+        display: none !important;
+    }
+
+    #history-actions-modal.is-desktop-popover .history-actions-list {
+        display: flex;
+        flex-direction: column;
+        gap: 0.125rem;
+        margin-top: 0 !important;
+    }
+
+    #history-actions-modal.is-desktop-popover .history-actions-list > * + * {
+        margin-top: 0;
+    }
+
+    #history-actions-modal.is-desktop-popover .history-actions-list button {
+        min-height: 0;
+        padding: 0.5rem 0.625rem;
+        gap: 0.625rem;
+        border-radius: 0.5rem;
+        background-color: transparent !important;
+        border-color: transparent !important;
+    }
+
+    #history-actions-modal.is-desktop-popover .history-actions-list button:hover,
+    #history-actions-modal.is-desktop-popover .history-actions-list button:focus-visible {
+        background-color: rgba(236, 238, 242, 0.07) !important;
+    }
+
+    #history-actions-modal.is-desktop-popover .history-actions-list #history-submenu-delete-btn:hover,
+    #history-actions-modal.is-desktop-popover .history-actions-list #history-submenu-delete-btn:focus-visible {
+        background-color: rgba(244, 63, 94, 0.12) !important;
+    }
+
+    #history-actions-modal.is-desktop-popover .history-actions-list button > div:first-child {
+        padding: 0.25rem;
+        background-color: transparent !important;
+    }
+
+    #history-actions-modal.is-desktop-popover .history-actions-list button svg {
+        width: 1rem;
+        height: 1rem;
+    }
+
+    #history-actions-modal.is-desktop-popover .history-actions-list button span {
+        font-size: 0.8125rem;
+        font-weight: 500;
+    }
+
+    #history-actions-modal.is-desktop-popover .history-actions-delete-sep {
+        margin-top: 0.25rem;
+        padding-top: 0.375rem;
+    }
+
+    #history-actions-modal.is-desktop-popover #history-actions-cancel-btn {
+        display: none !important;
+    }
+
+    html[data-theme="paper"] #history-actions-modal.is-desktop-popover #history-actions-panel {
+        background: var(--surface-card, #ffffff);
+        border-color: rgba(15, 23, 42, 0.14);
+        box-shadow: 0 14px 36px rgba(15, 23, 42, 0.16);
+    }
+
+    html[data-theme="paper"] #history-actions-modal.is-desktop-popover .history-actions-list button:hover,
+    html[data-theme="paper"] #history-actions-modal.is-desktop-popover .history-actions-list button:focus-visible {
+        background-color: rgba(15, 23, 42, 0.06) !important;
+    }
+
+    html[data-theme="paper"] #history-actions-modal.is-desktop-popover .history-actions-list #history-submenu-delete-btn:hover,
+    html[data-theme="paper"] #history-actions-modal.is-desktop-popover .history-actions-list #history-submenu-delete-btn:focus-visible {
+        background-color: rgba(225, 29, 72, 0.08) !important;
+    }
+
+    html.reduce-motion #history-actions-modal.is-desktop-popover #history-actions-panel {
+        transition: none !important;
+        transform: none !important;
     }
 }
 
@@ -2362,6 +2507,67 @@
 
 .delete-toast-progress-bar.is-paused {
     animation-play-state: paused;
+}
+
+.optimistic-delete-icon {
+    position: relative;
+    width: 1.25rem;
+    height: 1.25rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.optimistic-delete-icon-layer {
+    position: absolute;
+    inset: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transform-origin: center;
+}
+
+@keyframes notifIconLeave {
+    from {
+        opacity: 1;
+        transform: scale(1) rotate(0deg);
+    }
+    to {
+        opacity: 0;
+        transform: scale(0.55) rotate(-18deg);
+    }
+}
+
+@keyframes notifIconEnter {
+    from {
+        opacity: 0;
+        transform: scale(0.55) rotate(18deg);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1) rotate(0deg);
+    }
+}
+
+.optimistic-delete-icon-leaving {
+    animation: notifIconLeave 150ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    pointer-events: none;
+}
+
+.optimistic-delete-icon-entering {
+    animation: notifIconEnter 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+html.reduce-motion .optimistic-delete-icon-leaving,
+html.reduce-motion .optimistic-delete-icon-entering {
+    animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .optimistic-delete-icon-leaving,
+    .optimistic-delete-icon-entering {
+        animation: none !important;
+    }
 }
 
 html.reduce-motion .optimistic-delete-toast,
@@ -2764,7 +2970,7 @@ html.reduce-transparency [class*="backdrop-blur"]:not([data-modal-backdrop]):not
    Disables all animations and transitions website-wide instantly
    when toggled in Account settings or when OS prefers-reduced-motion is active.
    ================================================================== */
-html.reduce-motion *:not(.animate-spin):not(.animate-sync):not(.nodal-loading-spinner):not(#loading-overlay svg):not(#database-migration-loader svg):not(.quiz-marquee-track):not(.quiz-metadata-track),
+html.reduce-motion *:not(.animate-spin):not(.animate-sync):not(.nodal-loading-spinner):not(#loading-overlay svg):not(#database-migration-loader svg):not(.quiz-marquee-track):not(.quiz-metadata-track):not(.delete-toast-progress-bar),
 html.reduce-motion *::before,
 html.reduce-motion *::after {
     animation-duration: 0.01ms !important;
@@ -2776,6 +2982,7 @@ html.reduce-motion *::after {
 html.reduce-motion button:active,
 html.reduce-motion [role="button"]:active,
 html.reduce-motion .interactive-tap:active,
+html.reduce-motion .interactive-card:active,
 html.reduce-motion .option-btn:active,
 html.reduce-motion #mobile-bottom-nav button:active {
     scale: none !important;
@@ -2789,13 +2996,22 @@ html.reduce-motion .page-sticky-header * {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    *:not(.animate-spin):not(.animate-sync):not(.nodal-loading-spinner):not(#loading-overlay svg):not(#database-migration-loader svg):not(.quiz-marquee-track):not(.quiz-metadata-track),
+    *:not(.animate-spin):not(.animate-sync):not(.nodal-loading-spinner):not(#loading-overlay svg):not(#database-migration-loader svg):not(.quiz-marquee-track):not(.quiz-metadata-track):not(.delete-toast-progress-bar),
     *::before,
     *::after {
         animation-duration: 0.01ms !important;
         animation-iteration-count: 1 !important;
         transition-duration: 0.01ms !important;
         scroll-behavior: auto !important;
+    }
+
+    button:active,
+    [role="button"]:active,
+    .interactive-tap:active,
+    .interactive-card:active,
+    .option-btn:active,
+    #mobile-bottom-nav button:active {
+        scale: none !important;
     }
 
     .page-sticky-header,
@@ -2929,13 +3145,19 @@ details.advanced-options-disclosure[open] > .advanced-options-summary::before {
     rotate: 0deg;
 }
 
-details.advanced-options-disclosure::details-content {
+details.advanced-settings-details[open] > summary .details-chevron {
+    transform: rotate(180deg);
+}
+
+details.advanced-options-disclosure::details-content,
+details.advanced-settings-details::details-content {
     interpolate-size: allow-keywords;
     overflow: clip;
     contain: layout;
 }
 
-details.advanced-options-disclosure:not([open])::details-content {
+details.advanced-options-disclosure:not([open])::details-content,
+details.advanced-settings-details:not([open])::details-content {
     block-size: 0;
 }
 
@@ -2944,7 +3166,8 @@ details.advanced-options-disclosure:not([open])::details-content {
         transition: rotate 0.2s ease;
     }
 
-    html:not(.reduce-motion) details.advanced-options-disclosure::details-content {
+    html:not(.reduce-motion) details.advanced-options-disclosure::details-content,
+    html:not(.reduce-motion) details.advanced-settings-details::details-content {
         transition: block-size, content-visibility, display;
         transition-duration: 0.28s;
         transition-timing-function: ease-in-out;
@@ -3396,16 +3619,23 @@ html.reduce-motion .nodal-skeleton-group .nodal-skeleton-rm-overlay {
     animation: nodalLazyReveal 150ms ease-out both;
 }
 
+.nodal-lazy-reveal {
+    animation: nodalLazyReveal 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 .reduce-motion #history-full-region[data-loading="false"] > #history-full-list,
 html.reduce-motion #history-full-region[data-loading="false"] > #history-full-list,
 .reduce-motion .history-card-enter,
-html.reduce-motion .history-card-enter {
+html.reduce-motion .history-card-enter,
+.reduce-motion .nodal-lazy-reveal,
+html.reduce-motion .nodal-lazy-reveal {
     animation: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
     #history-full-region[data-loading="false"] > #history-full-list,
-    .history-card-enter {
+    .history-card-enter,
+    .nodal-lazy-reveal {
         animation: none !important;
     }
 }
@@ -4412,7 +4642,7 @@ html.reduce-motion #stats-host-session-select {
 }
 
 .history-floating-search-btn:active {
-    transform: translateY(0) scale(0.97);
+    transform: translateY(0);
 }
 
 .history-floating-search-btn:focus-visible {
@@ -4463,6 +4693,59 @@ html[data-theme="paper"] .history-floating-search-btn:not(.hidden) {
         border-radius: 0.75rem;
         justify-content: flex-start;
         gap: 0.625rem;
+    }
+}
+
+@media (min-width: 768px) and (hover: hover) {
+    #history-floating-search-btn:not(.hidden),
+    .history-floating-search-btn:not(.hidden) {
+        min-width: 2.875rem;
+        max-width: 2.875rem;
+        padding: 0 0.75rem;
+        gap: 0;
+        overflow: hidden;
+        transition: max-width 240ms cubic-bezier(0.22, 1, 0.36, 1),
+                    min-width 240ms cubic-bezier(0.22, 1, 0.36, 1),
+                    padding 240ms cubic-bezier(0.22, 1, 0.36, 1),
+                    gap 240ms cubic-bezier(0.22, 1, 0.36, 1),
+                    transform 160ms var(--ease-ui),
+                    border-color 160ms var(--ease-ui),
+                    background-color 160ms var(--ease-ui),
+                    opacity 160ms var(--ease-ui);
+    }
+
+    #history-floating-search-btn:not(.hidden) .history-floating-search-label,
+    #history-floating-search-btn:not(.hidden) .history-floating-search-kbd {
+        max-width: 0;
+        opacity: 0;
+        overflow: hidden;
+        padding-left: 0;
+        padding-right: 0;
+        border-width: 0;
+        transition: max-width 220ms cubic-bezier(0.22, 1, 0.36, 1),
+                    opacity 160ms var(--ease-ui);
+    }
+
+    #history-floating-search-btn:not(.hidden):hover,
+    #history-floating-search-btn:not(.hidden):focus-visible {
+        min-width: 240px;
+        max-width: 268px;
+        padding: 0 0.875rem 0 1rem;
+        gap: 0.625rem;
+    }
+
+    #history-floating-search-btn:not(.hidden):hover .history-floating-search-label,
+    #history-floating-search-btn:not(.hidden):focus-visible .history-floating-search-label {
+        max-width: 170px;
+        opacity: 1;
+    }
+
+    #history-floating-search-btn:not(.hidden):hover .history-floating-search-kbd,
+    #history-floating-search-btn:not(.hidden):focus-visible .history-floating-search-kbd {
+        max-width: 2rem;
+        padding: 0 0.35rem;
+        border-width: 1px;
+        opacity: 1;
     }
 }
 
@@ -5120,10 +5403,20 @@ html.reduce-motion .history-search-recent-remove-btn {
 
     #customize-content > .advanced-settings-details:last-child,
     #remedial-setup-modal .advanced-settings-details:last-child,
-    #account-advanced-options,
+    #account-modal-overlay #account-advanced-options,
     #account-advanced-options-logged-out {
         margin-bottom: -1.25rem;
         border-bottom-width: 0;
+    }
+
+    /* Keep Account page Advanced Options cleanly framed with vertical spacing above Sign Out */
+    #account-view-container #account-footer-actions > #account-advanced-options {
+        margin-left: 0;
+        margin-right: 0;
+        margin-bottom: 0;
+        width: 100% !important;
+        border-width: 1px;
+        border-radius: 0.625rem;
     }
 
     .advanced-settings-details > summary {
@@ -6306,9 +6599,14 @@ html:not([data-theme="paper"]) #account-view-container #account-card[data-loadin
     display: grid !important;
     grid-template-columns: minmax(0, 1fr) !important;
     padding: 0.5rem 0 0 !important;
-    gap: 1.5rem !important;
+    gap: 1.25rem !important;
     overflow: visible !important;
     align-items: start !important;
+}
+html:not([data-theme="paper"]) #account-view-container #account-left-col,
+html:not([data-theme="paper"]) #account-view-container #account-right-col,
+html:not([data-theme="paper"]) #account-view-container #account-loading-skeleton .account-layout-col {
+    display: contents !important;
 }
 @media (min-width: 1024px) {
     html:not([data-theme="paper"]) #account-view-container #account-logged-in-content:not(.hidden),
@@ -6316,16 +6614,17 @@ html:not([data-theme="paper"]) #account-view-container #account-card[data-loadin
         grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr) !important;
         gap: 2rem !important;
     }
+    html:not([data-theme="paper"]) #account-view-container #account-left-col,
+    html:not([data-theme="paper"]) #account-view-container #account-right-col,
+    html:not([data-theme="paper"]) #account-view-container #account-loading-skeleton .account-layout-col {
+        display: flex !important;
+        flex-direction: column !important;
+        width: 100% !important;
+        gap: 1.25rem !important;
+    }
     html:not([data-theme="paper"]) #account-view-container #account-footer-actions {
         grid-column: 1 / -1 !important;
     }
-}
-html:not([data-theme="paper"]) #account-view-container #account-left-col,
-html:not([data-theme="paper"]) #account-view-container #account-right-col {
-    display: flex !important;
-    flex-direction: column !important;
-    width: 100% !important;
-    gap: 1.25rem !important;
 }
 
 /* Profile rows — flat hairline-divided list */
@@ -6428,6 +6727,12 @@ html:not([data-theme="paper"]) #age-consent-panel {
     border-radius: 0;
     padding: 1.25rem 0 0;
 }
+@media (min-width: 1024px) {
+    html:not([data-theme="paper"]) #account-view-container #age-consent-panel {
+        border-top: 0;
+        padding-top: 0;
+    }
+}
 html:not([data-theme="paper"]) .age-consent-meta-item {
     background-color: rgba(255, 255, 255, 0.02);
     border-color: var(--border-subtle, rgba(236, 238, 242, 0.08));
@@ -6442,17 +6747,14 @@ html:not([data-theme="paper"]) #account-view-container #account-footer-actions {
     gap: 1.25rem;
     padding-top: 0;
 }
-html:not([data-theme="paper"]) #account-view-container #age-consent-panel {
-    order: 1;
-}
 html:not([data-theme="paper"]) #account-view-container #account-footer-actions > details {
-    order: 2;
+    order: 1;
     background-color: rgba(255, 255, 255, 0.02);
     border-color: var(--border-subtle, rgba(236, 238, 242, 0.08));
     border-radius: 0.625rem;
 }
 html:not([data-theme="paper"]) #account-view-container #logout-btn {
-    order: 3;
+    order: 2;
     width: 100%;
     padding: 0.625rem 1rem;
     border-radius: 0.5rem;
@@ -6521,6 +6823,454 @@ html:not([data-theme="paper"]) #resume-quiz-btn:hover {
     background-color: rgba(236, 238, 242, 0.08) !important;
     border-color: rgba(236, 238, 242, 0.2);
 }
+
+/* =========================================================================
+   UX #10: Readable Line Length (~65ch prose measure for long-form copy)
+   ========================================================================= */
+#quiz-view #question-text,
+#quiz-view #explanation-area,
+#quiz-view #explanation-text,
+#review-view p,
+#review-view li,
+#about-view .info-card p,
+#about-view .info-card li,
+#whats-new-view p,
+#whats-new-view li,
+#help-view p,
+#help-view li,
+.nodal-prose-page p,
+.nodal-prose-page li {
+    max-width: 65ch;
+}
+
+#about-view .info-card p,
+#about-view .info-card li {
+    font-size: 0.875rem;
+    line-height: 1.65;
+}
+
+.nodal-prose-page section {
+    font-size: 0.9375rem;
+    line-height: 1.7;
+}
+
+/* =========================================================================
+   PHASE 5: UI MICRO-INTERACTIONS & MOTION
+   02 Tab Indicator, 07 Icon Morphing, 08 Expanding Buttons,
+   11 Drag Overlay & Reorder, 13 Undo Restoration Pulse
+   ========================================================================= */
+
+/* 02. Sliding Tab Indicator */
+.nodal-tab-indicator {
+    position: absolute;
+    left: 0;
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0;
+    will-change: transform, width;
+    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+                width 240ms cubic-bezier(0.22, 1, 0.36, 1),
+                height 240ms cubic-bezier(0.22, 1, 0.36, 1),
+                opacity 150ms var(--ease-ui);
+}
+
+.nodal-tab-indicator--underline {
+    bottom: 0;
+    height: 2px;
+    border-radius: 9999px;
+    background: var(--accent, #60a5fa);
+}
+
+.nodal-tab-indicator--pill {
+    top: 0;
+    border-radius: 0.625rem;
+    background: rgba(96, 165, 250, 0.16);
+    border: 1px solid rgba(96, 165, 250, 0.28);
+}
+
+html[data-theme="paper"] .nodal-tab-indicator--pill {
+    background: rgba(37, 99, 235, 0.1);
+    border-color: rgba(37, 99, 235, 0.22);
+}
+
+/* Keep tab buttons stacked cleanly above the sliding pill */
+[data-sliding-tabs="true"] > button,
+[data-sliding-tabs="true"] > [role="tab"] {
+    position: relative;
+    z-index: 1;
+}
+
+/* Calm neutral (non-blue) sliding pill for mobile bottom nav */
+#mobile-bottom-nav > .nodal-tab-indicator--pill {
+    border-radius: 0.5rem;
+    background: var(--surface-elevated, #1e222c);
+    border: 0;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+html[data-theme="paper"] #mobile-bottom-nav > .nodal-tab-indicator--pill {
+    background: rgba(15, 23, 42, 0.08);
+    border: 0;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+/* Let the single neutral sliding pill show through active mobile nav buttons without double stacking */
+html:not([data-theme="paper"]) #mobile-bottom-nav[data-sliding-tabs="true"] > button.bg-blue-600,
+html[data-theme="paper"] #mobile-bottom-nav[data-sliding-tabs="true"] > button.bg-blue-600 {
+    background-color: transparent !important;
+    box-shadow: none !important;
+}
+
+html[data-theme="paper"] #mobile-bottom-nav[data-sliding-tabs="true"] > button.bg-blue-600 {
+    color: var(--text-primary, #0f172a) !important;
+}
+
+/* 07. SVG Icon Morphing (Copy -> Checkmark, Eye toggles) */
+.nodal-icon-morph-svg {
+    transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), opacity 120ms ease;
+    transform-origin: center;
+}
+
+.nodal-icon-morph-svg.is-morphed-out {
+    opacity: 0;
+    transform: scale(0.65) rotate(-18deg);
+}
+
+.nodal-icon-morph-svg.is-morphed-in {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+}
+
+/* 08. Generic Expanding Action Button (desktop hover/focus reveal) */
+.nodal-expanding-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0;
+    overflow: hidden;
+    transition: gap 200ms cubic-bezier(0.22, 1, 0.36, 1), padding 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nodal-expanding-btn .nodal-expanding-btn-label {
+    display: inline-block;
+    max-width: 0;
+    opacity: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    transition: max-width 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms var(--ease-ui);
+}
+
+@media (hover: hover) {
+    .nodal-expanding-btn:hover,
+    .nodal-expanding-btn:focus-visible {
+        gap: 0.375rem;
+    }
+    .nodal-expanding-btn:hover .nodal-expanding-btn-label,
+    .nodal-expanding-btn:focus-visible .nodal-expanding-btn-label {
+        max-width: 8rem;
+        opacity: 1;
+    }
+}
+
+/* 11. Smooth Drag-and-Drop Overlay & File Queue Reorder States */
+.home-drag-overlay {
+    opacity: 0;
+    visibility: hidden;
+    transform: scale(0.985);
+    transition: opacity 180ms var(--ease-ui), transform 180ms var(--ease-ui), visibility 0s linear 180ms;
+}
+
+.home-drag-overlay.is-drag-active {
+    opacity: 1;
+    visibility: visible;
+    transform: scale(1);
+    transition: opacity 180ms var(--ease-ui), transform 180ms var(--ease-ui), visibility 0s;
+}
+
+.file-reorder-item {
+    transition: border-color 150ms var(--ease-ui), background-color 150ms var(--ease-ui), opacity 150ms var(--ease-ui);
+}
+
+.file-reorder-item.is-dragging {
+    opacity: 0.45;
+    border-style: dashed;
+}
+
+.file-reorder-item.is-drag-over {
+    border-color: rgba(96, 165, 250, 0.85) !important;
+    background-color: rgba(59, 130, 246, 0.14) !important;
+}
+
+/* 13. Animated Undo Restoration Highlight */
+@keyframes nodalUndoRestored {
+    0% {
+        box-shadow: 0 0 0 0 rgba(96, 165, 250, 0.55);
+        background-color: rgba(59, 130, 246, 0.22);
+    }
+    55% {
+        box-shadow: 0 0 0 6px rgba(96, 165, 250, 0.12);
+        background-color: rgba(59, 130, 246, 0.12);
+    }
+    100% {
+        box-shadow: 0 0 0 0 rgba(96, 165, 250, 0);
+    }
+}
+
+.nodal-undo-restored {
+    animation: nodalUndoRestored 800ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* =========================================================================
+   SEGMENTED 6-BOX EMAIL OTP INPUT & VERIFICATION ANIMATIONS
+   ========================================================================= */
+.otp-digit-grid {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 0.5rem;
+    width: 100%;
+}
+
+.otp-digit-slot {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.75rem;
+    background: rgba(15, 23, 42, 0.72);
+    border: 1.5px solid rgba(148, 163, 184, 0.34);
+    transition: border-color 150ms var(--ease-ui, ease),
+                background-color 150ms var(--ease-ui, ease),
+                box-shadow 150ms var(--ease-ui, ease),
+                transform 150ms var(--ease-ui, ease);
+}
+
+.otp-digit-slot:focus-within {
+    border-color: var(--accent, #3b82f6);
+    background: rgba(30, 41, 59, 0.88);
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.22);
+}
+
+.otp-digit-slot.is-filled {
+    border-color: rgba(148, 163, 184, 0.55);
+}
+
+.otp-digit-slot.is-filled:focus-within {
+    border-color: var(--accent, #3b82f6);
+}
+
+.otp-digit-input {
+    width: 100%;
+    height: 3.25rem;
+    padding: 0;
+    border: 0;
+    border-radius: inherit;
+    background: transparent;
+    color: #f8fafc;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 1.375rem;
+    font-weight: 700;
+    line-height: 1;
+    text-align: center;
+    outline: none;
+    caret-color: var(--accent, #60a5fa);
+    font-variant-numeric: tabular-nums;
+}
+
+.otp-digit-input:focus,
+.otp-digit-input:focus-visible {
+    outline: none !important;
+    box-shadow: none !important;
+}
+
+.otp-digit-input:disabled {
+    cursor: default;
+}
+
+@keyframes otpDigitPlace {
+    0% {
+        opacity: 0;
+        transform: scale(0.62) translateY(5px);
+    }
+    70% {
+        opacity: 1;
+        transform: scale(1.06) translateY(-1px);
+    }
+    100% {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+    }
+}
+
+.otp-digit-slot.otp-digit-enter .otp-digit-input {
+    animation: otpDigitPlace 170ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes otpDigitExit {
+    0% {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+    }
+    100% {
+        opacity: 0;
+        transform: scale(0.55) translateY(-5px);
+    }
+}
+
+.otp-digit-exit-ghost {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    color: #cbd5e1;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 1.375rem;
+    font-weight: 700;
+    animation: otpDigitExit 140ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes otpErrorShake {
+    0%, 100% { transform: translateX(0); }
+    16% { transform: translateX(-6px); }
+    32% { transform: translateX(6px); }
+    48% { transform: translateX(-4px); }
+    64% { transform: translateX(4px); }
+    80% { transform: translateX(-2px); }
+}
+
+.otp-digit-grid.otp-group--shake {
+    animation: otpErrorShake 380ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+.otp-digit-grid.otp-group--error .otp-digit-slot {
+    border-color: rgba(244, 63, 94, 0.85) !important;
+    background: rgba(244, 63, 94, 0.12) !important;
+    box-shadow: 0 0 0 2px rgba(244, 63, 94, 0.18);
+}
+
+.otp-digit-grid.otp-group--error .otp-digit-input {
+    color: #fecdd3;
+}
+
+@keyframes otpSuccessPop {
+    0% { transform: scale(1); }
+    45% { transform: scale(1.06); }
+    100% { transform: scale(1); }
+}
+
+.otp-digit-grid.otp-group--success .otp-digit-slot {
+    border-color: rgba(16, 185, 129, 0.85) !important;
+    background: rgba(16, 185, 129, 0.14) !important;
+    box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.18);
+    animation: otpSuccessPop 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.otp-digit-grid.otp-group--success .otp-digit-slot[data-otp-index="1"] { animation-delay: 28ms; }
+.otp-digit-grid.otp-group--success .otp-digit-slot[data-otp-index="2"] { animation-delay: 56ms; }
+.otp-digit-grid.otp-group--success .otp-digit-slot[data-otp-index="3"] { animation-delay: 84ms; }
+.otp-digit-grid.otp-group--success .otp-digit-slot[data-otp-index="4"] { animation-delay: 112ms; }
+.otp-digit-grid.otp-group--success .otp-digit-slot[data-otp-index="5"] { animation-delay: 140ms; }
+
+.otp-digit-grid.otp-group--success .otp-digit-input {
+    color: #a7f3d0;
+}
+
+.otp-submit-btn.is-verified {
+    background-color: #059669 !important;
+    border-color: rgba(16, 185, 129, 0.55) !important;
+    color: #ffffff !important;
+}
+
+@keyframes otpCheckDraw {
+    from { stroke-dashoffset: 28; }
+    to { stroke-dashoffset: 0; }
+}
+
+@keyframes otpCheckScaleIn {
+    from {
+        opacity: 0;
+        transform: scale(0.6);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+.otp-success-check-svg {
+    animation: otpCheckScaleIn 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.otp-success-check-path {
+    stroke-dasharray: 28;
+    stroke-dashoffset: 28;
+    animation: otpCheckDraw 280ms cubic-bezier(0.22, 1, 0.36, 1) 80ms forwards;
+}
+
+/* Paper light theme parity for OTP boxes */
+html[data-theme="paper"] .otp-digit-slot {
+    background: #f8fafc;
+    border-color: rgba(15, 23, 42, 0.2);
+}
+
+html[data-theme="paper"] .otp-digit-slot:focus-within {
+    background: #ffffff;
+    border-color: #2563eb;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
+}
+
+html[data-theme="paper"] .otp-digit-input,
+html[data-theme="paper"] .otp-digit-exit-ghost {
+    color: #0f172a;
+}
+
+html[data-theme="paper"] .otp-digit-grid.otp-group--error .otp-digit-slot {
+    border-color: #e11d48 !important;
+    background: rgba(225, 29, 72, 0.08) !important;
+}
+
+html[data-theme="paper"] .otp-digit-grid.otp-group--error .otp-digit-input {
+    color: #be123c;
+}
+
+html[data-theme="paper"] .otp-digit-grid.otp-group--success .otp-digit-slot {
+    border-color: #059669 !important;
+    background: rgba(16, 185, 129, 0.1) !important;
+}
+
+html[data-theme="paper"] .otp-digit-grid.otp-group--success .otp-digit-input {
+    color: #047857;
+}
+
+/* Reduced motion guards for OTP animations */
+html.reduce-motion .otp-digit-slot.otp-digit-enter .otp-digit-input,
+html.reduce-motion .otp-digit-exit-ghost,
+html.reduce-motion .otp-digit-grid.otp-group--shake,
+html.reduce-motion .otp-digit-grid.otp-group--success .otp-digit-slot,
+html.reduce-motion .otp-success-check-svg {
+    animation: none !important;
+}
+
+html.reduce-motion .otp-success-check-path {
+    animation: none !important;
+    stroke-dashoffset: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .otp-digit-slot.otp-digit-enter .otp-digit-input,
+    .otp-digit-exit-ghost,
+    .otp-digit-grid.otp-group--shake,
+    .otp-digit-grid.otp-group--success .otp-digit-slot,
+    .otp-success-check-svg {
+        animation: none !important;
+    }
+
+    .otp-success-check-path {
+        animation: none !important;
+        stroke-dashoffset: 0;
+    }
+}
+
 
 
 

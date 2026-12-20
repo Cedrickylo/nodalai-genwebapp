@@ -354,6 +354,7 @@ function buildFinalDeletionCompletedEmail({ displayName, email }) {
 
 async function purgeOwnedLiveReportR2Objects(uid, { listFirestoreCollection, getR2Json, deleteR2Key, r2Context, env }) {
     let pageToken = '';
+    const CONCURRENCY = 6;
     do {
         const page = await listFirestoreCollection(
             `users/${uid}/liveReports`,
@@ -361,16 +362,23 @@ async function purgeOwnedLiveReportR2Objects(uid, { listFirestoreCollection, get
             env
         ).catch(() => ({ docs: [], nextPageToken: null }));
 
+        const candidates = [];
         for (const doc of page.docs || []) {
             const sessionId = doc?.sessionId || decodeFirestoreDocId(doc?._id || '');
             const r2Key = typeof doc?.r2Key === 'string' && doc.r2Key.startsWith('stats/live/')
                 ? doc.r2Key
                 : (sessionId ? `stats/live/${encodeURIComponent(String(sessionId))}.json` : null);
-            if (!r2Key) continue;
-            const stored = await getR2Json(r2Key, r2Context).catch(() => null);
-            if (stored && (!stored.hostUid || String(stored.hostUid) === String(uid))) {
-                await deleteR2Key(r2Key, r2Context).catch(() => null);
-            }
+            if (r2Key) candidates.push(r2Key);
+        }
+
+        for (let i = 0; i < candidates.length; i += CONCURRENCY) {
+            const batch = candidates.slice(i, i + CONCURRENCY);
+            await Promise.all(batch.map(async (r2Key) => {
+                const stored = await getR2Json(r2Key, r2Context).catch(() => null);
+                if (stored && (!stored.hostUid || String(stored.hostUid) === String(uid))) {
+                    await deleteR2Key(r2Key, r2Context).catch(() => null);
+                }
+            }));
         }
         pageToken = page.nextPageToken || '';
     } while (pageToken);

@@ -4,7 +4,7 @@
 
 import {
     applyCors,
-    checkRateLimit as defaultCheckRateLimit,
+    checkDistributedRateLimit as defaultCheckDistributedRateLimit,
     getClientIp,
     logSecurityEvent,
     validateCsrf
@@ -35,8 +35,8 @@ export async function handleRequestAccountDeletion(req, res, deps = {}) {
 
     const env = deps.env || req.env || null;
     const clientIp = getClientIp(req);
-    const checkRateLimitFn = deps.checkRateLimit || defaultCheckRateLimit;
-    const ipRate = checkRateLimitFn(`req_del_ip_${clientIp}`, 5, 15 * 60 * 1000);
+    const checkRateLimitFn = deps.checkRateLimit || ((k, m, w) => defaultCheckDistributedRateLimit(k, m, w, { env }));
+    const ipRate = await checkRateLimitFn(`req_del_ip_${clientIp}`, 5, 15 * 60 * 1000);
     if (!ipRate.allowed) {
         res.setHeader('Retry-After', String(ipRate.retryAfterSeconds));
         return res.status(429).json({
@@ -76,7 +76,7 @@ export async function handleRequestAccountDeletion(req, res, deps = {}) {
         });
     }
 
-    const uidRate = checkRateLimitFn(`req_del_uid_${decoded.uid}`, 3, 15 * 60 * 1000);
+    const uidRate = await checkRateLimitFn(`req_del_uid_${decoded.uid}`, 3, 15 * 60 * 1000);
     if (!uidRate.allowed) {
         res.setHeader('Retry-After', String(uidRate.retryAfterSeconds));
         return res.status(429).json({

@@ -3,6 +3,7 @@ import { onViewChanged } from '../tutorial.js';
 import { customConfirm, openModalWithAnimation, closeModalWithAnimation, unlockBackgroundScroll, getLockedScrollY, syncLockedScrollTarget, showToast } from './modals.js';
 import { setupScrollReactiveHeader } from './stickyHeader.js';
 import { initMobileKeyboardViewportTracker, syncMobileKeyboardViewport } from '../bottomSheet.js';
+import { syncSlidingTabIndicator } from './uiMotion.js';
 
 const routerBridges = {
     updateResumeButtonVisibility: () => {},
@@ -117,6 +118,16 @@ export function updateNavHighlights(activeKey) {
         elements.mobileNavMenuBtn.classList.toggle('text-white', isMenuPage);
         elements.mobileNavMenuBtn.classList.toggle('bg-blue-600', isMenuPage);
         elements.mobileNavMenuBtn.classList.toggle('text-gray-300', !isMenuPage);
+    }
+
+    // 1b. Sliding pill indicator behind the active mobile nav item
+    const mobileNavEl = document.getElementById('mobile-bottom-nav');
+    const activeMobileBtn = effectiveKey === 'home' ? elements.mobileNavHomeBtn
+        : effectiveKey === 'history' ? elements.mobileNavHistoryBtn
+        : isMenuPage ? elements.mobileNavMenuBtn : null;
+    if (mobileNavEl && activeMobileBtn) {
+        mobileNavEl.dataset.slidingTabs = 'true';
+        syncSlidingTabIndicator(mobileNavEl, activeMobileBtn, { mode: 'pill' });
     }
 
     // --- NEW: Active context highlights directly on buttons inside the open Modal list ---
@@ -461,10 +472,36 @@ export async function closeSearchToPreviousRoute() {
     showView(targetViewId || 'start', true, { restoreScrollY });
 }
 
+const TOP_LEVEL_SCROLL_PRESERVED_VIEWS = new Set([
+    'start',
+    'history-fullscreen',
+    'downloads',
+    'live-hub',
+    'about',
+    'help',
+    'whats-new'
+]);
+const viewScrollPositions = new Map();
+
 export function showView(id, pushHash = true, options = {}) {
-    const { restoreScrollY = null } = options || {};
-    const hasRestoreScroll = typeof restoreScrollY === 'number' && Number.isFinite(restoreScrollY) && restoreScrollY >= 0;
+    const { restoreScrollY = null, resetScroll = false } = options || {};
+    const hasExplicitRestore = typeof restoreScrollY === 'number' && Number.isFinite(restoreScrollY) && restoreScrollY >= 0;
     const previousViewId = getActiveViewId();
+
+    // Save current top-level view scroll position before switching away
+    if (previousViewId && previousViewId !== id && TOP_LEVEL_SCROLL_PRESERVED_VIEWS.has(previousViewId)) {
+        const currentY = window.scrollY || document.documentElement.scrollTop || 0;
+        if (Number.isFinite(currentY) && currentY >= 0) {
+            viewScrollPositions.set(previousViewId, currentY);
+        }
+    }
+    const savedViewScroll = (!hasExplicitRestore && !resetScroll && previousViewId !== id && TOP_LEVEL_SCROLL_PRESERVED_VIEWS.has(id))
+        ? viewScrollPositions.get(id)
+        : null;
+    const effectiveRestoreScroll = hasExplicitRestore
+        ? restoreScrollY
+        : (typeof savedViewScroll === 'number' && Number.isFinite(savedViewScroll) && savedViewScroll >= 0 ? savedViewScroll : null);
+    const hasRestoreScroll = effectiveRestoreScroll !== null;
 
     const isSearchSubflowSource = previousViewId === 'history-search' || previousViewId === 'statistics' || previousViewId === 'review';
     if (hasInitialViewShown && id === 'history-search' && !isSearchSubflowSource) {
@@ -480,6 +517,9 @@ export function showView(id, pushHash = true, options = {}) {
     hasInitialViewShown = true;
 
     // 1. Switch the visible page
+    if (elements.historyActionsModal?.classList?.contains('is-desktop-popover') && !elements.historyActionsModal.classList.contains('hidden')) {
+        routerBridges.closeHistoryActionsModal(true, false, { immediate: true });
+    }
     Object.values(elements.views).forEach(v => { if (v) v.classList.remove('active'); });
     if (elements.views[id]) elements.views[id].classList.add('active');
 
@@ -513,9 +553,9 @@ export function showView(id, pushHash = true, options = {}) {
     }
     setLiveQuizNavLock(id === 'live');
 
-    // 3. Reset scroll position to topmost of the page immediately upon navigation (or restore exact origin scroll)
+    // 3. Restore explicit/saved top-level scroll position, or reset to top for fresh task views
     state.preModalScrollY = null;
-    const targetTop = hasRestoreScroll ? restoreScrollY : 0;
+    const targetTop = hasRestoreScroll ? effectiveRestoreScroll : 0;
     syncLockedScrollTarget(targetTop);
     window.scrollTo({ top: targetTop, left: 0, behavior: 'instant' });
     document.documentElement.scrollTop = targetTop;
@@ -816,8 +856,8 @@ export async function handlePopState(event) {
             const returnView = event.state?.view || state.historyMenuOriginView || hashToView(targetHash);
             const switchedView = Boolean(returnView && currentViewId !== returnView);
             if (switchedView) {
-                showView(returnView, false);
                 const scrollY = state.historyMenuPreScrollY ?? state.preModalScrollY ?? event.state?.preScrollY;
+                showView(returnView, false, { restoreScrollY: typeof scrollY === 'number' ? scrollY : null });
                 if (scrollY !== null && scrollY !== undefined) {
                     syncLockedScrollTarget(scrollY);
                     window.scrollTo({ top: scrollY, behavior: 'instant' });
@@ -1029,28 +1069,30 @@ export async function handlePopState(event) {
             const originView = event.state?.view || state.historyMenuOriginView || (state.historyMenuOriginHash === '#downloads' ? 'downloads' : (state.historyMenuOriginHash === '#home' ? 'start' : 'history-fullscreen'));
             const originHash = state.historyMenuOriginHash || (originView === 'history-search' ? viewToHash('history-search') : (originView === 'downloads' ? '#downloads' : (originView === 'start' ? '#home' : '#history')));
 
+            const scrollY = state.historyMenuPreScrollY ?? state.preModalScrollY ?? event.state?.preScrollY;
+            const restoreOpt = typeof scrollY === 'number' ? { restoreScrollY: scrollY } : {};
+
             if (originView === 'history-fullscreen') {
                 state.historyOrigin = 'nav';
                 const { showAllHistoryFullScreen } = await import('../quiz/quizHistory.js');
-                showAllHistoryFullScreen(false);
+                showAllHistoryFullScreen(false, { resetPagination: false, ...restoreOpt });
                 updateNavHighlights('history');
             } else if (originView === 'history-search') {
                 const { renderHistorySearchResults } = await import('../quiz/quizHistorySearch.js');
-                showView('history-search', false, { restoreScrollY: state.preModalScrollY ?? null });
+                showView('history-search', false, { restoreScrollY: scrollY ?? state.preModalScrollY ?? null });
                 renderHistorySearchResults();
                 updateNavHighlights((state.searchMode === 'live-taken' || state.searchMode === 'live-hosted') ? 'live-hub' : 'history');
             } else if (originView === 'downloads') {
                 const { renderDownloadsView } = await import('../quiz/quizOffline.js');
-                renderDownloadsView(false);
+                renderDownloadsView(false, restoreOpt);
                 updateNavHighlights('downloads');
             } else if (originView === 'start') {
-                showView('start', false);
+                showView('start', false, restoreOpt);
                 updateNavHighlights('home');
             } else {
-                showView(originView, false);
+                showView(originView, false, restoreOpt);
             }
 
-            const scrollY = state.historyMenuPreScrollY ?? state.preModalScrollY ?? event.state?.preScrollY;
             if (scrollY !== null && scrollY !== undefined) {
                 window.scrollTo({ top: scrollY, behavior: 'instant' });
                 requestAnimationFrame(() => {

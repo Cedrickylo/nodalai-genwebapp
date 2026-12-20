@@ -10,6 +10,14 @@ import {
 } from '../helpers.js';
 import { showResults, displayExplanation } from './quizResults.js';
 import { hasOpenModal, resetQuizKeyboardOffset } from '../helpers/modals.js';
+import { triggerDirectionalSlide } from '../helpers/uiMotion.js';
+
+function slideQuestionCard(direction) {
+    const card = document.getElementById('question-text')?.parentElement;
+    const area = document.getElementById('answer-area');
+    triggerDirectionalSlide(card, direction);
+    triggerDirectionalSlide(area, direction);
+}
 
 let isSoloOptionShortcutBound = false;
 let soloAdvanceSuppressUntil = 0;
@@ -784,6 +792,13 @@ export function displayCurrentQuestion() {
 
     updateHeaderMeta(qData, state.currentQuestionIndex, totalQ);
     updateScoreAndStatsDisplay();
+    const quizProgBar = document.getElementById('quiz-question-progress-bar');
+    if (quizProgBar && totalQ > 0) {
+        const pct = Math.min(100, Math.max(0, Math.round(((state.currentQuestionIndex + 1) / totalQ) * 100)));
+        quizProgBar.style.width = `${pct}%`;
+        quizProgBar.setAttribute('aria-valuenow', String(pct));
+        quizProgBar.setAttribute('aria-valuetext', `Question ${state.currentQuestionIndex + 1} of ${totalQ}`);
+    }
 
     if (questionTextEl) questionTextEl.textContent = qData.question;
     const questionType = (qData.type || '').toString().trim().toLowerCase();
@@ -891,6 +906,7 @@ export function displayCurrentQuestion() {
             const btn = document.createElement('button');
             populateChoiceOptionButton(btn, opt, idx);
             const isSelected = savedAnswer && opt.toString().trim().toLowerCase() === savedAnswer.toString().trim().toLowerCase();
+            btn.setAttribute('aria-pressed', String(Boolean(isSelected)));
             
             btn.className = `option-btn w-full ${isTrueFalse ? 'text-center text-lg font-bold py-5 justify-center' : 'text-left p-4'} rounded-lg border-2 transition-colors ${
                 isSelected 
@@ -906,9 +922,11 @@ export function displayCurrentQuestion() {
                     optsCont.querySelectorAll('.option-btn').forEach(b => {
                         b.classList.remove('bg-blue-600', 'border-blue-400', 'text-white', 'font-bold');
                         b.classList.add('bg-gray-700', 'border-gray-600', 'text-gray-300', 'hover:bg-gray-600');
+                        b.setAttribute('aria-pressed', 'false');
                     });
                     btn.classList.remove('bg-gray-700', 'border-gray-600', 'text-gray-300', 'hover:bg-gray-600');
                     btn.classList.add('bg-blue-600', 'border-blue-400', 'text-white', 'font-bold');
+                    btn.setAttribute('aria-pressed', 'true');
 
                     saveModernAnswer(opt);
                 } else {
@@ -918,9 +936,11 @@ export function displayCurrentQuestion() {
                         optsCont.querySelectorAll('.option-btn').forEach(b => {
                             b.classList.remove('bg-blue-600', 'border-blue-400', 'text-white', 'font-bold');
                             b.classList.add('bg-gray-700', 'border-gray-600', 'text-gray-300', 'hover:bg-gray-600');
+                            b.setAttribute('aria-pressed', 'false');
                         });
                         btn.classList.remove('bg-gray-700', 'border-gray-600', 'text-gray-300', 'hover:bg-gray-600');
                         btn.classList.add('bg-blue-600', 'border-blue-400', 'text-white', 'font-bold');
+                        btn.setAttribute('aria-pressed', 'true');
 
                         // Unlocks Next button to confirm selection
                         if (state.isReviewingUnanswered) {
@@ -943,7 +963,7 @@ export function displayCurrentQuestion() {
 
     } else if (questionType === 'identification') {
         const initialVal = savedAnswer || '';
-        answerAreaEl.innerHTML = `<input type="text" id="id-ans" class="w-full bg-gray-700 border border-gray-600 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-blue-500" value="${escapeHtml(initialVal)}" placeholder="Type your answer...">` +
+        answerAreaEl.innerHTML = `<div class="space-y-1.5"><label for="id-ans" class="block text-xs font-medium text-gray-300">Your Answer</label><input type="text" id="id-ans" class="w-full bg-gray-700 border border-gray-600 rounded-lg px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-blue-500" value="${escapeHtml(initialVal)}" placeholder="Type your answer..."></div>` +
             (!isSummaryOnly && !state.currentQuizConfig.allowChangeSelection ? `<button id="submit-btn" class="w-full mt-4 bg-gray-600 hover:bg-gray-500 text-white font-bold py-2 px-4 rounded-lg transition-colors">Submit</button>` : '');
         
         const idIn = document.getElementById('id-ans');
@@ -987,7 +1007,7 @@ export function displayCurrentQuestion() {
 
     } else if (questionType === 'enumeration') {
         const initialVal = Array.isArray(savedAnswer) ? savedAnswer.join('\n') : (savedAnswer || '');
-        answerAreaEl.innerHTML = `<textarea id="en-ans" class="w-full bg-gray-700 border border-gray-600 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-blue-500" rows="4" placeholder="List items, one per line...">${escapeHtml(initialVal)}</textarea>` +
+        answerAreaEl.innerHTML = `<div class="space-y-1.5"><label for="en-ans" class="block text-xs font-medium text-gray-300">Your Answers (one per line)</label><textarea id="en-ans" class="w-full bg-gray-700 border border-gray-600 rounded-lg px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-blue-500" rows="4" placeholder="List items, one per line...">${escapeHtml(initialVal)}</textarea></div>` +
             (!isSummaryOnly && !state.currentQuizConfig.allowChangeSelection ? `<button id="submit-btn" class="w-full mt-4 bg-gray-600 hover:bg-gray-500 text-white font-bold py-2 px-4 rounded-lg transition-colors">Submit</button>` : '');
         
         const enIn = document.getElementById('en-ans');
@@ -1097,6 +1117,7 @@ export function displayPreviousQuestion() {
     if (state.currentQuestionIndex > 0) {
         state.currentQuestionIndex--;
         displayCurrentQuestion();
+        slideQuestionCard('backward');
         persistQuizProgress();
     }
 }
@@ -1112,6 +1133,7 @@ export function displayNextQuestion() {
             if (state.currentQuestionIndex < totalQ - 1) {
                 state.currentQuestionIndex++;
                 displayCurrentQuestion();
+                slideQuestionCard('forward');
                 persistQuizProgress();
             } else {
                 // On the final question, submit action triggers unanswered verification
@@ -1132,6 +1154,7 @@ export function displayNextQuestion() {
             if (state.currentQuestionIndex < totalQ - 1) {
                 state.currentQuestionIndex++;
                 displayCurrentQuestion();
+                slideQuestionCard('forward');
                 persistQuizProgress();
             } else {
                 checkAndHandleSubmit();

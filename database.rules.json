@@ -3,6 +3,7 @@
     ".read": false,
     ".write": false,
     "liveSessions": {
+      ".indexOn": ["hostUid", "status", "lastActivityAt", "createdAt"],
       "$roomCode": {
         ".read": "auth != null",
         ".write": "auth != null && ((!data.exists() && newData.child('hostUid').val() === auth.uid) || (data.exists() && data.child('hostUid').val() === auth.uid))",

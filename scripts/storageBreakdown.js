@@ -15,6 +15,7 @@ import {
 } from './networkStatus.js';
 import { logAuditEvent } from './auditLogger.js';
 import { scheduleOptimisticDelete } from './deleteNotification.js';
+import { captureFlipPositions, playFlipAnimations } from './helpers/uiMotion.js';
 import {
     showView,
     getActiveViewId,
@@ -612,11 +613,15 @@ export function renderBreakdownData(payload) {
     if (listEl) {
         if (items.length === 0) {
             listEl.innerHTML = `
-                <div class="p-8 text-center space-y-2">
+                <div class="p-8 text-center space-y-3">
                     <p class="text-sm font-medium text-gray-200">No files stored in your cloud account yet.</p>
-                    <p class="text-xs text-gray-400">Your account usage is 0 KB.</p>
+                    <p class="text-xs text-gray-400">Your account usage is 0 KB. Generate or import a quiz to start syncing to Nodal Cloud.</p>
+                    <button type="button" data-breakdown-empty-action="home" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition cursor-pointer">Create a Quiz</button>
                 </div>
             `;
+            listEl.querySelector('[data-breakdown-empty-action="home"]')?.addEventListener('click', () => {
+                showView('start');
+            });
             if (totalRowEl) {
                 totalRowEl.classList.add('hidden');
                 totalRowEl.innerHTML = '';
@@ -624,16 +629,25 @@ export function renderBreakdownData(payload) {
         } else if (filteredItems.length === 0) {
             const filterLabel = getCategoryFilterLabel(activeStorageCategoryFilter);
             listEl.innerHTML = `
-                <div class="p-8 text-center space-y-1.5">
+                <div class="p-8 text-center space-y-2.5">
                     <p class="text-sm font-medium text-gray-200">No ${escapeHtml(filterLabel)} items stored.</p>
-                    <p class="text-xs text-gray-400">Select "All Files" above to view all ${items.length} stored ${items.length === 1 ? 'file' : 'files'}.</p>
+                    <p class="text-xs text-gray-400">You have ${items.length} stored ${items.length === 1 ? 'file' : 'files'} in other categories.</p>
+                    <button type="button" data-breakdown-empty-action="reset-filter" class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition cursor-pointer">Show All Files</button>
                 </div>
             `;
+            listEl.querySelector('[data-breakdown-empty-action="reset-filter"]')?.addEventListener('click', () => {
+                const filterSelect = document.getElementById('storage-breakdown-category-filter');
+                if (filterSelect) {
+                    filterSelect.value = 'all';
+                    filterSelect.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+            });
             if (totalRowEl) {
                 totalRowEl.classList.add('hidden');
                 totalRowEl.innerHTML = '';
             }
         } else {
+            const flipPrev = captureFlipPositions(listEl, '[data-breakdown-id]', 'data-breakdown-id');
             listEl.innerHTML = filteredItems.map((item, idx) => {
                 const style = CATEGORY_STYLE_MAP[item.category] || CATEGORY_STYLE_MAP.other;
                 const sharePct = totalBytes > 0 ? (item.bytes / totalBytes) * 100 : 0;
@@ -688,6 +702,7 @@ export function renderBreakdownData(payload) {
                     </div>
                 `;
             }).join('');
+            playFlipAnimations(listEl, '[data-breakdown-id]', flipPrev, 'data-breakdown-id');
 
             if (totalRowEl) {
                 const displayTotalBytes = isFiltered ? filteredBytes : totalBytes;
@@ -789,6 +804,16 @@ export async function renderStorageBreakdownView({ forceRefresh = false } = {}) 
         return;
     }
 
+    // Serve fresh cached breakdown (< 60s old) immediately unless forceRefresh is explicitly requested
+    const BREAKDOWN_FRESHNESS_MS = 60 * 1000;
+    const cachedAtMs = Number(cached?.fetchedAt) || 0;
+    if (!forceRefresh && hasMatchingCache && cachedAtMs > 0 && (Date.now() - cachedAtMs) < BREAKDOWN_FRESHNESS_MS) {
+        setBreakdownLoadingState(false);
+        clearBreakdownNotice();
+        renderBreakdownData(cached);
+        return;
+    }
+
     setBreakdownLoadingState(true);
 
     try {
@@ -824,6 +849,7 @@ export async function renderStorageBreakdownView({ forceRefresh = false } = {}) 
             }
 
             payload = filterPendingDeletesFromBreakdownPayload(payload);
+            payload.fetchedAt = Date.now();
             state.lastStorageBreakdown = payload;
             setBreakdownLoadingState(false);
             renderBreakdownData(payload);
@@ -1035,6 +1061,9 @@ async function handleStorageBreakdownDelete(itemId) {
         itemLabel: item.categoryLabel || '',
         durationMs: 5000,
         trackKeys: Array.from(trackedKeys),
+        restoredSelector: () => Array.from(idsToRemove)
+            .map((id) => `[data-breakdown-id="${(window.CSS && CSS.escape) ? CSS.escape(String(id)) : String(id)}"]`)
+            .join(', '),
         applyOptimistic: async () => {
             const removed = removeStorageBreakdownItemsLocally((it) => idsToRemove.has(it.id));
             removedItems = removed.removedItems;

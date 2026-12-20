@@ -925,12 +925,21 @@ function ensureUnifiedAgeGateModal() {
                             <input id="nodal-unified-guardian-cb" type="checkbox" class="mt-0.5 rounded border-gray-600 bg-gray-900 text-blue-500 focus:ring-blue-500">
                             <span>I confirm that a parent or legal guardian has approved my guest session.</span>
                         </label>
-                        <input id="nodal-unified-guardian-name-guest" type="text" maxlength="80" placeholder="Parent/guardian name (optional)" class="w-full px-3 py-2 rounded-lg bg-gray-900 border border-gray-700 text-xs text-white focus:outline-none focus:border-blue-500">
+                        <div class="space-y-1">
+                            <label for="nodal-unified-guardian-name-guest" class="block text-[11px] font-medium text-gray-300">Parent / Guardian Name (Optional)</label>
+                            <input id="nodal-unified-guardian-name-guest" type="text" maxlength="80" placeholder="Optional" class="w-full px-3 py-2 rounded-lg bg-gray-900 border border-gray-700 text-xs text-white focus:outline-none focus:border-blue-500">
+                        </div>
                     </div>
                     <div id="nodal-unified-minor-account" class="hidden space-y-2.5 rounded-xl bg-gray-800/70 border border-gray-700/70 p-3">
                         <p class="text-[11px] text-gray-300">Accounts for users aged 13–17 require parent/guardian email approval.</p>
-                        <input id="nodal-unified-guardian-name-acct" type="text" maxlength="80" placeholder="Parent/guardian name (optional)" class="w-full px-3 py-2 rounded-lg bg-gray-900 border border-gray-700 text-xs text-white focus:outline-none focus:border-blue-500">
-                        <input id="nodal-unified-guardian-email" type="email" maxlength="160" placeholder="Parent/guardian email address" class="w-full px-3 py-2 rounded-lg bg-gray-900 border border-gray-700 text-xs text-white focus:outline-none focus:border-blue-500">
+                        <div class="space-y-1">
+                            <label for="nodal-unified-guardian-name-acct" class="block text-[11px] font-medium text-gray-300">Parent / Guardian Name (Optional)</label>
+                            <input id="nodal-unified-guardian-name-acct" type="text" maxlength="80" placeholder="Optional" class="w-full px-3 py-2 rounded-lg bg-gray-900 border border-gray-700 text-xs text-white focus:outline-none focus:border-blue-500">
+                        </div>
+                        <div class="space-y-1">
+                            <label for="nodal-unified-guardian-email" class="block text-[11px] font-medium text-gray-300">Parent / Guardian Email Address</label>
+                            <input id="nodal-unified-guardian-email" type="email" autocomplete="email" maxlength="160" placeholder="parent@example.com" class="w-full px-3 py-2 rounded-lg bg-gray-900 border border-gray-700 text-xs text-white focus:outline-none focus:border-blue-500">
+                        </div>
                     </div>
                 </div>
                 <div id="nodal-unified-age-status" class="hidden rounded-xl px-3.5 py-2.5 text-xs leading-relaxed border"></div>

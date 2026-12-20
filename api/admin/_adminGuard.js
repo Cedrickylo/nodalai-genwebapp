@@ -4,7 +4,7 @@
 import {
     applyCors,
     validateCsrf,
-    checkRateLimit,
+    checkDistributedRateLimit,
     getClientIp,
     logSecurityEvent
 } from '../_security.js';
@@ -65,7 +65,7 @@ export async function guardAdminRequest(
     }
 
     const ip = getClientIp(req);
-    const rate = checkRateLimit(`${rateKey}:${ip}`, maxPerMin, 60_000);
+    const rate = await checkDistributedRateLimit(`${rateKey}:${ip}`, maxPerMin, 60_000, { env: req.env || null });
     if (!rate.allowed) {
         res.setHeader('Retry-After', String(rate.retryAfterSeconds));
         res.status(429).json({

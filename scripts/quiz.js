@@ -6,6 +6,7 @@
 import { elements, state, constants } from './state.js';
 import { setEncryptedStorageItem } from './quiz/quizCrypto.js';
 import { isAppOnline } from './networkStatus.js';
+import { animateCollapsibleSection, morphButtonIconToCheck } from './helpers/uiMotion.js';
 import { getActiveAuthProvider, isAnyCloudAccountSignedIn } from './authProvider.js';
 import { firebaseAdapter } from './adapters/firebaseAdapter.js';
 import { logAuditEvent } from './auditLogger.js';
@@ -286,6 +287,7 @@ export function attachQuizEventListeners() {
             document.execCommand('copy');
         }
         showToast('Link copied to clipboard!', { type: 'success', duration: 2000, group: 'clipboard' });
+        morphButtonIconToCheck(elements.copyShareLinkBtn);
     };
 
     // Toggle Short/Full Link Format Button
@@ -497,44 +499,43 @@ export function attachQuizEventListeners() {
         });
     }
 
-    // Disable Share Button
+    // Disable Share Button (Optimistic UI with automatic rollback on server error)
     elements.disableShareBtn.onclick = async () => {
-        const quiz = state.quizHistory[state.currentShareQuizKey];
+        const shareQuizKey = state.currentShareQuizKey;
+        const quiz = state.quizHistory[shareQuizKey];
         if (quiz && quiz.share && quiz.share.shareId) {
+            const { syncHistoryWithCloud, closeShareModal } = await import('./helpers.js');
+            const prevShare = { ...quiz.share };
+            const prevTimestamp = quiz.timestamp;
+            const revokedShareId = quiz.share.shareId;
+            const revokedProvider = quiz.share.provider || getActiveAuthProvider();
+
+            // Optimistically update local state, UI, and close modal before server responds
+            quiz.share = { isShared: false };
+            quiz.timestamp = Date.now();
+            persistQuizHistoryState();
+            refreshHistory();
+            closeShareModal(false);
+            showToast('Sharing disabled.', 3000, 'info');
+
             try {
-                const { syncHistoryWithCloud, closeShareModal, showLoadingOverlay, hideLoadingOverlay } = await import('./helpers.js');
-
-                // Provide immediate feedback: show blurred loading screen without polluting history
-                if (elements.shareModal) elements.shareModal.classList.add('hidden');
-                showLoadingOverlay('Revoking Link Access...', 'Removing shared quiz from cloud...');
-                
-                // Delete from active cloud store (Firestore)
-                const revokedShareId = quiz.share.shareId;
-                const revokedProvider = quiz.share.provider || getActiveAuthProvider();
                 await firebaseAdapter.deleteSharedQuiz(revokedShareId);
-                
-                // Reset metadata
-                quiz.share = { isShared: false };
-                quiz.timestamp = Date.now();
-
-                persistQuizHistoryState();
-
                 await syncHistoryWithCloud();
-                refreshHistory();
-                hideLoadingOverlay();
-                closeShareModal(false);
-                showToast('Sharing disabled.', 3000, 'info');
                 logAuditEvent('share_link_disabled', {
                     fileName: quiz.fileName || 'Quiz',
                     shareId: revokedShareId,
                     provider: revokedProvider
-                }, { targetId: state.currentShareQuizKey }).catch(() => {});
+                }, { targetId: shareQuizKey }).catch(() => {});
             } catch (err) {
-                console.error('Disable Error:', err);
-                const { hideLoadingOverlay } = await import('./helpers.js');
-                hideLoadingOverlay();
-                if (elements.shareModal) elements.shareModal.classList.remove('hidden');
-                showToast('Failed to disable sharing.', 3000, 'error');
+                console.error('Disable Share Error (rolling back):', err);
+                // Roll back optimistic state if cloud revocation failed
+                if (state.quizHistory[shareQuizKey]) {
+                    state.quizHistory[shareQuizKey].share = prevShare;
+                    state.quizHistory[shareQuizKey].timestamp = prevTimestamp;
+                    persistQuizHistoryState();
+                    refreshHistory();
+                }
+                showToast('Could not disable sharing on the server. Link status restored — please check your connection and try again.', 4500, 'error');
             }
         }
     };
@@ -732,13 +733,13 @@ export function attachQuizEventListeners() {
                     homeBtn.classList.toggle('text-white', key === 'home');
                     homeBtn.classList.toggle('bg-blue-600', key === 'home');
                     homeBtn.classList.toggle('text-gray-300', key !== 'home');
-                    homeBtn.setAttribute('aria-current', key === 'home' ? 'true' : 'false');
+                    homeBtn.setAttribute('aria-current', key === 'home' ? 'page' : 'false');
                 }
                 if (histBtn) {
                     histBtn.classList.toggle('text-white', key === 'history');
                     histBtn.classList.toggle('bg-blue-600', key === 'history');
                     histBtn.classList.toggle('text-gray-300', key !== 'history');
-                    histBtn.setAttribute('aria-current', key === 'history' ? 'true' : 'false');
+                    histBtn.setAttribute('aria-current', key === 'history' ? 'page' : 'false');
                 }
             }
 
@@ -759,7 +760,7 @@ export function attachQuizEventListeners() {
                     btn.classList.toggle('text-white', k === effectiveKey);
                     btn.classList.toggle('bg-blue-600', k === effectiveKey);
                     btn.classList.toggle('text-gray-300', k !== effectiveKey);
-                    btn.setAttribute('aria-current', k === effectiveKey ? 'true' : 'false');
+                    btn.setAttribute('aria-current', k === effectiveKey ? 'page' : 'false');
                 });
             }
 
@@ -911,12 +912,11 @@ export function attachQuizEventListeners() {
                     const chevron = btn.querySelector('.chevron-icon');
                     if (targetEl) {
                         const isExpanded = !targetEl.classList.contains('hidden');
+                        animateCollapsibleSection(targetEl, !isExpanded);
                         if (isExpanded) {
-                            targetEl.classList.add('hidden');
                             btn.setAttribute('aria-expanded', 'false');
                             if (chevron) chevron.classList.remove('rotate-180');
                         } else {
-                            targetEl.classList.remove('hidden');
                             btn.setAttribute('aria-expanded', 'true');
                             if (chevron) chevron.classList.add('rotate-180');
                         }
@@ -1048,23 +1048,38 @@ export function attachQuizEventListeners() {
                     return;
                 }
             }
-            const originView = state.editOriginView;
-            const originScrollY = typeof state.editOriginScrollY === 'number' ? state.editOriginScrollY : 0;
-            clearSubState('#edit');
-            resetApp(true, { skipShowStart: true });
-            if (originView === 'history-fullscreen') {
-                const { showAllHistoryFullScreen } = await import('./quiz/quizHistory.js');
-                window.history.replaceState({ view: 'history-fullscreen' }, '', '#history');
-                await showAllHistoryFullScreen(false, { resetPagination: false, restoreScrollY: originScrollY });
-            } else if (originView === 'downloads') {
-                const { renderDownloadsView } = await import('./quiz/quizOffline.js');
-                window.history.replaceState({ view: 'downloads' }, '', '#downloads');
-                renderDownloadsView(false, { restoreScrollY: originScrollY });
-            } else {
-                window.history.replaceState({ view: 'start' }, '', '#home');
-                showView('start', false, { restoreScrollY: originScrollY });
+            const originView = state.customizeOriginView || state.editOriginView;
+            const originScrollY = typeof state.customizeOriginScrollY === 'number'
+                ? state.customizeOriginScrollY
+                : (typeof state.editOriginScrollY === 'number' ? state.editOriginScrollY : 0);
+            state._returningFromEdit = true;
+            state.customizeOriginView = null;
+            state.customizeOriginScrollY = 0;
+            try {
+                clearSubState('#edit');
+                resetApp(true, { skipShowStart: true });
+                if (originView === 'history-fullscreen') {
+                    const { showAllHistoryFullScreen } = await import('./quiz/quizHistory.js');
+                    window.history.replaceState({ view: 'history-fullscreen' }, '', '#history');
+                    await showAllHistoryFullScreen(false, { resetPagination: false, restoreScrollY: originScrollY });
+                } else if (originView === 'history-search') {
+                    const { renderHistorySearchResults } = await import('./quiz/quizHistorySearch.js');
+                    const { viewToHash } = await import('./helpers.js');
+                    window.history.replaceState({ view: 'history-search', mode: state.searchMode || 'history' }, '', viewToHash('history-search'));
+                    showView('history-search', false, { restoreScrollY: originScrollY });
+                    renderHistorySearchResults();
+                } else if (originView === 'downloads') {
+                    const { renderDownloadsView } = await import('./quiz/quizOffline.js');
+                    window.history.replaceState({ view: 'downloads' }, '', '#downloads');
+                    renderDownloadsView(false, { restoreScrollY: originScrollY });
+                } else {
+                    window.history.replaceState({ view: 'start' }, '', '#home');
+                    showView('start', false, { restoreScrollY: originScrollY });
+                }
+                showToast('Customization closed.', 2000, 'info');
+            } finally {
+                state._returningFromEdit = false;
             }
-            showToast('Customization closed.', 2000, 'info');
         } else {
             const confirmed = await customConfirm(
                 'You are currently customizing quiz generation. Leaving this page will cancel your current quiz setup and clear your selected documents.\n\nDo you want to stay or cancel generation?',
@@ -1095,31 +1110,39 @@ export function attachQuizEventListeners() {
         if (!confirmed) return;
 
         const keyToDelete = state.customizingQuizData.key;
-        const returnToHistory = state.editOriginView === 'history-fullscreen';
+        const returnToHistory = (state.customizeOriginView || state.editOriginView) === 'history-fullscreen';
 
-        const { deleteQuizOptimistically, clearSubState } = await import('./helpers.js');
-        const { resetStartViewUI } = await import('./quiz/quizUtils.js');
+        state._returningFromEdit = true;
+        state.customizeOriginView = null;
+        state.customizeOriginScrollY = 0;
+        try {
+            const { deleteQuizOptimistically, clearSubState } = await import('./helpers.js');
+            const { resetStartViewUI } = await import('./quiz/quizUtils.js');
 
-        clearSubState('#edit');
-        resetStartViewUI();
-        deleteQuizOptimistically(keyToDelete);
+            clearSubState('#edit');
+            resetStartViewUI();
+            deleteQuizOptimistically(keyToDelete);
 
-        if (returnToHistory) {
-            const { showAllHistoryFullScreen } = await import('./quiz/quizHistory.js');
-            window.history.replaceState({ view: 'history-fullscreen' }, '', '#history');
-            showAllHistoryFullScreen(false, { resetPagination: false });
-        } else {
-            window.history.replaceState({ view: 'start' }, '', '#home');
-            showView('start', false);
+            if (returnToHistory) {
+                const { showAllHistoryFullScreen } = await import('./quiz/quizHistory.js');
+                window.history.replaceState({ view: 'history-fullscreen' }, '', '#history');
+                await showAllHistoryFullScreen(false, { resetPagination: false });
+            } else {
+                window.history.replaceState({ view: 'start' }, '', '#home');
+                showView('start', false);
+            }
+        } finally {
+            state._returningFromEdit = false;
         }
     });
 
     document.getElementById('customize-toggle-btn').addEventListener('click', () => {
         if (state.isCustomizingHistory) return;
         const content = document.getElementById('customize-content');
-        content.classList.toggle('hidden');
-        document.getElementById('customize-toggle-icon').classList.toggle('rotate-180');
-        const isContentOpen = !content.classList.contains('hidden');
+        const willOpen = content.classList.contains('hidden');
+        animateCollapsibleSection(content, willOpen);
+        document.getElementById('customize-toggle-icon').classList.toggle('rotate-180', willOpen);
+        const isContentOpen = willOpen;
         document.getElementById('start-view')?.classList.toggle('customize-expanded', isContentOpen);
 
         if (isContentOpen) {
@@ -1284,16 +1307,27 @@ export function attachQuizEventListeners() {
     if (elements.historyActionsCancelBtn) {
         elements.historyActionsCancelBtn.addEventListener('click', () => closeHistoryActionsModal(false));
     }
-    const dismissHistoryActionsImmediately = () => {
+    const dismissHistoryActionsImmediately = ({ deferUnlock = false, replaceHash = false } = {}) => {
         clearSubState('#history-actions');
+        if (replaceHash && window.location.hash === '#history-actions') {
+            const originView = state.historyMenuOriginView || 'start';
+            const originHash = state.historyMenuOriginHash || '#home';
+            window.history.replaceState({ view: originView }, '', originHash);
+        }
         if (elements.historyActionsModal) {
             if (elements.historyActionsModal._closeTimer) {
                 clearTimeout(elements.historyActionsModal._closeTimer);
                 elements.historyActionsModal._closeTimer = null;
             }
+            if (elements.historyActionsModal.classList.contains('is-desktop-popover')) {
+                closeHistoryActionsModal(false, false, { immediate: true });
+                return;
+            }
             elements.historyActionsModal.classList.add('hidden');
-            elements.historyActionsModal.classList.remove('modal-closing');
-            unlockBackgroundScroll(elements.historyActionsModal);
+            elements.historyActionsModal.classList.remove('modal-closing', 'sheet-entrance-done');
+            if (!deferUnlock) {
+                unlockBackgroundScroll(elements.historyActionsModal);
+            }
         }
     };
     if (elements.historySubmenuOfflineBtn) {
@@ -1407,10 +1441,19 @@ export function attachQuizEventListeners() {
     if (elements.historySubmenuDeleteBtn) {
         elements.historySubmenuDeleteBtn.addEventListener('click', () => {
             const key = state.activeHistoryMenuKey;
-            closeHistoryActionsModal(false, false);
+            const wasMobileModal = Boolean(
+                elements.historyActionsModal &&
+                !elements.historyActionsModal.classList.contains('hidden') &&
+                !elements.historyActionsModal.classList.contains('is-desktop-popover')
+            );
+            dismissHistoryActionsImmediately({ deferUnlock: wasMobileModal, replaceHash: true });
             if (key) {
                 state.returnToOptionsKey = key;
                 handleHistoryClick({ target: { closest: (sel) => (sel === 'button' ? { dataset: { key, action: 'delete' } } : null) } });
+            }
+            if (wasMobileModal && elements.historyActionsModal) {
+                // Release historyActionsModal's scroll-lock ownership after customConfirm has synchronously locked scroll
+                unlockBackgroundScroll(elements.historyActionsModal);
             }
         });
     }

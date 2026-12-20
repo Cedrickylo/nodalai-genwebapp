@@ -3,11 +3,14 @@
 // for Cloudflare Workers.
 
 import {
+    commitFirestoreWrites,
     deleteFirestoreDoc,
     getFirestoreDoc,
+    getFirestoreDocWithMeta,
     isFirebaseServerConfigured,
     patchFirestoreDoc,
-    setFirestoreDoc
+    setFirestoreDoc,
+    toFirestoreValue
 } from './_firebaseServer.js';
 import { sendResendEmail } from './_resend.js';
 
@@ -90,8 +93,8 @@ async function getAdminOtpSecret(env = null) {
         return otpSecret.trim();
     }
 
-    // Derive an HMAC key strictly from an existing high-entropy server secret + domain salt
-    const sourceSecret = getFirebasePrivateKeySecret(env) || String(getEnv('RESEND_API_KEY', env) || '').trim();
+    // Derive an HMAC key strictly from a dedicated secret or Firebase private key + domain salt (never RESEND_API_KEY)
+    const sourceSecret = getFirebasePrivateKeySecret(env);
     if (!sourceSecret) {
         const err = new Error('Admin OTP signing secret is not configured on the server.');
         err.status = 503;
@@ -222,19 +225,21 @@ export function generateChallengeId() {
 }
 
 /**
- * Hashes an OTP code with OTP_SECRET + SHA-256, scoped to challengeId, email, and action.
+ * Hashes an OTP code with HMAC-SHA256 keyed by the server OTP secret, scoped to challengeId, email, and action.
  */
 export async function hashOtpCode({ challengeId, email, action, code }, env = null) {
     const secret = await getAdminOtpSecret(env);
     const normalizedEmail = normalizeEmail(email);
     const cleanAction = String(action || '').trim();
     const cleanCode = String(code || '').trim();
-    const input = `${secret}:${challengeId}:${normalizedEmail}:${cleanAction}:${cleanCode}`;
-    const digest = await globalThis.crypto.subtle.digest(
-        'SHA-256',
-        new TextEncoder().encode(input)
+    const key = await importHmacKey(secret, ['sign']);
+    const message = `${challengeId}:${normalizedEmail}:${cleanAction}:${cleanCode}`;
+    const sig = await globalThis.crypto.subtle.sign(
+        'HMAC',
+        key,
+        new TextEncoder().encode(message)
     );
-    return uint8ArrayToHex(new Uint8Array(digest));
+    return uint8ArrayToHex(new Uint8Array(sig));
 }
 
 async function importHmacKey(secret, usages) {
@@ -688,8 +693,8 @@ export async function verifyOtpChallenge(
     const cleanAction = String(action || '').trim();
     const cleanCode = String(code || '').trim();
 
-    if (!cleanChallengeId) {
-        return { ok: false, status: 400, error: 'challengeId is required.' };
+    if (!cleanChallengeId || !/^[a-zA-Z0-9-]{8,128}$/.test(cleanChallengeId)) {
+        return { ok: false, status: 400, error: 'Invalid challengeId.' };
     }
     if (!isValidOtpAction(cleanAction)) {
         return { ok: false, status: 400, error: 'Invalid OTP action.' };
@@ -699,7 +704,8 @@ export async function verifyOtpChallenge(
     }
 
     const docPath = `${OTP_COLLECTION}/${cleanChallengeId}`;
-    const challenge = await getFirestoreDoc(docPath, env);
+    const meta = await getFirestoreDocWithMeta(docPath, env);
+    const challenge = meta?.data || null;
     if (!challenge) {
         return { ok: false, status: 404, error: 'Verification challenge not found or expired.' };
     }
@@ -764,8 +770,42 @@ export async function verifyOtpChallenge(
     const isMatch = constantTimeEqual(candidateHash, String(challenge.codeHash || ''));
     const nextAttempts = attempts + 1;
 
+    const writeAtomicChallengeUpdate = async (fieldsObj) => {
+        if (meta?.updateTime) {
+            const fields = {};
+            const fieldPaths = [];
+            for (const [k, v] of Object.entries(fieldsObj)) {
+                fields[k] = toFirestoreValue(v);
+                fieldPaths.push(k);
+            }
+            await commitFirestoreWrites(
+                [
+                    {
+                        update: { name: docPath, fields },
+                        updateMask: { fieldPaths },
+                        currentDocument: { updateTime: meta.updateTime }
+                    }
+                ],
+                env
+            );
+        } else {
+            await patchFirestoreDoc(docPath, fieldsObj, env);
+        }
+    };
+
     if (!isMatch) {
-        await patchFirestoreDoc(docPath, { attempts: nextAttempts }, env);
+        try {
+            await writeAtomicChallengeUpdate({ attempts: nextAttempts });
+        } catch (err) {
+            if (err?.code === 'FAILED_PRECONDITION' || err?.status === 409) {
+                return {
+                    ok: false,
+                    status: 409,
+                    error: 'Verification is already in progress. Please try again.'
+                };
+            }
+            throw err;
+        }
         const remainingAttempts = Math.max(0, maxAttempts - nextAttempts);
         return {
             ok: false,
@@ -777,16 +817,23 @@ export async function verifyOtpChallenge(
         };
     }
 
-    // Single-use invalidation upon successful verification
-    await patchFirestoreDoc(
-        docPath,
-        {
+    // Atomic single-use invalidation upon successful verification (prevents concurrent double-use)
+    try {
+        await writeAtomicChallengeUpdate({
             used: true,
             attempts: nextAttempts,
             verifiedAt: new Date(now).toISOString()
-        },
-        env
-    );
+        });
+    } catch (err) {
+        if (err?.code === 'FAILED_PRECONDITION' || err?.status === 409) {
+            return {
+                ok: false,
+                status: 409,
+                error: 'This verification code was already used or is being verified.'
+            };
+        }
+        throw err;
+    }
 
     const effectiveUid = challenge.uid || (uid ? String(uid) : null);
     const verificationToken = await createOtpProofToken(

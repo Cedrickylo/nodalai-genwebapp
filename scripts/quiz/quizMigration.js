@@ -864,6 +864,8 @@ export function resetImportStaging() {
     if (skeleton) skeleton.classList.add('hidden');
     if (summaryCard) summaryCard.classList.add('hidden');
     if (startImportBtn) startImportBtn.disabled = true;
+    const startImportHint = document.getElementById('start-import-hint');
+    if (startImportHint) startImportHint.classList.remove('hidden');
 }
 
 /**

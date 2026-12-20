@@ -4,6 +4,32 @@ pipelines:
   branches:
     '*':
       - step:
+          name: Security Scan (Secrets & Dependencies)
+          image: node:22-alpine
+          script:
+            - apk add --no-cache git gitleaks
+            - gitleaks detect --source . --verbose --no-banner
+            - |
+              node -e "
+                const fs = require('fs');
+                const path = require('path');
+                const bad = [];
+                function walk(dir) {
+                  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+                    if (entry.name === '.git' || entry.name === 'node_modules') continue;
+                    const p = path.join(dir, entry.name);
+                    if (entry.isDirectory()) walk(p);
+                    else if (/\.(html|js|mjs)$/.test(entry.name)) {
+                      const txt = fs.readFileSync(p, 'utf8');
+                      if (/https?:\/\/[^'\"\s]+@latest\b/i.test(txt)) bad.push(p + ': unpinned @latest CDN URL');
+                    }
+                  }
+                }
+                walk('.');
+                if (bad.length) { console.error(bad.join('\n')); process.exit(1); }
+                console.log('CDN pinning check passed.');
+              "
+      - step:
           name: Sync GitHub Mirror
           image: alpine/git:latest
           clone:

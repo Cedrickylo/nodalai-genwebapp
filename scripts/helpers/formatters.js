@@ -103,24 +103,28 @@ export function getQuizTypeLabel(config = {}, questions = []) {
 }
 
 export function formatQuizMetadata(config = {}, questions = []) {
-    const qCount = questions?.length || config.count || 0;
+    const rawCount = Array.isArray(questions) && questions.length > 0 ? questions.length : Number(config.count);
+    const qCount = Number.isFinite(rawCount) && rawCount > 0 ? Math.floor(rawCount) : 0;
     const typeLabel = getQuizTypeLabel(config, questions);
-    const diffNameRaw = config.difficulty || (config.customType === 'mixed' ? 'custom' : 'easy');
+    const diffNameRaw = String(config.difficulty || (config.customType === 'mixed' ? 'custom' : 'easy')).trim() || 'easy';
     const diffTxt = diffNameRaw.charAt(0).toUpperCase() + diffNameRaw.slice(1);
 
     // Timer (only if enabled, showing what is the time set)
     let tInfo = '';
     if (config.isTimed || config.timerMode === 'question') {
         if (config.timerMode === 'question') {
-            const qSec = config.questionTimeLimit || config.questionTime || 30;
+            const rawSec = Number(config.questionTimeLimit || config.questionTime || 30);
+            const qSec = Number.isFinite(rawSec) && rawSec > 0 ? Math.round(rawSec) : 30;
             tInfo = `${qSec}s/Q`;
-        } else if (config.totalTime && config.totalTime > 0) {
-            tInfo = formatTime(config.totalTime);
+        } else if (Number.isFinite(Number(config.totalTime)) && Number(config.totalTime) > 0) {
+            tInfo = formatTime(Number(config.totalTime));
         }
     }
 
     // Attempts Limit (only if enabled)
-    const attInfo = config.isAttemptLimited ? `${config.maxAttempts || 3} att` : '';
+    const rawMaxAtt = Number(config.maxAttempts || 3);
+    const safeMaxAtt = Number.isFinite(rawMaxAtt) && rawMaxAtt > 0 ? Math.floor(rawMaxAtt) : 3;
+    const attInfo = config.isAttemptLimited ? `${safeMaxAtt} att` : '';
 
     // Auto-validation / Summary-only (only if enabled)
     const isSummaryOnly = !!(config.showAnswersInSummaryOnly ?? config.manualReveal);

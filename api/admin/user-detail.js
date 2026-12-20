@@ -5,7 +5,8 @@ import { guardAdminRequest } from './_adminGuard.js';
 import {
     getAuthUser as defaultGetAuthUser,
     getFirestoreDoc as defaultGetFirestoreDoc,
-    listFirestoreCollection as defaultListFirestoreCollection
+    listFirestoreCollection as defaultListFirestoreCollection,
+    queryFirestoreCollection as defaultQueryFirestoreCollection
 } from '../_firebaseServer.js';
 import { resolveR2Bucket } from '../_r2Storage.js';
 import { TIER_LIMITS, applyQuotaOverrides, normalizeQuotaOverrides } from '../_quotas.js';
@@ -94,6 +95,33 @@ export async function handleAdminUserDetail(req, res, deps = {}) {
     const listFirestoreCollectionFn = deps.listFirestoreCollection || defaultListFirestoreCollection;
     const r2Bucket = resolveR2Bucket(deps.r2Bucket || req.r2Bucket || env || (typeof process !== 'undefined' ? process.env : null));
 
+    const queryFirestoreCollectionFn = deps.queryFirestoreCollection || defaultQueryFirestoreCollection;
+
+    const fetchUserSystemAuditLogs = async () => {
+        try {
+            const [byActor, byTarget] = await Promise.all([
+                queryFirestoreCollectionFn('systemAuditLogs', {
+                    where: [{ field: 'actorUid', op: 'EQUAL', value: uid }],
+                    orderBy: { field: 'createdAtMs', direction: 'DESCENDING' },
+                    limit: 20
+                }, env),
+                queryFirestoreCollectionFn('systemAuditLogs', {
+                    where: [{ field: 'targetUid', op: 'EQUAL', value: uid }],
+                    orderBy: { field: 'createdAtMs', direction: 'DESCENDING' },
+                    limit: 20
+                }, env)
+            ]);
+            if (Array.isArray(byActor) || Array.isArray(byTarget)) {
+                return { docs: [...(byActor || []), ...(byTarget || [])] };
+            }
+        } catch {
+            // Fall back to recent list scan if composite index is still building
+        }
+        return listFirestoreCollectionFn('systemAuditLogs', { pageSize: 250, orderBy: 'createdAtMs desc' }, env).catch(() =>
+            listFirestoreCollectionFn('systemAuditLogs', { pageSize: 250 }, env).catch(() => ({ docs: [] }))
+        );
+    };
+
     try {
         const [authUser, fsUser, pendingDoc, quizCount, r2UserStats, r2StatsPrefix, sysAuditPage, legacyAdminPage] = await Promise.all([
             getAuthUserFn(uid, env).catch(() => null),
@@ -102,9 +130,7 @@ export async function handleAdminUserDetail(req, res, deps = {}) {
             countUserQuizzes(listFirestoreCollectionFn, uid, env),
             measureR2PrefixUsage(r2Bucket, `users/${encodeURIComponent(uid)}/`),
             measureR2PrefixUsage(r2Bucket, `stats/quiz/${encodeURIComponent(uid)}/`),
-            listFirestoreCollectionFn('systemAuditLogs', { pageSize: 250, orderBy: 'createdAtMs desc' }, env).catch(() =>
-                listFirestoreCollectionFn('systemAuditLogs', { pageSize: 250 }, env).catch(() => ({ docs: [] }))
-            ),
+            fetchUserSystemAuditLogs(),
             listFirestoreCollectionFn('adminAuditLogs', { pageSize: 100, orderBy: 'createdAtMs desc' }, env).catch(() =>
                 listFirestoreCollectionFn('adminAuditLogs', { pageSize: 100 }, env).catch(() => ({ docs: [] }))
             )

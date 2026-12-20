@@ -5,7 +5,7 @@
  * Apple's project() momentum projection, and velocity-aware fluid exit/snap transitions.
  */
 
-import { project } from './spring.js';
+import { project, createSpring } from './spring.js';
 import {
     initMobileKeyboardViewportTracker as initSharedKeyboardViewportTracker,
     resetMobileKeyboardViewportState,
@@ -69,6 +69,18 @@ export function attachBottomSheetGestures({ modalContainer, contentEl, backdropE
     let activePointerId = null;
     let currentTranslateY = 0;
     let isDismissing = false;
+    let grabOffset = 0;
+    let grabbedMidFlight = false;
+    const sheetSpring = createSpring({ damping: 1.0, response: 0.3 });
+
+    function applySheetY(y) {
+        currentTranslateY = y;
+        contentEl.style.transform = `translateY(${y}px)`;
+        if (backdropEl && didFadeBackdrop) {
+            const h = contentEl.offsetHeight || 320;
+            backdropEl.style.opacity = Math.max(0, Math.min(1, 1 - Math.max(0, y) / h)).toFixed(3);
+        }
+    }
 
     function isMobileDrawer() {
         if (window.innerWidth >= 768) return false;
@@ -85,6 +97,7 @@ export function attachBottomSheetGestures({ modalContainer, contentEl, backdropE
 
     function cancelPendingTransitions() {
         gestureSeq += 1;
+        sheetSpring.stop();
         if (cleanupTimer) {
             clearTimeout(cleanupTimer);
             cleanupTimer = null;
@@ -167,7 +180,6 @@ export function attachBottomSheetGestures({ modalContainer, contentEl, backdropE
 
     function onPointerDown(e) {
         if (!isMobileDrawer()) return;
-        if (isDismissing) return;
         if (typeof canDismiss === 'function' && !canDismiss()) return;
         if (e.button !== 0 && e.pointerType === 'mouse') return;
 
@@ -186,9 +198,17 @@ export function attachBottomSheetGestures({ modalContainer, contentEl, backdropE
             if (scrollableParent && scrollableParent !== contentEl && scrollableParent.scrollTop > 5) return;
         }
 
+        // Interruptible: grab a sheet that is mid-dismiss and continue from its live position
+        grabbedMidFlight = isDismissing;
+        if (isDismissing) {
+            currentTranslateY = sheetSpring.getPosition();
+            isDismissing = false;
+            didFadeBackdrop = Boolean(backdropEl);
+        }
+        grabOffset = grabbedMidFlight ? currentTranslateY : 0;
         cancelPendingTransitions();
         isTracking = true;
-        isDragging = isHandle;
+        isDragging = isHandle || grabbedMidFlight;
         startedOnInteractive = isInteractive;
         startedOnDragZone = isHandle || isHeader;
         didFadeBackdrop = false;
@@ -201,7 +221,7 @@ export function attachBottomSheetGestures({ modalContainer, contentEl, backdropE
 
         // Only start dragging immediately when starting on .sheet-drag-handle.
         // Never call preventDefault() or setPointerCapture() on pointerdown for interactive controls.
-        if (isHandle) {
+        if (isHandle || grabbedMidFlight) {
             interruptActiveAnimations();
             try {
                 contentEl.setPointerCapture(e.pointerId);
@@ -213,12 +233,12 @@ export function attachBottomSheetGestures({ modalContainer, contentEl, backdropE
         if (!isTracking || e.pointerId !== activePointerId) return;
 
         const deltaX = e.clientX - startX;
-        const deltaY = e.clientY - startY;
+        const deltaY = grabOffset + (e.clientY - startY);
         const dragThreshold = startedOnInteractive ? 10 : 9;
 
         // Touch-slop detection: lock in swipe only after vertical movement exceeds threshold
         if (!isDragging) {
-            if (Math.abs(deltaY) > dragThreshold && Math.abs(deltaY) > Math.abs(deltaX)) {
+            if (Math.abs(e.clientY - startY) > dragThreshold && Math.abs(e.clientY - startY) > Math.abs(deltaX)) {
                 isDragging = true;
                 interruptActiveAnimations();
                 try {
@@ -311,28 +331,12 @@ export function attachBottomSheetGestures({ modalContainer, contentEl, backdropE
             return;
         }
 
-        const duration = 260;
-        contentEl.style.transition = `transform ${duration}ms cubic-bezier(0.22, 1, 0.36, 1)`;
-        contentEl.style.transform = 'translateY(0)';
+        // Spring snap-back: starts from the live position with release-velocity handoff
+        contentEl.style.transition = 'none';
+        if (didFadeBackdrop && backdropEl) backdropEl.style.transition = 'none';
 
-        if (didFadeBackdrop && backdropEl) {
-            backdropEl.style.transition = `opacity ${duration}ms cubic-bezier(0.22, 1, 0.36, 1)`;
-            backdropEl.style.opacity = '1';
-        }
-
-        const finishSnap = (ev) => {
+        const finishSnap = () => {
             if (seq !== gestureSeq) return;
-            if (ev && ev.type === 'transitionend') {
-                if (ev.target !== contentEl || ev.propertyName !== 'transform') return;
-            }
-            if (cleanupTimer) {
-                clearTimeout(cleanupTimer);
-                cleanupTimer = null;
-            }
-            if (activeTransitionHandler) {
-                contentEl.removeEventListener('transitionend', activeTransitionHandler);
-                activeTransitionHandler = null;
-            }
 
             // 1. Disable transition first
             contentEl.style.transition = 'none';
@@ -361,9 +365,11 @@ export function attachBottomSheetGestures({ modalContainer, contentEl, backdropE
             });
         };
 
-        activeTransitionHandler = finishSnap;
-        contentEl.addEventListener('transitionend', finishSnap);
-        cleanupTimer = setTimeout(() => finishSnap(), duration + 80);
+        sheetSpring.setPosition(currentTranslateY);
+        sheetSpring.animateTo(0, velocityY, (y) => {
+            if (seq !== gestureSeq) return;
+            applySheetY(y);
+        }, finishSnap);
     }
 
     function onPointerUp(e) {
@@ -379,6 +385,12 @@ export function attachBottomSheetGestures({ modalContainer, contentEl, backdropE
 
         // If we didn't drag past touch-slop threshold, treat as normal button tap
         if (!isDragging) {
+            if (grabbedMidFlight) {
+                grabbedMidFlight = false;
+                grabOffset = 0;
+                snapBack();
+                return;
+            }
             contentEl.style.transition = '';
             contentEl.style.animation = '';
             if (didFadeBackdrop && backdropEl) {
@@ -390,6 +402,8 @@ export function attachBottomSheetGestures({ modalContainer, contentEl, backdropE
             return;
         }
         isDragging = false;
+        grabbedMidFlight = false;
+        grabOffset = 0;
 
         // Auto-expiring timestamp check so a drag without a click never blocks future taps
         if (Math.abs(currentTranslateY) > 6) {
@@ -480,30 +494,25 @@ export function attachBottomSheetGestures({ modalContainer, contentEl, backdropE
             // FLUID EXIT ANIMATION & TRANSITION (Smooth glide off-screen)
             // ==============================================================
             isDismissing = true;
-            const remainingDistance = Math.max(0, sheetHeight - currentTranslateY);
-            // Dynamic duration based on velocity, clamped between 220ms and 300ms
-            const duration = Math.min(300, Math.max(220, Math.round(remainingDistance / (Math.max(velocityY, 500) / 350))));
-
             modalContainer.classList.add('sheet-entrance-done');
             contentEl.style.animation = 'none';
-            contentEl.style.transition = `transform ${duration}ms cubic-bezier(0.16, 1, 0.3, 1)`;
-            contentEl.style.transform = 'translateY(100%)';
-
+            contentEl.style.transition = 'none';
             if (backdropEl) {
                 backdropEl.style.animation = 'none';
-                backdropEl.style.transition = `opacity ${duration}ms cubic-bezier(0.16, 1, 0.3, 1)`;
-                backdropEl.style.opacity = '0';
+                backdropEl.style.transition = 'none';
+                didFadeBackdrop = true;
             }
 
-            const finishDismiss = (ev) => {
+            // Interruptible spring exit with release-velocity handoff
+            const exitSpring = sheetSpring;
+            exitSpring.setPosition(currentTranslateY);
+            exitSpring.animateTo(sheetHeight, Math.max(velocityY, 0), (y) => {
                 if (seq !== gestureSeq) return;
-                if (ev && ev.type === 'transitionend' && (ev.target !== contentEl || ev.propertyName !== 'transform')) return;
+                applySheetY(y);
+            }, () => {
+                if (seq !== gestureSeq) return;
                 completeSwipeDismiss();
-            };
-
-            activeTransitionHandler = finishDismiss;
-            contentEl.addEventListener('transitionend', finishDismiss);
-            cleanupTimer = setTimeout(() => finishDismiss(), duration + 80); // safety fallback timer
+            });
         } else {
             // ==============================================================
             // FLUID ELASTIC SNAP-BACK (Smooth spring back to rest position)

@@ -87,7 +87,7 @@ export async function handleQuizGeneration(isRemedial = false, skipStart = false
                 state.totalQuizTime = (parseInt(selectedPreset, 10) || 0) * 60;
             }
             if (state.totalQuizTime <= 0) {
-                showToast('Invalid custom time.', 3000, 'error');
+                showToast('Enter a time limit of at least 1 minute, or turn off the time limit toggle.', 3500, 'error');
                 return;
             }
         } else {
@@ -99,7 +99,7 @@ export async function handleQuizGeneration(isRemedial = false, skipStart = false
         state.isAttemptLimited = attemptLimitToggle.checked;
         state.maxAttempts = state.isAttemptLimited ? (parseInt(attemptLimitInput.value, 10) || 1) : 0;
         if (state.isAttemptLimited && state.maxAttempts <= 0) {
-            showToast('Invalid attempt limit.', 3000, 'error');
+            showToast('Enter at least 1 allowed attempt, or turn off Attempt Limit.', 3500, 'error');
             return;
         }
         state.currentQuizConfig.isAttemptLimited = state.isAttemptLimited;
@@ -122,36 +122,78 @@ export async function handleQuizGeneration(isRemedial = false, skipStart = false
         const selectedUiMode = document.querySelector('input[name="ui_mode"]:checked')?.value || 'modern';
         state.currentQuizConfig.uiMode = selectedUiMode;
 
-        state.currentQuizKey = state.customizingQuizData.key;
-        saveQuizToDB(state.currentQuizKey, { questions: state.questions, fileName: newName, config: state.currentQuizConfig });
+        const editKey = state.customizingQuizData.key;
+        const prevQuizSnapshot = state.quizHistory[editKey]
+            ? JSON.parse(JSON.stringify(state.quizHistory[editKey]))
+            : null;
+        state.currentQuizKey = editKey;
+        saveQuizToDB(editKey, { questions: state.questions, fileName: newName, config: state.currentQuizConfig });
 
-        const { resetStartViewUI } = await import('./quizUtils.js');
-        const { startQuiz } = await import('./quizExecution.js');
-        const { clearSubState } = await import('../helpers.js');
-        clearSubState('#edit');
-        resetStartViewUI();
-
-        const { isAppOnline } = await import('../networkStatus.js');
-        const { isAnyCloudAccountSignedIn } = await import('../authProvider.js');
-        if (isAnyCloudAccountSignedIn() && isAppOnline()) {
-            const { syncHistoryWithCloud } = await import('../helpers.js');
-            syncHistoryWithCloud(false).catch(e => console.warn('Edit sync error:', e));
+        const editOriginView = state.customizeOriginView || state.editOriginView;
+        const editOriginScrollY = typeof state.customizeOriginScrollY === 'number'
+            ? state.customizeOriginScrollY
+            : (typeof state.editOriginScrollY === 'number' ? state.editOriginScrollY : 0);
+        if (skipStart) {
+            state._returningFromEdit = true;
         }
+        state.customizeOriginView = null;
+        state.customizeOriginScrollY = 0;
 
-        if (!skipStart) {
-            state.currentFileName = newName;
-            startQuiz();
-        } else {
-            showToast('Changes saved successfully!', { type: 'success', duration: 3000, group: 'quiz-save' });
-            refreshHistory();
-            if (state.editOriginView === 'history-fullscreen') {
-                const { showAllHistoryFullScreen } = await import('./quizHistory.js');
-                window.history.replaceState({ view: 'history-fullscreen' }, '', '#history');
-                showAllHistoryFullScreen();
-            } else {
-                window.history.replaceState({ view: 'start' }, '', '#home');
-                showView('start', false);
+        try {
+            const { resetStartViewUI } = await import('./quizUtils.js');
+            const { startQuiz } = await import('./quizExecution.js');
+            const { clearSubState, persistQuizHistoryState, viewToHash } = await import('../helpers.js');
+            clearSubState('#edit');
+            resetStartViewUI();
+
+            const { isAppOnline, isLikelyNetworkError } = await import('../networkStatus.js');
+            const { isAnyCloudAccountSignedIn } = await import('../authProvider.js');
+            if (isAnyCloudAccountSignedIn() && isAppOnline()) {
+                const { syncHistoryWithCloud } = await import('../helpers.js');
+                syncHistoryWithCloud(false).catch((syncErr) => {
+                    console.warn('Edit sync error:', syncErr);
+                    // Roll back optimistic edit on authoritative server rejection (e.g. 413 storage full, 403)
+                    const isServerRejection = Boolean(syncErr?.status && syncErr.status >= 400 && syncErr.status < 500)
+                        || syncErr?.code === 'STORAGE_QUOTA_EXCEEDED';
+                    if (isServerRejection && !isLikelyNetworkError(syncErr) && prevQuizSnapshot) {
+                        state.quizHistory[editKey] = prevQuizSnapshot;
+                        persistQuizHistoryState();
+                        refreshHistory();
+                        showToast(
+                            syncErr?.message || 'Could not save quiz changes to cloud storage. Previous version restored.',
+                            4500,
+                            'error'
+                        );
+                    }
+                });
             }
+
+            if (!skipStart) {
+                state.currentFileName = newName;
+                startQuiz();
+            } else {
+                showToast('Changes saved successfully!', { type: 'success', duration: 3000, group: 'quiz-save' });
+                refreshHistory({ skipFullHistorySync: editOriginView === 'history-fullscreen' });
+                if (editOriginView === 'history-fullscreen') {
+                    const { showAllHistoryFullScreen } = await import('./quizHistory.js');
+                    window.history.replaceState({ view: 'history-fullscreen' }, '', '#history');
+                    await showAllHistoryFullScreen(false, { resetPagination: false, restoreScrollY: editOriginScrollY });
+                } else if (editOriginView === 'history-search') {
+                    const { renderHistorySearchResults } = await import('./quizHistorySearch.js');
+                    window.history.replaceState({ view: 'history-search', mode: state.searchMode || 'history' }, '', viewToHash('history-search'));
+                    showView('history-search', false, { restoreScrollY: editOriginScrollY });
+                    renderHistorySearchResults();
+                } else if (editOriginView === 'downloads') {
+                    const { renderDownloadsView } = await import('./quizOffline.js');
+                    window.history.replaceState({ view: 'downloads' }, '', '#downloads');
+                    renderDownloadsView(false, { restoreScrollY: editOriginScrollY });
+                } else {
+                    window.history.replaceState({ view: 'start' }, '', '#home');
+                    showView('start', false, { restoreScrollY: editOriginScrollY });
+                }
+            }
+        } finally {
+            state._returningFromEdit = false;
         }
         return;
     }
@@ -181,7 +223,7 @@ export async function handleQuizGeneration(isRemedial = false, skipStart = false
         en = parseInt(document.getElementById(isRemedial ? 'remedial-en-count' : 'en-count')?.value, 10) || 0;
         custTypeShort = 'Mix';
         if (mc + tf + id + en !== totalQ) {
-            showToast(`Counts (${mc + tf + id + en}) do not match total (${totalQ}).`, 3000, 'error');
+            showToast(`Question breakdown (${mc + tf + id + en}) must equal total questions (${totalQ}). Adjust the counts to match.`, 4000, 'error');
             return;
         }
     } else if (custType === 'multiple-choice') {

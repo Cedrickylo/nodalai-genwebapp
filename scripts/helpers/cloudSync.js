@@ -18,6 +18,7 @@ import {
 import { logAuditEvent } from '../auditLogger.js';
 import { isAppOnline, withTimeout, reportNetworkFailure, checkServerReachability, isLikelyNetworkError, LAZY_LOAD_TIMEOUT_MS } from '../networkStatus.js';
 import { scheduleOptimisticDelete, cancelPendingNotification } from '../deleteNotification.js';
+import { animateCardExit, animateCardEnter } from './uiMotion.js';
 import { isStorageCacheAllowed } from './deviceAndSw.js';
 import { customConfirm, ensureStorageCacheAllowed, showToast } from './modals.js';
 import {
@@ -1029,7 +1030,32 @@ export async function deleteQuizOptimistically(key) {
         itemLabel: 'Quiz',
         durationMs: 5000,
         trackKeys: [`quiz:${key}`],
+        restoredSelector: () => `[data-flip-key="${(window.CSS && CSS.escape) ? CSS.escape(String(key)) : String(key)}"]`,
         applyOptimistic: async () => {
+            const activeView = getActiveViewId();
+            const currentScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+            const escapedKey = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function')
+                ? CSS.escape(String(key))
+                : String(key).replace(/"/g, '\\"');
+            const activeContainerSelector = activeView === 'history-fullscreen'
+                ? '#history-full-list'
+                : activeView === 'history-search'
+                    ? '#history-search-results'
+                    : activeView === 'downloads'
+                        ? '#downloads-list'
+                        : activeView === 'start'
+                            ? '#history-list'
+                            : null;
+            if (activeContainerSelector) {
+                const containerEl = document.querySelector(activeContainerSelector);
+                const exitingCards = containerEl
+                    ? Array.from(containerEl.querySelectorAll(`[data-flip-key="${escapedKey}"]`))
+                    : [];
+                if (exitingCards.length > 0) {
+                    await Promise.all(exitingCards.map((card) => animateCardExit(card)));
+                }
+            }
+
             if (state.quizHistory && (key in state.quizHistory)) {
                 delete state.quizHistory[key];
             }
@@ -1056,14 +1082,31 @@ export async function deleteQuizOptimistically(key) {
                 adjustOptimisticServerQuotaStorage(0, -1);
             }
 
-            cloudSyncBridges.refreshHistory();
-            if (getActiveViewId() === 'history-fullscreen') {
-                import('../quiz/quizHistory.js')
-                    .then(({ showAllHistoryFullScreen }) => showAllHistoryFullScreen(false, { resetPagination: false }))
+            cloudSyncBridges.refreshHistory({
+                flipContainers: activeView === 'start',
+                skipFullHistorySync: activeView === 'history-fullscreen'
+            });
+            if (activeView === 'history-fullscreen') {
+                await import('../quiz/quizHistory.js')
+                    .then(({ showAllHistoryFullScreen }) => showAllHistoryFullScreen(false, {
+                        resetPagination: false,
+                        preserveExisting: true,
+                        restoreScrollY: currentScrollY,
+                        animateFlip: true,
+                        skipShowView: true
+                    }))
                     .catch(() => {});
-            } else if (getActiveViewId() === 'history-search') {
-                import('../quiz/quizHistorySearch.js')
+            } else if (activeView === 'history-search') {
+                await import('../quiz/quizHistorySearch.js')
                     .then(({ renderHistorySearchResults }) => renderHistorySearchResults())
+                    .catch(() => {});
+            } else if (activeView === 'downloads') {
+                await import('../quiz/quizOffline.js')
+                    .then(({ renderDownloadsView }) => renderDownloadsView(false, {
+                        restoreScrollY: currentScrollY,
+                        animateFlip: true,
+                        skipShowView: true
+                    }))
                     .catch(() => {});
             }
         },
@@ -1195,14 +1238,43 @@ export async function deleteQuizOptimistically(key) {
                 adjustOptimisticServerQuotaStorage(0, 1);
             }
 
-            cloudSyncBridges.refreshHistory();
-            if (getActiveViewId() === 'history-fullscreen') {
-                import('../quiz/quizHistory.js')
-                    .then(({ showAllHistoryFullScreen }) => showAllHistoryFullScreen(false, { resetPagination: false }))
+            const activeView = getActiveViewId();
+            const currentScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+            cloudSyncBridges.refreshHistory({
+                flipContainers: activeView === 'start',
+                skipFullHistorySync: activeView === 'history-fullscreen',
+                restoredKey: activeView === 'start' ? key : null
+            });
+            if (activeView === 'history-fullscreen') {
+                await import('../quiz/quizHistory.js')
+                    .then(({ showAllHistoryFullScreen }) => showAllHistoryFullScreen(false, {
+                        resetPagination: false,
+                        preserveExisting: true,
+                        restoreScrollY: currentScrollY,
+                        animateFlip: true,
+                        restoredKey: key,
+                        skipShowView: true
+                    }))
                     .catch(() => {});
-            } else if (getActiveViewId() === 'history-search') {
-                import('../quiz/quizHistorySearch.js')
-                    .then(({ renderHistorySearchResults }) => renderHistorySearchResults())
+            } else if (activeView === 'history-search') {
+                await import('../quiz/quizHistorySearch.js')
+                    .then(({ renderHistorySearchResults }) => {
+                        renderHistorySearchResults();
+                        const escapedKey = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function')
+                            ? CSS.escape(String(key))
+                            : String(key).replace(/"/g, '\\"');
+                        const restoredEl = document.querySelector(`#history-search-results [data-flip-key="${escapedKey}"]`);
+                        if (restoredEl) animateCardEnter(restoredEl);
+                    })
+                    .catch(() => {});
+            } else if (activeView === 'downloads') {
+                await import('../quiz/quizOffline.js')
+                    .then(({ renderDownloadsView }) => renderDownloadsView(false, {
+                        restoreScrollY: currentScrollY,
+                        animateFlip: true,
+                        restoredKey: key,
+                        skipShowView: true
+                    }))
                     .catch(() => {});
             }
         }

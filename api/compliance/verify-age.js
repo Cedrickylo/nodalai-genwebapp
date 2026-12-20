@@ -4,7 +4,8 @@
 
 import {
     applyCors,
-    checkRateLimit as defaultCheckRateLimit,
+    checkDistributedRateLimit as defaultCheckDistributedRateLimit,
+    verifyBotProtection as defaultVerifyBotProtection,
     getClientIp,
     logSecurityEvent,
     validateCsrf
@@ -58,14 +59,23 @@ export async function handleVerifyAge(req, res, deps = {}) {
 
     const env = deps.env || req.env || null;
     const clientIp = getClientIp(req);
-    const checkRateLimitFn = deps.checkRateLimit || defaultCheckRateLimit;
-    const ipRate = checkRateLimitFn(`compliance_verify_ip_${clientIp}`, 15, 15 * 60 * 1000);
+    const checkRateLimitFn = deps.checkRateLimit || ((k, m, w) => defaultCheckDistributedRateLimit(k, m, w, { env }));
+    const ipRate = await checkRateLimitFn(`compliance_verify_ip_${clientIp}`, 15, 15 * 60 * 1000);
     if (!ipRate.allowed) {
         res.setHeader('Retry-After', String(ipRate.retryAfterSeconds));
         return res.status(429).json({
             ok: false,
             error: 'Too many requests. Please try again later.',
             retryAfterSeconds: ipRate.retryAfterSeconds
+        });
+    }
+
+    const botCheck = await (deps.verifyBotProtection || defaultVerifyBotProtection)(req, req.body, { env });
+    if (!botCheck.allowed) {
+        return res.status(botCheck.status || 403).json({
+            ok: false,
+            code: botCheck.code,
+            error: botCheck.error
         });
     }
 
@@ -90,7 +100,7 @@ export async function handleVerifyAge(req, res, deps = {}) {
         return res.status(401).json({ error: 'Unauthorized' });
     }
 
-    const uidRate = checkRateLimitFn(`compliance_verify_uid_${uid}`, 10, 15 * 60 * 1000);
+    const uidRate = await checkRateLimitFn(`compliance_verify_uid_${uid}`, 10, 15 * 60 * 1000);
     if (!uidRate.allowed) {
         res.setHeader('Retry-After', String(uidRate.retryAfterSeconds));
         return res.status(429).json({

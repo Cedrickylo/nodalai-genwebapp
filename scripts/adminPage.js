@@ -6,6 +6,13 @@
 import { FIREBASE_SDK_VERSION, loadFirebaseConfig, getFirebaseConfig } from './firebaseConfig.js';
 import { showToastNotification } from './deleteNotification.js';
 import { promptOtpVerification } from './authOtp.js';
+import { syncSlidingTabIndicator, animateNumberCounter, triggerDirectionalSlide, morphButtonIconToCheck } from './helpers/uiMotion.js';
+
+const ADMIN_TAB_ORDER = ['users', 'live', 'deletions', 'pending-deletions', 'audit'];
+const ADMIN_ANIMATED_METRIC_IDS = new Set([
+    'admin-metric-total', 'admin-metric-pro', 'admin-metric-migrations', 'admin-metric-rooms',
+    'admin-metric-active', 'admin-metric-disabled', 'admin-metric-verified', 'admin-metric-admins'
+]);
 
 let adminAuth = null;
 let currentAdminUser = null;
@@ -106,8 +113,24 @@ function renderStatusPill(label, dotTone = 'neutral') {
     return `<span class="admin-pill"><span class="admin-status-dot${dotClass}" aria-hidden="true"></span><span>${escapeHtml(label)}</span></span>`;
 }
 
+let adminLockedScrollY = null;
+const adminTabScrollY = new Map();
+
 function lockAdminScroll(locked) {
-    document.documentElement.classList.toggle('scroll-locked', Boolean(locked));
+    const isLocking = Boolean(locked);
+    const wasLocked = document.documentElement.classList.contains('scroll-locked');
+    if (isLocking && !wasLocked) {
+        adminLockedScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+        document.documentElement.classList.add('scroll-locked');
+    } else if (!isLocking && wasLocked) {
+        document.documentElement.classList.remove('scroll-locked');
+        if (typeof adminLockedScrollY === 'number' && Number.isFinite(adminLockedScrollY)) {
+            const restoreY = adminLockedScrollY;
+            adminLockedScrollY = null;
+            window.scrollTo({ top: restoreY, left: 0, behavior: 'instant' });
+            requestAnimationFrame(() => window.scrollTo({ top: restoreY, left: 0, behavior: 'instant' }));
+        }
+    }
 }
 
 let activeMenuCleanup = null;
@@ -136,12 +159,27 @@ function openRowActionMenu(triggerEl, { title = 'Actions', subtitle = '', items 
     if (!items.length) return;
 
     const isMobile = window.matchMedia('(max-width: 767px)').matches;
-    const renderButtons = (isSheet) => items.map((item, idx) => {
-        const cls = isSheet
-            ? `w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium text-left transition cursor-pointer ${item.danger ? 'admin-btn-danger' : 'admin-surface-elevated admin-text-primary hover:opacity-90'} ${item.disabled ? 'opacity-45 cursor-not-allowed' : ''}`
-            : `admin-action-menu-item${item.danger ? ' is-danger' : ''}`;
-        return `<button type="button" class="${cls}" data-menu-idx="${idx}" ${item.disabled ? 'disabled' : ''} role="menuitem">${escapeHtml(item.label)}</button>`;
-    }).join('');
+    const renderButtons = (isSheet) => {
+        let addedDangerDivider = false;
+        return items.map((item, idx) => {
+            let dividerHtml = '';
+            if (item.danger && !addedDangerDivider && idx > 0) {
+                addedDangerDivider = true;
+                dividerHtml = isSheet
+                    ? '<div class="border-t border-white/10 my-2" role="separator"></div>'
+                    : '<div class="border-t border-[var(--admin-border)] my-1" role="separator"></div>';
+            }
+            const cls = isSheet
+                ? `w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium text-left transition cursor-pointer ${item.danger ? 'admin-btn-danger' : 'admin-surface-elevated admin-text-primary hover:opacity-90'} ${item.disabled ? 'opacity-45 cursor-not-allowed' : ''}`
+                : `admin-action-menu-item${item.danger ? ' is-danger' : ''}`;
+            const disabledReason = item.disabledReason || (item.disabled ? 'Unavailable for your own active admin account' : '');
+            const titleAttr = disabledReason ? ` title="${escapeHtml(disabledReason)}"` : '';
+            const reasonHint = isSheet && item.disabled && disabledReason
+                ? `<span class="text-[11px] admin-text-muted ml-2 shrink-0">${escapeHtml(disabledReason)}</span>`
+                : '';
+            return `${dividerHtml}<button type="button" class="${cls}" data-menu-idx="${idx}" ${item.disabled ? 'disabled aria-disabled="true"' : ''}${titleAttr} role="menuitem"><span>${escapeHtml(item.label)}</span>${reasonHint}</button>`;
+        }).join('');
+    };
 
     const bindClicks = (container) => {
         container.onclick = (e) => {
@@ -373,6 +411,38 @@ function showToast(message, tone = 'info') {
     return showToastNotification(message, tone);
 }
 
+function renderSafeModalHtml(targetEl, rawHtml) {
+    targetEl.replaceChildren();
+    const allowedTags = new Set(['STRONG', 'B', 'EM', 'I', 'BR', 'P', 'SPAN', 'CODE', 'DIV']);
+    const allowedAttrs = new Set(['class']);
+    const tpl = document.createElement('template');
+    tpl.innerHTML = String(rawHtml || '');
+    const sanitizeNode = (node) => {
+        if (node.nodeType === Node.TEXT_NODE) {
+            return document.createTextNode(node.textContent || '');
+        }
+        if (node.nodeType !== Node.ELEMENT_NODE) return null;
+        if (!allowedTags.has(node.tagName)) {
+            return document.createTextNode(node.textContent || '');
+        }
+        const cleanEl = document.createElement(node.tagName.toLowerCase());
+        for (const attr of Array.from(node.attributes)) {
+            if (allowedAttrs.has(attr.name.toLowerCase())) {
+                cleanEl.setAttribute(attr.name, attr.value);
+            }
+        }
+        for (const child of Array.from(node.childNodes)) {
+            const safeChild = sanitizeNode(child);
+            if (safeChild) cleanEl.appendChild(safeChild);
+        }
+        return cleanEl;
+    };
+    for (const child of Array.from(tpl.content.childNodes)) {
+        const safeChild = sanitizeNode(child);
+        if (safeChild) targetEl.appendChild(safeChild);
+    }
+}
+
 function showModal({ title, messageHtml, confirmText = 'Confirm', cancelText = 'Cancel', isDestructive = false, showCancel = true, inputPlaceholder = '', initialInputValue = '' }) {
     return new Promise((resolve) => {
         const modal = document.getElementById('admin-modal');
@@ -395,7 +465,7 @@ function showModal({ title, messageHtml, confirmText = 'Confirm', cancelText = '
         }
 
         titleEl.textContent = title || 'Notice';
-        msgEl.innerHTML = messageHtml || '';
+        renderSafeModalHtml(msgEl, messageHtml || '');
         confirmBtn.textContent = confirmText;
         cancelBtn.textContent = cancelText;
         cancelBtn.classList.toggle('hidden', !showCancel);
@@ -585,7 +655,12 @@ function renderMetrics(data) {
     };
     for (const [id, val] of Object.entries(map)) {
         const el = document.getElementById(id);
-        if (el) el.textContent = String(val);
+        if (!el) continue;
+        if (ADMIN_ANIMATED_METRIC_IDS.has(id) && typeof val === 'number' && Number.isFinite(val)) {
+            animateNumberCounter(el, val, { formatLocale: true });
+        } else {
+            el.textContent = String(val);
+        }
     }
     const pendingCount = Number(data?.pendingAccountDeletionsCount) || 0;
     const overdueCount = Number(data?.overdueDeletionsCount) || 0;
@@ -1344,6 +1419,21 @@ async function executeLiveRoomAction(action, roomCode, extra = {}) {
         if (!ok) return;
     }
 
+    const prevSessions = loadedLiveSessions.map((s) => ({ ...s }));
+    // Optimistically update live room state in the UI before the server answers
+    if (action === 'delete_room') {
+        loadedLiveSessions = loadedLiveSessions.filter((s) => s.roomCode !== roomCode);
+    } else {
+        loadedLiveSessions = loadedLiveSessions.map((s) => {
+            if (s.roomCode !== roomCode) return s;
+            if (action === 'lock_room') return { ...s, locked: true };
+            if (action === 'unlock_room') return { ...s, locked: false };
+            if (action === 'pause_room') return { ...s, paused: true };
+            if (action === 'resume_room') return { ...s, paused: false };
+            if (action === 'end_session') return { ...s, status: 'finished' };
+            return s;
+        });
+    }
     busyRoomCodes.add(roomCode);
     renderLiveSessionsList();
     try {
@@ -1352,8 +1442,10 @@ async function executeLiveRoomAction(action, roomCode, extra = {}) {
             body: JSON.stringify(payload)
         });
         showToast(`${formatAdminActionMeta(action).label} succeeded.`, 'success');
-        await loadAllDashboardData();
+        // Refresh full metrics & tables asynchronously in the background
+        loadAllDashboardData().catch(() => {});
     } catch (err) {
+        loadedLiveSessions = prevSessions;
         await showModal({
             title: 'Live Control Failed',
             messageHtml: escapeHtml(err?.message || 'Unable to perform live room control action.'),
@@ -1890,6 +1982,7 @@ function openAuditLogsWithSearch(query = '') {
         const active = (b.dataset.auditActionType || 'all') === 'all';
         b.classList.toggle('admin-btn-primary', active);
         b.classList.toggle('admin-text-muted', !active);
+        b.setAttribute('aria-pressed', String(active));
     });
     if (searchEl) searchEl.value = String(query || '').trim();
     setAdminTab('audit');
@@ -1956,6 +2049,20 @@ async function executeAdminAction(action, uid, email, extra = {}) {
         if (!ok) return;
     }
 
+    const prevUsers = loadedUsers.map((u) => ({ ...u }));
+    // Optimistically patch the targeted user row before server responds
+    if (action === 'delete_user') {
+        loadedUsers = loadedUsers.filter((u) => u.uid !== uid);
+    } else {
+        loadedUsers = loadedUsers.map((u) => {
+            if (u.uid !== uid) return u;
+            if (action === 'disable_user') return { ...u, disabled: true, status: 'disabled' };
+            if (action === 'enable_user') return { ...u, disabled: false, status: 'active' };
+            if (action === 'set_plan' && extra.plan) return { ...u, plan: String(extra.plan).toLowerCase() };
+            if (action === 'set_role' && extra.role) return { ...u, role: String(extra.role).toLowerCase() };
+            return u;
+        });
+    }
     busyUserUids.add(uid);
     renderUsersList();
 
@@ -1969,13 +2076,19 @@ async function executeAdminAction(action, uid, email, extra = {}) {
             })
         });
         showToast(`${formatAdminActionMeta(action).label} succeeded.`, 'success');
-        await loadAllDashboardData();
-        if (activeDetailUserUid === uid && action !== 'delete_user') {
-            openUserDetailDialog(uid);
-        } else if (activeDetailUserUid === uid && action === 'delete_user') {
+        if (activeDetailUserUid === uid && action === 'delete_user') {
             closeUserDetailDialog();
         }
+        // Reconcile full dashboard metrics asynchronously without blocking the UI
+        loadAllDashboardData()
+            .then(() => {
+                if (activeDetailUserUid === uid && action !== 'delete_user') {
+                    openUserDetailDialog(uid);
+                }
+            })
+            .catch(() => {});
     } catch (err) {
+        loadedUsers = prevUsers;
         await showModal({
             title: 'Action Failed',
             messageHtml: escapeHtml(err?.message || 'Unable to execute admin action.'),
@@ -2217,7 +2330,12 @@ function updateLivePollingTimer() {
 
 function setAdminTab(tabName) {
     closeRowActionMenu();
-    activeAdminTab = (tabName === 'audit' || tabName === 'live' || tabName === 'deletions' || tabName === 'pending-deletions') ? tabName : 'users';
+    const prevTab = activeAdminTab;
+    const nextTab = (tabName === 'audit' || tabName === 'live' || tabName === 'deletions' || tabName === 'pending-deletions') ? tabName : 'users';
+    if (prevTab && prevTab !== nextTab) {
+        adminTabScrollY.set(prevTab, window.scrollY || document.documentElement.scrollTop || 0);
+    }
+    activeAdminTab = nextTab;
     const tabMap = {
         users: { tab: document.getElementById('admin-tab-users'), panel: document.getElementById('admin-users-panel') },
         live: { tab: document.getElementById('admin-tab-live'), panel: document.getElementById('admin-live-panel') },
@@ -2233,6 +2351,24 @@ function setAdminTab(tabName) {
             tab.setAttribute('aria-selected', String(isActive));
         }
         if (panel) panel.classList.toggle('hidden', !isActive);
+    }
+
+    const activeTabEl = tabMap[activeAdminTab]?.tab;
+    const tabListEl = activeTabEl?.parentElement;
+    if (tabListEl) {
+        tabListEl.dataset.slidingTabs = 'true';
+        syncSlidingTabIndicator(tabListEl, activeTabEl, { mode: 'underline' });
+    }
+    if (prevTab !== nextTab) {
+        const dir = ADMIN_TAB_ORDER.indexOf(nextTab) >= ADMIN_TAB_ORDER.indexOf(prevTab) ? 'forward' : 'backward';
+        triggerDirectionalSlide(tabMap[nextTab]?.panel, dir);
+    }
+
+    if (prevTab !== nextTab) {
+        const savedY = adminTabScrollY.get(nextTab);
+        if (typeof savedY === 'number' && Number.isFinite(savedY)) {
+            requestAnimationFrame(() => window.scrollTo({ top: savedY, left: 0, behavior: 'instant' }));
+        }
     }
 
     updateLivePollingTimer();
@@ -2263,7 +2399,12 @@ async function bootstrapAdminPage() {
         if (savedTheme && ['editorial', 'studio', 'paper', 'classic'].includes(savedTheme)) {
             document.documentElement.dataset.theme = savedTheme;
         }
-        if (localStorage.getItem('nodal-reduce-motion') === 'true' || localStorage.getItem('reduceMotion') === 'true') {
+        const savedReduceMotion = localStorage.getItem('nodal_reduce_motion')
+            || localStorage.getItem('nodal-reduce-motion')
+            || localStorage.getItem('reduceMotion');
+        const prefersOsReduced = typeof window.matchMedia === 'function'
+            && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (savedReduceMotion === 'on' || savedReduceMotion === 'true' || (!savedReduceMotion && prefersOsReduced)) {
             document.documentElement.classList.add('reduce-motion');
         }
     } catch {}
@@ -2342,6 +2483,7 @@ async function bootstrapAdminPage() {
             const active = (b.dataset.pendingFilter || 'all') === activePendingDeletionFilter;
             b.classList.toggle('admin-btn-primary', active);
             b.classList.toggle('admin-text-muted', !active);
+            b.setAttribute('aria-pressed', String(active));
         });
     };
     syncPendingFilterPills();
@@ -2377,6 +2519,7 @@ async function bootstrapAdminPage() {
             const active = (b.dataset.delFilter || 'all') === activeDeletionFilter;
             b.classList.toggle('admin-btn-primary', active);
             b.classList.toggle('admin-text-muted', !active);
+            b.setAttribute('aria-pressed', String(active));
         });
     };
     syncDeletionFilterPills();
@@ -2458,6 +2601,7 @@ async function bootstrapAdminPage() {
             const active = (b.dataset.liveFilter || 'all') === activeLiveFilter;
             b.classList.toggle('admin-btn-primary', active);
             b.classList.toggle('admin-text-muted', !active);
+            b.setAttribute('aria-pressed', String(active));
         });
     };
     syncLiveFilterPills();
@@ -2508,6 +2652,7 @@ async function bootstrapAdminPage() {
                 const code = copyBtn.dataset.room || '';
                 if (code && navigator.clipboard?.writeText) {
                     await navigator.clipboard.writeText(code).catch(() => {});
+                    morphButtonIconToCheck(copyBtn);
                     showToast(`Copied room code ${code}`, 'success');
                 }
                 return;
@@ -2590,6 +2735,7 @@ async function bootstrapAdminPage() {
             const active = (b.dataset.userChip || 'all') === activeUserChip;
             b.classList.toggle('admin-btn-primary', active);
             b.classList.toggle('admin-text-muted', !active);
+            b.setAttribute('aria-pressed', String(active));
         });
     };
     syncUserFilterChips();
@@ -2667,8 +2813,31 @@ async function bootstrapAdminPage() {
             const active = (b.dataset.auditActionType || 'all') === activeAuditActionType;
             b.classList.toggle('admin-btn-primary', active);
             b.classList.toggle('admin-text-muted', !active);
+            b.setAttribute('aria-pressed', String(active));
         });
     };
+
+    // Wire empty-state reset CTAs across all 5 Admin panels
+    document.querySelectorAll('[data-admin-reset]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const target = btn.dataset.adminReset;
+            if (target === 'users') {
+                if (searchInput) searchInput.value = '';
+                if (filterMigration) filterMigration.value = 'all';
+                document.querySelector('.admin-user-chip-btn[data-user-chip="all"]')?.click();
+            } else if (target === 'live') {
+                if (liveSearchInput) { liveSearchInput.value = ''; liveSearchInput.dispatchEvent(new Event('input')); }
+                document.querySelector('.admin-live-filter-btn[data-live-filter="all"]')?.click();
+            } else if (target === 'deletions') {
+                if (deletionsSearchInput) { deletionsSearchInput.value = ''; deletionsSearchInput.dispatchEvent(new Event('input')); }
+                document.querySelector('.admin-deletion-filter-btn[data-del-filter="all"]')?.click();
+            } else if (target === 'pending-deletions') {
+                document.querySelector('.admin-pending-filter-btn[data-pending-filter="all"]')?.click();
+            } else if (target === 'audit') {
+                auditResetBtn?.click();
+            }
+        });
+    });
     syncAuditTypeChips();
     document.querySelectorAll('.admin-audit-type-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -2750,6 +2919,7 @@ async function bootstrapAdminPage() {
                 const uid = copyBtn.dataset.uid || '';
                 if (uid && navigator.clipboard?.writeText) {
                     await navigator.clipboard.writeText(uid).catch(() => {});
+                    morphButtonIconToCheck(copyBtn);
                     showToast('Copied UID', 'success');
                 }
                 return;

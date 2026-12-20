@@ -55,8 +55,19 @@ export async function handleAdminDeletionRequests(req, res, deps = {}) {
             const page = await listFirestoreCollectionFn('dataDeletionRequests', { pageSize: 100 });
             const requests = (page?.docs || [])
                 .map((d) => ({
-                    requestId: d.receiptId || d._id,
-                    ...d
+                    requestId: d.receiptId || d._id || null,
+                    receiptId: d.receiptId || d._id || null,
+                    email: d.email || null,
+                    username: d.username || null,
+                    uid: d.uid || null,
+                    identityVerified: Boolean(d.identityVerified || d.uid),
+                    status: d.status || 'pending',
+                    reason: d.reason || null,
+                    resolutionNote: d.resolutionNote || null,
+                    createdAt: d.createdAt || null,
+                    updatedAt: d.updatedAt || null,
+                    resolvedAt: d.resolvedAt || null,
+                    resolvedBy: d.resolvedBy || null
                 }))
                 .sort((a, b) => {
                     const rank = (s) => (s === 'pending' ? 0 : 1);

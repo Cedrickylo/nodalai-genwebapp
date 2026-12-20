@@ -4,6 +4,7 @@
 // Imports only ./state.js to avoid circular ESM dependencies across helpers, storageBreakdown, liveMultiplayer, quizOffline, and adminPage.
 
 import { state } from './state.js';
+import { pulseRestoredItem, isReducedMotionPreferred } from './helpers/uiMotion.js';
 
 const STACK_CONTAINER_ID = 'optimistic-delete-toast-stack';
 const MAX_REGULAR_TOASTS = 2;
@@ -328,6 +329,42 @@ function buildTypeIconHtml(normType) {
         default:
             return buildSuccessIconHtml();
     }
+}
+
+function swapNotificationIcon(iconWrap, nextHtml) {
+    if (!iconWrap) return;
+    if (iconWrap._iconSwapTimer) {
+        clearTimeout(iconWrap._iconSwapTimer);
+        iconWrap._iconSwapTimer = null;
+    }
+    iconWrap.querySelectorAll?.('.optimistic-delete-icon-leaving').forEach((el) => el.remove());
+
+    if (isReducedMotionPreferred() || !iconWrap.firstElementChild || typeof document === 'undefined' || typeof document.createElement !== 'function') {
+        iconWrap.innerHTML = nextHtml;
+        return;
+    }
+
+    const prevContent = Array.from(iconWrap.childNodes);
+    const outgoing = document.createElement('span');
+    outgoing.className = 'optimistic-delete-icon-layer optimistic-delete-icon-leaving';
+    outgoing.setAttribute('aria-hidden', 'true');
+    prevContent.forEach((node) => outgoing.appendChild(node));
+
+    const incoming = document.createElement('span');
+    incoming.className = 'optimistic-delete-icon-layer optimistic-delete-icon-entering';
+    incoming.setAttribute('aria-hidden', 'true');
+    incoming.innerHTML = nextHtml;
+
+    iconWrap.appendChild(outgoing);
+    iconWrap.appendChild(incoming);
+
+    iconWrap._iconSwapTimer = setTimeout(() => {
+        iconWrap._iconSwapTimer = null;
+        outgoing.remove();
+        if (incoming.isConnected) {
+            incoming.classList.remove('optimistic-delete-icon-entering');
+        }
+    }, 220);
 }
 
 function resolveRegularToastDuration(normType, explicitDurationMs, combinedLength) {
@@ -780,7 +817,9 @@ export function pushNotification({
             }
 
             const iconEl = cardEl.querySelector?.('.optimistic-delete-icon');
-            if (iconEl) iconEl.innerHTML = buildTypeIconHtml(nextType);
+            if (iconEl && nextType !== prevType) {
+                swapNotificationIcon(iconEl, buildTypeIconHtml(nextType));
+            }
 
             const chipEl = cardEl.querySelector?.('.optimistic-delete-chip');
             if (chipEl) {
@@ -921,7 +960,8 @@ export async function scheduleOptimisticDelete({
     trackKeys = [],
     applyOptimistic,
     commit,
-    rollback
+    rollback,
+    restoredSelector = ''
 } = {}) {
     if (!(state.pendingOptimisticDeletes instanceof Set)) {
         state.pendingOptimisticDeletes = new Set();
@@ -1116,11 +1156,21 @@ export async function scheduleOptimisticDelete({
             console.error('[DeleteNotification] Undo rollback error:', rbErr);
         }
 
+        try {
+            const sel = typeof restoredSelector === 'function' ? restoredSelector() : restoredSelector;
+            if (sel) {
+                requestAnimationFrame(() => {
+                    const nodes = typeof sel === 'string' ? document.querySelectorAll(sel) : (Array.isArray(sel) ? sel : [sel]);
+                    nodes.forEach((n) => pulseRestoredItem(n));
+                });
+            }
+        } catch {}
+
         if (cardEl) {
             cardEl.classList.remove('border-rose-500/30');
             cardEl.classList.add('border-white/[0.12]');
         }
-        if (iconWrap) iconWrap.innerHTML = buildRestoredIconHtml();
+        if (iconWrap) swapNotificationIcon(iconWrap, buildRestoredIconHtml());
         if (titleEl) titleEl.textContent = `Restored "${safeTitle}"`;
         if (subtitleEl) {
             subtitleEl.textContent = 'Deletion cancelled';
@@ -1137,15 +1187,15 @@ export async function scheduleOptimisticDelete({
         undoBtn.addEventListener('click', handleUndo);
     }
 
-    const deadline = Date.now() + waitMs;
+    let deadline = Date.now() + waitMs;
     const tickIntervalMs = waitMs >= 1000 ? 250 : Math.max(20, Math.floor(waitMs / 4));
     countdownInterval = setInterval(() => {
-        if (settled || !subtitleEl) return;
+        if (settled || !subtitleEl || isCountdownPaused) return;
         const remSec = Math.max(1, Math.ceil((deadline - Date.now()) / 1000));
         subtitleEl.textContent = `Deleting in ${remSec}s`;
     }, tickIntervalMs);
 
-    commitTimer = setTimeout(async () => {
+    const runCommit = async () => {
         if (settled) return;
         settled = true;
         clearPendingTimers();
@@ -1156,7 +1206,7 @@ export async function scheduleOptimisticDelete({
             undoBtn.classList.add('hidden');
         }
         if (progressWrap) progressWrap.classList.add('hidden');
-        if (iconWrap) iconWrap.innerHTML = buildSpinnerIconHtml();
+        if (iconWrap) swapNotificationIcon(iconWrap, buildSpinnerIconHtml());
         if (titleEl) titleEl.textContent = `Deleting "${safeTitle}"...`;
         if (subtitleEl) {
             subtitleEl.textContent = 'Removing permanently...';
@@ -1171,7 +1221,7 @@ export async function scheduleOptimisticDelete({
                 cardEl.classList.remove('border-rose-500/30');
                 cardEl.classList.add('border-white/[0.12]');
             }
-            if (iconWrap) iconWrap.innerHTML = buildSuccessIconHtml();
+            if (iconWrap) swapNotificationIcon(iconWrap, buildSuccessIconHtml());
             if (titleEl) titleEl.textContent = `Deleted "${safeTitle}"`;
             if (subtitleEl) {
                 subtitleEl.textContent = 'Removed permanently';
@@ -1196,7 +1246,7 @@ export async function scheduleOptimisticDelete({
                 cardEl.classList.remove('border-white/[0.12]');
                 cardEl.classList.add('border-rose-500/30');
             }
-            if (iconWrap) iconWrap.innerHTML = buildErrorIconHtml();
+            if (iconWrap) swapNotificationIcon(iconWrap, buildErrorIconHtml());
             if (titleEl) titleEl.textContent = `Failed to delete "${safeTitle}"`;
             if (subtitleEl) {
                 subtitleEl.textContent = 'Item restored.';
@@ -1208,7 +1258,35 @@ export async function scheduleOptimisticDelete({
             closeCard(4500);
             resolveLifecycle({ status: 'failed', error: err });
         }
-    }, waitMs);
+    };
+
+    // Pause/resume the countdown (timer + progress bar) while hovered or focused
+    let isCountdownPaused = false;
+    let remainingMs = waitMs;
+    const progressBarEl = cardEl?.querySelector?.('.delete-toast-progress-bar') || null;
+    const pauseCountdown = () => {
+        if (settled || isCountdownPaused || !commitTimer) return;
+        isCountdownPaused = true;
+        remainingMs = Math.max(50, deadline - Date.now());
+        clearTimeout(commitTimer);
+        commitTimer = null;
+        progressBarEl?.classList?.add('is-paused');
+    };
+    const resumeCountdown = () => {
+        if (settled || !isCountdownPaused) return;
+        if (cardEl?.matches?.(':hover') || hasFocusInsideCard()) return;
+        isCountdownPaused = false;
+        deadline = Date.now() + remainingMs;
+        commitTimer = setTimeout(runCommit, remainingMs);
+        progressBarEl?.classList?.remove('is-paused');
+    };
+    if (cardEl && typeof cardEl.addEventListener === 'function') {
+        cardEl.addEventListener('pointerenter', pauseCountdown);
+        cardEl.addEventListener('pointerleave', () => resumeCountdown());
+        cardEl.addEventListener('focusin', pauseCountdown);
+        cardEl.addEventListener('focusout', () => setTimeout(resumeCountdown, 0));
+    }
+    commitTimer = setTimeout(runCommit, waitMs);
 
     return {
         started: true,

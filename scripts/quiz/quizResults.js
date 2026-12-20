@@ -12,6 +12,7 @@ import {
     openModalWithAnimation,
     escapeHtml
 } from '../helpers.js';
+import { animateNumberCounter } from '../helpers/uiMotion.js';
 
 const {
     explanationAreaEl,
@@ -114,7 +115,7 @@ export async function showResults() {
     const perc = totalQ > 0 ? Math.round((state.score / totalQ) * 100) : 0;
     const incorrectCount = Math.max(0, totalQ - state.score);
     const finalPercEl = document.getElementById('final-percentage');
-    if (finalPercEl) finalPercEl.textContent = `${perc}%`;
+    if (finalPercEl) animateNumberCounter(finalPercEl, perc, { suffix: '%', durationMs: 700 });
     const finalScoreDetailEl = document.getElementById('final-score-detail');
     if (finalScoreDetailEl) finalScoreDetailEl.textContent = `${state.score} / ${totalQ} correct`;
     const msg = perc >= 90 ? 'Excellent' : perc >= 75 ? 'Great work' : perc >= 50 ? 'Good effort' : 'Keep practicing';
@@ -124,9 +125,9 @@ export async function showResults() {
     const kpiCorrectEl = document.getElementById('results-kpi-correct');
     const kpiIncorrectEl = document.getElementById('results-kpi-incorrect');
     const kpiTotalEl = document.getElementById('results-kpi-total');
-    if (kpiCorrectEl) kpiCorrectEl.textContent = String(state.score);
-    if (kpiIncorrectEl) kpiIncorrectEl.textContent = String(incorrectCount);
-    if (kpiTotalEl) kpiTotalEl.textContent = String(totalQ);
+    if (kpiCorrectEl) animateNumberCounter(kpiCorrectEl, state.score);
+    if (kpiIncorrectEl) animateNumberCounter(kpiIncorrectEl, incorrectCount);
+    if (kpiTotalEl) animateNumberCounter(kpiTotalEl, totalQ);
 
     const scoreBarEl = document.getElementById('results-score-bar');
     const scoreProgressEl = document.getElementById('results-score-progressbar');
@@ -472,20 +473,25 @@ export function validateRemedialInputs() {
     const rSecondChanceContainer = elements.remedialSecondChanceContainer || document.getElementById('remedial-second-chance-container');
     const rSecondChanceOptions = elements.remedialSecondChanceOptions || document.getElementById('remedial-second-chance-options');
 
+    const rDepHint = document.getElementById('remedial-summary-dependency-hint');
+    if (rDepHint) rDepHint.classList.toggle('hidden', !isRemedialSummaryOnly);
+
     if (isRemedialSummaryOnly) {
         if (rAllowChange) {
             rAllowChange.checked = false;
             rAllowChange.disabled = true;
+            rAllowChange.setAttribute('aria-describedby', 'remedial-summary-dependency-hint');
         }
         if (rAllowContainer) {
-            rAllowContainer.classList.add('opacity-50', 'pointer-events-none');
+            rAllowContainer.classList.add('opacity-50');
         }
         if (rSecondChance) {
             rSecondChance.checked = false;
             rSecondChance.disabled = true;
+            rSecondChance.setAttribute('aria-describedby', 'remedial-summary-dependency-hint');
         }
         if (rSecondChanceContainer) {
-            rSecondChanceContainer.classList.add('opacity-50', 'pointer-events-none');
+            rSecondChanceContainer.classList.add('opacity-50');
         }
         if (rSecondChanceOptions) {
             rSecondChanceOptions.classList.add('hidden');
@@ -493,19 +499,38 @@ export function validateRemedialInputs() {
     } else {
         if (rAllowChange) {
             rAllowChange.disabled = false;
+            rAllowChange.removeAttribute('aria-describedby');
         }
         if (rAllowContainer) {
             rAllowContainer.classList.remove('opacity-50', 'pointer-events-none');
         }
         if (rSecondChance) {
             rSecondChance.disabled = false;
+            rSecondChance.removeAttribute('aria-describedby');
         }
         if (rSecondChanceContainer) {
             rSecondChanceContainer.classList.remove('opacity-50', 'pointer-events-none');
         }
     }
 
+    const canGenerateRemedial = Boolean(custOk && qCountOk && timeOk && attOk && chanceOk);
     if (generateRemedialQuizBtn) {
-        generateRemedialQuizBtn.disabled = !(custOk && qCountOk && timeOk && attOk && chanceOk);
+        generateRemedialQuizBtn.disabled = !canGenerateRemedial;
+    }
+    const remedialHintEl = document.getElementById('remedial-generate-disabled-hint');
+    if (remedialHintEl) {
+        if (canGenerateRemedial) {
+            remedialHintEl.textContent = '';
+            remedialHintEl.classList.add('hidden');
+        } else {
+            const reasons = [];
+            if (!qCountOk) reasons.push('enter a valid question count (1 or more)');
+            if (!custOk) reasons.push('ensure custom question counts total at least 1');
+            if (!timeOk) reasons.push('enter a valid time limit (1+ minutes)');
+            if (!attOk) reasons.push('enter a valid attempt limit (1 or more)');
+            if (!chanceOk) reasons.push('select a valid extra chances value');
+            remedialHintEl.textContent = `To continue, ${reasons.join(', ')}.`;
+            remedialHintEl.classList.remove('hidden');
+        }
     }
 }

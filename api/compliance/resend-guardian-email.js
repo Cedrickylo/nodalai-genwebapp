@@ -4,7 +4,7 @@
 
 import {
     applyCors,
-    checkRateLimit as defaultCheckRateLimit,
+    checkDistributedRateLimit as defaultCheckDistributedRateLimit,
     getClientIp,
     logSecurityEvent,
     validateCsrf
@@ -54,8 +54,8 @@ export async function handleResendGuardianEmail(req, res, deps = {}) {
 
     const env = deps.env || req.env || null;
     const clientIp = getClientIp(req);
-    const checkRateLimitFn = deps.checkRateLimit || defaultCheckRateLimit;
-    const ipRate = checkRateLimitFn(`compliance_resend_ip_${clientIp}`, 10, 15 * 60 * 1000);
+    const checkRateLimitFn = deps.checkRateLimit || ((k, m, w) => defaultCheckDistributedRateLimit(k, m, w, { env }));
+    const ipRate = await checkRateLimitFn(`compliance_resend_ip_${clientIp}`, 10, 15 * 60 * 1000);
     if (!ipRate.allowed) {
         res.setHeader('Retry-After', String(ipRate.retryAfterSeconds));
         return res.status(429).json({

@@ -18,6 +18,13 @@ function parseClaims(rawAttrs) {
     }
 }
 
+const METRICS_CACHE_TTL_MS = 30 * 1000;
+let metricsSnapshotCache = { data: null, expiresAt: 0 };
+
+export function invalidateAdminMetricsCache() {
+    metricsSnapshotCache = { data: null, expiresAt: 0 };
+}
+
 export async function handleAdminMetrics(req, res, deps = {}) {
     const guard = await guardAdminRequest(req, res, {
         allowedMethod: 'GET',
@@ -29,28 +36,42 @@ export async function handleAdminMetrics(req, res, deps = {}) {
     });
     if (!guard.ok) return;
 
+    const useCache = !deps.listAuthUsers && !deps.listFirestoreCollection && !deps.countRtdbChildren;
+    const forceRefresh = String(req.query?.refresh || '') === '1';
+    if (useCache && !forceRefresh && metricsSnapshotCache.data && Date.now() < metricsSnapshotCache.expiresAt) {
+        res.setHeader('Cache-Control', 'private, max-age=30');
+        return res.status(200).json({ ...metricsSnapshotCache.data, cached: true });
+    }
+
     const listAuthUsersFn = deps.listAuthUsers || defaultListAuthUsers;
     const listFirestoreCollectionFn = deps.listFirestoreCollection || defaultListFirestoreCollection;
     const countRtdbChildrenFn = deps.countRtdbChildren || defaultCountRtdbChildren;
 
     try {
-        const allAuthUsers = [];
-        let authPageToken = '';
-        for (let pageIdx = 0; pageIdx < 10; pageIdx++) {
-            const page = await listAuthUsersFn({ maxResults: 100, nextPageToken: authPageToken });
-            if (Array.isArray(page?.users)) allAuthUsers.push(...page.users);
-            if (!page?.nextPageToken) break;
-            authPageToken = page.nextPageToken;
-        }
-
-        const allFsUsers = [];
-        let fsPageToken = '';
-        for (let pageIdx = 0; pageIdx < 10; pageIdx++) {
-            const page = await listFirestoreCollectionFn('users', { pageSize: 100, pageToken: fsPageToken }).catch(() => ({ docs: [] }));
-            if (Array.isArray(page?.docs)) allFsUsers.push(...page.docs);
-            if (!page?.nextPageToken) break;
-            fsPageToken = page.nextPageToken;
-        }
+        const [allAuthUsers, allFsUsers] = await Promise.all([
+            (async () => {
+                const list = [];
+                let authPageToken = '';
+                for (let pageIdx = 0; pageIdx < 10; pageIdx++) {
+                    const page = await listAuthUsersFn({ maxResults: 100, nextPageToken: authPageToken });
+                    if (Array.isArray(page?.users)) list.push(...page.users);
+                    if (!page?.nextPageToken) break;
+                    authPageToken = page.nextPageToken;
+                }
+                return list;
+            })(),
+            (async () => {
+                const list = [];
+                let fsPageToken = '';
+                for (let pageIdx = 0; pageIdx < 10; pageIdx++) {
+                    const page = await listFirestoreCollectionFn('users', { pageSize: 100, pageToken: fsPageToken }).catch(() => ({ docs: [] }));
+                    if (Array.isArray(page?.docs)) list.push(...page.docs);
+                    if (!page?.nextPageToken) break;
+                    fsPageToken = page.nextPageToken;
+                }
+                return list;
+            })()
+        ]);
 
         const fsByUid = new Map();
         allFsUsers.forEach((doc) => {
@@ -119,7 +140,7 @@ export async function handleAdminMetrics(req, res, deps = {}) {
             }).length
             : 0;
 
-        res.status(200).json({
+        const payload = {
             totalUsers: allAuthUsers.length,
             activeUsers,
             disabledUsers,
@@ -133,7 +154,12 @@ export async function handleAdminMetrics(req, res, deps = {}) {
             recentErrorEventsCount,
             adminCount,
             generatedAt: new Date().toISOString()
-        });
+        };
+        if (useCache) {
+            metricsSnapshotCache = { data: payload, expiresAt: Date.now() + METRICS_CACHE_TTL_MS };
+        }
+        res.setHeader('Cache-Control', 'private, max-age=30');
+        res.status(200).json(payload);
     } catch (err) {
         console.error('[api/admin/metrics] Error:', err);
         res.status(500).json({ error: 'Failed to compute admin metrics.' });

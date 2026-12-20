@@ -58,6 +58,8 @@ agy/
 .env.development.local
 .env.test.local
 .env.production.local
+.dev.vars
+.dev.vars.*
 scripts/firebaseConfig.local.js
 *firebase-adminsdk*.json
 service-account*.json

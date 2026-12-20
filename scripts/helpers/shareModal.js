@@ -15,6 +15,7 @@ import {
     closeModalWithAnimation,
     isModalBackdropClick,
     customAlert,
+    focusWithoutScroll,
     showToast
 } from './modals.js';
 import {
@@ -325,7 +326,103 @@ export function exportQuizAsJSON(quizKey) {
 // STARTUP WELCOME / FIRST-TIME TUTORIAL CONTROLLER
 // ==========================================
 
-export async function openHistoryActionsModal(quizKey, pushHash = true) {
+function isDesktopHistoryPopoverViewport() {
+    return typeof window !== 'undefined' && window.innerWidth >= 768;
+}
+
+let desktopPopoverCleanup = null;
+let desktopPopoverCloseTimer = null;
+
+function detachDesktopHistoryPopoverListeners() {
+    if (typeof desktopPopoverCleanup === 'function') {
+        desktopPopoverCleanup();
+        desktopPopoverCleanup = null;
+    }
+}
+
+function resolveHistoryMenuTriggerEl(quizKey, explicitTrigger = null) {
+    if (explicitTrigger instanceof HTMLElement && explicitTrigger.isConnected && explicitTrigger.offsetParent !== null) {
+        return explicitTrigger;
+    }
+    if (state.activeHistoryMenuTriggerEl instanceof HTMLElement && state.activeHistoryMenuTriggerEl.isConnected && state.activeHistoryMenuTriggerEl.offsetParent !== null) {
+        return state.activeHistoryMenuTriggerEl;
+    }
+    if (typeof document === 'undefined' || !quizKey) return null;
+    const escapedKey = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function')
+        ? CSS.escape(String(quizKey))
+        : String(quizKey).replace(/"/g, '\\"');
+    const candidates = document.querySelectorAll(`button[data-action="history-submenu"][data-key="${escapedKey}"]`);
+    for (const btn of candidates) {
+        if (btn instanceof HTMLElement && btn.offsetParent !== null) {
+            return btn;
+        }
+    }
+    return null;
+}
+
+function positionDesktopHistoryPopover(panelEl, triggerEl) {
+    if (!panelEl || !triggerEl || !triggerEl.isConnected) return false;
+    const rect = triggerEl.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) return false;
+
+    const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 768;
+    const margin = 12;
+    const gap = 8;
+
+    const panelRect = panelEl.getBoundingClientRect();
+    const panelW = panelRect.width || 252;
+    const panelH = panelRect.height || 240;
+
+    // Right-align to trigger button (like #history-search-filter-menu), clamped inside viewport
+    let left = rect.right - panelW;
+    left = Math.max(margin, Math.min(vw - panelW - margin, left));
+
+    // Prefer opening below trigger; flip above if overflowing bottom edge
+    let top = rect.bottom + gap;
+    let placement = 'bottom';
+    if (top + panelH > vh - margin && rect.top - gap - panelH >= margin) {
+        top = rect.top - gap - panelH;
+        placement = 'top';
+    } else if (top + panelH > vh - margin) {
+        top = Math.max(margin, vh - panelH - margin);
+    }
+
+    const triggerCenterX = rect.left + rect.width / 2;
+    const originX = Math.max(12, Math.min(panelW - 12, triggerCenterX - left));
+    panelEl.dataset.placement = placement;
+    panelEl.style.left = `${Math.round(left)}px`;
+    panelEl.style.top = `${Math.round(top)}px`;
+    panelEl.style.transformOrigin = `${Math.round(originX)}px ${placement === 'top' ? '100%' : '0%'}`;
+    return true;
+}
+
+function clearDesktopPopoverInlineStyles(modalEl) {
+    if (!modalEl) return;
+    const panelEl = document.getElementById('history-actions-panel') || modalEl.lastElementChild;
+    modalEl.classList.remove('is-desktop-popover', 'is-popover-open');
+    modalEl.setAttribute('aria-modal', 'true');
+    if (panelEl) {
+        panelEl.style.left = '';
+        panelEl.style.top = '';
+        panelEl.style.transformOrigin = '';
+        delete panelEl.dataset.placement;
+    }
+}
+
+export function resetHistoryActionsDesktopPopoverState() {
+    if (desktopPopoverCloseTimer) {
+        clearTimeout(desktopPopoverCloseTimer);
+        desktopPopoverCloseTimer = null;
+    }
+    detachDesktopHistoryPopoverListeners();
+    if (state.activeHistoryMenuTriggerEl instanceof HTMLElement) {
+        state.activeHistoryMenuTriggerEl.setAttribute('aria-expanded', 'false');
+    }
+    clearDesktopPopoverInlineStyles(elements.historyActionsModal);
+}
+
+export async function openHistoryActionsModal(quizKey, pushHash = true, triggerEl = null) {
     if (!elements.historyActionsModal) return;
 
     const { isQuizAvailableOffline, isCloudSignedIn, updateHistorySubmenuOfflineButton } = await import('../quiz/quizOffline.js');
@@ -340,8 +437,37 @@ export async function openHistoryActionsModal(quizKey, pushHash = true) {
         return;
     }
 
+    const modalEl = elements.historyActionsModal;
+    const panelEl = document.getElementById('history-actions-panel') || modalEl.lastElementChild;
+    const isDesktop = isDesktopHistoryPopoverViewport();
+    const resolvedTrigger = resolveHistoryMenuTriggerEl(quizKey, triggerEl);
+
+    // On desktop, clicking the same trigger button while already open toggles the popover closed
+    if (
+        isDesktop &&
+        pushHash &&
+        !modalEl.classList.contains('hidden') &&
+        modalEl.classList.contains('is-desktop-popover') &&
+        modalEl.classList.contains('is-popover-open') &&
+        state.activeHistoryMenuKey === quizKey &&
+        (!resolvedTrigger || resolvedTrigger === state.activeHistoryMenuTriggerEl)
+    ) {
+        closeHistoryActionsModal(false, false, { returnFocus: true });
+        return;
+    }
+
+    if (desktopPopoverCloseTimer) {
+        clearTimeout(desktopPopoverCloseTimer);
+        desktopPopoverCloseTimer = null;
+    }
+    detachDesktopHistoryPopoverListeners();
+    if (state.activeHistoryMenuTriggerEl instanceof HTMLElement && state.activeHistoryMenuTriggerEl !== resolvedTrigger) {
+        state.activeHistoryMenuTriggerEl.setAttribute('aria-expanded', 'false');
+    }
+
     state.activeHistoryMenuKey = quizKey;
     state.lastHistoryMenuKey = quizKey;
+    state.activeHistoryMenuTriggerEl = resolvedTrigger || null;
     
     const currentHash = window.location.hash || '';
     const isCurrentSubState = SUB_STATE_HASHES.includes(currentHash);
@@ -362,7 +488,78 @@ export async function openHistoryActionsModal(quizKey, pushHash = true) {
         elements.historySubmenuQuizTitle.textContent = title;
     }
     updateHistorySubmenuOfflineButton(quizKey);
-    openModalWithAnimation(elements.historyActionsModal);
+
+    if (isDesktop && resolvedTrigger && panelEl) {
+        if (modalEl._closeTimer) {
+            clearTimeout(modalEl._closeTimer);
+            modalEl._closeTimer = null;
+        }
+        modalEl.classList.remove('hidden', 'modal-closing', 'is-popover-open');
+        modalEl.classList.add('is-desktop-popover', 'sheet-entrance-done');
+        modalEl.setAttribute('aria-modal', 'false');
+        resolvedTrigger.setAttribute('aria-expanded', 'true');
+
+        positionDesktopHistoryPopover(panelEl, resolvedTrigger);
+        requestAnimationFrame(() => {
+            if (!modalEl.classList.contains('is-desktop-popover') || modalEl.classList.contains('hidden')) return;
+            positionDesktopHistoryPopover(panelEl, resolvedTrigger);
+            modalEl.classList.add('is-popover-open');
+        });
+
+        const onOutsideClick = (ev) => {
+            const target = ev.target;
+            if (target instanceof Element) {
+                if (panelEl.contains(target) || (resolvedTrigger && resolvedTrigger.contains(target))) {
+                    return;
+                }
+            }
+            closeHistoryActionsModal(false, false);
+        };
+        const onKeyDown = (ev) => {
+            if (ev.key === 'Escape') {
+                ev.preventDefault();
+                ev.stopPropagation();
+                closeHistoryActionsModal(false, false, { returnFocus: true });
+            }
+        };
+        const onViewportChange = () => {
+            if (!isDesktopHistoryPopoverViewport()) {
+                closeHistoryActionsModal(false, false, { immediate: true });
+                return;
+            }
+            if (!resolvedTrigger.isConnected) {
+                closeHistoryActionsModal(false, false, { immediate: true });
+                return;
+            }
+            const r = resolvedTrigger.getBoundingClientRect();
+            const vh = window.innerHeight || document.documentElement.clientHeight || 768;
+            if (r.bottom < 0 || r.top > vh) {
+                closeHistoryActionsModal(false, false, { immediate: true });
+                return;
+            }
+            positionDesktopHistoryPopover(panelEl, resolvedTrigger);
+        };
+
+        // Defer click binding by a tick so the opening click itself doesn't immediately dismiss
+        const bindTimer = setTimeout(() => {
+            document.addEventListener('click', onOutsideClick, true);
+        }, 0);
+        document.addEventListener('keydown', onKeyDown, true);
+        window.addEventListener('resize', onViewportChange, { passive: true });
+        window.addEventListener('scroll', onViewportChange, { passive: true, capture: true });
+
+        desktopPopoverCleanup = () => {
+            clearTimeout(bindTimer);
+            document.removeEventListener('click', onOutsideClick, true);
+            document.removeEventListener('keydown', onKeyDown, true);
+            window.removeEventListener('resize', onViewportChange);
+            window.removeEventListener('scroll', onViewportChange, { capture: true });
+        };
+        return;
+    }
+
+    clearDesktopPopoverInlineStyles(modalEl);
+    openModalWithAnimation(modalEl);
     if (pushHash) {
         pushSubState('#history-actions', { 
             quizKey, 
@@ -377,22 +574,49 @@ export async function openHistoryActionsModal(quizKey, pushHash = true) {
     }
 }
 
-export function closeHistoryActionsModal(isFromPopState = false, popHistory = true) {
-    if (!elements.historyActionsModal || elements.historyActionsModal.classList.contains('hidden')) return;
+export function closeHistoryActionsModal(isFromPopState = false, popHistory = true, { returnFocus = false, immediate = false } = {}) {
+    const modalEl = elements.historyActionsModal;
+    if (!modalEl || modalEl.classList.contains('hidden')) {
+        resetHistoryActionsDesktopPopoverState();
+        return;
+    }
+
+    if (modalEl.classList.contains('is-desktop-popover')) {
+        clearSubState('#history-actions');
+        detachDesktopHistoryPopoverListeners();
+        const triggerBtn = state.activeHistoryMenuTriggerEl;
+        if (triggerBtn instanceof HTMLElement) {
+            triggerBtn.setAttribute('aria-expanded', 'false');
+        }
+        const finalizeDesktopClose = () => {
+            desktopPopoverCloseTimer = null;
+            modalEl.classList.add('hidden');
+            clearDesktopPopoverInlineStyles(modalEl);
+            if (returnFocus && triggerBtn instanceof HTMLElement && triggerBtn.isConnected) {
+                focusWithoutScroll(triggerBtn);
+            }
+        };
+        if (immediate || state.isReduceMotion) {
+            if (desktopPopoverCloseTimer) clearTimeout(desktopPopoverCloseTimer);
+            finalizeDesktopClose();
+        } else {
+            modalEl.classList.remove('is-popover-open');
+            if (desktopPopoverCloseTimer) clearTimeout(desktopPopoverCloseTimer);
+            desktopPopoverCloseTimer = setTimeout(finalizeDesktopClose, 150);
+        }
+        return;
+    }
+
     clearSubState('#history-actions');
     const originHash = state.historyMenuOriginHash || viewToHash(state.historyMenuOriginView) || '#home';
     const originView = state.historyMenuOriginView || hashToView(originHash) || 'start';
     const originScrollY = state.historyMenuPreScrollY;
 
-    closeModalWithAnimation(elements.historyActionsModal, () => {
+    closeModalWithAnimation(modalEl, () => {
         if (!isFromPopState && window.location.hash === '#history-actions') {
             window.history.replaceState({ view: originView }, '', originHash);
-            showView(originView, false);
-            if (originScrollY !== null && originScrollY !== undefined) {
-                window.scrollTo({ top: originScrollY, behavior: 'instant' });
-                requestAnimationFrame(() => {
-                    window.scrollTo({ top: originScrollY, behavior: 'instant' });
-                });
+            if (getActiveViewId() !== originView) {
+                showView(originView, false, { restoreScrollY: originScrollY });
             }
         }
     });

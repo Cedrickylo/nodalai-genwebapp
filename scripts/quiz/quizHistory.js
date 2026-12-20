@@ -51,6 +51,7 @@ import {
 import { isAppOnline, isR2Degraded, onR2StatusChange, withTimeout, reportNetworkFailure, LAZY_LOAD_TIMEOUT_MS } from '../networkStatus.js';
 import { getActiveAuthProvider, isAnyCloudAccountSignedIn } from '../authProvider.js';
 import { firebaseAdapter } from '../adapters/firebaseAdapter.js';
+import { captureFlipPositions, playFlipAnimations, animateCardEnter, pulseRestoredItem } from '../helpers/uiMotion.js';
 
 function generateFirebaseShareCode(length = 10) {
     const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -269,7 +270,7 @@ export async function handleHistoryClick(e) {
 
     if (action === 'history-submenu') {
         const { openHistoryActionsModal } = await import('../helpers.js');
-        openHistoryActionsModal(key);
+        openHistoryActionsModal(key, true, btn);
         return;
     }
 
@@ -352,6 +353,7 @@ export async function handleHistoryClick(e) {
     } else if (action === 'delete') {
         const returnKey = state.returnToOptionsKey === key ? key : null;
         state.returnToOptionsKey = null;
+        const isDesktopView = typeof window !== 'undefined' && window.innerWidth >= 768;
         const confirmed = await customConfirm(
             'Delete this quiz from history? This action cannot be undone.',
             'Delete Quiz',
@@ -359,15 +361,17 @@ export async function handleHistoryClick(e) {
             'Cancel',
             true,
             returnKey ? {
-                showBackButton: true,
+                showBackButton: !isDesktopView,
                 onBack: () => {
-                    openHistoryActionsModal(returnKey, false);
-                    replaceSubState('#history-actions', {
-                        quizKey: returnKey,
-                        view: state.historyMenuOriginView || getActiveViewId(),
-                        originHash: state.historyMenuOriginHash,
-                        preScrollY: state.historyMenuPreScrollY
-                    });
+                    openHistoryActionsModal(returnKey, false, state.activeHistoryMenuTriggerEl);
+                    if (!isDesktopView) {
+                        replaceSubState('#history-actions', {
+                            quizKey: returnKey,
+                            view: state.historyMenuOriginView || getActiveViewId(),
+                            originHash: state.historyMenuOriginHash,
+                            preScrollY: state.historyMenuPreScrollY
+                        });
+                    }
                 }
             } : {}
         );
@@ -524,6 +528,7 @@ export function buildHistoryQuizRow(key, data, { signedIn, online, cachedDownloa
     const isLockedOffline = !online && signedIn && !isAvailableOffline;
 
     const item = document.createElement('div');
+    item.dataset.flipKey = String(key);
     const config = data.config || {};
 
     const isShared = data.share && data.share.isShared && (!data.share.expiryTimestamp || data.share.expiryTimestamp > Date.now());
@@ -571,7 +576,7 @@ export function buildHistoryQuizRow(key, data, { signedIn, online, cachedDownloa
             ${titleHtml}
             <div class="quiz-metadata-scroll-wrapper relative overflow-hidden text-xs text-gray-400">
                 <div class="quiz-metadata-track flex items-center">
-                    <span class="quiz-metadata-content whitespace-nowrap">${formatQuizMetadata(config, data.questions)}</span>
+                    <span class="quiz-metadata-content whitespace-nowrap">${escapeHtml(formatQuizMetadata(config, data.questions))}</span>
                 </div>
             </div>
         </div>
@@ -612,7 +617,7 @@ export function buildHistoryQuizRow(key, data, { signedIn, online, cachedDownloa
             <button type="button" data-key="${safeKey}" data-action="offline-locked" class="w-full p-2.5 sm:p-3 rounded-lg bg-white/[0.015] hover:bg-white/[0.035] border border-white/[0.07] flex items-center justify-between gap-3 text-left transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400" aria-label="Unavailable offline — ${safeTitle}">
                 <div class="min-w-0 flex-1 opacity-60">
                     <p class="text-sm font-medium text-gray-200 truncate">${safeTitle}</p>
-                    <p class="text-[11px] text-gray-400 truncate mt-0.5">${formatQuizMetadata(config, data.questions)}</p>
+                    <p class="text-[11px] text-gray-400 truncate mt-0.5">${escapeHtml(formatQuizMetadata(config, data.questions))}</p>
                 </div>
                 <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/[0.04] border border-white/[0.08] text-[11px] font-medium text-gray-400 shrink-0">
                     <svg class="w-3.5 h-3.5 text-gray-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -633,7 +638,10 @@ export function buildHistoryQuizRow(key, data, { signedIn, online, cachedDownloa
     return item;
 }
 
-export async function showAllHistoryFullScreen(pushHash = true, { resetPagination = pushHash, restoreScrollY = null, preserveExisting = false } = {}) {
+export async function showAllHistoryFullScreen(
+    pushHash = true,
+    { resetPagination = pushHash, restoreScrollY = null, preserveExisting = false, animateFlip = false, restoredKey = null, skipShowView = false } = {}
+) {
     const renderSeq = ++historyRenderSeq;
     const isStaleRender = () => renderSeq !== historyRenderSeq || getActiveViewId() !== 'history-fullscreen';
 
@@ -670,7 +678,9 @@ export async function showAllHistoryFullScreen(pushHash = true, { resetPaginatio
         // Keep current DOM intact until fragment swap below to avoid any blank frame
         setHistoryFullLoading(false);
     }
-    showView('history-fullscreen', pushHash, { restoreScrollY });
+    if (!skipShowView || getActiveViewId() !== 'history-fullscreen') {
+        showView('history-fullscreen', pushHash, { restoreScrollY });
+    }
 
     if (elements.historyFullscreenBackBtn) {
         if (state.historyOrigin === 'home-card') {
@@ -701,6 +711,9 @@ export async function showAllHistoryFullScreen(pushHash = true, { resetPaginatio
         const cachedDownloads = getOfflineDownloads();
         const persistentDownloads = getOfflineDownloadedQuizzes() || {};
         for (const [k, q] of Object.entries(persistentDownloads)) {
+            if (state.pendingOptimisticDeletes instanceof Set && state.pendingOptimisticDeletes.has(`quiz:${k}`)) {
+                continue;
+            }
             if (!state.quizHistory[k] && isQuizAvailableOffline(k, cachedDownloads).available) {
                 state.quizHistory[k] = q;
             }
@@ -776,17 +789,31 @@ export async function showAllHistoryFullScreen(pushHash = true, { resetPaginatio
         }
         saveHistorySkeletonHintCount(0);
         container.innerHTML = `
-            <div class="text-center py-12 px-4 space-y-3">
+            <div class="text-center py-12 px-4 space-y-4">
                 <div class="p-3 bg-blue-500/10 text-blue-400 rounded-full w-12 h-12 mx-auto flex items-center justify-center">
-                    <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1-2.5-2.5Z"/>
                         <path d="M6 6h10M6 10h10"/>
                     </svg>
                 </div>
-                <h3 class="text-base font-bold text-gray-200">No Saved Quizzes</h3>
-                <p class="text-xs text-gray-400 max-w-sm mx-auto">You haven't generated or saved any quizzes yet. Upload a document on the home page or import your history from another device.</p>
+                <div class="space-y-1.5">
+                    <h3 class="text-base font-bold text-gray-200">No Saved Quizzes Yet</h3>
+                    <p class="text-xs text-gray-400 max-w-sm mx-auto leading-relaxed">Upload your study notes to generate your first AI quiz, or import a quiz file from another device.</p>
+                </div>
+                <div class="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                    <button type="button" data-empty-action="upload" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition cursor-pointer">Upload Document</button>
+                    <button type="button" data-empty-action="import" class="px-4 py-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.1] text-gray-200 text-xs font-semibold transition cursor-pointer">Import Quiz</button>
+                </div>
             </div>
         `;
+        container.querySelector('[data-empty-action="upload"]')?.addEventListener('click', () => {
+            showView('start');
+            setTimeout(() => document.getElementById('file-upload-input')?.click(), 180);
+        });
+        container.querySelector('[data-empty-action="import"]')?.addEventListener('click', () => {
+            showView('start');
+            setTimeout(() => document.getElementById('import-quiz-btn')?.click(), 180);
+        });
         setHistoryFullLoading(false);
         setupScrollReactiveHeader('history-fullscreen');
         return;
@@ -866,12 +893,26 @@ export async function showAllHistoryFullScreen(pushHash = true, { resetPaginatio
     initialLowerBatch.forEach((entry) => {
         nextFragment.appendChild(renderEntryRow(entry, { signedIn, online, cachedDownloads }));
     });
+    const flipPrev = animateFlip ? captureFlipPositions(container, '[data-flip-key]') : null;
     // Atomic DOM swap avoids any blank frame between clearing and rendering
     container.replaceChildren(nextFragment);
     saveHistorySkeletonHintCount(Math.min(HISTORY_PAGE_SIZE, initialPart.downloaded.length + initialLowerBatch.length));
     setHistoryFullLoading(false);
     if (scrollBeforeSwap && typeof restoreScrollY !== 'number') {
         restoreHistoryScrollAnchor(scrollBeforeSwap);
+    }
+    if (flipPrev && flipPrev.size > 0) {
+        playFlipAnimations(container, '[data-flip-key]', flipPrev);
+    }
+    if (restoredKey) {
+        const escaped = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function')
+            ? CSS.escape(String(restoredKey))
+            : String(restoredKey).replace(/"/g, '\\"');
+        const restoredEl = container.querySelector(`[data-flip-key="${escaped}"]`);
+        if (restoredEl) {
+            animateCardEnter(restoredEl);
+            pulseRestoredItem(restoredEl);
+        }
     }
 
     const renderOrUpdateLoadMoreFooter = () => {

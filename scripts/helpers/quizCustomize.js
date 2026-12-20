@@ -35,6 +35,12 @@ import {
     getActiveViewId,
     updateNavHighlights
 } from './router.js';
+import {
+    captureFlipPositions,
+    playFlipAnimations,
+    animateCardEnter,
+    pulseRestoredItem
+} from './uiMotion.js';
 
 let fullHistoryRefreshTimer = null;
 
@@ -199,7 +205,8 @@ export function buildOfflinePlaceholderCard(slotKey = 'locked') {
     return item;
 }
 
-export function refreshHistory() {
+export function refreshHistory(options = {}) {
+    const { flipContainers = false, skipFullHistorySync = false, restoredKey = null } = options || {};
     const isRealCustomizeOpen = !state.isTutorialCustomizePreview && !document.getElementById('customize-content')?.classList.contains('hidden');
     const isCustomizing = state.isCustomizingHistory || (state.currentFiles && state.currentFiles.length > 0) || isRealCustomizeOpen;
     if (isCustomizing) {
@@ -221,6 +228,9 @@ export function refreshHistory() {
     if (signedIn && !online) {
         const persistentDownloads = getOfflineDownloadedQuizzes() || {};
         for (const [k, q] of Object.entries(persistentDownloads)) {
+            if (state.pendingOptimisticDeletes instanceof Set && state.pendingOptimisticDeletes.has(`quiz:${k}`)) {
+                continue;
+            }
             if (!state.quizHistory[k] && isQuizAvailableOffline(k, cachedDownloads).available) {
                 state.quizHistory[k] = q;
             }
@@ -278,6 +288,9 @@ export function refreshHistory() {
     // Preserve #history-full-list while history-fullscreen is active so it isn't left blank;
     // step 4 coalesces an in-place re-render below when needed.
     refreshCloudStorageQuotaUI();
+    const homeFlipPrev = (flipContainers && elements.historyList)
+        ? captureFlipPositions(elements.historyList, '[data-flip-key]')
+        : null;
     if (elements.historyList) elements.historyList.innerHTML = '';
 
     if (fullContainer && (savedTotalCount === 0 || !isFullHistoryActive)) {
@@ -373,7 +386,7 @@ export function refreshHistory() {
                 </div>
                 <div class="quiz-metadata-scroll-wrapper relative overflow-hidden text-xs text-gray-400">
                     <div class="quiz-metadata-track flex items-center">
-                        <span class="quiz-metadata-content whitespace-nowrap">${formatQuizMetadata(config, data.questions)}</span>
+                        <span class="quiz-metadata-content whitespace-nowrap">${escapeHtml(formatQuizMetadata(config, data.questions))}</span>
                     </div>
                 </div>
             </div>
@@ -409,13 +422,14 @@ export function refreshHistory() {
         `;
 
         const item = document.createElement('div');
+        item.dataset.flipKey = String(key);
         if (isLockedOffline) {
             item.className = 'quiz-marquee-card';
             item.innerHTML = `
                 <button type="button" data-key="${safeKey}" data-action="offline-locked" class="w-full p-2.5 sm:p-3 rounded-lg bg-white/[0.015] hover:bg-white/[0.035] border border-white/[0.07] flex items-center justify-between gap-3 text-left transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400" aria-label="Unavailable offline — ${safeTitle}">
                     <div class="min-w-0 flex-1 opacity-60">
                         <p class="text-sm font-medium text-gray-200 truncate">${safeTitle}</p>
-                        <p class="text-[11px] text-gray-400 truncate mt-0.5">${formatQuizMetadata(config, data.questions)}</p>
+                        <p class="text-[11px] text-gray-400 truncate mt-0.5">${escapeHtml(formatQuizMetadata(config, data.questions))}</p>
                     </div>
                     <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/[0.04] border border-white/[0.08] text-[11px] font-medium text-gray-400 shrink-0">
                         <svg class="w-3.5 h-3.5 text-gray-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -488,12 +502,30 @@ export function refreshHistory() {
                 elements.historyList.appendChild(createCompactQuizCard(key, data));
             });
         }
+        if (homeFlipPrev && homeFlipPrev.size > 0) {
+            playFlipAnimations(elements.historyList, '[data-flip-key]', homeFlipPrev);
+        }
+        if (restoredKey) {
+            const escaped = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function')
+                ? CSS.escape(String(restoredKey))
+                : String(restoredKey).replace(/"/g, '\\"');
+            const restoredEl = elements.historyList.querySelector(`[data-flip-key="${escaped}"]`);
+            if (restoredEl) {
+                animateCardEnter(restoredEl);
+                pulseRestoredItem(restoredEl);
+            }
+        }
         initMetadataAutoScroll(elements.historyList);
     }
 
     // 4. FULL SCREEN LIST IS RENDERED ON DEMAND ONLY WHEN VIEWED (do not eagerly render entire history on Home)
     // If the user is actively viewing #history (e.g., creating/removing a share link), coalesce a live re-render in place.
-    if (isFullHistoryActive) {
+    if (skipFullHistorySync) {
+        if (fullHistoryRefreshTimer) {
+            clearTimeout(fullHistoryRefreshTimer);
+            fullHistoryRefreshTimer = null;
+        }
+    } else if (isFullHistoryActive) {
         if (fullHistoryRefreshTimer) {
             clearTimeout(fullHistoryRefreshTimer);
         }
@@ -765,9 +797,13 @@ export function setupCustomizeView(config, name) {
     }
     handleCustomTypeChange();
 
+    const escapeCssAttr = (val) => (typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+        ? CSS.escape(String(val))
+        : String(val).replace(/[^a-zA-Z0-9_-]/g, '\\$&'));
+
     // Set UI Mode
-    const savedUiMode = config.uiMode || 'modern';
-    const targetUiRadio = document.querySelector(`input[name="ui_mode"][value="${savedUiMode}"]`);
+    const savedUiMode = String(config.uiMode || 'modern');
+    const targetUiRadio = document.querySelector(`input[name="ui_mode"][value="${escapeCssAttr(savedUiMode)}"]`);
     if (targetUiRadio) targetUiRadio.checked = true;
 
     // --- Unpack Time Limit & Presets ---
@@ -776,8 +812,8 @@ export function setupCustomizeView(config, name) {
         handleTimeToggle();
         if (config.isTimed) {
             const totalMinutes = Math.max(1, Math.round((config.totalTime || 600) / 60));
-            const presetVal = config.timePreset || (['5', '10', '15'].includes(String(totalMinutes)) ? String(totalMinutes) : 'custom');
-            const presetRadio = document.querySelector(`input[name="time_preset"][value="${presetVal}"]`);
+            const presetVal = String(config.timePreset || (['5', '10', '15'].includes(String(totalMinutes)) ? String(totalMinutes) : 'custom'));
+            const presetRadio = document.querySelector(`input[name="time_preset"][value="${escapeCssAttr(presetVal)}"]`);
             if (presetRadio) {
                 presetRadio.checked = true;
             }
@@ -1098,20 +1134,27 @@ export function validateAllInputs() {
     const secondChanceContainer = elements.secondChanceContainer || document.getElementById('second-chance-container');
     const secondChanceOptions = document.getElementById('second-chance-options');
 
+    const summaryDepHint = document.getElementById('summary-only-dependency-hint');
+    if (summaryDepHint) {
+        summaryDepHint.classList.toggle('hidden', !isSummaryOnly);
+    }
+
     if (isSummaryOnly) {
         if (allowChangeToggleEl) {
             allowChangeToggleEl.checked = false;
             allowChangeToggleEl.disabled = true;
+            allowChangeToggleEl.setAttribute('aria-describedby', 'summary-only-dependency-hint');
         }
         if (allowChangeContainer) {
-            allowChangeContainer.classList.add('opacity-50', 'pointer-events-none');
+            allowChangeContainer.classList.add('opacity-50');
         }
         if (secondChanceToggleEl) {
             secondChanceToggleEl.checked = false;
             secondChanceToggleEl.disabled = true;
+            secondChanceToggleEl.setAttribute('aria-describedby', 'summary-only-dependency-hint');
         }
         if (secondChanceContainer) {
-            secondChanceContainer.classList.add('opacity-50', 'pointer-events-none');
+            secondChanceContainer.classList.add('opacity-50');
         }
         if (secondChanceOptions) {
             secondChanceOptions.classList.add('hidden');
@@ -1119,12 +1162,14 @@ export function validateAllInputs() {
     } else {
         if (allowChangeToggleEl) {
             allowChangeToggleEl.disabled = false;
+            allowChangeToggleEl.removeAttribute('aria-describedby');
         }
         if (allowChangeContainer) {
             allowChangeContainer.classList.remove('opacity-50', 'pointer-events-none');
         }
         if (secondChanceToggleEl) {
             secondChanceToggleEl.disabled = false;
+            secondChanceToggleEl.removeAttribute('aria-describedby');
         }
         if (secondChanceContainer) {
             secondChanceContainer.classList.remove('opacity-50', 'pointer-events-none');
@@ -1587,9 +1632,10 @@ export function attachCustomizeTooltipHandlers() {
             if (!nowVisible) {
                 syncEditQuizModeUI(false);
                 if (!state.isCustomizingHistory && state.customizeOriginView) {
+                    const prevOrigin = state.customizeOriginView;
                     state.customizeOriginView = null;
                     state.customizeOriginScrollY = 0;
-                    if (getActiveViewId() === 'start') {
+                    if (!state._returningFromEdit && prevOrigin === 'home' && getActiveViewId() === 'start') {
                         updateNavHighlights('home');
                     }
                 }

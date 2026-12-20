@@ -10,6 +10,7 @@ import {
     containsPromptInjection,
     validateCustomInstructionContent,
     validateCsrf,
+    verifyBotProtection,
     logSecurityEvent
 } from './_security.js';
 import {
@@ -538,13 +539,8 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
 
     // Diagnostic GET health check
     if (req.method === 'GET') {
-        const apiKey = (process.env.GEMINI_API_KEY || '').trim().replace(/^["']|["']$/g, '');
         return res.status(200).json({
-            status: 'ok',
-            service: 'Nodal AI Quiz Generation API',
-            hasApiKey: !!apiKey,
-            defaultModel: normalizeAllowedModel(process.env.GEMINI_MODEL) || DEFAULT_GEMINI_MODEL,
-            models: Array.from(ALLOWED_GEMINI_MODELS)
+            status: 'ok'
         });
     }
 
@@ -557,6 +553,14 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
     if (!validateCsrf(req)) {
         logSecurityEvent('CSRF_REJECTED', { ip: getClientIp(req) });
         return res.status(403).json({ error: 'Forbidden: Missing or invalid CSRF authentication.' });
+    }
+
+    const botCheck = await (deps.verifyBotProtection || verifyBotProtection)(req, req.body, { env: req.env || null });
+    if (!botCheck.allowed) {
+        return res.status(botCheck.status || 403).json({
+            error: botCheck.error,
+            code: botCheck.code
+        });
     }
 
     if (isRequestAborted(req)) {
@@ -1079,9 +1083,8 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
             const candidateApiKeys = getOrderedGeminiApiKeys(process.env);
             if (candidateApiKeys.length === 0) {
                 await rollbackAllQuotas();
-                return makeOutcome(500, {
-                    error: 'Missing GEMINI_API_KEY environment variable.',
-                    hint: 'Add GEMINI_API_KEY (and optionally GEMINI_API_KEY_2) in your environment variables and redeploy.'
+                return makeOutcome(503, {
+                    error: 'AI generation service is temporarily unavailable.'
                 });
             }
 
@@ -1593,12 +1596,11 @@ export async function handleGenerateQuiz(req, res, deps = {}) {
         return makeOutcome(502, {
             error: isModelDeprecation
                 ? 'AI Provider Model Deprecated'
-                : 'Gemini API Error',
-            message: googleMessage,
-            isDeprecated: isModelDeprecation,
-            failedModel: lastError?.model,
-            upstreamStatus: lastError?.status,
-            attemptErrors: attemptErrors.map(({ key: _key, ...rest }) => rest)
+                : 'AI Service Temporarily Unavailable',
+            message: isModelDeprecation
+                ? 'The configured AI model is no longer available. Please copy the prompt and try another AI.'
+                : 'The AI service could not generate your quiz right now. Please try again in a moment.',
+            isDeprecated: isModelDeprecation
         });
         })();
     } catch (error) {

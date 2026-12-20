@@ -35,6 +35,7 @@ import {
 import { handleHistoryClick } from './quizHistory.js';
 import { logAuditEvent } from '../auditLogger.js';
 import { scheduleOptimisticDelete } from '../deleteNotification.js';
+import { captureFlipPositions, playFlipAnimations, animateCardEnter, pulseRestoredItem } from '../helpers/uiMotion.js';
 
 /**
  * Checks if the current user is signed into any cloud provider (Nodal Account).
@@ -1180,12 +1181,15 @@ export async function renderDownloadsView(pushHash = true, options = {}) {
     const renderSeq = ++downloadsRenderSeq;
     const isStaleRender = () => renderSeq !== downloadsRenderSeq || getActiveViewId() !== 'downloads';
 
-    const { restoreScrollY = null } = options || {};
+    const { restoreScrollY = null, animateFlip = false, restoredKey = null, skipShowView = false } = options || {};
     const container = elements.downloadsList || document.getElementById('downloads-list');
     if (!container) return;
 
-    showView('downloads', pushHash, { restoreScrollY });
-    showDownloadsSkeleton();
+    const alreadyOnDownloads = skipShowView && getActiveViewId() === 'downloads';
+    if (!alreadyOnDownloads) {
+        showView('downloads', pushHash, { restoreScrollY });
+        showDownloadsSkeleton();
+    }
 
     if (!state.isInitialAuthHydrated && state.initialAuthBootstrapPromise) {
         await withTimeout(
@@ -1280,6 +1284,9 @@ export async function renderDownloadsView(pushHash = true, options = {}) {
     let totalBytesAll = 0;
 
     for (const [key, quiz] of Object.entries(db)) {
+        if (state.pendingOptimisticDeletes instanceof Set && state.pendingOptimisticDeletes.has(`quiz:${key}`)) {
+            continue;
+        }
         const offlineInfo = isQuizAvailableOffline(key, cachedDownloads);
         if (offlineInfo.available) {
             if (state.quizHistory && !state.quizHistory[key] && quiz) {
@@ -1305,29 +1312,39 @@ export async function renderDownloadsView(pushHash = true, options = {}) {
     // Sort by expiration ascending (expiring soonest on top)
     offlineQuizzes.sort((a, b) => (a.offlineInfo.expiresAt || 0) - (b.offlineInfo.expiresAt || 0));
 
+    const flipPrev = animateFlip ? captureFlipPositions(container, '[data-flip-key]') : null;
     container.innerHTML = '';
 
     if (offlineQuizzes.length === 0) {
         hideDownloadsSkeleton();
         container.innerHTML = `
-            <div class="text-center py-12 px-4 space-y-3">
+            <div class="text-center py-12 px-4 space-y-4">
                 <div class="p-3 bg-white/[0.06] border border-white/[0.08] text-gray-300 rounded-xl w-12 h-12 mx-auto flex items-center justify-center">
-                    <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                         <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                         <polyline points="7 10 12 15 17 10"></polyline>
                         <line x1="12" y1="15" x2="12" y2="3"></line>
                     </svg>
                 </div>
-                <h3 class="text-base font-bold text-gray-200">No Offline Downloads</h3>
-                <p class="text-xs text-gray-400 max-w-sm mx-auto">You don't have any quizzes saved for offline use yet. In History, open Quiz Options on any quiz and tap "Make Available Offline" to access it without an internet connection.</p>
+                <div class="space-y-1.5">
+                    <h3 class="text-base font-bold text-gray-200">No Offline Downloads</h3>
+                    <p class="text-xs text-gray-400 max-w-sm mx-auto leading-relaxed">Save quizzes for offline study by opening Quiz Options in your History and tapping "Make Available Offline".</p>
+                </div>
+                <div class="pt-1">
+                    <button type="button" data-empty-action="open-history" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition cursor-pointer">Browse Quiz History</button>
+                </div>
             </div>
         `;
+        container.querySelector('[data-empty-action="open-history"]')?.addEventListener('click', () => {
+            document.getElementById('nav-history-btn')?.click() || document.getElementById('mobile-nav-history-btn')?.click();
+        });
         setupScrollReactiveHeader('downloads');
         return;
     }
 
     offlineQuizzes.forEach(({ key, quiz, offlineInfo, storage }) => {
         const item = document.createElement('div');
+        item.dataset.flipKey = String(key);
         item.className = 'quiz-marquee-card offline-card-item p-3 sm:p-4 bg-gray-700/50 rounded-xl flex justify-between items-center gap-2 border border-gray-600/50';
 
         const config = quiz.config || {};
@@ -1371,7 +1388,7 @@ export async function renderDownloadsView(pushHash = true, options = {}) {
                 ${titleHtml}
                 <div class="quiz-metadata-scroll-wrapper relative overflow-hidden text-xs text-gray-400 offline-meta-row">
                     <div class="quiz-metadata-track flex items-center">
-                        <span class="quiz-metadata-content whitespace-nowrap">${formatQuizMetadata(config, quiz.questions)}</span>
+                        <span class="quiz-metadata-content whitespace-nowrap">${escapeHtml(formatQuizMetadata(config, quiz.questions))}</span>
                     </div>
                 </div>
             </div>
@@ -1410,6 +1427,19 @@ export async function renderDownloadsView(pushHash = true, options = {}) {
     });
 
     hideDownloadsSkeleton();
+    if (flipPrev && flipPrev.size > 0) {
+        playFlipAnimations(container, '[data-flip-key]', flipPrev);
+    }
+    if (restoredKey) {
+        const escaped = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function')
+            ? CSS.escape(String(restoredKey))
+            : String(restoredKey).replace(/"/g, '\\"');
+        const restoredEl = container.querySelector(`[data-flip-key="${escaped}"]`);
+        if (restoredEl) {
+            animateCardEnter(restoredEl);
+            pulseRestoredItem(restoredEl);
+        }
+    }
     container.onclick = handleHistoryClick;
     setupScrollReactiveHeader('downloads');
     setupDownloadsResizeObserver(container);

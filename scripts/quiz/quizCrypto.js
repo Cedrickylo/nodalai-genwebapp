@@ -10,9 +10,111 @@ import { isAppOnline } from '../networkStatus.js';
 // ==================================================================
 // CONSTANTS & KEYS
 // ==================================================================
+// Legacy compatibility key retained ONLY for decrypting historical v1 exports & localStorage records.
+// New local storage writes use a per-device CSPRNG 256-bit key (`NODAL_ENC_v2:`).
 export const NODAL_STORAGE_AES_KEY = 'NodalAI_Secure_Quiz_Storage_2026_@cedrickylo';
 export const NODAL_ENC_PREFIX = 'NODAL_ENC_v1:';
+export const NODAL_ENC_V2_PREFIX = 'NODAL_ENC_v2:';
+export const NODAL_GCM_PREFIX = 'NODAL_GCM_v1:';
 export const NODAL_ENCRYPTED_ENVELOPE_MAGIC = 'NODAL_ENCRYPTED_QUIZ_V1';
+const DEVICE_STORAGE_KEY_SLOT = 'nodal_device_storage_key_v2';
+
+function getOrCreateDeviceStorageKey() {
+    try {
+        if (typeof localStorage !== 'undefined') {
+            const existing = localStorage.getItem(DEVICE_STORAGE_KEY_SLOT);
+            if (existing && existing.length >= 32) return existing;
+            if (typeof globalThis.crypto?.getRandomValues === 'function') {
+                const rand = new Uint8Array(32);
+                globalThis.crypto.getRandomValues(rand);
+                const hex = Array.from(rand, (b) => b.toString(16).padStart(2, '0')).join('');
+                localStorage.setItem(DEVICE_STORAGE_KEY_SLOT, hex);
+                return hex;
+            }
+        }
+    } catch {
+        // Private browsing or quota error falls back to legacy key
+    }
+    return NODAL_STORAGE_AES_KEY;
+}
+
+/**
+ * Authenticated Web Crypto AES-256-GCM encryption (PBKDF2-SHA256 + random 96-bit IV + 128-bit salt).
+ * Fails closed (throws) if Web Crypto is unavailable rather than emitting plaintext.
+ */
+export async function encryptQuizDataGcm(data, passphrase) {
+    if (!globalThis.crypto?.subtle) {
+        throw new Error('Web Crypto AES-GCM is unavailable in this environment.');
+    }
+    const secret = String(passphrase || '').trim();
+    if (!secret) throw new Error('Passphrase is required for AES-GCM encryption.');
+    const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
+    const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+    const baseKey = await globalThis.crypto.subtle.importKey(
+        'raw',
+        new TextEncoder().encode(secret),
+        'PBKDF2',
+        false,
+        ['deriveKey']
+    );
+    const aesKey = await globalThis.crypto.subtle.deriveKey(
+        { name: 'PBKDF2', salt, iterations: 120000, hash: 'SHA-256' },
+        baseKey,
+        { name: 'AES-GCM', length: 256 },
+        false,
+        ['encrypt']
+    );
+    const plaintext = new TextEncoder().encode(typeof data === 'string' ? data : JSON.stringify(data));
+    const cipherBuf = await globalThis.crypto.subtle.encrypt({ name: 'AES-GCM', iv }, aesKey, plaintext);
+    const combined = new Uint8Array(salt.length + iv.length + cipherBuf.byteLength);
+    combined.set(salt, 0);
+    combined.set(iv, salt.length);
+    combined.set(new Uint8Array(cipherBuf), salt.length + iv.length);
+    let bin = '';
+    for (let i = 0; i < combined.length; i++) bin += String.fromCharCode(combined[i]);
+    return `${NODAL_GCM_PREFIX}${btoa(bin)}`;
+}
+
+/**
+ * Authenticated Web Crypto AES-256-GCM decryption. Returns fallback on auth tag mismatch or invalid input.
+ */
+export async function decryptQuizDataGcm(raw, passphrase, fallback = null) {
+    if (typeof raw !== 'string' || !raw.startsWith(NODAL_GCM_PREFIX) || !globalThis.crypto?.subtle) {
+        return fallback;
+    }
+    try {
+        const bin = atob(raw.slice(NODAL_GCM_PREFIX.length));
+        const combined = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) combined[i] = bin.charCodeAt(i);
+        if (combined.length < 29) return fallback;
+        const salt = combined.slice(0, 16);
+        const iv = combined.slice(16, 28);
+        const ciphertext = combined.slice(28);
+        const baseKey = await globalThis.crypto.subtle.importKey(
+            'raw',
+            new TextEncoder().encode(String(passphrase || '')),
+            'PBKDF2',
+            false,
+            ['deriveKey']
+        );
+        const aesKey = await globalThis.crypto.subtle.deriveKey(
+            { name: 'PBKDF2', salt, iterations: 120000, hash: 'SHA-256' },
+            baseKey,
+            { name: 'AES-GCM', length: 256 },
+            false,
+            ['decrypt']
+        );
+        const plainBuf = await globalThis.crypto.subtle.decrypt({ name: 'AES-GCM', iv }, aesKey, ciphertext);
+        const str = new TextDecoder().decode(plainBuf);
+        try {
+            return JSON.parse(str);
+        } catch {
+            return str;
+        }
+    } catch {
+        return fallback;
+    }
+}
 
 // Database keys that contain sensitive quiz data to be encrypted
 const ENCRYPTED_STORAGE_KEYS = [
@@ -55,6 +157,8 @@ export function isEncryptedData(raw) {
     const trimmed = raw.trim();
     return (
         trimmed.startsWith(NODAL_ENC_PREFIX) ||
+        trimmed.startsWith(NODAL_ENC_V2_PREFIX) ||
+        trimmed.startsWith(NODAL_GCM_PREFIX) ||
         trimmed.startsWith('U2FsdGVkX1') || // OpenSSL magic header used by CryptoJS
         trimmed.startsWith('{"magic":"' + NODAL_ENCRYPTED_ENVELOPE_MAGIC + '"') ||
         trimmed.startsWith('{"magic": "' + NODAL_ENCRYPTED_ENVELOPE_MAGIC + '"') ||
@@ -116,7 +220,9 @@ export function decryptQuizData(raw, customKey = NODAL_STORAGE_AES_KEY, fallback
 
         try {
             let ciphertext = trimmed;
-            if (ciphertext.startsWith(NODAL_ENC_PREFIX)) {
+            if (ciphertext.startsWith(NODAL_ENC_V2_PREFIX)) {
+                ciphertext = ciphertext.slice(NODAL_ENC_V2_PREFIX.length);
+            } else if (ciphertext.startsWith(NODAL_ENC_PREFIX)) {
                 ciphertext = ciphertext.slice(NODAL_ENC_PREFIX.length);
             } else if (ciphertext.startsWith('NODAL_ENCRYPTED_BACKUP_V1:')) {
                 ciphertext = ciphertext.slice('NODAL_ENCRYPTED_BACKUP_V1:'.length);
@@ -171,7 +277,10 @@ export function getEncryptedStorageItem(key, fallback = null) {
     try {
         const raw = localStorage.getItem(key);
         if (raw === null || raw === undefined) return fallback;
-        const result = decryptQuizData(raw, NODAL_STORAGE_AES_KEY, fallback);
+        const activeKey = typeof raw === 'string' && raw.trim().startsWith(NODAL_ENC_V2_PREFIX)
+            ? getOrCreateDeviceStorageKey()
+            : NODAL_STORAGE_AES_KEY;
+        const result = decryptQuizData(raw, activeKey, fallback);
         return result !== null && result !== undefined ? result : fallback;
     } catch (err) {
         console.warn(`[Crypto] getEncryptedStorageItem error on ${key}:`, err);
@@ -180,16 +289,20 @@ export function getEncryptedStorageItem(key, fallback = null) {
 }
 
 /**
- * Encrypts data and writes it to localStorage.
+ * Encrypts data and writes it to localStorage using the per-device CSPRNG key (`NODAL_ENC_v2:`).
  * @param {string} key 
  * @param {any} data 
  * @param {string} [customKey] 
  * @returns {boolean}
  */
-export function setEncryptedStorageItem(key, data, customKey = NODAL_STORAGE_AES_KEY) {
+export function setEncryptedStorageItem(key, data, customKey = null) {
     try {
-        const encrypted = encryptQuizData(data, customKey);
-        localStorage.setItem(key, encrypted);
+        const effectiveKey = customKey || getOrCreateDeviceStorageKey();
+        const encrypted = encryptQuizData(data, effectiveKey);
+        const stored = !customKey && typeof encrypted === 'string' && encrypted.startsWith(NODAL_ENC_PREFIX)
+            ? `${NODAL_ENC_V2_PREFIX}${encrypted.slice(NODAL_ENC_PREFIX.length)}`
+            : encrypted;
+        localStorage.setItem(key, stored);
         return true;
     } catch (err) {
         console.error(`[Crypto] setEncryptedStorageItem error on ${key}:`, err);

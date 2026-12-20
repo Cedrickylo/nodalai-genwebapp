@@ -54,11 +54,16 @@ export async function requestQuizFromServer(systemPrompt, userPrompt = '', signa
             }
         }
 
+        const hpEl = typeof document !== 'undefined' ? document.getElementById('website_url_hp') : null;
         const payloadBody = {
             systemPrompt,
             userPrompt,
-            customInstruction
+            customInstruction,
+            ...(hpEl && typeof hpEl.value === 'string' && hpEl.value ? { website_url_hp: hpEl.value } : {})
         };
+        if (typeof window !== 'undefined' && typeof window.__NODAL_TURNSTILE_TOKEN__ === 'string' && window.__NODAL_TURNSTILE_TOKEN__.trim()) {
+            payloadBody.cfTurnstileToken = window.__NODAL_TURNSTILE_TOKEN__.trim();
+        }
         if (routingHints && typeof routingHints === 'object') {
             if (typeof routingHints.difficulty === 'string' && routingHints.difficulty.trim()) {
                 payloadBody.difficulty = routingHints.difficulty.trim();
