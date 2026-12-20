@@ -4,11 +4,14 @@ pipelines:
   branches:
     '*':
       - step:
-          name: Security Scan (Secrets & Dependencies)
+          name: Secret Scan (Gitleaks)
+          image: ghcr.io/gitleaks/gitleaks:v8.24.2
+          script:
+            - gitleaks detect --source . --verbose --no-banner
+      - step:
+          name: Dependency & CDN Check
           image: node:22-alpine
           script:
-            - apk add --no-cache git gitleaks
-            - gitleaks detect --source . --verbose --no-banner
             - |
               node -e "
                 const fs = require('fs');
