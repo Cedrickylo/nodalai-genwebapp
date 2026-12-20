@@ -1,43 +1,176 @@
 image: atlassian/default-image:3
 
-pipelines:
-  branches:
-    '*':
-      - step:
-          name: Secret Scan (Gitleaks)
-          image: ghcr.io/gitleaks/gitleaks:v8.24.2
-          script:
-            - gitleaks detect --source . --verbose --no-banner
-      - step:
-          name: Dependency & CDN Check
-          image: node:22-alpine
-          script:
-            - |
-              node -e "
-                const fs = require('fs');
-                const path = require('path');
-                const bad = [];
-                function walk(dir) {
-                  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-                    if (entry.name === '.git' || entry.name === 'node_modules') continue;
-                    const p = path.join(dir, entry.name);
-                    if (entry.isDirectory()) walk(p);
-                    else if (/\.(html|js|mjs)$/.test(entry.name)) {
-                      const txt = fs.readFileSync(p, 'utf8');
-                      if (/https?:\/\/[^'\"\s]+@latest\b/i.test(txt)) bad.push(p + ': unpinned @latest CDN URL');
+definitions:
+  steps:
+    - step: &secret-scan
+        name: Secret Scan (Gitleaks)
+        image: ghcr.io/gitleaks/gitleaks:v8.24.2
+        script:
+          - gitleaks detect --source . --verbose --no-banner
+
+    - step: &security-checks
+        name: Security Headers, Sensitive Files & CDN Check
+        image: node:22-alpine
+        script:
+          - |
+            node -e "
+              const fs = require('fs');
+              const path = require('path');
+              const errors = [];
+
+              // 1. Block accidental sensitive files in repo
+              const forbiddenPatterns = [
+                /^\.env$/i,
+                /^\.env\.(?!example$).+/i,
+                /\.pem$/i,
+                /\.key$/i,
+                /service[-_]?account.*\.json$/i,
+                /credentials.*\.json$/i
+              ];
+
+              // 2. Walk repo for sensitive files and unpinned @latest CDN URLs
+              function walk(dir) {
+                for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+                  if (entry.name === '.git' || entry.name === 'node_modules') continue;
+                  const p = path.join(dir, entry.name);
+                  if (entry.isDirectory()) {
+                    walk(p);
+                    continue;
+                  }
+                  if (forbiddenPatterns.some((re) => re.test(entry.name))) {
+                    errors.push(p + ': sensitive file should not be committed');
+                  }
+                  if (/\.(html|js|mjs)$/.test(entry.name)) {
+                    const txt = fs.readFileSync(p, 'utf8');
+                    if (/https?:\/\/[^'\"\s]+@latest\b/i.test(txt)) {
+                      errors.push(p + ': unpinned @latest CDN URL');
                     }
                   }
                 }
-                walk('.');
-                if (bad.length) { console.error(bad.join('\n')); process.exit(1); }
-                console.log('CDN pinning check passed.');
-              "
-      - step:
-          name: Sync GitHub Mirror
-          image: alpine/git:latest
-          clone:
-            enabled: false
-          script:
-            - git clone --bare git@ssh.bitbucket.org:cedrickylo/nodalai-genwebapp.git
-            - cd nodalai-genwebapp.git
-            - git push --mirror git@github.com:Cedrickylo/nodalai-genwebapp.git
+              }
+              walk('.');
+
+              // 3. Verify required security headers exist in _headers
+              if (!fs.existsSync('_headers')) {
+                errors.push('_headers: file is missing');
+              } else {
+                const headers = fs.readFileSync('_headers', 'utf8');
+                const required = [
+                  'Strict-Transport-Security',
+                  'X-Content-Type-Options',
+                  'X-Frame-Options',
+                  'Referrer-Policy',
+                  'Content-Security-Policy'
+                ];
+                for (const h of required) {
+                  if (!new RegExp('^\\s*' + h + ':', 'mi').test(headers)) {
+                    errors.push('_headers: missing required header ' + h);
+                  }
+                }
+              }
+
+              if (errors.length) {
+                console.error(errors.join('\n'));
+                process.exit(1);
+              }
+              console.log('Security headers, sensitive files, and CDN pinning checks passed.');
+            "
+
+    - step: &quality-checks
+        name: JS Syntax, JSON & SW Asset Checks
+        image: node:22-alpine
+        script:
+          - |
+            node -e "
+              const fs = require('fs');
+              const path = require('path');
+              const { execFileSync } = require('child_process');
+              const errors = [];
+              let jsCount = 0;
+
+              // 1. JS/MJS syntax check via node --check
+              function checkJs(dir) {
+                for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+                  if (entry.name === '.git' || entry.name === 'node_modules') continue;
+                  const p = path.join(dir, entry.name);
+                  if (entry.isDirectory()) {
+                    checkJs(p);
+                  } else if (/\.(js|mjs)$/.test(entry.name)) {
+                    jsCount++;
+                    try {
+                      execFileSync(process.execPath, ['--check', p], { stdio: 'pipe' });
+                    } catch (err) {
+                      errors.push(p + ': syntax error\n' + (err.stderr ? err.stderr.toString().trim() : err.message));
+                    }
+                  }
+                }
+              }
+              checkJs('.');
+
+              // 2. Validate JSON config/rules files
+              const jsonFiles = ['manifest.json', 'database.rules.json', 'firestore.indexes.json'];
+              for (const f of jsonFiles) {
+                if (!fs.existsSync(f)) {
+                  errors.push(f + ': missing expected JSON file');
+                  continue;
+                }
+                try {
+                  JSON.parse(fs.readFileSync(f, 'utf8'));
+                } catch (err) {
+                  errors.push(f + ': invalid JSON - ' + err.message);
+                }
+              }
+
+              // 3. Validate LOCAL_ASSETS_TO_CACHE entries in sw.js exist on disk
+              if (fs.existsSync('sw.js')) {
+                const sw = fs.readFileSync('sw.js', 'utf8');
+                const match = sw.match(/const\s+LOCAL_ASSETS_TO_CACHE\s*=\s*\[([\s\S]*?)\];/);
+                if (match) {
+                  const entries = [...match[1].matchAll(/['\"]([^'\"]+)['\"]/g)].map((m) => m[1]);
+                  const routeMap = {
+                    '/': 'index.html',
+                    '/privacy': 'privacy.html',
+                    '/terms': 'terms.html',
+                    '/404': '404.html'
+                  };
+                  for (const raw of entries) {
+                    const clean = raw.split('?')[0].split('#')[0];
+                    const mapped = routeMap[clean] || clean.replace(/^\/+/, '');
+                    if (!fs.existsSync(mapped)) {
+                      errors.push('sw.js: cached asset not found -> ' + raw + ' (expected ' + mapped + ')');
+                    }
+                  }
+                }
+              }
+
+              if (errors.length) {
+                console.error(errors.join('\n'));
+                process.exit(1);
+              }
+              console.log('Validated ' + jsCount + ' JS/MJS files, ' + jsonFiles.length + ' JSON files, and sw.js precache assets.');
+            "
+
+    - step: &sync-github
+        name: Sync GitHub Mirror
+        image: alpine/git:latest
+        clone:
+          enabled: false
+        script:
+          - git clone --bare git@ssh.bitbucket.org:cedrickylo/nodalai-genwebapp.git
+          - cd nodalai-genwebapp.git
+          - git push --force git@github.com:Cedrickylo/nodalai-genwebapp.git refs/heads/main:refs/heads/main
+          - git push --tags git@github.com:Cedrickylo/nodalai-genwebapp.git
+
+pipelines:
+  branches:
+    main:
+      - parallel:
+          - step: *secret-scan
+          - step: *security-checks
+          - step: *quality-checks
+      - step: *sync-github
+    '*':
+      - parallel:
+          - step: *secret-scan
+          - step: *security-checks
+          - step: *quality-checks
